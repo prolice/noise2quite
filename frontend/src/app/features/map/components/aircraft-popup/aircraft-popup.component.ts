@@ -1,0 +1,1360 @@
+import {
+  Component, Input, OnInit, inject, signal, ChangeDetectionStrategy, WritableSignal,
+  Output, EventEmitter
+} from '@angular/core';
+import { CommonModule, DecimalPipe, DatePipe } from '@angular/common';
+import { PlanespottersService } from '../../../../core/services/planespotters.service';
+import { AircraftNoiseService } from '../../services/aircraft-noise.service';
+import { InterpolatedAircraft } from '../../services/aircraft-interpolation.service';
+import { NoiseDataResponse } from '../../../../core/models/noise.models';
+import { AircraftTypeResponse, WikidataAircraftType, OpenSkyAircraftMetadata } from '../../../../core/models/wikidata.models';
+import { countryFlag, getFlagImageUrl } from '../../../../core/utils/country-flag';
+import { environment } from '../../../../../environments/environment';
+
+// ── DMS helper ─────────────────────────────────────────────────────────────────
+function toDMS(deg: number, posDir: string, negDir: string): string {
+  const dir = deg >= 0 ? posDir : negDir;
+  const abs = Math.abs(deg);
+  const d   = Math.floor(abs);
+  const mf  = (abs - d) * 60;
+  const m   = Math.floor(mf);
+  const s   = ((mf - m) * 60).toFixed(2);
+  return `${d}° ${m}' ${s}" ${dir}`;
+}
+
+@Component({
+  selector: 'app-aircraft-popup',
+  standalone: true,
+  imports: [CommonModule, DecimalPipe, DatePipe],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <div class="acp" [class.acp--compact]="compact()">
+
+      <!-- ══ COMPACT VIEW ══════════════════════════════════════════════════ -->
+      @if (compact()) {
+        <div class="acp__compact">
+          <span class="acp__compact-icon">✈</span>
+          <div class="acp__compact-info">
+            <span class="acp__compact-callsign">{{ _aircraft().callsign?.trim() || _aircraft().icao24.toUpperCase() }}</span>
+            @if (_aircraft().baroAltitude != null) {
+              <span class="acp__compact-alt">{{ _aircraft().baroAltitude! * 3.28084 | number:'1.0-0' }}&thinsp;ft</span>
+            }
+            @if (_aircraft().velocity != null) {
+              <span class="acp__compact-spd">{{ (_aircraft().velocity! * 1.94384) | number:'1.0-0' }}&thinsp;kt</span>
+            }
+            <span class="acp__compact-hdg">{{ _aircraft().heading | number:'1.0-0' }}°</span>
+          </div>
+          <button class="acp__compact-expand" (click)="compact.set(false)" title="Expand popup">⤢</button>
+          <button class="acp__compact-close"  (click)="closeRequested.emit()" title="Close popup">✕</button>
+        </div>
+      }
+
+      <!-- ══ FULL VIEW ═════════════════════════════════════════════════════ -->
+      @if (!compact()) {
+
+      <!-- ── Header ──────────────────────────────────────────────────────── -->
+      <div class="acp__header">
+        <div class="acp__header-left">
+          <span class="acp__plane-icon">✈</span>
+          <div class="acp__titles">
+            <span class="acp__callsign">{{ _aircraft().callsign?.trim() || '—' }}</span>
+            <span class="acp__icao">
+              <a [href]="'https://www.planespotters.net/search?q=' + _aircraft().icao24.toUpperCase()"
+                 target="_blank" rel="noopener" class="acp__icao-link">
+                {{ _aircraft().icao24.toUpperCase() }}
+              </a>
+            </span>
+          </div>
+        </div>
+        <div class="acp__header-right">
+          @if (photo()?.aircraftType) {
+            <span class="acp__type-badge">{{ photo()!.aircraftType }}</span>
+          }
+          <span class="acp__status" [class.acp__status--ground]="_aircraft().onGround">
+            {{ _aircraft().onGround ? '🅿 Ground' : '▲ Airborne' }}
+          </span>
+          <!-- Collapse to compact mode -->
+          <button class="acp__collapse-btn" (click)="compact.set(true)" title="Collapse popup">⤡</button>
+        </div>
+      </div>
+
+      <!-- ── Tab bar ─────────────────────────────────────────────────────── -->
+      <div class="acp__tabs" role="tablist">
+        <button class="acp__tab" role="tab"
+                [class.acp__tab--active]="activeTab() === 'info'"
+                (click)="activeTab.set('info')"
+                aria-label="Aircraft information">
+          ✈ Info
+        </button>
+        <button class="acp__tab" role="tab"
+                [class.acp__tab--active]="activeTab() === 'aircraft'"
+                (click)="activeTab.set('aircraft')"
+                aria-label="Aircraft record and flight route">
+          🛩 Aircraft
+        </button>
+        <button class="acp__tab" role="tab"
+                [class.acp__tab--active]="activeTab() === 'position'"
+                (click)="activeTab.set('position')"
+                aria-label="Position (WGS84)">
+          📍 Position
+        </button>
+        <button class="acp__tab" role="tab"
+                [class.acp__tab--active]="activeTab() === 'noise'"
+                (click)="onNoiseTabClick()"
+                aria-label="Noise certification data">
+          🔊 Noise
+        </button>
+      </div>
+
+      <!-- ══ TAB 1: Info ═══════════════════════════════════════════════════ -->
+      @if (activeTab() === 'info') {
+
+        <div class="acp__photo-zone">
+          @if (photoLoading()) {
+            <div class="acp__skeleton"><div class="acp__skeleton-shine"></div></div>
+          } @else if (photo()) {
+            <a [href]="photo()!.link" target="_blank" rel="noopener" class="acp__photo-anchor">
+              <img [src]="photo()!.src" [alt]="photo()!.alt"
+                   class="acp__photo-img" (error)="onImgError()" loading="lazy"/>
+              <div class="acp__photo-overlay">
+                @if (photo()?.airline) {
+                  <span class="acp__photo-airline">{{ photo()!.airline }}</span>
+                }
+                <span class="acp__photo-credit">📷 {{ photo()!.photographer }}</span>
+              </div>
+            </a>
+          } @else {
+            <div class="acp__no-photo">
+              <span class="acp__no-photo-icon">🖼</span>
+              <span>No photo available</span>
+            </div>
+          }
+        </div>
+
+        <div class="acp__body">
+          @if (photo()?.aircraftReg) {
+            <div class="acp__row">
+              <span class="acp__row-icon">🪪</span>
+              <span class="acp__row-label">Registration</span>
+              <span class="acp__row-value acp__row-value--strong">{{ photo()!.aircraftReg }}</span>
+            </div>
+          }
+          @if (_aircraft().originCountry) {
+            <div class="acp__row">
+              <span class="acp__row-icon">🌍</span>
+              <span class="acp__row-label">Origin</span>
+              <span class="acp__row-value acp__row-value--country">
+                @if (flagImgUrl(_aircraft().originCountry); as imgUrl) {
+                  <img [src]="imgUrl" [alt]="_aircraft().originCountry"
+                       class="acp__flag-img"
+                       (error)="onFlagImgError($event, _aircraft().originCountry!)"/>
+                } @else {
+                  <span class="acp__flag-emoji">{{ flagEmoji(_aircraft().originCountry) }}</span>
+                }
+                {{ _aircraft().originCountry }}
+              </span>
+            </div>
+          }
+          @if (_aircraft().baroAltitude != null) {
+            <div class="acp__row">
+              <span class="acp__row-icon">📡</span>
+              <span class="acp__row-label">Altitude</span>
+              <span class="acp__row-value">
+                {{ _aircraft().baroAltitude | number:'1.0-0' }}&nbsp;m
+                <em class="acp__row-sub">({{ (_aircraft().baroAltitude! * 3.28084) | number:'1.0-0' }} ft)</em>
+              </span>
+            </div>
+          }
+          @if (_aircraft().velocity != null) {
+            <div class="acp__row">
+              <span class="acp__row-icon">💨</span>
+              <span class="acp__row-label">Speed</span>
+              <span class="acp__row-value">
+                {{ (_aircraft().velocity! * 1.94384) | number:'1.0-0' }}&nbsp;kt
+                <em class="acp__row-sub">({{ (_aircraft().velocity! * 3.6) | number:'1.0-0' }} km/h)</em>
+              </span>
+            </div>
+          }
+          <div class="acp__row">
+            <span class="acp__row-icon">🧭</span>
+            <span class="acp__row-label">Heading</span>
+            <span class="acp__row-value">{{ _aircraft().heading | number:'1.0-0' }}°</span>
+          </div>
+        </div>
+
+        <!-- ── OpenSky metadata card ──────────────────────────────────────── -->
+        @if (enrichData()?.metadata; as meta) {
+          <!-- Compact teaser row — full detail in Aircraft tab -->
+          <div class="acp__meta-teaser" (click)="activeTab.set('aircraft')" role="button" tabindex="0"
+               (keydown.enter)="activeTab.set('aircraft')">
+            @if (meta.registration) {
+              <span class="acp__meta-teaser-reg">{{ meta.registration }}</span>
+            }
+            @if (meta.typecode) {
+              <span class="acp__meta-pill acp__meta-pill--icao">{{ meta.typecode }}</span>
+            }
+            @if (meta.model) {
+              <span class="acp__meta-teaser-model">{{ meta.model }}</span>
+            }
+            @if (meta.operator) {
+              <span class="acp__meta-teaser-op">· {{ meta.operator }}</span>
+            }
+            <span class="acp__meta-teaser-caret">›</span>
+          </div>
+        } @else if (noiseLoading()) {
+          <div style="margin: 0 0.85rem 0.4rem;">
+            <div class="acp__skeleton" style="height:22px;border-radius:5px;">
+              <div class="acp__skeleton-shine"></div>
+            </div>
+          </div>
+        }
+
+        <!-- ── Flight route teaser ────────────────────────────────────────── -->
+        @if (enrichData()?.flightRoute; as route) {
+          <div class="acp__route-teaser" (click)="activeTab.set('aircraft')" role="button" tabindex="0"
+               (keydown.enter)="activeTab.set('aircraft')">
+            <span class="acp__route-teaser-icao">{{ route.originAirport?.iata ?? route.originAirport?.icao ?? '?' }}</span>
+            <span class="acp__route-teaser-arrow">→</span>
+            <span class="acp__route-teaser-icao">{{ route.destinationAirport?.iata ?? route.destinationAirport?.icao ?? '?' }}</span>
+            @if (route.callsign) {
+              <span class="acp__route-teaser-cs">{{ route.callsign }}</span>
+            }
+            <span class="acp__meta-teaser-caret">›</span>
+          </div>
+        }
+
+        @if (photo()) {
+          <div class="acp__footer">
+            <a [href]="photo()!.link" target="_blank" rel="noopener" class="acp__footer-link">
+              View full photo on Planespotters →
+            </a>
+          </div>
+        }
+      }
+
+      <!-- ══ TAB 2: Aircraft record + Flight route ═══════════════════════ -->
+      @if (activeTab() === 'aircraft') {
+        <div class="acp__aircraft-body">
+
+          <!-- ── OpenSky metadata ─────────────────────────────────────────── -->
+          @if (noiseLoading() && !enrichData()) {
+            <div class="acp__aircraft-section">
+              <div class="acp__skeleton" style="height:120px;border-radius:7px;">
+                <div class="acp__skeleton-shine"></div>
+              </div>
+            </div>
+          } @else if (enrichData()?.metadata; as meta) {
+            <div class="acp__aircraft-section">
+              <div class="acp__aircraft-section-header">🛩 Aircraft record</div>
+              <div class="acp__meta-grid">
+
+                @if (meta.registration) {
+                  <span class="acp__meta-key">Registration</span>
+                  <span class="acp__meta-val acp__meta-val--strong">{{ meta.registration }}</span>
+                }
+                @if (meta.typecode) {
+                  <span class="acp__meta-key">Type code</span>
+                  <span class="acp__meta-val acp__meta-val--mono">{{ meta.typecode }}</span>
+                }
+                @if (meta.model) {
+                  <span class="acp__meta-key">Model</span>
+                  <span class="acp__meta-val">{{ meta.model }}</span>
+                }
+                @if (meta.manufacturerName) {
+                  <span class="acp__meta-key">Manufacturer</span>
+                  <span class="acp__meta-val">{{ meta.manufacturerName }}</span>
+                }
+                @if (meta.operator) {
+                  <span class="acp__meta-key">Operator</span>
+                  <span class="acp__meta-val">{{ meta.operator }}</span>
+                }
+                @if (meta.operatorIcao || meta.operatorIata) {
+                  <span class="acp__meta-key">Airline codes</span>
+                  <span class="acp__meta-val">
+                    @if (meta.operatorIcao) {
+                      <span class="acp__meta-pill acp__meta-pill--icao">{{ meta.operatorIcao }}</span>
+                    }
+                    @if (meta.operatorIata) {
+                      <span class="acp__meta-pill acp__meta-pill--iata">{{ meta.operatorIata }}</span>
+                    }
+                  </span>
+                }
+                @if (meta.icaoAircraftClass) {
+                  <span class="acp__meta-key">Aircraft class</span>
+                  <span class="acp__meta-val acp__meta-val--mono">
+                    {{ meta.icaoAircraftClass }}
+                    <em class="acp__meta-class-label">{{ icaoClassLabel(meta.icaoAircraftClass) }}</em>
+                  </span>
+                }
+                @if (meta.serialNumber) {
+                  <span class="acp__meta-key">Serial no.</span>
+                  <span class="acp__meta-val acp__meta-val--mono">{{ meta.serialNumber }}</span>
+                }
+                @if (meta.lineNumber) {
+                  <span class="acp__meta-key">Line no.</span>
+                  <span class="acp__meta-val acp__meta-val--mono">{{ meta.lineNumber }}</span>
+                }
+                @if (meta.country) {
+                  <span class="acp__meta-key">Country</span>
+                  <span class="acp__meta-val">{{ meta.country }}</span>
+                }
+                @if (meta.categoryDescription) {
+                  <span class="acp__meta-key">ADS-B category</span>
+                  <span class="acp__meta-val acp__meta-val--muted">{{ meta.categoryDescription }}</span>
+                }
+
+              </div>
+            </div>
+          } @else {
+            <div class="acp__aircraft-empty">
+              <span>🛩</span>
+              <span>No aircraft record available from OpenSky.</span>
+            </div>
+          }
+
+          <div class="acp__aircraft-divider"></div>
+
+          <!-- ── Flight route ─────────────────────────────────────────────── -->
+          @if (enrichData()?.flightRoute; as route) {
+            <div class="acp__aircraft-section">
+              <div class="acp__aircraft-section-header">✈ Flight route</div>
+
+              <div class="acp__route-row">
+                <!-- Origin -->
+                <div class="acp__route-airport acp__route-airport--origin">
+                  <span class="acp__route-icao">{{ route.originAirport?.icao ?? '?' }}</span>
+                  @if (route.originAirport?.iata) {
+                    <span class="acp__route-iata">{{ route.originAirport!.iata }}</span>
+                  }
+                  <span class="acp__route-name">
+                    {{ route.originAirport?.name ?? route.originAirport?.city ?? 'Unknown' }}
+                  </span>
+                  @if (route.originAirport?.city) {
+                    <span class="acp__route-city">{{ route.originAirport!.city }}</span>
+                  }
+                  @if (route.originAirport?.country) {
+                    <span class="acp__route-country">{{ route.originAirport!.country }}</span>
+                  }
+                </div>
+
+                <div class="acp__route-arrow">→</div>
+
+                <!-- Destination -->
+                <div class="acp__route-airport acp__route-airport--dest">
+                  <span class="acp__route-icao">{{ route.destinationAirport?.icao ?? '?' }}</span>
+                  @if (route.destinationAirport?.iata) {
+                    <span class="acp__route-iata">{{ route.destinationAirport!.iata }}</span>
+                  }
+                  <span class="acp__route-name">
+                    {{ route.destinationAirport?.name ?? route.destinationAirport?.city ?? 'Unknown' }}
+                  </span>
+                  @if (route.destinationAirport?.city) {
+                    <span class="acp__route-city">{{ route.destinationAirport!.city }}</span>
+                  }
+                  @if (route.destinationAirport?.country) {
+                    <span class="acp__route-country">{{ route.destinationAirport!.country }}</span>
+                  }
+                </div>
+              </div>
+
+              @if (route.callsign) {
+                <div class="acp__route-callsign">Flight {{ route.callsign }}</div>
+              }
+
+              <!-- Timestamps -->
+              @if (route.firstSeen || route.lastSeen) {
+                <div class="acp__route-times">
+                  @if (route.firstSeen) {
+                    <span class="acp__route-time">
+                      🛫 {{ route.firstSeen * 1000 | date:'HH:mm' }} UTC
+                    </span>
+                  }
+                  @if (route.lastSeen) {
+                    <span class="acp__route-time">
+                      🛬 {{ route.lastSeen * 1000 | date:'HH:mm' }} UTC
+                    </span>
+                  }
+                </div>
+              }
+
+              <div class="acp__route-provider">via {{ route.provider }}</div>
+            </div>
+          } @else if (noiseLoading()) {
+            <div class="acp__aircraft-section">
+              <div class="acp__skeleton" style="height:80px;border-radius:7px;">
+                <div class="acp__skeleton-shine"></div>
+              </div>
+            </div>
+          } @else {
+            <div class="acp__aircraft-empty">
+              <span>✈</span>
+              <span>No flight route data in the ±2h window.</span>
+            </div>
+          }
+
+        </div>
+      }
+
+      <!-- ══ TAB 2: Position (WGS84) — live-updated every ~80ms ══════════ -->
+      @if (activeTab() === 'position') {
+        <div class="acp__pos-body">
+
+          <div class="acp__pos-section">
+            <span class="acp__pos-section-label">Decimal degrees (WGS84)</span>
+            <div class="acp__pos-grid">
+              <span class="acp__pos-key">Latitude</span>
+              <span class="acp__pos-val acp__pos-val--mono">{{ _aircraft().lat | number:'1.6-6' }}°</span>
+              <span class="acp__pos-key">Longitude</span>
+              <span class="acp__pos-val acp__pos-val--mono">{{ _aircraft().lon | number:'1.6-6' }}°</span>
+            </div>
+          </div>
+
+          <div class="acp__pos-divider"></div>
+
+          <div class="acp__pos-section">
+            <span class="acp__pos-section-label">Degrees Minutes Seconds</span>
+            <div class="acp__pos-grid">
+              <span class="acp__pos-key">Latitude</span>
+              <span class="acp__pos-val acp__pos-val--mono">{{ latDMS() }}</span>
+              <span class="acp__pos-key">Longitude</span>
+              <span class="acp__pos-val acp__pos-val--mono">{{ lonDMS() }}</span>
+            </div>
+          </div>
+
+          <div class="acp__pos-divider"></div>
+
+          <div class="acp__pos-section">
+            <span class="acp__pos-section-label">Flight vector</span>
+            <div class="acp__pos-grid">
+              @if (_aircraft().baroAltitude != null) {
+                <span class="acp__pos-key">Alt (baro)</span>
+                <span class="acp__pos-val acp__pos-val--mono">
+                  {{ _aircraft().baroAltitude | number:'1.0-0' }} m
+                  &nbsp;/&nbsp;{{ (_aircraft().baroAltitude! * 3.28084) | number:'1.0-0' }} ft
+                </span>
+              }
+              @if (_aircraft().velocity != null) {
+                <span class="acp__pos-key">Speed</span>
+                <span class="acp__pos-val acp__pos-val--mono">
+                  {{ (_aircraft().velocity! * 1.94384) | number:'1.0-0' }} kt
+                </span>
+              }
+              <span class="acp__pos-key">Heading</span>
+              <span class="acp__pos-val acp__pos-val--mono">{{ _aircraft().heading | number:'1.1-1' }}°</span>
+            </div>
+          </div>
+
+          <div class="acp__pos-divider"></div>
+
+          <div class="acp__pos-copy-row">
+            <button class="acp__pos-copy-btn" (click)="copyDecimal()">
+              {{ copyDecimalDone() ? '✓ Copied!' : '⎘ Decimal' }}
+            </button>
+            <button class="acp__pos-copy-btn" (click)="copyDMS()">
+              {{ copyDMSDone() ? '✓ Copied!' : '⎘ DMS' }}
+            </button>
+          </div>
+
+        </div>
+      }
+
+      <!-- ══ TAB 3: Noise certification ══════════════════════════════════ -->
+      @if (activeTab() === 'noise') {
+        <div class="acp__noise-body">
+
+          <!-- Loading skeleton -->
+          @if (noiseLoading()) {
+            <div class="acp__noise-skeleton"><div class="acp__skeleton-shine"></div></div>
+
+          } @else {
+
+            <!-- ── Block A0: OpenSky metadata — priority source ───────────── -->
+            <!-- Always shown when metadata resolved; gives typecode + model + operator -->
+            @if (enrichData()?.metadata; as meta) {
+              <div class="acp__noise-meta-src">
+                <div class="acp__noise-meta-src-top">
+                  <span class="acp__noise-meta-src-label">OpenSky metadata</span>
+                  @if (meta.typecode) {
+                    <span class="acp__noise-wd-pill acp__noise-wd-pill--icao">{{ meta.typecode }}</span>
+                  }
+                </div>
+                <div class="acp__noise-meta-src-body">
+                  @if (meta.model) {
+                    <span class="acp__noise-meta-src-model">{{ meta.model }}</span>
+                  }
+                  @if (meta.manufacturerName) {
+                    <span class="acp__noise-wd-mfr">{{ meta.manufacturerName }}</span>
+                  }
+                  @if (meta.operator) {
+                    <span class="acp__noise-meta-src-op">· {{ meta.operator }}</span>
+                  }
+                </div>
+              </div>
+            }
+
+            <!-- ── Block A1: Wikidata type card (shown when resolved) ───────── -->
+            @if (enrichData()?.wikidataType; as wd) {
+              <div class="acp__noise-wikidata">
+                <div class="acp__noise-wd-top">
+                  <span class="acp__noise-wd-label">{{ wd.label }}</span>
+                  <a [href]="wd.wikidataUri" target="_blank" rel="noopener"
+                     class="acp__noise-wd-link" title="Open on Wikidata">🔗</a>
+                </div>
+                <div class="acp__noise-wd-meta">
+                  @if (wd.icaoDesignator) {
+                    <span class="acp__noise-wd-pill acp__noise-wd-pill--icao">ICAO {{ wd.icaoDesignator }}</span>
+                  }
+                  @if (wd.iataCode) {
+                    <span class="acp__noise-wd-pill acp__noise-wd-pill--iata">IATA {{ wd.iataCode }}</span>
+                  }
+                  @if (wd.manufacturer) {
+                    <span class="acp__noise-wd-mfr">{{ wd.manufacturer }}</span>
+                  }
+                </div>
+              </div>
+            }
+
+            <!-- ── Block B: Noise certification data (shown when matched) ──── -->
+            @if (noiseData(); as nd) {
+
+              <div class="acp__noise-divider"></div>
+
+              <!-- Match header -->
+              <div class="acp__noise-match">
+                <span class="acp__noise-type">{{ nd.matchedType }}</span>
+                @if (nd.isExactMatch) {
+                  <span class="acp__noise-badge acp__noise-badge--exact">✓ Exact</span>
+                } @else {
+                  <span class="acp__noise-badge acp__noise-badge--fuzzy"
+                        [title]="'Nearest match — edit distance ' + nd.matchScore">
+                    ~ Nearest (Δ{{ nd.matchScore }})
+                  </span>
+                }
+              </div>
+              <div class="acp__noise-sub">{{ nd.manufacturer }} · {{ nd.model }}</div>
+
+              <!-- EPNdB gauge rows -->
+              <div class="acp__noise-section-label">Certified noise levels (EPNdB)</div>
+              <div class="acp__noise-rows">
+
+                <div class="acp__noise-row">
+                  <span class="acp__noise-phase">🛫 Take-off</span>
+                  <div class="acp__noise-bar-wrap">
+                    <div class="acp__noise-bar acp__noise-bar--takeoff"
+                         [style.width.%]="barPct(nd.avgTakeoffEpndb)"></div>
+                  </div>
+                  <span class="acp__noise-val">{{ nd.avgTakeoffEpndb | number:'1.1-1' }}</span>
+                </div>
+
+                <div class="acp__noise-row">
+                  <span class="acp__noise-phase">↔ Sideline</span>
+                  <div class="acp__noise-bar-wrap">
+                    <div class="acp__noise-bar acp__noise-bar--sideline"
+                         [style.width.%]="barPct(nd.avgSidelineEpndb)"></div>
+                  </div>
+                  <span class="acp__noise-val">{{ nd.avgSidelineEpndb | number:'1.1-1' }}</span>
+                </div>
+
+                <div class="acp__noise-row">
+                  <span class="acp__noise-phase">🛬 Approach</span>
+                  <div class="acp__noise-bar-wrap">
+                    <div class="acp__noise-bar acp__noise-bar--approach"
+                         [style.width.%]="barPct(nd.avgApproachEpndb)"></div>
+                  </div>
+                  <span class="acp__noise-val">{{ nd.avgApproachEpndb | number:'1.1-1' }}</span>
+                </div>
+
+              </div>
+
+              <!-- Meta row -->
+              <div class="acp__noise-meta">
+                <span>Max MTOW: <strong>{{ nd.maxMtowTonnes | number:'1.0-0' }} t</strong></span>
+                <span>Samples: <strong>{{ nd.sampleCount }}</strong></span>
+              </div>
+              <div class="acp__noise-cert">{{ nd.certSource }}</div>
+
+            } @else if (!enrichData()?.metadata && !enrichData()?.wikidataType) {
+
+              <!-- ── Block C: total miss — no metadata, no Wikidata, no noise ── -->
+              <div class="acp__noise-empty">
+                <span class="acp__noise-empty-icon">🔕</span>
+                <span>No noise data found</span>
+                @if (noiseQueried()) {
+                  <span class="acp__noise-empty-query">
+                    searched: <em>{{ noiseQueried() }}</em>
+                  </span>
+                }
+              </div>
+
+            } @else {
+
+              <!-- ── Block D: type identified but not in noise DB ───────────── -->
+              <div class="acp__noise-partial">
+                <span class="acp__noise-partial-icon">📋</span>
+                <span>
+                  Aircraft identified
+                  @if (enrichData()?.metadata?.typecode) {
+                    as <strong>{{ enrichData()!.metadata!.typecode }}</strong>
+                    @if (enrichData()?.metadata?.model) {
+                      ({{ enrichData()!.metadata!.model }})
+                    }
+                  }
+                  but not found in the noise certification database.
+                </span>
+              </div>
+
+            }
+
+            <!-- ── Footer: resolution source + hints ───────────────────────── -->
+            @if (enrichData(); as enrich) {
+              <div class="acp__noise-divider"></div>
+              <div class="acp__noise-footer">
+                <div class="acp__noise-source">
+                  <span class="acp__noise-source-label">Resolved via</span>
+                  <span class="acp__noise-source-val">{{ enrich.typeSource }}</span>
+                </div>
+                @if (enrich.hintsTried.length) {
+                  <details class="acp__noise-hints">
+                    <summary>{{ enrich.hintsTried.length }} hint(s) tried</summary>
+                    <ul class="acp__noise-hints-list">
+                      @for (h of enrich.hintsTried; track h) {
+                        <li>{{ h }}</li>
+                      }
+                    </ul>
+                  </details>
+                }
+              </div>
+            }
+
+          }
+
+        </div>
+      }
+
+      } <!-- /full view -->
+
+    </div>
+  `,
+  styles: [`
+    /* ── Root ───────────────────────────────────────────────────────────── */
+    .acp {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      width: 300px;
+      color: #1f2937;
+      background: #fff;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ── Compact (lite) mode ─────────────────────────────────────────────── */
+    .acp--compact {
+      width: auto !important;
+      min-width: 160px;
+      max-width: 260px;
+      background: rgba(15, 23, 42, 0.88);
+      backdrop-filter: blur(8px);
+      border-radius: 8px !important;
+      overflow: visible !important;
+    }
+    .acp__compact {
+      display:     flex;
+      align-items: center;
+      gap:         0.45rem;
+      padding:     0.3rem 0.45rem 0.3rem 0.6rem;
+    }
+    .acp__compact-icon  { font-size: 0.85rem; color: #93c5fd; flex-shrink: 0; }
+    .acp__compact-info  {
+      display:     flex;
+      align-items: baseline;
+      gap:         0.35rem;
+      flex-wrap:   wrap;
+      min-width:   0;
+    }
+    .acp__compact-callsign {
+      font-family:    'Cascadia Code', 'Fira Code', monospace;
+      font-size:      0.78rem;
+      font-weight:    800;
+      color:          #f1f5f9;
+      letter-spacing: 0.04em;
+      white-space:    nowrap;
+    }
+    .acp__compact-alt,
+    .acp__compact-spd,
+    .acp__compact-hdg {
+      font-size:   0.65rem;
+      font-weight: 600;
+      color:       #94a3b8;
+      white-space: nowrap;
+      &::before { content: '·'; margin-right: 0.2rem; opacity: 0.5; }
+    }
+    .acp__compact-expand {
+      background:    rgba(255,255,255,0.12);
+      border:        1px solid rgba(255,255,255,0.2);
+      border-radius: 5px;
+      color:         #93c5fd;
+      font-size:     0.8rem;
+      line-height:   1;
+      padding:       0.15rem 0.3rem;
+      cursor:        pointer;
+      flex-shrink:   0;
+      transition:    background 0.15s, color 0.15s;
+      &:hover { background: rgba(255,255,255,0.22); color: #fff; }
+    }
+    .acp__compact-close {
+      background:    rgba(255,255,255,0.10);
+      border:        1px solid rgba(255,255,255,0.18);
+      border-radius: 5px;
+      color:         rgba(255,255,255,0.55);
+      font-size:     0.7rem;
+      line-height:   1;
+      padding:       0.15rem 0.3rem;
+      cursor:        pointer;
+      flex-shrink:   0;
+      transition:    background 0.15s, color 0.15s;
+      &:hover { background: rgba(239,68,68,0.25); color: #fca5a5; border-color: rgba(239,68,68,0.4); }
+    }
+
+    /* ── Collapse button inside the full header ──────────────────────────── */
+    .acp__collapse-btn {
+      background:    rgba(255,255,255,0.12);
+      border:        1px solid rgba(255,255,255,0.2);
+      border-radius: 5px;
+      color:         rgba(255,255,255,0.7);
+      font-size:     0.8rem;
+      line-height:   1;
+      padding:       0.15rem 0.3rem;
+      cursor:        pointer;
+      flex-shrink:   0;
+      transition:    background 0.15s, color 0.15s;
+      margin-top:    0.1rem;
+      &:hover { background: rgba(255,255,255,0.22); color: #fff; }
+    }
+
+    /* ── Header ─────────────────────────────────────────────────────────── */
+    .acp__header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      padding: 0.7rem 0.85rem 0.65rem;
+      background: linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%);
+      color: #fff;
+    }
+    .acp__header-left {
+      display: flex; align-items: center; gap: 0.55rem; min-width: 0;
+    }
+    .acp__plane-icon { font-size: 1.25rem; flex-shrink: 0; opacity: 0.9; }
+    .acp__titles { display: flex; flex-direction: column; min-width: 0; }
+    .acp__callsign {
+      font-size: 1.05rem; font-weight: 700; letter-spacing: 0.02em;
+      line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .acp__icao { font-size: 0.7rem; opacity: 0.7; margin-top: 0.1rem; }
+    .acp__icao-link {
+      color: inherit; text-decoration: none;
+      font-family: 'Cascadia Code', 'Fira Code', monospace;
+      &:hover { text-decoration: underline; opacity: 1; }
+    }
+    .acp__header-right {
+      display: flex; flex-direction: column; align-items: flex-end;
+      gap: 0.3rem; flex-shrink: 0;
+    }
+    .acp__type-badge {
+      font-size: 0.65rem; font-weight: 700;
+      font-family: 'Cascadia Code', 'Fira Code', monospace;
+      background: rgba(255,255,255,0.2); border: 1px solid rgba(255,255,255,0.35);
+      border-radius: 4px; padding: 0.1rem 0.4rem; letter-spacing: 0.04em;
+    }
+    .acp__status {
+      font-size: 0.65rem; font-weight: 600;
+      background: rgba(16,185,129,0.25); border: 1px solid rgba(16,185,129,0.5);
+      border-radius: 9999px; padding: 0.1rem 0.5rem; color: #d1fae5;
+      &--ground {
+        background: rgba(148,163,184,0.25); border-color: rgba(148,163,184,0.5);
+        color: #e2e8f0;
+      }
+    }
+
+    /* ── Tab bar ─────────────────────────────────────────────────────────── */
+    .acp__tabs {
+      display: flex;
+      border-bottom: 2px solid #e5e7eb;
+      background: #f8fafc;
+    }
+    .acp__tab {
+      flex: 1;
+      padding: 0.45rem 0.5rem;
+      font-size: 0.75rem;
+      font-weight: 600;
+      font-family: inherit;
+      border: none;
+      background: transparent;
+      color: #6b7280;
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+      margin-bottom: -2px;
+      transition: color 0.15s, border-color 0.15s;
+      letter-spacing: 0.02em;
+      &:hover { color: #1d4ed8; }
+      &--active {
+        color: #1d4ed8;
+        border-bottom-color: #1d4ed8;
+        background: #fff;
+      }
+    }
+
+    /* ── Photo zone ─────────────────────────────────────────────────────── */
+    .acp__photo-zone {
+      width: 100%; height: 148px; background: #f1f5f9;
+      position: relative; overflow: hidden;
+    }
+    .acp__skeleton { width: 100%; height: 100%; background: #e2e8f0; position: relative; overflow: hidden; }
+    .acp__skeleton-shine {
+      position: absolute; inset: 0;
+      background: linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.55) 50%, rgba(255,255,255,0) 100%);
+      animation: acp-shimmer 1.3s ease-in-out infinite;
+    }
+    @keyframes acp-shimmer { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+    .acp__photo-anchor { display: block; width: 100%; height: 100%; position: relative; text-decoration: none; }
+    .acp__photo-img {
+      width: 100%; height: 148px; object-fit: cover; display: block;
+      transition: transform 0.3s ease;
+    }
+    .acp__photo-anchor:hover .acp__photo-img { transform: scale(1.03); }
+    .acp__photo-overlay {
+      position: absolute; bottom: 0; left: 0; right: 0;
+      padding: 0.55rem 0.6rem 0.4rem;
+      background: linear-gradient(to top, rgba(0,0,0,0.65) 0%, transparent 100%);
+      display: flex; justify-content: space-between; align-items: flex-end; gap: 0.4rem;
+    }
+    .acp__photo-airline {
+      font-size: 0.7rem; font-weight: 600; color: #fff;
+      text-shadow: 0 1px 2px rgba(0,0,0,0.4);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .acp__photo-credit { font-size: 0.63rem; color: rgba(255,255,255,0.8); white-space: nowrap; flex-shrink: 0; }
+    .acp__no-photo {
+      width: 100%; height: 100%;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 0.4rem; color: #94a3b8; font-size: 0.75rem;
+    }
+    .acp__no-photo-icon { font-size: 1.6rem; opacity: 0.5; }
+
+    /* ── Telemetry body ─────────────────────────────────────────────────── */
+    .acp__body { padding: 0.5rem 0.85rem 0.45rem; display: flex; flex-direction: column; gap: 0.05rem; }
+    .acp__row {
+      display: grid; grid-template-columns: 1.2rem 1fr auto;
+      align-items: baseline; gap: 0.3rem; padding: 0.28rem 0;
+      border-bottom: 1px solid #f1f5f9;
+      &:last-child { border-bottom: none; }
+    }
+    .acp__row-icon { font-size: 0.75rem; text-align: center; opacity: 0.75; }
+    .acp__row-label { font-size: 0.72rem; font-weight: 500; color: #6b7280; }
+    .acp__row-value {
+      font-size: 0.78rem; font-weight: 600; color: #111827; text-align: right;
+      &--strong { font-family: 'Cascadia Code', 'Fira Code', monospace; color: #1d4ed8; letter-spacing: 0.03em; }
+      &--country { display: flex; align-items: center; justify-content: flex-end; gap: 0.35rem; }
+    }
+    .acp__flag-img { width: 20px; height: auto; border-radius: 2px; display: inline-block; flex-shrink: 0; box-shadow: 0 0 0 1px rgba(0,0,0,0.08); vertical-align: middle; }
+    .acp__flag-emoji { font-size: 0.95rem; line-height: 1; flex-shrink: 0; }
+    .acp__row-sub { font-style: normal; font-weight: 400; font-size: 0.68rem; color: #9ca3af; margin-left: 0.2rem; }
+
+    /* ── Footer ─────────────────────────────────────────────────────────── */
+    .acp__footer { border-top: 1px solid #f1f5f9; padding: 0.45rem 0.85rem; text-align: center; }
+    .acp__footer-link {
+      font-size: 0.72rem; font-weight: 600; color: #2563eb; text-decoration: none; transition: color 0.15s;
+      &:hover { color: #1d4ed8; text-decoration: underline; }
+    }
+
+    /* ── Position tab ────────────────────────────────────────────────────── */
+    .acp__pos-body {
+      padding: 0.6rem 0.85rem 0.7rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+    }
+
+    .acp__pos-section {
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+      padding: 0.5rem 0;
+    }
+
+    .acp__pos-section-label {
+      font-size: 0.62rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #9ca3af;
+    }
+
+    .acp__pos-grid {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 0.18rem 0.75rem;
+      align-items: baseline;
+    }
+
+    .acp__pos-key {
+      font-size: 0.7rem;
+      font-weight: 500;
+      color: #6b7280;
+      white-space: nowrap;
+    }
+
+    .acp__pos-val {
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: #111827;
+      text-align: right;
+      word-break: break-all;
+
+      &--mono {
+        font-family: 'Cascadia Code', 'Fira Code', 'Consolas', monospace;
+        color: #1d4ed8;
+        letter-spacing: 0.02em;
+      }
+    }
+
+    .acp__pos-divider {
+      border: none;
+      border-top: 1px solid #f1f5f9;
+      margin: 0;
+    }
+
+    .acp__pos-copy-row {
+      display: flex;
+      gap: 0.5rem;
+      padding-top: 0.55rem;
+    }
+
+    .acp__pos-copy-btn {
+      flex: 1;
+      font-family: inherit;
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 0.3rem 0.5rem;
+      border-radius: 6px;
+      border: 1px solid #e5e7eb;
+      background: #f8fafc;
+      color: #374151;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, color 0.15s;
+      &:hover { background: #eff6ff; border-color: #bfdbfe; color: #1d4ed8; }
+    }
+
+    /* ── Metadata & route teasers (Info tab) ───────────────────────────────── */
+    .acp__meta-teaser {
+      display: flex; align-items: center; flex-wrap: wrap; gap: 0.3rem;
+      margin: 0 0.85rem 0.3rem;
+      background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px;
+      padding: 0.3rem 0.6rem; cursor: pointer; transition: background 0.15s;
+      &:hover { background: #eff6ff; border-color: #bfdbfe; }
+    }
+    .acp__meta-teaser-reg {
+      font-family: 'Cascadia Code', 'Fira Code', monospace;
+      font-size: 0.72rem; font-weight: 700; color: #1d4ed8;
+    }
+    .acp__meta-teaser-model { font-size: 0.68rem; color: #374151; }
+    .acp__meta-teaser-op    { font-size: 0.65rem; color: #6b7280; }
+    .acp__meta-teaser-caret { margin-left: auto; color: #94a3b8; font-size: 0.75rem; }
+
+    .acp__route-teaser {
+      display: flex; align-items: center; gap: 0.4rem;
+      margin: 0 0.85rem 0.4rem;
+      background: linear-gradient(90deg, #f0f9ff, #e0f2fe);
+      border: 1px solid #bae6fd; border-radius: 6px;
+      padding: 0.3rem 0.6rem; cursor: pointer; transition: background 0.15s;
+      &:hover { background: linear-gradient(90deg, #e0f2fe, #bae6fd); }
+    }
+    .acp__route-teaser-icao {
+      font-family: 'Cascadia Code', 'Fira Code', monospace;
+      font-size: 0.8rem; font-weight: 800; color: #0c4a6e;
+    }
+    .acp__route-teaser-arrow { color: #0ea5e9; font-size: 1rem; }
+    .acp__route-teaser-cs   { font-size: 0.62rem; color: #64748b; margin-left: 0.2rem; }
+
+    /* ── Aircraft tab ────────────────────────────────────────────────────────── */
+    .acp__aircraft-body {
+      padding: 0.5rem 0.85rem 0.75rem;
+      display: flex; flex-direction: column; gap: 0;
+      max-height: 400px; overflow-y: auto;
+    }
+    .acp__aircraft-section { padding: 0.35rem 0; }
+    .acp__aircraft-section-header {
+      font-size: 0.6rem; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 0.08em; color: #64748b; margin-bottom: 0.35rem;
+    }
+    .acp__aircraft-divider { height: 1px; background: #f1f5f9; margin: 0.3rem 0; }
+    .acp__aircraft-empty {
+      display: flex; align-items: center; gap: 0.5rem;
+      padding: 0.75rem 0; color: #94a3b8; font-size: 0.72rem;
+    }
+
+    /* Metadata grid — shared by meta-card and aircraft tab */
+    .acp__meta-grid {
+      display: grid; grid-template-columns: auto 1fr;
+      gap: 0.2rem 0.65rem; align-items: baseline;
+    }
+    .acp__meta-key { font-size: 0.62rem; color: #94a3b8; white-space: nowrap; font-weight: 500; }
+    .acp__meta-val {
+      font-size: 0.7rem; color: #1e293b;
+      &--strong { font-weight: 700; }
+      &--mono   { font-family: 'Cascadia Code', 'Fira Code', monospace; }
+      &--muted  { color: #9ca3af; font-size: 0.64rem; }
+    }
+    .acp__meta-class-label { font-style: normal; font-size: 0.6rem; color: #94a3b8; margin-left: 0.3rem; }
+    .acp__meta-pill {
+      font-size: 0.58rem; font-weight: 700; border-radius: 4px;
+      padding: 0.05rem 0.3rem; margin-right: 0.2rem; display: inline-block;
+      &--icao { background: #dbeafe; color: #1d4ed8; }
+      &--iata { background: #ede9fe; color: #6d28d9; }
+    }
+
+    /* Route card inside Aircraft tab */
+    .acp__route-row {
+      display: flex; align-items: flex-start; gap: 0.5rem; margin-bottom: 0.3rem;
+    }
+    .acp__route-airport {
+      flex: 1; display: flex; flex-direction: column; gap: 0.08rem; min-width: 0;
+      &--origin { align-items: flex-start; }
+      &--dest   { align-items: flex-end; text-align: right; }
+    }
+    .acp__route-icao {
+      font-family: 'Cascadia Code', 'Fira Code', monospace;
+      font-size: 0.9rem; font-weight: 800; color: #0c4a6e; line-height: 1;
+    }
+    .acp__route-iata {
+      font-size: 0.6rem; font-weight: 700; color: #0369a1;
+      background: #e0f2fe; border-radius: 4px; padding: 0.04rem 0.3rem;
+      align-self: flex-start;
+      .acp__route-airport--dest & { align-self: flex-end; }
+    }
+    .acp__route-name {
+      font-size: 0.68rem; color: #1e293b; font-weight: 600;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 118px;
+    }
+    .acp__route-city    { font-size: 0.62rem; color: #6b7280; }
+    .acp__route-country { font-size: 0.58rem; color: #94a3b8; }
+    .acp__route-arrow   { font-size: 1.2rem; color: #0ea5e9; align-self: center; flex-shrink: 0; }
+    .acp__route-callsign {
+      text-align: center; font-size: 0.65rem; color: #64748b;
+      font-family: 'Cascadia Code', 'Fira Code', monospace; margin-bottom: 0.25rem;
+    }
+    .acp__route-times {
+      display: flex; justify-content: space-between;
+      font-size: 0.62rem; color: #64748b; margin-top: 0.25rem;
+    }
+    .acp__route-time { display: flex; align-items: center; gap: 0.25rem; }
+    .acp__route-provider {
+      font-size: 0.58rem; color: #94a3b8; text-align: right; margin-top: 0.2rem; font-style: italic;
+    }
+
+    /* ── Noise tab ───────────────────────────────────────────────────────────── */
+    .acp__noise-body {
+      padding: 0.6rem 0.85rem 0.75rem;
+      display: flex; flex-direction: column; gap: 0.5rem;
+    }
+    .acp__noise-skeleton {
+      height: 120px; background: #e2e8f0; border-radius: 6px;
+      position: relative; overflow: hidden;
+    }
+    .acp__noise-divider { height: 1px; background: #f1f5f9; margin: 0.1rem 0; }
+
+    /* Block A0 – OpenSky metadata source card */
+    .acp__noise-meta-src {
+      background: linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%);
+      border: 1px solid #86efac;
+      border-radius: 7px; padding: 0.4rem 0.6rem 0.35rem;
+      display: flex; flex-direction: column; gap: 0.2rem;
+    }
+    .acp__noise-meta-src-top {
+      display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap;
+    }
+    .acp__noise-meta-src-label {
+      font-size: 0.58rem; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 0.07em; color: #16a34a;
+    }
+    .acp__noise-meta-src-body {
+      display: flex; align-items: center; flex-wrap: wrap; gap: 0.3rem;
+    }
+    .acp__noise-meta-src-model {
+      font-family: 'Cascadia Code', 'Fira Code', monospace;
+      font-size: 0.75rem; font-weight: 700; color: #14532d;
+    }
+    .acp__noise-meta-src-op { font-size: 0.65rem; color: #4b7c5e; }
+
+    /* Block A1 – Wikidata card */
+    .acp__noise-wikidata {
+      background: #f8faff; border: 1px solid #dbeafe;
+      border-radius: 7px; padding: 0.45rem 0.6rem 0.4rem;
+      display: flex; flex-direction: column; gap: 0.25rem;
+    }
+    .acp__noise-wd-top {
+      display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
+    }
+    .acp__noise-wd-label { font-size: 0.78rem; font-weight: 700; color: #1e3a8a; line-height: 1.3; }
+    .acp__noise-wd-link {
+      font-size: 0.72rem; color: #2563eb; text-decoration: none; flex-shrink: 0;
+      opacity: 0.7; transition: opacity 0.15s;
+      &:hover { opacity: 1; }
+    }
+    .acp__noise-wd-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 0.3rem; }
+    .acp__noise-wd-pill {
+      font-size: 0.58rem; font-weight: 700; border-radius: 9999px;
+      padding: 0.06rem 0.4rem; white-space: nowrap;
+      &--icao { background: #dbeafe; color: #1d4ed8; }
+      &--iata { background: #ede9fe; color: #6d28d9; }
+    }
+    .acp__noise-wd-mfr { font-size: 0.65rem; color: #6b7280; }
+
+    /* Block B – Noise certification */
+    .acp__noise-match { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
+    .acp__noise-type {
+      font-family: 'Cascadia Code', 'Fira Code', monospace;
+      font-size: 0.8rem; font-weight: 700; color: #1d4ed8;
+    }
+    .acp__noise-badge {
+      font-size: 0.6rem; font-weight: 700; border-radius: 9999px;
+      padding: 0.1rem 0.45rem; white-space: nowrap;
+      &--exact  { background: #dcfce7; color: #166534; border: 1px solid #bbf7d0; }
+      &--fuzzy  { background: #fef9c3; color: #854d0e; border: 1px solid #fef08a; cursor: help; }
+    }
+    .acp__noise-sub { font-size: 0.67rem; color: #6b7280; margin-top: -0.25rem; }
+    .acp__noise-section-label {
+      font-size: 0.6rem; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 0.08em; color: #9ca3af;
+    }
+    .acp__noise-rows { display: flex; flex-direction: column; gap: 0.45rem; }
+    .acp__noise-row {
+      display: grid; grid-template-columns: 5.8rem 1fr 3rem; align-items: center; gap: 0.4rem;
+    }
+    .acp__noise-phase { font-size: 0.68rem; font-weight: 500; color: #374151; white-space: nowrap; }
+    .acp__noise-bar-wrap { height: 7px; background: #f1f5f9; border-radius: 9999px; overflow: hidden; }
+    .acp__noise-bar {
+      height: 100%; border-radius: 9999px; transition: width 0.5s ease;
+      &--takeoff  { background: linear-gradient(90deg, #f97316, #fb923c); }
+      &--sideline { background: linear-gradient(90deg, #a855f7, #c084fc); }
+      &--approach { background: linear-gradient(90deg, #ef4444, #f87171); }
+    }
+    .acp__noise-val {
+      font-family: 'Cascadia Code', 'Fira Code', monospace;
+      font-size: 0.7rem; font-weight: 700; color: #111827; text-align: right;
+    }
+    .acp__noise-meta {
+      display: flex; gap: 1rem; font-size: 0.67rem; color: #6b7280;
+      border-top: 1px solid #f1f5f9; padding-top: 0.35rem;
+      strong { color: #374151; }
+    }
+    .acp__noise-cert { font-size: 0.6rem; color: #9ca3af; font-style: italic; }
+
+    /* Block C – total empty */
+    .acp__noise-empty {
+      display: flex; flex-direction: column; align-items: center;
+      justify-content: center; gap: 0.4rem; padding: 1.2rem 0;
+      color: #9ca3af; font-size: 0.75rem; text-align: center;
+    }
+    .acp__noise-empty-icon { font-size: 1.6rem; opacity: 0.5; }
+    .acp__noise-empty-query {
+      font-size: 0.65rem; color: #cbd5e1;
+      em { font-style: normal; font-family: 'Cascadia Code', monospace; color: #94a3b8; }
+    }
+
+    /* Block D – Wikidata found but no noise record */
+    .acp__noise-partial {
+      display: flex; align-items: flex-start; gap: 0.5rem;
+      background: #fffbeb; border: 1px solid #fde68a; border-radius: 6px;
+      padding: 0.45rem 0.6rem; font-size: 0.7rem; color: #92400e;
+    }
+    .acp__noise-partial-icon { font-size: 1rem; flex-shrink: 0; margin-top: 0.05rem; }
+
+    /* Footer – resolution source + hints */
+    .acp__noise-footer { display: flex; flex-direction: column; gap: 0.3rem; }
+    .acp__noise-source {
+      display: flex; align-items: center; gap: 0.35rem; font-size: 0.6rem; color: #94a3b8;
+    }
+    .acp__noise-source-label { opacity: 0.7; }
+    .acp__noise-source-val {
+      font-family: 'Cascadia Code', 'Fira Code', monospace; color: #6366f1; font-weight: 600;
+    }
+    .acp__noise-hints {
+      font-size: 0.6rem; color: #9ca3af;
+      summary { cursor: pointer; color: #94a3b8; &:hover { color: #6366f1; } }
+    }
+    .acp__noise-hints-list {
+      margin: 0.25rem 0 0 0.75rem; padding: 0; list-style: disc;
+      display: flex; flex-direction: column; gap: 0.1rem;
+      li { font-family: 'Cascadia Code', 'Fira Code', monospace; font-size: 0.58rem; color: #94a3b8; }
+    }
+  `],
+})
+export class AircraftPopupComponent implements OnInit {
+
+  /** Set once at creation, then kept live via update() from the animation loop. */
+  @Input() set aircraft(a: InterpolatedAircraft) { this._aircraft.set(a); }
+  get aircraft(): InterpolatedAircraft { return this._aircraft(); }
+
+  /** Emitted when the user clicks the close button in compact mode. */
+  @Output() closeRequested = new EventEmitter<void>();
+
+  /** Internal writable signal — OnPush CD picks up every update() call. */
+  readonly _aircraft: WritableSignal<InterpolatedAircraft> =
+    signal({} as InterpolatedAircraft);
+
+  /**
+   * Called by MapComponent on every animation frame (~80ms) while the popup
+   * is open.  Updating the signal triggers OnPush re-render automatically.
+   */
+  update(a: InterpolatedAircraft): void {
+    this._aircraft.set(a);
+  }
+
+  private readonly spotters  = inject(PlanespottersService);
+  private readonly noiseSvc  = inject(AircraftNoiseService);
+
+  readonly activeTab       = signal<'info' | 'aircraft' | 'position' | 'noise'>('info');
+  readonly compact         = signal(false);  // toggle between full and lite popup
+  readonly photoLoading    = signal(true);
+  readonly copyDecimalDone = signal(false);
+  readonly copyDMSDone     = signal(false);
+  readonly noiseLoading    = signal(false);
+  readonly noiseData       = signal<NoiseDataResponse | null>(null);
+  readonly enrichData      = signal<AircraftTypeResponse | null>(null);
+  readonly noiseQueried    = signal<string | null>(null);
+  private _noiseFetched    = false;
+
+  readonly photo = signal<{
+    src: string; alt: string; link: string;
+    photographer: string; aircraftReg: string | null;
+    aircraftType: string | null; airline: string | null;
+  } | null>(null);
+
+  ngOnInit(): void {
+    this.spotters.getPhoto(this._aircraft().icao24).subscribe(p => {
+      if (p) {
+        this.photo.set({
+          src:          p.thumbnailSrc,
+          alt:          `${this._aircraft().callsign ?? this._aircraft().icao24}`,
+          link:         p.link,
+          photographer: p.photographer,
+          aircraftReg:  p.aircraftReg,
+          aircraftType: p.aircraftType,
+          airline:      p.airline,
+        });
+      }
+      this.photoLoading.set(false);
+
+      // ── Background enrichment (flight route + Wikidata + noise) ──────────
+      // Fetch eagerly so the flight route card appears on the Info tab
+      // without the user having to click the Noise tab first.
+      if (!this._noiseFetched) {
+        this._noiseFetched = true;
+        this.noiseLoading.set(true);
+        const a             = this._aircraft();
+        const typeHint      = p?.aircraftType?.trim()  ?? undefined;
+        const callsign      = a.callsign?.trim()       || undefined;
+        const originCountry = a.originCountry?.trim()  || undefined;
+        this.noiseQueried.set(typeHint ?? callsign ?? a.icao24);
+
+        this.noiseSvc.getEnriched(a.icao24, typeHint, callsign, originCountry)
+          .subscribe(enrich => {
+            this.enrichData.set(enrich);
+            this.noiseData.set(enrich?.noiseData ?? null);
+            // Update the queried label to reflect what was actually used
+            // Priority: metadata typecode > noiseQueryString > callsign > icao24
+            const label =
+              enrich?.metadata?.typecode?.trim() ||
+              enrich?.noiseQueryString?.trim()   ||
+              callsign                           ||
+              a.icao24;
+            this.noiseQueried.set(label);
+            this.noiseLoading.set(false);
+          });
+      }
+    });
+  }
+
+  // ── DMS computed values ────────────────────────────────────────────────────
+  latDMS(): string { return toDMS(this._aircraft().lat, 'N', 'S'); }
+  lonDMS(): string { return toDMS(this._aircraft().lon, 'E', 'W'); }
+
+  // ── Noise tab ──────────────────────────────────────────────────────────────
+
+  /**
+   * Called when the user clicks the Noise tab.
+   *
+   * Type resolution priority:
+   *   1. aircraftType from Planespotters photo  (e.g. "737-800" — most accurate)
+   *   2. callsign prefix stripped of flight number  (e.g. "BAW" — airline code only, weak)
+   *   3. icao24 fallback — fuzzy match will find the nearest type
+   *
+   * If the photo is still loading, we wait for it before fetching noise data
+   * so we use the best possible type string.
+   */
+  onNoiseTabClick(): void {
+    this.activeTab.set('noise');
+    // Enrichment is already triggered eagerly from ngOnInit (after photo resolves).
+    // Nothing else needed here.
+  }
+
+  /**
+   * Maps an EPNdB value to a bar percentage.
+   * Scale: 60 EPNdB = 0%, 120 EPNdB = 100% — covers the full commercial aviation range.
+   */
+  barPct(epndb: number): number {
+    return Math.max(0, Math.min(100, ((epndb - 60) / 60) * 100));
+  }
+
+  /**
+   * Decodes an ICAO aircraft class code into a human-readable label.
+   * e.g. "L2J" → "Land, 2 jet engines"
+   */
+  icaoClassLabel(code: string): string {
+    if (!code) return '';
+    const surface: Record<string, string> = { L:'Land', S:'Sea', A:'Amphibious', H:'Helicopter', G:'Gyrocopter' };
+    const engines: Record<string, string> = { '1':'1 engine','2':'2 engines','3':'3 engines','4':'4 engines','C':'coaxial' };
+    const propulsion: Record<string, string> = { P:'piston', T:'turboprop', J:'jet', E:'electric', R:'rocket' };
+    const parts: string[] = [];
+    if (code[0] && surface[code[0]])    parts.push(surface[code[0]]);
+    if (code[1] && engines[code[1]])    parts.push(engines[code[1]]);
+    if (code[2] && propulsion[code[2]]) parts.push(propulsion[code[2]]);
+    return parts.join(', ') || code;
+  }
+
+  // ── Copy helpers ───────────────────────────────────────────────────────────
+  copyDecimal(): void {
+    const a    = this._aircraft();
+    const text = `${a.lat.toFixed(6)}, ${a.lon.toFixed(6)}`;
+    navigator.clipboard.writeText(text).then(() => {
+      this.copyDecimalDone.set(true);
+      setTimeout(() => this.copyDecimalDone.set(false), 1800);
+    });
+  }
+
+  copyDMS(): void {
+    const text = `${this.latDMS()}, ${this.lonDMS()}`;
+    navigator.clipboard.writeText(text).then(() => {
+      this.copyDMSDone.set(true);
+      setTimeout(() => this.copyDMSDone.set(false), 1800);
+    });
+  }
+
+  onImgError(): void { this.photo.set(null); }
+
+  flagImgUrl(country: string | null | undefined): string | null {
+    return getFlagImageUrl(country, environment.apiBaseUrl);
+  }
+
+  flagEmoji(country: string | null | undefined): string {
+    return countryFlag(country);
+  }
+
+  onFlagImgError(event: Event, country: string): void {
+    const img   = event.target as HTMLImageElement;
+    const span  = document.createElement('span');
+    span.className   = 'acp__flag-emoji';
+    span.textContent = countryFlag(country);
+    img.replaceWith(span);
+  }
+}

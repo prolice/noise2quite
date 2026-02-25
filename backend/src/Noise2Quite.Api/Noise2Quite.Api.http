@@ -1,0 +1,6 @@
+@Noise2Quite.Api_HostAddress = http://localhost:5182
+
+GET {{Noise2Quite.Api_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

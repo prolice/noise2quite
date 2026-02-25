@@ -1,0 +1,229 @@
+using Noise2Quite.Api.Models;
+using Noise2Quite.Api.Services;
+
+namespace Noise2Quite.Api.Endpoints;
+
+/// <summary>Registers aircraft, wikidata, and country-flag endpoints.</summary>
+public static class AircraftEndpoints
+{
+    public static IEndpointRouteBuilder MapAircraftEndpoints(this IEndpointRouteBuilder app)
+    {
+        // ── Aircraft group ────────────────────────────────────────────────────
+        var aircraft = app.MapGroup("/api/aircraft")
+                          .WithTags("Aircraft")
+                          .WithOpenApi();
+
+        aircraft.MapGet("{icao24}/photo", GetPhoto)
+                .WithName("GetAircraftPhoto")
+                .WithSummary("Returns the first available photo for an aircraft by ICAO24 hex code.")
+                .Produces<PlanePhotoResponse>(200)
+                .Produces(404);
+
+        aircraft.MapGet("noise/{aircraftType}", GetNoiseData)
+                .WithName("GetAircraftNoise")
+                .WithSummary("Returns certified noise levels (EPNdB) for an aircraft type from noise_raw.csv.")
+                .WithDescription(
+                    "Exact match first (normalised), then Levenshtein fuzzy fallback. " +
+                    "Values are averaged across all certified MTOW variants.")
+                .Produces<NoiseDataResponse>(200)
+                .Produces(404);
+
+        aircraft.MapGet("{icao24}/enrich", EnrichAircraftType)
+                .WithName("EnrichAircraftType")
+                .WithSummary("Enriches a type hint with Wikidata metadata, noise data and flight route.")
+                .WithDescription(
+                    "Phase 0: OpenSky flights/aircraft for route + authoritative callsign. " +
+                    "Phase 1-3: typeHint / callsign / Wikidata / noise DB fallback pipeline.")
+                .Produces<AircraftTypeResponse>(200);
+
+        aircraft.MapGet("{icao24}/flightinfo", GetFlightInfo)
+                .WithName("GetFlightInfo")
+                .WithSummary("Returns the most recent flight route (origin/destination) for an aircraft.")
+                .WithDescription(
+                    "Calls OpenSky flights/aircraft with a ±2-hour window. " +
+                    "Results are cached for 5 minutes per ICAO24. " +
+                    "Returns 204 when no flight data is available.")
+                .Produces<FlightRouteInfo>(200)
+                .Produces(204);
+
+        aircraft.MapGet("{icao24}/metadata", GetMetadata)
+                .WithName("GetAircraftMetadata")
+                .WithSummary("Returns OpenSky aircraft metadata: typecode, model, operator, registration.")
+                .WithDescription(
+                    "Calls OpenSky /api/metadata/aircraft/icao/{icao24}. " +
+                    "Results are cached for 1 hour per ICAO24. " +
+                    "Returns 204 when no metadata is available.")
+                .Produces<OpenSkyAircraftMetadata>(200)
+                .Produces(204);
+
+        // ── Wikidata group ────────────────────────────────────────────────────
+        var wikidata = app.MapGroup("/api/wikidata")
+                          .WithTags("Wikidata")
+                          .WithOpenApi();
+
+        wikidata.MapGet("aircraft", GetWikidataAircraft)
+                .WithName("GetWikidataAircraftTypes")
+                .WithSummary("Returns all aircraft types from the Wikidata SPARQL database.")
+                .WithDescription(
+                    "Loaded lazily on first request, cached in memory thereafter. " +
+                    "Filter with ?icao= or ?iata= query params.")
+                .Produces<IReadOnlyList<WikidataAircraftType>>(200);
+
+        wikidata.MapGet("aircraft/{icaoDesignator}", GetWikidataByIcao)
+                .WithName("GetWikidataByIcao")
+                .WithSummary("Looks up a single aircraft type by ICAO designator (e.g. B738).")
+                .Produces<WikidataAircraftType>(200)
+                .Produces(404);
+
+        // ── Countries group ───────────────────────────────────────────────────
+        var countries = app.MapGroup("/api/countries")
+                           .WithTags("Countries")
+                           .WithOpenApi();
+
+        countries.MapGet("{country}/flag", GetFlagImage)
+                 .WithName("GetCountryFlagImage")
+                 .WithSummary("Returns the flag PNG image for a country name.")
+                 .Produces(200, contentType: "image/png")
+                 .Produces(404);
+
+        countries.MapGet("{country}/flag-url", GetFlagUrl)
+                 .WithName("GetCountryFlagUrl")
+                 .WithSummary("Returns the resolved ISO-2 code and flag image URL for a country name.")
+                 .Produces<FlagUrlResponse>(200)
+                 .Produces(404);
+
+        return app;
+    }
+
+    // ─── Handlers ─────────────────────────────────────────────────────────────
+
+    private static async Task<IResult> GetPhoto(
+        string               icao24,
+        PlanespottersService svc,
+        CancellationToken    ct)
+    {
+        if (string.IsNullOrWhiteSpace(icao24) || icao24.Length > 10)
+            return Results.BadRequest("Invalid ICAO24 hex code.");
+        var photo = await svc.GetPhotoAsync(icao24, ct);
+        return photo is not null
+            ? Results.Ok(photo)
+            : Results.NotFound(new { message = $"No photo found for {icao24.ToUpperInvariant()}." });
+    }
+
+    private static IResult GetNoiseData(
+        string           aircraftType,
+        NoiseDataService noiseSvc)
+    {
+        if (string.IsNullOrWhiteSpace(aircraftType))
+            return Results.BadRequest("Aircraft type is required.");
+        var result = noiseSvc.Lookup(aircraftType.Trim());
+        return result is not null
+            ? Results.Ok(result)
+            : Results.NotFound(new { message = "Noise database is empty or unavailable." });
+    }
+
+    private static async Task<IResult> GetMetadata(
+        string                   icao24,
+        OpenSkyMetadataService   metaSvc,
+        CancellationToken        ct)
+    {
+        if (string.IsNullOrWhiteSpace(icao24)) return Results.BadRequest("ICAO24 required.");
+        var meta = await metaSvc.GetMetadataAsync(icao24.Trim(), ct);
+        return meta is not null ? Results.Ok(meta) : Results.NoContent();
+    }
+
+    private static async Task<IResult> GetFlightInfo(
+        string                    icao24,
+        string?                   callsign,
+        OpenSkyFlightInfoService  flightSvc,
+        CancellationToken         ct)
+    {
+        if (string.IsNullOrWhiteSpace(icao24))
+            return Results.BadRequest("ICAO24 hex code is required.");
+        var route = await flightSvc.GetFlightRouteAsync(icao24.Trim(), callsign?.Trim(), ct);
+        return route is not null
+            ? Results.Ok(route)
+            : Results.NoContent();
+    }
+
+    private static async Task<IResult> EnrichAircraftType(
+        string                    icao24,
+        string?                   typeHint,
+        string?                   callsign,
+        string?                   originCountry,
+        AircraftEnrichmentService enrichSvc,
+        CancellationToken         ct)
+    {
+        if (string.IsNullOrWhiteSpace(icao24))
+            return Results.BadRequest("ICAO24 hex code is required.");
+        var result = await enrichSvc.EnrichAsync(
+            icao24.Trim(), typeHint?.Trim(),
+            callsign?.Trim(), originCountry?.Trim(), ct);
+        return Results.Ok(result);
+    }
+
+    private static async Task<IResult> GetWikidataAircraft(
+        WikidataAircraftService wikidataSvc,
+        string?                 icao,
+        string?                 iata,
+        CancellationToken       ct)
+    {
+        if (!string.IsNullOrWhiteSpace(icao))
+        {
+            var single = await wikidataSvc.GetByIcaoDesignatorAsync(icao, ct);
+            return Results.Ok(single is not null ? new[] { single } : []);
+        }
+        if (!string.IsNullOrWhiteSpace(iata))
+        {
+            var single = await wikidataSvc.GetByIataCodeAsync(iata, ct);
+            return Results.Ok(single is not null ? new[] { single } : []);
+        }
+        var all = await wikidataSvc.GetAllAsync(ct);
+        return Results.Ok(all);
+    }
+
+    private static async Task<IResult> GetWikidataByIcao(
+        string                  icaoDesignator,
+        WikidataAircraftService wikidataSvc,
+        CancellationToken       ct)
+    {
+        if (string.IsNullOrWhiteSpace(icaoDesignator))
+            return Results.BadRequest("ICAO designator is required.");
+        var result = await wikidataSvc.GetByIcaoDesignatorAsync(icaoDesignator, ct);
+        return result is not null
+            ? Results.Ok(result)
+            : Results.NotFound(new { message = $"No Wikidata entry for '{icaoDesignator.ToUpperInvariant()}'." });
+    }
+
+    private static async Task<IResult> GetFlagImage(
+        string             country,
+        CountryFlagService svc,
+        CancellationToken  ct)
+    {
+        if (string.IsNullOrWhiteSpace(country))
+            return Results.BadRequest("Country name is required.");
+        var png = await svc.GetFlagPngAsync(country, ct);
+        return png is not null
+            ? Results.Bytes(png, contentType: "image/png",
+                            fileDownloadName: null,
+                            enableRangeProcessing: false)
+            : Results.NotFound(new { message = $"No flag found for '{country}'." });
+    }
+
+    private static IResult GetFlagUrl(
+        string             country,
+        CountryFlagService svc)
+    {
+        if (string.IsNullOrWhiteSpace(country))
+            return Results.BadRequest("Country name is required.");
+        var iso2 = svc.ResolveIso2(country);
+        return iso2 is not null
+            ? Results.Ok(new FlagUrlResponse(
+                Iso2:    iso2,
+                FlagUrl: $"https://flagcdn.com/w40/{iso2.ToLowerInvariant()}.png"))
+            : Results.NotFound(new { message = $"No ISO-2 code found for '{country}'." });
+    }
+}
+
+/// <summary>Response body for GET /api/countries/{country}/flag-url.</summary>
+public sealed record FlagUrlResponse(string Iso2, string FlagUrl);

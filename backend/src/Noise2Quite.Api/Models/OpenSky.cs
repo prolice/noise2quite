@@ -1,0 +1,82 @@
+namespace Noise2Quite.Api.Models;
+
+// ─── Configuration ────────────────────────────────────────────────────────────
+
+/// <summary>
+/// Bound from appsettings.OpenSky.json → "OpenSky" section.
+/// ClientId / ClientSecret are sensitive – keep the file out of source control.
+/// </summary>
+public sealed class OpenSkyOptions
+{
+    public const string Section = "OpenSky";
+
+    /// <summary>OAuth2 token endpoint (Keycloak on OpenSky infrastructure).</summary>
+    public string TokenUrl { get; init; } = "https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token";
+
+    /// <summary>Base URL of the OpenSky REST API.</summary>
+    public string ApiBaseUrl { get; init; } = "https://opensky-network.org/api";
+
+    public string ClientId     { get; init; } = string.Empty;
+    public string ClientSecret { get; init; } = string.Empty;
+}
+
+// ─── OpenSky API response models ──────────────────────────────────────────────
+
+/// <summary>
+/// Raw response from GET /api/states/all.
+/// "states" is a jagged array – each inner array is a state vector (see below).
+/// </summary>
+public sealed record OpenSkyStatesResponse(
+    int?             Time,
+    List<List<object?>>? States
+);
+
+/// <summary>
+/// A single aircraft state vector parsed from the raw jagged array.
+/// Index mapping follows the OpenSky REST API documentation.
+/// </summary>
+public sealed record AircraftState(
+    string  Icao24,
+    string? Callsign,
+    string? OriginCountry,
+    double? Longitude,
+    double? Latitude,
+    double? BaroAltitude,    // metres
+    double? Velocity,        // m/s
+    double? TrueTrack,       // degrees (heading)
+    bool    OnGround
+)
+{
+    /// <summary>Parses one raw state-vector array returned by the OpenSky API.</summary>
+    public static AircraftState? TryParse(List<object?> raw)
+    {
+        if (raw is not { Count: >= 11 }) return null;
+
+        var icao24 = raw[0]?.ToString();
+        if (string.IsNullOrWhiteSpace(icao24)) return null;
+
+        return new AircraftState(
+            Icao24:        icao24,
+            Callsign:      raw[1]?.ToString()?.Trim(),
+            OriginCountry: raw[2]?.ToString(),
+            Longitude:     TryDouble(raw[5]),
+            Latitude:      TryDouble(raw[6]),
+            BaroAltitude:  TryDouble(raw[7]),
+            Velocity:      TryDouble(raw[9]),
+            TrueTrack:     TryDouble(raw[10]),
+            OnGround:      raw[8] is System.Text.Json.JsonElement je && je.GetBoolean()
+        );
+    }
+
+    private static double? TryDouble(object? v) =>
+        v is System.Text.Json.JsonElement e && e.ValueKind == System.Text.Json.JsonValueKind.Number
+            ? e.GetDouble()
+            : null;
+}
+
+/// <summary>Response DTO returned by GET /api/traffic.</summary>
+public sealed record TrafficResponse(
+    int                  Timestamp,
+    IReadOnlyList<AircraftState> Aircraft
+);
+

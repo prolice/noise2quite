@@ -1,0 +1,152 @@
+# Noise2Quite
+
+> A geo-enabled, full-stack web application for visualising noise measurement data on an interactive map.
+
+---
+
+## Repository structure
+
+```
+noise2quite/
+├── .github/
+│   └── workflows/
+│       └── deploy.yml          # CI/CD: Angular → Azure SWA, .NET → App Service
+├── backend/
+│   ├── Dockerfile              # Multi-stage Docker build for App Service containers
+│   ├── Noise2Quite.sln
+│   └── src/
+│       └── Noise2Quite.Api/    # .NET 8 Minimal API
+│           ├── Endpoints/      # Route registration (feature-per-file)
+│           ├── Models/         # GeoJSON + domain record types
+│           ├── Services/       # Data access / business logic
+│           ├── Program.cs
+│           ├── appsettings.json
+│           └── appsettings.Development.json
+└── frontend/
+    ├── public/
+    │   └── staticwebapp.config.json   # Azure SWA routing + security headers
+    └── src/
+        ├── environments/
+        │   ├── environment.ts               # dev  → http://localhost:5000
+        │   └── environment.production.ts    # prod → your Azure API URL
+        └── app/
+            ├── core/
+            │   ├── models/    # geo-json.models.ts  (shared TypeScript types)
+            │   └── services/  # api.service.ts      (HTTP wrapper)
+            ├── features/
+            │   └── map/
+            │       ├── components/map/   # MapComponent (Leaflet + OSM)
+            │       ├── services/         # map-data.service.ts
+            │       └── map.routes.ts     # lazy-loaded feature routes
+            └── shared/
+                └── components/           # future reusable UI components
+```
+
+---
+
+## Prerequisites
+
+| Tool | Version |
+|------|---------|
+| Node.js | 22+ |
+| Angular CLI | 19+ (`npm i -g @angular/cli`) |
+| .NET SDK | 8.0+ |
+| Docker | optional, for container deployment |
+
+---
+
+## Local development
+
+### 1 – Start the backend
+
+```bash
+cd backend
+dotnet run --project src/Noise2Quite.Api
+# API available at http://localhost:5000
+# Swagger UI at  http://localhost:5000/swagger
+```
+
+### 2 – Start the frontend
+
+```bash
+cd frontend
+npm install
+ng serve
+# App available at http://localhost:4200
+```
+
+---
+
+## Architecture decisions
+
+| Concern | Choice | Reason |
+|---------|--------|--------|
+| Frontend framework | Angular 19 standalone | Scalable, enterprise-grade |
+| Map library | Leaflet | Lightweight, OSM-compatible |
+| Map tiles | OpenStreetMap CDN | Free, no proxy needed |
+| Backend | .NET 8 Minimal APIs | Clean, low-ceremony, fast |
+| API style | GeoJSON (RFC 7946) | Standard geo interchange format |
+| Routing strategy | Hash (`#/map`) | Works on Azure SWA without server config |
+| Frontend deploy | Azure Static Web Apps | Free tier, CDN, CI/CD integration |
+| Backend deploy | Azure App Service | Always-on, easy scaling |
+| Auth (future) | Azure AD B2C / MSAL | Integrate via Angular guards + MSAL.js |
+
+---
+
+## Deployment
+
+### Azure Static Web Apps (frontend)
+
+1. Create an **Azure Static Web Apps** resource in the Azure portal.
+2. Link it to this GitHub repository.
+3. Set **App location** → `frontend`, **Output location** → `dist/frontend/browser`.
+4. Add the `AZURE_STATIC_WEB_APPS_API_TOKEN` secret to GitHub Secrets.
+5. Push to `main` – the GitHub Actions workflow deploys automatically.
+
+### Azure App Service (backend)
+
+1. Create an **Azure App Service** (Linux, .NET 8) or a container-based App Service.
+2. Download the **Publish Profile** and add it to GitHub Secrets as `AZURE_WEBAPP_PUBLISH_PROFILE`.
+3. Update `app-name` in `.github/workflows/deploy.yml`.
+4. Update `apiBaseUrl` in `frontend/src/environments/environment.production.ts`.
+5. Update `Cors:AllowedOrigins` in `backend/src/Noise2Quite.Api/appsettings.json`.
+
+### Docker (optional)
+
+```bash
+cd backend
+docker build -t noise2quite-api .
+docker run -p 8080:8080 -e ASPNETCORE_ENVIRONMENT=Production noise2quite-api
+```
+
+---
+
+## Extending the application
+
+### Add a new API endpoint
+
+1. Create `backend/src/Noise2Quite.Api/Endpoints/YourEndpoints.cs` with a `MapYourEndpoints()` extension method.
+2. Call `app.MapYourEndpoints()` in `Program.cs`.
+3. Add corresponding TypeScript models in `frontend/src/app/core/models/`.
+4. Call the endpoint from `ApiService` or a new feature service.
+
+### Add a new frontend feature
+
+```bash
+# Generate a lazy-loaded feature
+ng generate component features/my-feature/components/my-feature --standalone
+```
+
+Create `features/my-feature/my-feature.routes.ts` and register it in `app.routes.ts`.
+
+---
+
+## API reference
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/points` | GeoJSON FeatureCollection of all noise points |
+| `GET` | `/api/points/{id}` | Single GeoJSON Feature by ID |
+| `GET` | `/health` | Health check endpoint |
+| `GET` | `/swagger` | Swagger UI (development only) |
+

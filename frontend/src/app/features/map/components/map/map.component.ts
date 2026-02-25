@@ -1,0 +1,1669 @@
+import {
+  Component,
+  OnDestroy,
+  AfterViewInit,
+  ElementRef,
+  ViewChild,
+  inject,
+  signal,
+  ApplicationRef,
+  createComponent,
+  EnvironmentInjector,
+} from '@angular/core';
+import { CommonModule, DatePipe } from '@angular/common';
+import { FormsModule }  from '@angular/forms';
+import * as L from 'leaflet';
+import { Subscription } from 'rxjs';
+
+import { MapDataService }  from '../../services/map-data.service';
+import { TrafficService }  from '../../services/traffic.service';
+import { AircraftInterpolationService, InterpolatedAircraft, TrailPoint } from '../../services/aircraft-interpolation.service';
+import { FlightPositionCacheService } from '../../services/flight-position-cache.service';
+import { DebugPanelService, LogEntry } from '../../../../core/services/debug-panel.service';
+import { NoiseMeasurementFeature, PointProperties } from '../../../../core/models/geo-json.models';
+import { AircraftPopupComponent } from '../aircraft-popup/aircraft-popup.component';
+import { NoisePointPopupComponent } from '../noise-point-popup/noise-point-popup.component';
+import { NoisePointPollingService } from '../../services/noise-point-polling.service';
+import { NoiseTickService } from '../../services/noise-tick.service';
+import { AuthService, AuthUser } from '../../../../core/auth/auth.service';
+import { ApiService, VirtualNoisePointRaw } from '../../../../core/services/api.service';
+import { AirportService } from '../../../../core/services/airport.service';
+import { MetarService } from '../../../../core/services/metar.service';
+import { NoiseDebugService } from '../../../../core/services/noise-debug.service';
+import { AirportDto, ActiveAirportDto } from '../../../../core/models/airport.models';
+import { Router } from '@angular/router';
+
+// ── Leaflet default icon fix ──────────────────────────────────────────────────
+function fixLeafletIconPaths(): void {
+  const iconBase = 'https://unpkg.com/leaflet@1/dist/images/';
+  L.Marker.prototype.options.icon = L.icon({
+    iconUrl:       `${iconBase}marker-icon.png`,
+    iconRetinaUrl: `${iconBase}marker-icon-2x.png`,
+    shadowUrl:     `${iconBase}marker-shadow.png`,
+    iconSize:    [25, 41],
+    iconAnchor:  [12, 41],
+    popupAnchor: [1, -34],
+    shadowSize:  [41, 41],
+  });
+}
+
+// ── DMS coordinate formatter ──────────────────────────────────────────────────
+function toDMS(deg: number, posDir: string, negDir: string): string {
+  const dir = deg >= 0 ? posDir : negDir;
+  const abs = Math.abs(deg);
+  const d   = Math.floor(abs);
+  const mf  = (abs - d) * 60;
+  const m   = Math.floor(mf);
+  const s   = ((mf - m) * 60).toFixed(1);
+  return `${d}° ${m}′ ${s}″ ${dir}`;
+}
+
+// ── Clock helpers ─────────────────────────────────────────────────────────────
+
+function utcNow(): string {
+  const n  = new Date();
+  const hh = String(n.getUTCHours()).padStart(2, '0');
+  const mm = String(n.getUTCMinutes()).padStart(2, '0');
+  const ss = String(n.getUTCSeconds()).padStart(2, '0');
+  return `${hh}:${mm}:${ss}`;
+}
+
+/**
+ * Returns the current time in the given IANA timezone (e.g. "Europe/Brussels")
+ * formatted as "HH:mm:ss".  Falls back to the browser's local time when the
+ * timezone string is empty or unsupported.
+ */
+function localNow(timezone: string): string {
+  try {
+    return new Intl.DateTimeFormat('en-GB', {
+      hour:     '2-digit',
+      minute:   '2-digit',
+      second:   '2-digit',
+      hour12:   false,
+      timeZone: timezone || Intl.DateTimeFormat().resolvedOptions().timeZone,
+    }).format(new Date());
+  } catch {
+    // Fallback when the IANA id is unrecognised
+    const n  = new Date();
+    const hh = String(n.getHours()).padStart(2, '0');
+    const mm = String(n.getMinutes()).padStart(2, '0');
+    const ss = String(n.getSeconds()).padStart(2, '0');
+    return `${hh}:${mm}:${ss}`;
+  }
+}
+
+/**
+ * Derive a short UTC-offset label from an IANA timezone, e.g. "UTC+1" or "UTC-5".
+ * Used as the label next to the local time display.
+ */
+function utcOffsetLabel(timezone: string): string {
+  if (!timezone) return 'LT';
+  try {
+    const parts = new Intl.DateTimeFormat('en', {
+      timeZone:      timezone,
+      timeZoneName:  'shortOffset',
+    }).formatToParts(new Date());
+    const tzName = parts.find(p => p.type === 'timeZoneName')?.value ?? '';
+    // shortOffset returns strings like "GMT+1" or "GMT-5" → rewrite as UTC+1
+    return tzName.replace('GMT', 'UTC') || 'LT';
+  } catch {
+    return 'LT';
+  }
+}
+
+// ── B738 SVG icon ─────────────────────────────────────────────────────────────
+function buildAircraftIcon(headingDeg: number, onGround: boolean): L.DivIcon {
+  const body   = onGround ? '#94a3b8' : '#1d4ed8';
+  const dark   = onGround ? '#64748b' : '#1e3a8a';
+  const wnglet = onGround ? '#78909c' : '#1e40af';
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 100 100" width="44" height="44"
+      style="transform:rotate(${headingDeg}deg);display:block;overflow:visible;
+             filter:drop-shadow(0 1px 3px rgba(0,0,0,.6))">
+    <polygon points="50,36  12,62  13,66  50,52  87,66  88,62"
+      fill="${body}" stroke="${dark}" stroke-width="1" stroke-linejoin="round"/>
+    <polygon points="12,62  10,60  9,64  13,66"
+      fill="${wnglet}" stroke="${dark}" stroke-width="0.8"/>
+    <polygon points="88,62  91,60  91,64  87,66"
+      fill="${wnglet}" stroke="${dark}" stroke-width="0.8"/>
+    <ellipse cx="27" cy="57" rx="4.5" ry="7.5"
+      fill="${dark}" stroke="${dark}" stroke-width="0.5" transform="rotate(-22,27,57)"/>
+    <ellipse cx="27" cy="56" rx="3" ry="5.5"
+      fill="${body}" stroke="none" transform="rotate(-22,27,56)"/>
+    <ellipse cx="73" cy="57" rx="4.5" ry="7.5"
+      fill="${dark}" stroke="${dark}" stroke-width="0.5" transform="rotate(22,73,57)"/>
+    <ellipse cx="73" cy="56" rx="3" ry="5.5"
+      fill="${body}" stroke="none" transform="rotate(22,73,56)"/>
+    <ellipse cx="50" cy="51" rx="4" ry="37"
+      fill="${body}" stroke="${dark}" stroke-width="1.2"/>
+    <ellipse cx="50" cy="16" rx="3" ry="4.5" fill="${dark}"/>
+    <ellipse cx="50" cy="21" rx="2" ry="1.5" fill="${wnglet}" opacity="0.7"/>
+    <polygon points="50,76  33,86  34,89  50,82  66,89  67,86"
+      fill="${body}" stroke="${dark}" stroke-width="0.9" stroke-linejoin="round"/>
+    <rect x="48.2" y="74" width="3.6" height="12" rx="1.5" fill="${dark}"/>
+  </svg>`;
+
+  return L.divIcon({
+    className:   '',
+    html:        `<div class="aircraft-icon">${svg}</div>`,
+    iconSize:    [44, 44],
+    iconAnchor:  [22, 22],
+    popupAnchor: [0, -24],
+  });
+}
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── VNP config types ──────────────────────────────────────────────────────────
+interface VnpFormPoint { id: string; name: string; lat: number; lon: number; enabled: boolean; influenceRadiusKm: number; }
+interface VnpFormState extends VnpFormPoint { isNew: boolean; }
+
+/**
+ * How often the animation frame loop updates marker positions.
+ * 80 ms ≈ 12 fps – smooth enough for map markers without hammering the DOM.
+ */
+const ANIMATION_INTERVAL_MS = 80;
+
+@Component({
+  selector: 'app-map',
+  standalone: true,
+  imports: [CommonModule, FormsModule, DatePipe],
+  templateUrl: './map.component.html',
+  styleUrl: './map.component.scss',
+})
+export class MapComponent implements AfterViewInit, OnDestroy {
+  @ViewChild('mapContainer', { static: true })
+  private mapContainer!: ElementRef<HTMLDivElement>;
+
+  private readonly mapData       = inject(MapDataService);
+  private readonly traffic       = inject(TrafficService);
+  private readonly interpolation = inject(AircraftInterpolationService);
+  private readonly noisePolling  = inject(NoisePointPollingService);  // used by popup (full detail)
+  private readonly noiseTick     = inject(NoiseTickService);          // used by map icons (1 Hz)
+  private readonly debugSvc      = inject(DebugPanelService);
+  private readonly appRef        = inject(ApplicationRef);
+  private readonly envInjector   = inject(EnvironmentInjector);
+  private readonly authSvc       = inject(AuthService);
+  private readonly router        = inject(Router);
+  private readonly api           = inject(ApiService);
+  private readonly airportSvc    = inject(AirportService);
+  readonly metar                 = inject(MetarService);
+  readonly posCache              = inject(FlightPositionCacheService);
+  readonly noiseDbg              = inject(NoiseDebugService);
+
+  private map!: L.Map;
+  private markersLayer!:         L.LayerGroup;
+  private trafficLayer!:         L.LayerGroup;
+  private bboxLayer!:            L.LayerGroup;
+  /** Dedicated SVG renderer for the debug overlay – never shared with other layers. */
+  private debugOverlayRenderer!: L.SVG;
+
+  /** icao24 → Leaflet marker (reused across frames to avoid DOM churn). */
+  private aircraftMarkers: Record<string, L.Marker> = {};
+
+  /** icao24 → Angular ComponentRef for the popup (destroyed when marker removed). */
+  private popupRefs: Record<string, import('@angular/core').ComponentRef<AircraftPopupComponent>> = {};
+
+  /** pointId → Angular ComponentRef for the noise popup. */
+  private noisePopupRefs: Record<string, import('@angular/core').ComponentRef<NoisePointPopupComponent>> = {};
+
+  /** pointId → Leaflet marker (kept for live icon updates). */
+  private noiseMarkers: Record<string, L.Marker> = {};
+
+  /** icao24 → debug target dot (CircleMarker). */
+  private debugTargets: Record<string, L.CircleMarker> = {};
+
+  /** icao24 → debug dashed line (Polyline). */
+  private debugLines: Record<string, L.Polyline> = {};
+
+  /** Dedicated layer for flight trail polylines (drawn below aircraft markers). */
+  private trailLayer!: L.LayerGroup;
+
+  /** icao24 → array of N fading Polyline segments (oldest=dim … newest=bright). */
+  private trailPolylines: Record<string, L.Polyline[]> = {};
+
+  /**
+   * icao24 → last heading rendered.
+   * We only rebuild the SVG icon when heading changes by > 1° to avoid
+   * unnecessarily replacing DOM nodes on every frame.
+   */
+  private lastHeading: Record<string, number> = {};
+
+  /** requestAnimationFrame / setInterval handle for the traffic animation. */
+  private animFrameId: number | null = null;
+
+  /** setInterval handle for the debug overlay loop (independent of traffic). */
+  private debugOverlayTimerId: number | null = null;
+
+  private noiseSub?:      Subscription;
+  private noisePollSub?:  Subscription;
+  private noiseTickSub?:  Subscription;
+  private trafficSub?:    Subscription;
+  private delaySub?:      Subscription;
+  private debugSub?:      Subscription;
+  private authSub?:       Subscription;
+  private airportSub?:    Subscription;
+  private airportSearchTimer: ReturnType<typeof setTimeout> | null = null;
+
+  // ── Template signals ───────────────────────────────────────────────────────
+  readonly isLoading      = signal(true);
+  readonly error          = signal<string | null>(null);
+  // Traffic + delay ON by default at startup
+  readonly trafficEnabled = signal(true);
+  readonly delayedEnabled = signal(true);
+  readonly aircraftCount  = signal(0);
+  readonly debugEnabled   = signal(false);
+  readonly debugEntries   = signal<LogEntry[]>([]);
+  /** When true, the noise-trace sub-mode is active inside the debug panel. */
+  readonly noiseDebugMode = signal(false);
+  readonly bboxEnabled    = signal(false);
+  readonly isLoggedIn     = signal(false);
+  readonly currentUser    = signal<AuthUser | null>(null);
+  readonly mouseCoords    = signal<{ lat: number; lon: number } | null>(null);
+  /** UTC clock string updated every second, e.g. "14:32:07". */
+  readonly utcClock       = signal<string>(utcNow());
+  /** Local time at the active airport, updated every second. */
+  readonly localClock     = signal<string>('');
+  /** UTC-offset label for the active airport, e.g. "UTC+1". Updated on airport change. */
+  readonly localClockLabel = signal<string>('LT');
+
+  // ── Display Settings modal ─────────────────────────────────────────────────
+  readonly settingsOpen        = signal(false);
+  /** Show/hide the influence circle around each VNP on the map. */
+  readonly vnpCirclesVisible   = signal(true);
+  /** Show/hide the VNP markers themselves. */
+  readonly vnpMarkersVisible   = signal(true);
+  /** Enable/disable the noise computation engine (NoiseTickService). */
+  readonly noiseCalcEnabled    = signal(true);
+  /** Collapse / expand the bottom-right legend card. */
+  readonly legendCollapsed     = signal(false);
+  /** Collapse / expand the bottom-left disclaimer panel. */
+  readonly disclaimerCollapsed = signal(false);
+
+  // ── Airport selector ──────────────────────────────────────────────────────
+  /** Expose active airport to the template. */
+  readonly activeAirport       = this.airportSvc.active;
+  readonly airportSearchQuery  = signal('');
+  readonly airportSearchResults= signal<AirportDto[]>([]);
+  readonly airportSearchOpen   = signal(false);
+  readonly airportSwitching    = signal(false);
+
+  // ── VNP Configuration ─────────────────────────────────────────────────────
+  readonly vnpConfigOpen = signal(false);
+  readonly vnpPlacing    = signal(false);
+  readonly vnpSaving     = signal(false);
+  readonly vnpPoints     = signal<VnpFormPoint[]>([]);
+  readonly vnpForm       = signal<VnpFormState | null>(null);
+  readonly vnpFormError  = signal<string | null>(null);
+
+  /** When true, a map click during place mode returns to the open form (remap). */
+  private _vnpRemapping = false;
+  private _vnpPlaceHandler: ((e: L.LeafletMouseEvent) => void) | null = null;
+
+  private _clockTimer:      ReturnType<typeof setInterval> | null = null;
+  /** 4-second interval that records the visible aircraft positions to the JSON cache. */
+  private _radarLapTimer:   ReturnType<typeof setInterval> | null = null;
+  /** Timestamp of the last trail-point recording tick (throttled to 500 ms). */
+  private _lastTrailRecordMs = 0;
+  /** 1-second interval that re-computes the noise debug trace when both aircraft+VNP selected. */
+  private _noiseDebugTimer: ReturnType<typeof setInterval> | null = null;
+
+  // ── Popup size preferences (remembered across open/close cycles) ──────────
+  /** Last chosen compact state for aircraft popups – applies to every new one opened. */
+  private _aircraftPopupCompact = false;
+  /** Last chosen compact state for VNP popups – applies to every new one opened. */
+  private _vnpPopupCompact = false;
+
+  // ─── Lifecycle ───────────────────────────────────────────────────────────────
+
+  ngAfterViewInit(): void {
+    fixLeafletIconPaths();
+    this.initMap();
+    this.loadPoints();
+    this.hudPos.set({ top: 48 + 74 + 10, left: 10 });
+
+    // Start METAR polling (fetches immediately, then every 15 min)
+    this.metar.start();
+    // UTC + local airport clock – tick every second
+    this._clockTimer = setInterval(() => {
+      this.utcClock.set(utcNow());
+      const tz = this.airportSvc.active()?.timezone ?? '';
+      this.localClock.set(localNow(tz));
+    }, 1000);
+
+    // Seed local clock immediately with the default airport timezone (EBCI = Europe/Brussels)
+    const initTz = this.airportSvc.active()?.timezone ?? 'Europe/Brussels';
+    this.localClockLabel.set(utcOffsetLabel(initTz));
+    this.localClock.set(localNow(initTz));
+
+    // ── Radar-lap cache: record visible aircraft every 4 seconds ────────────
+    this._radarLapTimer = setInterval(() => {
+      if (!this.map) return;
+      const b      = this.map.getBounds();
+      const bounds = {
+        north: b.getNorth(), south: b.getSouth(),
+        west:  b.getWest(),  east:  b.getEast(),
+      };
+      const states = this.interpolation.getInterpolatedStates(Date.now());
+      this.posCache.recordLap(states, bounds, this.airportSvc.active().icao);
+    }, 4_000);
+
+    // ── Auto-start traffic + delay (default ON) ─────────────────────────────
+    this.traffic.enable();
+    this.traffic.enableDelay();
+    this.startAnimationLoop();
+
+    // ── Airport: load active from backend, then react to changes ────────────
+    this.airportSvc.loadActive();
+    this.airportSub = this.airportSvc.airportChanged$.subscribe(dto => {
+      this.onAirportChanged(dto);
+    });
+
+    // ── Noise marker icon updates ───────────────────────────────────────────
+    // 1) 15-second full-detail poll → feeds popup component (NoisePointPollingService)
+    this.noisePolling.start();
+    this.noisePollSub = this.noisePolling.data$.subscribe(map => {
+      // Also refresh icons from the 15s data as a fallback (first paint before ticker warms up)
+      map.forEach((response, pointId) => {
+        this.refreshNoiseMarkerIcon(
+          pointId,
+          response.latest?.lpTotal_dB ?? null,
+          response.latest?.aircraftCount ?? 0
+        );
+      });
+    });
+
+    // 2) 1-second noise updates — driven by the animation loop via noiseTick.pushInterpolatedFrame()
+    //    (called in startAnimationLoop's tick function). We only need to subscribe to results here.
+    this.noiseTick.start();
+    this.noiseTickSub = this.noiseTick.data$.subscribe(map => {
+      map.forEach((item, pointId) => {
+        this.refreshNoiseMarkerIcon(
+          pointId,
+          item.hasData ? item.lpTotal_dB : null,
+          item.aircraftCount
+        );
+      });
+    });
+  }
+
+  ngOnDestroy(): void {
+    this.stopAnimationLoop();
+    this.stopDebugOverlayLoop();
+    if (this._clockTimer)        clearInterval(this._clockTimer);
+    if (this._radarLapTimer)     clearInterval(this._radarLapTimer);
+    if (this._noiseDebugTimer)   clearInterval(this._noiseDebugTimer);
+    this.noiseSub?.unsubscribe();
+    this.noisePollSub?.unsubscribe();
+    this.noiseTickSub?.unsubscribe();
+    this.trafficSub?.unsubscribe();
+    this.delaySub?.unsubscribe();
+    this.debugSub?.unsubscribe();
+    this.authSub?.unsubscribe();
+    this.airportSub?.unsubscribe();
+    if (this.airportSearchTimer) clearTimeout(this.airportSearchTimer);
+    Object.keys(this.popupRefs).forEach(id => this.destroyPopupRef(id));
+    Object.keys(this.noisePopupRefs).forEach(id => this.destroyNoisePopupRef(id));
+    this.noisePolling.stop();
+    this.noiseTick.stop();
+    this.metar.stop();
+    this.traffic.disable();
+    this.map?.remove();
+  }
+
+  // ─── Template actions ─────────────────────────────────────────────────────
+
+  toggleTraffic(enabled: boolean): void {
+    this.trafficEnabled.set(enabled);
+    if (enabled) {
+      this.traffic.enable();
+      this.startAnimationLoop();
+    } else {
+      this.stopAnimationLoop();
+      this.traffic.disable();
+      this.delayedEnabled.set(false);
+      this.clearAircraftMarkers();
+      this.aircraftCount.set(0);
+    }
+  }
+
+  toggleDelay(enabled: boolean): void {
+    this.delayedEnabled.set(enabled);
+    if (enabled) {
+      this.traffic.enableDelay();
+    } else {
+      this.traffic.disableDelay();
+    }
+  }
+
+  toggleDebug(): void {
+    this.debugSvc.toggle();
+    const isNowEnabled = this.debugSvc.enabled;
+    this.debugEnabled.set(isNowEnabled);
+
+    // Show/hide the dedicated pane – never add/remove the layer from the map.
+    // Adding/removing detaches the SVG renderer and breaks rendering until
+    // a forced redraw (zoom/pan).  Toggling CSS display is instant and safe.
+    const pane = this.map?.getPane('debugPane');
+    if (pane) {
+      pane.style.display = isNowEnabled ? '' : 'none';
+    }
+
+    if (isNowEnabled) {
+      this.startDebugOverlayLoop();
+    } else {
+      this.debugSvc.clear();
+      this.stopDebugOverlayLoop();
+      this.clearDebugOverlay();
+    }
+  }
+
+  clearDebug(): void { this.debugSvc.clear(); }
+
+  /** Toggles the noise-trace sub-mode inside the debug panel. */
+  toggleNoiseDebugMode(): void {
+    const next = !this.noiseDebugMode();
+    this.noiseDebugMode.set(next);
+    if (next) {
+      this.noiseDbg.enable();
+      // 1-second refresh loop: re-run the trace with the latest aircraft position
+      if (this._noiseDebugTimer) clearInterval(this._noiseDebugTimer);
+      this._noiseDebugTimer = setInterval(() => {
+        const a = this.noiseDbg.selectedAircraft();
+        if (!a) return;
+        // Get the latest interpolated position for the selected aircraft
+        const states = this.interpolation.getInterpolatedStates(Date.now());
+        const latest = states.find(s => s.icao24 === a.icao24);
+        if (latest) this.noiseDbg.refresh(latest);
+      }, 1000);
+      this.debugSvc.info('[NoiseTrace] Mode ON – click an aircraft then a VNP to start the trace');
+    } else {
+      if (this._noiseDebugTimer) { clearInterval(this._noiseDebugTimer); this._noiseDebugTimer = null; }
+      this.noiseDbg.disable();
+      this.debugSvc.info('[NoiseTrace] Mode OFF');
+    }
+  }
+
+  clearNoiseDebug(): void { this.noiseDbg.clear(); }
+
+  /** Triggers a JSON download of the full flight position cache. */
+  downloadPositionCache(): void { this.posCache.downloadCache(); }
+
+  // ─── Debug overlay loop (independent of traffic) ──────────────────────────
+
+  /**
+   * Starts a 200 ms loop that redraws target dots and dashed lines for all
+   * currently interpolated aircraft.  Runs independently of the traffic
+   * animation loop so the overlay is always live when debug mode is on.
+   */
+  private startDebugOverlayLoop(): void {
+    if (this.debugOverlayTimerId !== null) return;
+    this.debugOverlayTimerId = window.setInterval(() => {
+      const states = this.interpolation.getInterpolatedStates(Date.now());
+      this.applyDebugOverlay(states);
+    }, 200) as unknown as number;
+  }
+
+  private stopDebugOverlayLoop(): void {
+    if (this.debugOverlayTimerId !== null) {
+      window.clearInterval(this.debugOverlayTimerId);
+      this.debugOverlayTimerId = null;
+    }
+  }
+
+  toggleBbox(enabled: boolean): void {
+    this.bboxEnabled.set(enabled);
+    if (enabled) {
+      this.bboxLayer.addTo(this.map);
+      this.debugSvc.info('[BBox] Monitoring area overlay ON');
+    } else {
+      this.bboxLayer.remove();
+      this.debugSvc.info('[BBox] Monitoring area overlay OFF');
+    }
+  }
+
+  login():       void { this.authSvc.login(); }
+  logout():      void { this.authSvc.logout(); }
+  goToAccount(): void { this.router.navigate(['/account']); }
+
+  // ── Display Settings modal ────────────────────────────────────────────────
+
+  openSettings():  void { this.settingsOpen.set(true); }
+  closeSettings(): void { this.settingsOpen.set(false); }
+
+  // ── Airport selector ──────────────────────────────────────────────────────
+
+  onAirportSearchInput(query: string): void {
+    this.airportSearchQuery.set(query);
+    if (this.airportSearchTimer) clearTimeout(this.airportSearchTimer);
+    if (!query || query.trim().length < 2) {
+      this.airportSearchResults.set([]);
+      this.airportSearchOpen.set(false);
+      return;
+    }
+    // Debounce 300 ms
+    this.airportSearchTimer = setTimeout(() => {
+      this.airportSvc.search(query).subscribe(results => {
+        this.airportSearchResults.set(results);
+        this.airportSearchOpen.set(results.length > 0);
+      });
+    }, 300);
+  }
+
+  selectAirport(airport: AirportDto): void {
+    this.airportSearchOpen.set(false);
+    this.airportSearchQuery.set(`${airport.icao} – ${airport.name}`);
+    this.airportSwitching.set(true);
+
+    this.airportSvc.switchAirport(airport.icao, 70).subscribe({
+      next: dto => {
+        this.airportSwitching.set(false);
+        this.airportSvc.applyActive(dto);   // triggers onAirportChanged via Subject
+      },
+      error: () => {
+        this.airportSwitching.set(false);
+        this.error.set(`Failed to switch to airport ${airport.icao}`);
+        setTimeout(() => this.error.set(null), 4000);
+      }
+    });
+  }
+
+  closeAirportSearch(): void {
+    this.airportSearchOpen.set(false);
+  }
+
+  /**
+   * Called when the active airport changes.
+   * 1. Flies the map to the new airport centre.
+   * 2. Redraws the bbox overlay.
+   * 3. Unloads ALL existing VNP markers and state.
+   * 4. Forces a fresh GET /api/points — the backend now serves the new
+   *    airport's virtual_noise_points_{icao}.json.
+   * 5. Restarts traffic polling with the new bounding box.
+   */
+  private onAirportChanged(dto: ActiveAirportDto): void {
+    this.debugSvc.info(
+      `[Airport] Switching to ${dto.icao} – ${dto.name} ` +
+      `(${dto.hasVnpFile ? dto.vnpCount + ' VNPs' : 'no VNP file'}) ` +
+      `tz=${dto.timezone || 'unknown'}`
+    );
+
+    // 0. Update the local clock immediately for the new airport timezone
+    const tz = dto.timezone ?? '';
+    this.localClockLabel.set(utcOffsetLabel(tz));
+    this.localClock.set(localNow(tz));
+
+    // Refresh METAR immediately for the new airport
+    this.metar.refresh();
+
+    // Clear the position cache — old airport data is no longer relevant
+    this.posCache.clear();
+
+    // 1. Fly map to new centre
+    if (this.map) {
+      this.map.flyTo([dto.lat, dto.lon], 11, { duration: 1.2 });
+    }
+
+    // 2. Redraw bbox overlay with new bounds
+    this.rebuildBboxLayer(dto);
+
+    // 3. Stop noise services while reloading to avoid stale computations
+    this.noiseTick.stop();
+    this.noisePolling.stop();
+
+    // 4. Force fresh fetch from backend (/api/points now serves new airport's VNPs).
+    //    loadPoints() unsubscribes the old subscription, then subscribes to
+    //    mapData.points$ which will emit the new data when reload() fires.
+    this.loadPoints();          // re-subscribe first so the emission is caught
+    this.mapData.reload();      // trigger the actual HTTP GET
+
+    // 5. Restart noise services after a short delay (allow points to render)
+    setTimeout(() => {
+      if (this.noiseCalcEnabled()) this.noiseTick.start();
+      this.noisePolling.start();
+    }, 500);
+
+    // 6. Restart traffic polling so it picks up the new bbox immediately
+    if (this.trafficEnabled()) {
+      this.traffic.disable();
+      this.traffic.enable();
+      if (this.delayedEnabled()) this.traffic.enableDelay();
+    }
+  }
+
+  /** Rebuild the bounding-box Leaflet overlay for a given airport DTO. */
+  private rebuildBboxLayer(dto: ActiveAirportDto): void {
+    this.bboxLayer.clearLayers();
+
+    L.circle([dto.lat, dto.lon], {
+      radius:      dto.radiusKm * 1000,
+      color:       '#2563eb', weight: 2, opacity: 0.7,
+      fillColor:   '#3b82f6', fillOpacity: 0.06,
+      dashArray:   '6 4', interactive: false,
+    }).addTo(this.bboxLayer);
+
+    L.rectangle(
+      [[dto.lamin, dto.lomin], [dto.lamax, dto.lomax]],
+      { color: '#7c3aed', weight: 1.5, opacity: 0.6, fill: false,
+        dashArray: '8 5', interactive: false }
+    ).addTo(this.bboxLayer);
+
+    L.marker([dto.lat, dto.lon], {
+      icon: L.divIcon({
+        className: '',
+        html: `<div class="bbox-centre-marker">✈</div>`,
+        iconSize: [28, 28], iconAnchor: [14, 14],
+      }),
+      interactive: false,
+    }).addTo(this.bboxLayer);
+  }
+
+  /**
+   * Toggle the dashed influence circles around each VNP marker.
+   * Circles are drawn as Leaflet Circle layers inside this.markersLayer.
+   * We control them via CSS display on a dedicated pane class rather than
+   * adding/removing layers (avoids churn when there are many points).
+   */
+  toggleVnpCircles(enabled: boolean): void {
+    this.vnpCirclesVisible.set(enabled);
+    // Apply visibility to all influence-circle layers via CSS class on the pane
+    const pane = this.map?.getPane('overlayPane');
+    if (pane) {
+      const circles = pane.querySelectorAll<SVGElement>('.vnp-influence-circle');
+      circles.forEach(el => { el.style.display = enabled ? '' : 'none'; });
+    }
+    // Also toggle the SVG paths via a CSS class on the map container
+    const container = this.mapContainer?.nativeElement;
+    if (container) {
+      container.classList.toggle('vnp-circles-hidden', !enabled);
+    }
+    this.debugSvc.info(`[Settings] VNP circles ${enabled ? 'ON' : 'OFF'}`);
+  }
+
+  /**
+   * Show/hide all VNP markers (and their popups).
+   * Toggles a CSS class on the map container that hides .vnp-marker divIcons.
+   */
+  toggleVnpMarkers(enabled: boolean): void {
+    this.vnpMarkersVisible.set(enabled);
+    const container = this.mapContainer?.nativeElement;
+    if (container) {
+      container.classList.toggle('vnp-markers-hidden', !enabled);
+    }
+    this.debugSvc.info(`[Settings] VNP markers ${enabled ? 'ON' : 'OFF'}`);
+  }
+
+  /**
+   * Enable/disable the 1-second noise computation.
+   * When disabled the NoiseTickService is paused and icons show their last value.
+   */
+  toggleNoiseCalc(enabled: boolean): void {
+    this.noiseCalcEnabled.set(enabled);
+    if (enabled) {
+      this.noiseTick.start();
+    } else {
+      this.noiseTick.stop();
+    }
+    this.debugSvc.info(`[Settings] Noise calculation ${enabled ? 'ON' : 'OFF'}`);
+  }
+
+
+
+  /** Open the modal and load the authoritative list from the backend. */
+  openVnpConfig(): void {
+    this.vnpForm.set(null);
+    this.vnpFormError.set(null);
+    this.vnpConfigOpen.set(true);
+
+    // Load from API (includes disabled + stored influenceRadiusKm)
+    this.api.getAllPointsRaw().subscribe({
+      next: pts => this.vnpPoints.set(pts.map(p => ({
+        id: p.id, name: p.name,
+        lat: p.lat, lon: p.lon,
+        enabled: p.enabled,
+        influenceRadiusKm: p.influenceRadiusKm || 3,
+      }))),
+      error: () => this.vnpFormError.set('Could not load points from server.'),
+    });
+  }
+
+  closeVnpConfig(): void {
+    if (this.vnpPlacing()) this.cancelPlace();
+    this.vnpConfigOpen.set(false);
+    this.vnpForm.set(null);
+  }
+
+  /**
+   * "Place on map" – fully hides the modal, shows only the floating banner.
+   * On map click → re-opens modal with coordinates pre-filled.
+   */
+  startPlace(): void {
+    this._vnpRemapping = false;
+    this._beginPlaceMode(lat => {
+      this.vnpForm.set({
+        isNew: true, id: '', name: '',
+        lat, lon: lat, // lon patched below
+        enabled: true, influenceRadiusKm: 3,
+      } as any);
+    });
+  }
+
+  /**
+   * "📍 Pick on map" from within the form – re-enters place mode
+   * but returns to the form (editing existing lat/lon) rather than
+   * creating a new form entry.
+   */
+  remapPlace(): void {
+    this._vnpRemapping = true;
+    this._beginPlaceMode(() => { /* coords set inside _beginPlaceMode */ });
+  }
+
+  /** Shared place-mode logic. Fully hides modal until a click is received. */
+  private _beginPlaceMode(_unused: (lat: number) => void): void {
+    this.vnpPlacing.set(true);   // hides modal via @if(!vnpPlacing())
+
+    if (this._vnpPlaceHandler) this.map.off('click', this._vnpPlaceHandler);
+
+    this._vnpPlaceHandler = (e: L.LeafletMouseEvent) => {
+      this.map.off('click', this._vnpPlaceHandler!);
+      this._vnpPlaceHandler = null;
+
+      const lat = +e.latlng.lat.toFixed(6);
+      const lon = +e.latlng.lng.toFixed(6);
+
+      if (this._vnpRemapping) {
+        // Update coords on the already-open form
+        const f = this.vnpForm();
+        if (f) this.vnpForm.set({ ...f, lat, lon });
+      } else {
+        // New point form
+        this.vnpForm.set({
+          isNew: true, id: '', name: '',
+          lat, lon, enabled: true, influenceRadiusKm: 3,
+        });
+      }
+      this.vnpFormError.set(null);
+      this.vnpPlacing.set(false);  // re-shows modal with coordinates filled
+    };
+
+    this.map.once('click', this._vnpPlaceHandler);
+  }
+
+  cancelPlace(): void {
+    this.vnpPlacing.set(false);
+    if (this._vnpPlaceHandler) {
+      this.map.off('click', this._vnpPlaceHandler);
+      this._vnpPlaceHandler = null;
+    }
+    // If we were remapping, keep the form open
+    if (!this._vnpRemapping) this.vnpForm.set(null);
+    this._vnpRemapping = false;
+  }
+
+  vnpFormPatch(field: keyof VnpFormPoint, value: unknown): void {
+    const f = this.vnpForm();
+    if (f) this.vnpForm.set({ ...f, [field]: value });
+  }
+
+  vnpCancelForm(): void {
+    this.vnpForm.set(null);
+    this.vnpFormError.set(null);
+  }
+
+  /** Save (create or update) — persists to the backend JSON file. */
+  vnpSave(): void {
+    const f = this.vnpForm();
+    if (!f) return;
+
+    const id   = (f.id ?? '').trim();
+    const name = (f.name ?? '').trim();
+    if (!id)   { this.vnpFormError.set('ID is required.');   return; }
+    if (!name) { this.vnpFormError.set('Name is required.'); return; }
+    if (isNaN(f.lat) || isNaN(f.lon)) { this.vnpFormError.set('Invalid coordinates.'); return; }
+
+    const payload: VirtualNoisePointRaw = {
+      id, name,
+      lat: f.lat, lon: f.lon,
+      enabled: f.enabled,
+      influenceRadiusKm: f.influenceRadiusKm,
+    };
+
+    this.vnpSaving.set(true);
+    this.vnpFormError.set(null);
+
+    const call$ = f.isNew
+      ? this.api.createPoint(payload)
+      : this.api.updatePoint(payload);
+
+    call$.subscribe({
+      next: saved => {
+        this.vnpSaving.set(false);
+
+        if (f.isNew) {
+          // Add live marker to map
+          const feat: NoiseMeasurementFeature = {
+            type: 'Feature' as any,
+            geometry: { type: 'Point' as any, coordinates: [saved.lon, saved.lat] },
+            properties: {
+              id: saved.id, name: saved.name,
+              noiseLevel: null, category: null, measuredAt: null,
+              enabled: saved.enabled,
+              influenceRadiusKm: saved.influenceRadiusKm || 3,
+            },
+          };
+          this.addNoiseMarker(feat);
+          this.vnpPoints.update(pts => [...pts, {
+            id: saved.id, name: saved.name,
+            lat: saved.lat, lon: saved.lon,
+            enabled: saved.enabled,
+            influenceRadiusKm: saved.influenceRadiusKm || 3,
+          }]);
+        } else {
+          // Update marker position if coordinates changed
+          const marker = this.noiseMarkers[id];
+          if (marker) marker.setLatLng([saved.lat, saved.lon]);
+          this.vnpPoints.update(pts =>
+            pts.map(p => p.id === id
+              ? { id: saved.id, name: saved.name, lat: saved.lat, lon: saved.lon,
+                  enabled: saved.enabled, influenceRadiusKm: saved.influenceRadiusKm || 3 }
+              : p));
+        }
+
+        // Immediately compute noise for the updated/new point using current
+        // visible aircraft positions — no need to wait for the next 1-second tick.
+        const currentStates = this.interpolation.getInterpolatedStates(Date.now());
+        this.noiseTick.forceCompute(currentStates);
+
+        this.vnpForm.set(null);
+      },
+      error: err => {
+        this.vnpSaving.set(false);
+        this.vnpFormError.set(
+          err.status === 409 ? `ID "${id}" already exists.` : 'Save failed — check server logs.');
+      },
+    });
+  }
+
+  vnpEdit(p: VnpFormPoint): void {
+    this.vnpForm.set({ ...p, isNew: false });
+    this.vnpFormError.set(null);
+  }
+
+  /** Delete point from map and backend. */
+  vnpDelete(id: string): void {
+    this.api.deletePoint(id).subscribe({
+      next: () => {
+        const marker = this.noiseMarkers[id];
+        if (marker) { this.markersLayer.removeLayer(marker); delete this.noiseMarkers[id]; }
+        this.destroyNoisePopupRef(id);
+        this.vnpPoints.update(pts => pts.filter(p => p.id !== id));
+        if (this.vnpForm()?.id === id) this.vnpForm.set(null);
+      },
+      error: () => this.vnpFormError.set('Delete failed — check server logs.'),
+    });
+  }
+
+  /** Format decimal degrees as DMS string for the status bar. */
+  latDMS(deg: number): string { return toDMS(deg, 'N', 'S'); }
+  lonDMS(deg: number): string { return toDMS(deg, 'E', 'W'); }
+
+  /** Current drag position of the coord HUD (always set, never null after init). */
+  readonly hudPos = signal<{ top: number; left: number }>({ top: 0, left: 0 });
+  private _hudDragging = false;
+  private _hudDragOffset = { x: 0, y: 0 };
+
+  /** Current drag position of the METAR HUD. */
+  readonly metarHudPos = signal<{ top: number; left: number }>({ top: 0, left: 0 });
+  private _metarHudDragging = false;
+  private _metarHudDragOffset = { x: 0, y: 0 };
+
+  /** icao24 of the aircraft whose popup is currently open (for live position updates). */
+  private _openPopupIcao: string | null = null;
+
+  onHudDragStart(e: MouseEvent): void {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const el        = (e.currentTarget as HTMLElement).closest('.coord-hud') as HTMLElement;
+    const elRect    = el.getBoundingClientRect();
+    const container = this.mapContainer.nativeElement.getBoundingClientRect();
+
+    // Offset from element's top-left to where the user clicked inside it
+    this._hudDragOffset = {
+      x: e.clientX - elRect.left,
+      y: e.clientY - elRect.top,
+    };
+    this._hudDragging = true;
+
+    const onMove = (mv: MouseEvent) => {
+      if (!this._hudDragging) return;
+      const cr = this.mapContainer.nativeElement.getBoundingClientRect();
+      const newTop  = Math.max(0, Math.min(mv.clientY - cr.top  - this._hudDragOffset.y, cr.height - elRect.height));
+      const newLeft = Math.max(0, Math.min(mv.clientX - cr.left - this._hudDragOffset.x, cr.width  - elRect.width));
+      this.hudPos.set({ top: newTop, left: newLeft });
+    };
+
+    const onUp = () => {
+      this._hudDragging = false;
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup',   onUp);
+    };
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup',   onUp);
+  }
+
+  onMetarHudDragStart(e: MouseEvent): void {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const el      = (e.currentTarget as HTMLElement).closest('.metar-hud') as HTMLElement;
+    const elRect  = el.getBoundingClientRect();
+
+    this._metarHudDragOffset = {
+      x: e.clientX - elRect.left,
+      y: e.clientY - elRect.top,
+    };
+    this._metarHudDragging = true;
+
+    // Switch from CSS-anchored to absolute positioning on first drag
+    el.classList.add('metar-hud--dragged');
+
+    const onMove = (mv: MouseEvent) => {
+      if (!this._metarHudDragging) return;
+      const cr     = this.mapContainer.nativeElement.getBoundingClientRect();
+      const newTop = Math.max(0, Math.min(mv.clientY - cr.top  - this._metarHudDragOffset.y, cr.height - elRect.height));
+      const newLeft= Math.max(0, Math.min(mv.clientX - cr.left - this._metarHudDragOffset.x, cr.width  - elRect.width));
+      this.metarHudPos.set({ top: newTop, left: newLeft });
+    };
+
+    const onUp = () => {
+      this._metarHudDragging = false;
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup',   onUp);
+    };
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup',   onUp);
+  }
+
+  /** Wind direction helper — returns a CSS rotation so the arrow points the way the wind blows TO. */
+  windArrowDeg(wdir: number | undefined): number {
+    // Met convention: wdir is FROM. Arrow should point in the TO direction (+180°).
+    return ((wdir ?? 0) + 180) % 360;
+  }
+
+  private initMap(): void {
+    this.map = L.map(this.mapContainer.nativeElement, {
+      center:      [50.455, 4.430],
+      zoom:        11,
+      zoomControl: false,   // we add our own, offset below the topbar
+    });
+
+    // Custom zoom control positioned below the 48px topbar
+    L.control.zoom({ position: 'topleft' }).addTo(this.map);
+
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution:
+        '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors',
+      maxZoom: 19,
+    }).addTo(this.map);
+
+    // ── Mouse coordinate tracker ─────────────────────────────────────────────
+    this.map.on('mousemove', (e: L.LeafletMouseEvent) => {
+      this.mouseCoords.set({ lat: e.latlng.lat, lon: e.latlng.lng });
+    });
+    this.map.on('mouseout', () => {
+      this.mouseCoords.set(null);
+    });
+
+    this.trailLayer   = L.layerGroup().addTo(this.map);   // below markers
+    this.markersLayer = L.layerGroup().addTo(this.map);
+    this.trafficLayer = L.layerGroup().addTo(this.map);
+
+    // ── Debug overlay – permanent top pane + dedicated SVG renderer ──────────
+    // Pane z-index 700 sits above markerPane(600) and tooltipPane(650).
+    // Shapes are added DIRECTLY to this.map with pane:'debugPane' —
+    // no LayerGroup intermediary, which avoids renderer detachment on remove().
+    // Visibility is controlled exclusively via debugPaneEl.style.display.
+    const debugPaneEl = this.map.createPane('debugPane');
+    debugPaneEl.style.zIndex       = '700';
+    debugPaneEl.style.pointerEvents = 'none';
+    debugPaneEl.style.display      = 'none';   // hidden until debug is toggled on
+
+    this.debugOverlayRenderer = L.svg({ pane: 'debugPane' });
+    (this.debugOverlayRenderer as any).addTo(this.map);  // injects <svg> into pane NOW
+
+    // ── Monitoring area overlay (hidden by default, built from active airport) ─
+    this.bboxLayer = L.layerGroup();   // NOT added to map yet – shown on toggle
+    // Populate with the current active airport bbox (dynamic, updated on switch)
+    this.rebuildBboxLayer(this.airportSvc.active());
+
+
+    // aircraft$ is now used only to keep the count badge up to date.
+    this.trafficSub = this.traffic.aircraft$.subscribe(list => {
+      this.aircraftCount.set(list.length);
+    });
+
+    this.delaySub = this.traffic.delayedMode$.subscribe(d => {
+      this.delayedEnabled.set(d);
+    });
+
+    this.debugSub = this.debugSvc.entries$.subscribe(entries => {
+      this.debugEntries.set(entries);
+    });
+
+    // Sync auth state into local signals so the template can use them
+    this.authSub = this.authSvc.currentUser$.subscribe(user => {
+      this.currentUser.set(user);
+      this.isLoggedIn.set(user !== null);
+    });
+  }
+
+  // ─── Animation loop ────────────────────────────────────────────────────────
+
+  /**
+   * Runs every ANIMATION_INTERVAL_MS milliseconds while traffic is enabled.
+   * Asks the interpolation service for the current best-guess positions and
+   * moves existing markers in place — without destroying/recreating DOM nodes.
+   */
+  private startAnimationLoop(): void {
+    if (this.animFrameId !== null) return;
+
+    const tick = () => {
+      const nowMs  = Date.now();
+      const states = this.interpolation.getInterpolatedStates(nowMs);
+      this.applyInterpolatedStates(states);
+
+      // ── Record visual (interpolated) positions into the trail buffer ──────
+      // This is called AFTER getInterpolatedStates so we record the exact
+      // on-screen position — trails always show where the aircraft HAS BEEN,
+      // never a future/snapshot-ahead position.
+      // Throttle to every ~500 ms (every 5th tick at 100 ms) to avoid
+      // recording near-duplicate points when the aircraft moves slowly.
+      if (nowMs - this._lastTrailRecordMs >= 500) {
+        this._lastTrailRecordMs = nowMs;
+        for (const a of states) {
+          if (!a.onGround) {
+            this.interpolation.recordTrailPoint(a.icao24, a.lat, a.lon, nowMs);
+          }
+        }
+      }
+
+      this.updateTrails(states, nowMs);
+
+      // Feed exact visible positions into the noise service (throttled to 1 Hz inside).
+      this.noiseTick.pushInterpolatedFrame(states);
+
+      this.animFrameId = window.setTimeout(tick, ANIMATION_INTERVAL_MS) as unknown as number;
+    };
+
+    this.animFrameId = window.setTimeout(tick, ANIMATION_INTERVAL_MS) as unknown as number;
+  }
+
+  private stopAnimationLoop(): void {
+    if (this.animFrameId !== null) {
+      window.clearTimeout(this.animFrameId);
+      this.animFrameId = null;
+    }
+  }
+
+  /**
+   * Applies a set of interpolated aircraft states to the Leaflet layer.
+   *
+   * Optimisations:
+   *  – Reuses existing L.Marker instances (setLatLng is cheap, DOM stays intact).
+   *  – Only rebuilds the SVG icon when heading changes by > 1° (icon = new DOM node).
+   *  – Removes markers that are no longer in the interpolated list.
+   */
+  private applyInterpolatedStates(states: InterpolatedAircraft[]): void {
+    const seen = new Set<string>();
+
+    for (const a of states) {
+      seen.add(a.icao24);
+      const latlng: L.LatLngExpression = [a.lat, a.lon];
+      const existing = this.aircraftMarkers[a.icao24];
+
+      if (existing) {
+        // ── Update position (always) ─────────────────────────────────────
+        existing.setLatLng(latlng);
+
+        // ── Push live state to the open popup (position tab stays current) ──
+        if (this._openPopupIcao === a.icao24) {
+          const ref = this.popupRefs[a.icao24];
+          if (ref) {
+            ref.instance.update(a);
+          }
+        }
+
+        // ── Update icon only when heading changed meaningfully ───────────
+        const prev = this.lastHeading[a.icao24] ?? -999;
+        if (Math.abs(a.heading - prev) > 1) {
+          existing.setIcon(buildAircraftIcon(a.heading, a.onGround));
+          this.lastHeading[a.icao24] = a.heading;
+        }
+      } else {
+        // ── Create new marker ────────────────────────────────────────────
+        const icon   = buildAircraftIcon(a.heading, a.onGround);
+
+        // Popup – no fixed min/maxWidth so compact mode can shrink freely.
+        // autoPanPadding: extra bottom padding so the popup stays above the topbar.
+        const popup = L.popup({
+          maxWidth:       320,
+          minWidth:       0,
+          autoPan:        true,
+          autoPanPadding: [20, 60],
+          className:      'aircraft-leaflet-popup',
+        });
+
+        const marker = L.marker(latlng, { icon })
+          .bindPopup(popup)
+          .addTo(this.trafficLayer);
+
+        // Mount the Angular popup component when the popup opens
+        marker.on('popupopen', () => {
+          this.destroyPopupRef(a.icao24);
+          this._openPopupIcao = a.icao24;
+
+          // ── Noise debug: select this aircraft ────────────────────────────
+          if (this.noiseDebugMode()) {
+            this.noiseDbg.selectAircraft(a);
+            this.debugSvc.info(`[NoiseTrace] Aircraft selected: ${a.callsign ?? a.icao24} (${a.icao24})`);
+          }
+
+          const host = document.createElement('div');
+          const ref  = createComponent(AircraftPopupComponent, {
+            environmentInjector: this.envInjector,
+            hostElement:         host,
+          });
+          ref.instance.aircraft = a;
+          // ── Apply remembered compact preference ──────────────────────────
+          ref.instance.compact.set(this._aircraftPopupCompact);
+          this.appRef.attachView(ref.hostView);
+          ref.changeDetectorRef.detectChanges();
+
+          popup.setContent(host);
+          this.popupRefs[a.icao24] = ref;
+
+          // Wire up close button in compact mode
+          const closeSub = ref.instance.closeRequested.subscribe(() => {
+            marker.closePopup();
+          });
+
+          // Watch for compact toggle: save preference + reposition popup tip.
+          const compactSig = ref.instance.compact;
+          let prevCompact  = compactSig();
+          const pollCompact = setInterval(() => {
+            const cur = compactSig();
+            if (cur !== prevCompact) {
+              prevCompact = cur;
+              // ── Persist preference for all future aircraft popups ────────
+              this._aircraftPopupCompact = cur;
+              ref.changeDetectorRef.detectChanges();
+              setTimeout(() => popup.update(), 20);
+            }
+          }, 80);
+
+          // Clean up the interval when popup closes
+          marker.once('popupclose', () => {
+            clearInterval(pollCompact);
+            closeSub.unsubscribe();
+          });
+        });
+
+        marker.on('popupclose', () => {
+          this._openPopupIcao = null;
+          this.destroyPopupRef(a.icao24);
+        });
+
+        this.aircraftMarkers[a.icao24] = marker;
+        this.lastHeading[a.icao24]     = a.heading;
+      }
+    }
+
+    // ── Remove stale markers ─────────────────────────────────────────────────
+    for (const icao24 of Object.keys(this.aircraftMarkers)) {
+      if (!seen.has(icao24)) {
+        this.trafficLayer.removeLayer(this.aircraftMarkers[icao24]);
+        this.destroyPopupRef(icao24);
+        delete this.aircraftMarkers[icao24];
+        delete this.lastHeading[icao24];
+      }
+    }
+  }
+
+  /** Destroys the Angular ComponentRef for a popup if one exists. */
+  private destroyPopupRef(icao24: string): void {
+    const ref = this.popupRefs[icao24];
+    if (ref) {
+      this.appRef.detachView(ref.hostView);
+      ref.destroy();
+      delete this.popupRefs[icao24];
+    }
+  }
+
+  // ─── Flight trail rendering ────────────────────────────────────────────────
+
+  /**
+   * Fading-trail constants.
+   * The trail is split into TRAIL_SEGMENTS polylines, each covering 1/N of the
+   * point array.  Opacity and weight increase from oldest → newest segment so
+   * the tail visually fades into the background.
+   */
+  private static readonly TRAIL_SEGMENTS    = 16;
+  private static readonly TRAIL_OPACITY_MAX = 0.75;
+  private static readonly TRAIL_OPACITY_MIN = 0.04;
+  private static readonly TRAIL_COLOR       = '#60a5fa';  // blue-400
+  private static readonly TRAIL_WIDTH       = 2.5;
+
+  /**
+   * Called on every animation tick (~100 ms).
+   * Draws a fading segmented trail for every airborne aircraft.
+   * Segments are REUSED across ticks — only LatLngs are updated each frame.
+   */
+  private updateTrails(states: InterpolatedAircraft[], nowMs: number): void {
+    const visible = new Set<string>();
+    const N = MapComponent.TRAIL_SEGMENTS;
+
+    for (const a of states) {
+      if (a.onGround) continue;   // skip taxiing aircraft
+      visible.add(a.icao24);
+
+      // Fetch trail points (oldest → newest + current interpolated head)
+      const pts = this.interpolation.getTrailPoints(a.icao24, nowMs, a.lat, a.lon);
+      if (pts.length < 2) continue;
+
+      // ── Split points into N equal buckets ─────────────────────────────────
+      const segLatLngs: L.LatLngTuple[][] = [];
+      for (let s = 0; s < N; s++) {
+        const iStart = Math.floor((s       / N) * pts.length);
+        const iEnd   = Math.floor(((s + 1) / N) * pts.length);
+        // Include the boundary point so adjacent segments share an endpoint
+        const slice  = pts.slice(Math.max(0, iStart), iEnd + 1);
+        if (slice.length >= 2) {
+          segLatLngs.push(slice.map(p => [p.lat, p.lon] as L.LatLngTuple));
+        } else {
+          // Degenerate slice — collapse to a zero-length segment at its point
+          const p = pts[Math.min(iEnd, pts.length - 1)];
+          segLatLngs.push([[p.lat, p.lon], [p.lat, p.lon]]);
+        }
+      }
+
+      // ── Create or reuse N segment polylines ───────────────────────────────
+      let segs = this.trailPolylines[a.icao24];
+      if (!segs || segs.length !== N) {
+        // Discard stale segments (wrong count after a reset, for example)
+        if (segs) segs.forEach(seg => this.trailLayer.removeLayer(seg));
+
+        segs = [];
+        for (let s = 0; s < N; s++) {
+          const t       = s / (N - 1);   // 0 = oldest/dim, 1 = newest/bright
+          const opacity = MapComponent.TRAIL_OPACITY_MIN
+                        + t * (MapComponent.TRAIL_OPACITY_MAX - MapComponent.TRAIL_OPACITY_MIN);
+          const weight  = MapComponent.TRAIL_WIDTH * (0.4 + 0.6 * t);  // thin at tail, wider near aircraft
+          segs.push(
+            L.polyline(segLatLngs[s], {
+              color:       MapComponent.TRAIL_COLOR,
+              weight,
+              opacity,
+              lineCap:     'round',
+              lineJoin:    'round',
+              interactive: false,
+              pane:        'overlayPane',
+            }).addTo(this.trailLayer)
+          );
+        }
+        this.trailPolylines[a.icao24] = segs;
+      } else {
+        // Just update coordinates — no style change, no DOM rebuild
+        for (let s = 0; s < N; s++) {
+          segs[s].setLatLngs(segLatLngs[s]);
+        }
+      }
+    }
+
+    // ── Remove segments for aircraft no longer visible ─────────────────────
+    for (const icao24 of Object.keys(this.trailPolylines)) {
+      if (!visible.has(icao24)) {
+        this.trailPolylines[icao24].forEach(seg => this.trailLayer.removeLayer(seg));
+        delete this.trailPolylines[icao24];
+      }
+    }
+  }
+
+  // ─── Debug overlay ────────────────────────────────────────────────────────
+
+  /**
+   * Removes all debug shapes directly from the map.
+   * Shapes are stored directly — no LayerGroup intermediary that could
+   * trigger renderer detachment.
+   */
+  private clearDebugOverlay(): void {
+    Object.values(this.debugTargets).forEach(m => m.remove());
+    Object.values(this.debugLines).forEach(l  => l.remove());
+    this.debugTargets = {};
+    this.debugLines   = {};
+  }
+
+  /**
+   * Draws target dots + dashed lines — ONLY in delayed mode.
+   *
+   * In delayed mode the aircraft is interpolating from previous → current
+   * snapshot.  The target dot sits at the CURRENT snapshot position (where
+   * the aircraft is heading).  The dashed line runs from the live
+   * interpolated position toward that target.
+   *
+   * In live mode (dead-reckoning forward) there is no known fixed target,
+   * so we draw nothing and clear any leftover shapes immediately.
+   */
+  private applyDebugOverlay(states: InterpolatedAircraft[]): void {
+    // ── Live mode → clear everything and bail out ──────────────────────────
+    if (!this.interpolation.isDelayedMode) {
+      this.clearDebugOverlay();
+      return;
+    }
+
+    // Current snapshot positions = the real waypoints aircraft are heading to
+    const snapshotTargets = this.interpolation.getCurrentSnapshotPositions();
+    const seen = new Set<string>();
+
+    for (const a of states) {
+      seen.add(a.icao24);
+
+      // Use the raw snapshot coordinate as the target.
+      // If an aircraft is stale (not in current snapshot) skip the overlay.
+      const snap = snapshotTargets.get(a.icao24);
+      if (!snap) continue;
+
+      const targetLL:  L.LatLngExpression = [snap.lat, snap.lon];
+      const currentLL: L.LatLngExpression = [a.lat, a.lon];
+
+      const dLat = snap.lat - a.lat;
+      const dLon = snap.lon - a.lon;
+      const hasMeaningfulLine = (dLat * dLat + dLon * dLon) > (0.0001 * 0.0001);
+
+      // ── Target dot at snapshot position ─────────────────────────────────
+      const existingDot = this.debugTargets[a.icao24];
+      if (existingDot) {
+        existingDot.setLatLng(targetLL);
+      } else {
+        this.debugTargets[a.icao24] = L.circleMarker(targetLL, {
+          radius:      7,
+          color:       '#ffffff',
+          fillColor:   '#22d3ee',
+          fillOpacity: 1,
+          weight:      2,
+          interactive: false,
+          pane:        'debugPane',
+          renderer:    this.debugOverlayRenderer,
+        }).addTo(this.map);
+      }
+
+      // ── Dashed line: interpolated position → target ──────────────────────
+      const existingLine = this.debugLines[a.icao24];
+      if (hasMeaningfulLine) {
+        if (existingLine) {
+          existingLine.setLatLngs([currentLL, targetLL]);
+        } else {
+          this.debugLines[a.icao24] = L.polyline([currentLL, targetLL], {
+            color:       '#22d3ee',
+            weight:      2.5,
+            opacity:     0.9,
+            dashArray:   '8 6',
+            interactive: false,
+            pane:        'debugPane',
+            renderer:    this.debugOverlayRenderer,
+          }).addTo(this.map);
+        }
+      } else if (existingLine) {
+        existingLine.remove();
+        delete this.debugLines[a.icao24];
+      }
+    }
+
+    // ── Remove shapes for aircraft no longer in snapshot ──────────────────
+    for (const icao24 of Object.keys(this.debugTargets)) {
+      if (!seen.has(icao24)) {
+        this.debugTargets[icao24].remove();
+        delete this.debugTargets[icao24];
+        if (this.debugLines[icao24]) {
+          this.debugLines[icao24].remove();
+          delete this.debugLines[icao24];
+        }
+      }
+    }
+  }
+
+  // ─── Noise points ─────────────────────────────────────────────────────────
+
+  private loadPoints(): void {
+    // Unsubscribe any previous subscription before re-subscribing.
+    // This prevents stacked subscriptions when the airport changes.
+    this.noiseSub?.unsubscribe();
+
+    this.noiseSub = this.mapData.points$.subscribe({
+      next: (collection) => {
+        this.isLoading.set(false);
+        // Clear existing markers before rendering the new set
+        this.markersLayer.clearLayers();
+        Object.keys(this.noiseMarkers).forEach(id => {
+          delete this.noiseMarkers[id];
+          this.destroyNoisePopupRef(id);
+        });
+        this.lastLpRendered = {};
+        this.lastAcCount    = {};
+        collection.features.forEach(f => this.addNoiseMarker(f));
+        this.debugSvc.info(
+          `[Points] Loaded ${collection.features.length} VNPs for current airport`
+        );
+      },
+      error: (err) => {
+        this.isLoading.set(false);
+        this.error.set('Failed to load noise data. Please try again.');
+        console.error('[MapComponent] points$ error:', err);
+      },
+    });
+  }
+
+  private addNoiseMarker(feature: NoiseMeasurementFeature): void {
+    const [lng, lat] = feature.geometry.coordinates;
+    const props      = feature.properties;
+
+    const marker = L.marker([lat, lng], {
+      icon:        this.buildNoiseIcon(null, props.influenceRadiusKm),
+      alt:         props.name,
+      zIndexOffset: -100,
+    });
+
+    const popup = L.popup({
+      maxWidth:       320,
+      minWidth:       0,
+      autoPan:        true,
+      autoPanPadding: [20, 60],
+      className:      'noise-point-leaflet-popup',
+    });
+
+    marker.bindPopup(popup);
+
+    marker.on('popupopen', () => {
+      this.destroyNoisePopupRef(props.id);
+
+      // ── Noise debug: select this VNP ──────────────────────────────────
+      if (this.noiseDebugMode()) {
+        this.noiseDbg.selectVnp(props);
+        this.debugSvc.info(`[NoiseTrace] VNP selected: ${props.name} (${props.id})`);
+      }
+      const host = document.createElement('div');
+      host.style.cssText = 'margin:0;padding:0;display:block;overflow:hidden;';
+      const ref  = createComponent(NoisePointPopupComponent, {
+        environmentInjector: this.envInjector,
+        hostElement:         host,
+      });
+      ref.instance.point = props;
+      // ── Apply remembered compact preference ────────────────────────────
+      ref.instance.compact.set(this._vnpPopupCompact);
+      this.appRef.attachView(ref.hostView);
+      ref.changeDetectorRef.detectChanges();
+      popup.setContent(host);
+      ref.changeDetectorRef.detectChanges();
+      this.noisePopupRefs[props.id] = ref;
+
+      // Wire up close button in compact mode
+      const closeSub = ref.instance.closeRequested.subscribe(() => {
+        marker.closePopup();
+      });
+
+      // Watch for compact toggle: save preference + reposition popup tip.
+      const compactSig  = ref.instance.compact;
+      let prevCompact   = compactSig();
+      const pollCompact = setInterval(() => {
+        const cur = compactSig();
+        if (cur !== prevCompact) {
+          prevCompact = cur;
+          // ── Persist preference for all future VNP popups ────────────────
+          this._vnpPopupCompact = cur;
+          ref.changeDetectorRef.detectChanges();
+          setTimeout(() => popup.update(), 20);
+        }
+      }, 80);
+
+      marker.once('popupclose', () => {
+        clearInterval(pollCompact);
+        closeSub.unsubscribe();
+      });
+    });
+
+    marker.on('popupclose', () => {
+      this.destroyNoisePopupRef(props.id);
+    });
+
+    // Draw influence circle (visual only, not interactive)
+    const circle = L.circle([lat, lng], {
+      radius:      props.influenceRadiusKm * 1000,
+      color:       '#2563eb',
+      weight:      1,
+      opacity:     0.35,
+      fillColor:   '#3b82f6',
+      fillOpacity: 0.04,
+      dashArray:   '4 3',
+      interactive: false,
+      className:   'vnp-influence-circle',
+    });
+    // Apply current visibility state immediately
+    circle.addTo(this.markersLayer);
+    if (!this.vnpCirclesVisible()) {
+      // Hide after adding (Leaflet assigns the element after addTo)
+      const el = (circle as any)._path as SVGElement | undefined;
+      if (el) el.style.display = 'none';
+    }
+
+    marker.addTo(this.markersLayer);
+    this.noiseMarkers[props.id] = marker;
+  }
+
+  /**
+   * Cache of last rendered Lp per point (rounded to integer dB).
+   * We only rebuild the DOM icon when the displayed value actually changes —
+   * avoiding ~19 icon rebuilds/second when noise values are stable.
+   */
+  private lastLpRendered: Record<string, number | null> = {};
+
+  /**
+   * Cache of last rendered aircraft count per point.
+   * Used to detect transitions between active/silent states (changes the pulse ring).
+   */
+  private lastAcCount: Record<string, number> = {};
+
+  /**
+   * Rebuild the noise marker icon when the displayed value changes.
+   * Called from both the 1s tick subscription and the 15s full-detail subscription.
+   */
+  private refreshNoiseMarkerIcon(pointId: string, lp: number | null, aircraftCount = 0): void {
+    const marker = this.noiseMarkers[pointId];
+    if (!marker) return;
+
+    // Round to integer dB for comparison (sub-1 dB changes are not perceptible)
+    const rounded = lp !== null && isFinite(lp) ? Math.round(lp) : null;
+
+    // Skip DOM rebuild if nothing visually changed
+    if (rounded === this.lastLpRendered[pointId]
+     && aircraftCount === this.lastAcCount[pointId]) return;
+
+    this.lastLpRendered[pointId] = rounded;
+    this.lastAcCount[pointId]    = aircraftCount;
+
+    const feature = this.mapData.getFeatureById?.(pointId);
+    const radius  = feature?.properties?.influenceRadiusKm ?? 3;
+    marker.setIcon(this.buildNoiseIcon(rounded, radius, aircraftCount > 0));
+  }
+
+  /** Build a styled div-icon for a virtual noise point. */
+  private buildNoiseIcon(
+    lp:       number | null,
+    _radius:  number,
+    hasAircraft = false,
+  ): L.DivIcon {
+    let cat    = 'none';
+    let colour = '#6b7280';
+    let label  = '–';
+
+    if (lp !== null && isFinite(lp)) {
+      label = lp.toString();   // already rounded by caller
+      if      (lp < 45) { cat = 'quiet';    colour = '#16a34a'; }
+      else if (lp < 60) { cat = 'moderate'; colour = '#ca8a04'; }
+      else if (lp < 75) { cat = 'loud';     colour = '#ea580c'; }
+      else              { cat = 'intense';  colour = '#dc2626'; }
+    }
+
+    // Pulse ring is shown when at least one aircraft is currently contributing
+    const pulse = hasAircraft
+      ? `<span class="vnp-marker__pulse vnp-marker__pulse--${cat}"></span>`
+      : '';
+
+    return L.divIcon({
+      className: '',
+      html: `
+        <div class="vnp-marker vnp-marker--${cat}"
+             style="background:${colour};border-color:${colour}33"
+             title="Lp = ${lp !== null ? lp + ' dB' : 'no data'}">
+          ${pulse}
+          <span class="vnp-marker__icon">📡</span>
+          <span class="vnp-marker__val">${label}</span>
+          <span class="vnp-marker__unit">${lp !== null ? 'dB' : ''}</span>
+        </div>`,
+      iconSize:    [56, 36],
+      iconAnchor:  [28, 18],
+      popupAnchor: [0, -20],
+    });
+  }
+
+  private destroyNoisePopupRef(pointId: string): void {
+    const ref = this.noisePopupRefs[pointId];
+    if (ref) {
+      this.appRef.detachView(ref.hostView);
+      ref.destroy();
+      delete this.noisePopupRefs[pointId];
+    }
+  }
+
+  // ─── Helpers ─────────────────────────────────────────────────────────────
+
+  private clearAircraftMarkers(): void {
+    Object.keys(this.aircraftMarkers).forEach(icao24 => {
+      this.trafficLayer.removeLayer(this.aircraftMarkers[icao24]);
+      this.destroyPopupRef(icao24);
+    });
+    this.aircraftMarkers = {};
+    this.lastHeading     = {};
+
+    // Also clear all flight trail segments
+    for (const segs of Object.values(this.trailPolylines)) {
+      segs.forEach(seg => this.trailLayer.removeLayer(seg));
+    }
+    this.trailPolylines = {};
+  }
+}

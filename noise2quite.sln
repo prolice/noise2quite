@@ -1,0 +1,30 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "backend", "backend", "{44F72C2B-4C53-4809-9345-891405DAD272}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{5824DA60-6F2C-43DC-B948-8C8BA38A7444}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Noise2Quite.Api", "backend\src\Noise2Quite.Api\Noise2Quite.Api.csproj", "{5DF7A07E-E71B-4687-9832-4DE58EFC9C66}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{5DF7A07E-E71B-4687-9832-4DE58EFC9C66}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{5DF7A07E-E71B-4687-9832-4DE58EFC9C66}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{5DF7A07E-E71B-4687-9832-4DE58EFC9C66}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{5DF7A07E-E71B-4687-9832-4DE58EFC9C66}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{5824DA60-6F2C-43DC-B948-8C8BA38A7444} = {44F72C2B-4C53-4809-9345-891405DAD272}
+		{5DF7A07E-E71B-4687-9832-4DE58EFC9C66} = {5824DA60-6F2C-43DC-B948-8C8BA38A7444}
+	EndGlobalSection
+EndGlobal

@@ -1,0 +1,220 @@
+# Noise2Quite – Azure Deployment Guide
+
+## Architecture ($0/month)
+
+```
+┌─────────────────────────────────────────────┐
+│  Azure Static Web Apps (Free)               │
+│  Angular SPA → noise2quite-web              │
+│  URL: https://noise2quite-web.azurestaticapps.net
+└───────────────────┬─────────────────────────┘
+                    │ HTTPS API calls
+┌───────────────────▼─────────────────────────┐
+│  Azure App Service F1 (Free)                │
+│  .NET 8 API → noise2quite-api               │
+│  URL: https://noise2quite-api.azurewebsites.net
+└─────────────────────────────────────────────┘
+```
+
+### Monthly cost estimate
+
+| Resource | SKU | Cost |
+|---|---|---|
+| Static Web Apps | Free | **$0/mo** |
+| App Service Plan | F1 Free | **$0/mo** |
+| App Service | F1 Free | **$0/mo** |
+| **Total** | | **$0/mo** |
+
+> ⚠ **F1 limitation – no Always On:** The process sleeps after ~20 min of
+> inactivity. Background services (traffic poller, METAR, noise ticker) pause
+> while asleep. The GitHub Actions **keep-warm** cron job pings `/health` every
+> 14 minutes between 06:00–22:00 UTC to prevent sleep during active hours.
+> If you need 24/7 background services, upgrade to **B1 (~$13/mo)**.
+
+---
+
+## Prerequisites
+
+- [Azure CLI](https://learn.microsoft.com/en-us/cli/azure/install-azure-cli) installed  
+  (Bicep CLI is bundled with Azure CLI ≥ 2.20)
+- An Azure subscription
+- Your repo pushed to GitHub
+
+---
+
+## Step 1 – Log in to Azure
+
+```bash
+az login
+az account set --subscription "YOUR_SUBSCRIPTION_NAME_OR_ID"
+```
+
+---
+
+## Step 2 – Create a Resource Group
+
+```bash
+az group create \
+  --name noise2quite-rg \
+  --location westeurope
+```
+
+> Use `northeurope` for a region closer to Belgium.
+
+---
+
+## Step 3 – Edit the parameters file
+
+Open `infra/parameters.json` and fill in:
+
+| Parameter | Where to get it |
+|---|---|
+| `entraTenantId` | Azure portal → Entra External ID → Overview |
+| `entraClientId` | App registrations → your API app → Application (client) ID |
+| `entraAuthority` | `https://<tenant-name>.ciamlogin.com/<tenantId>/v2.0` |
+| `openSkyUser` / `openSkyPassword` | Your OpenSky Network account (optional) |
+
+---
+
+## Step 4 – Deploy the infrastructure
+
+```bash
+az deployment group create \
+  --resource-group noise2quite-rg \
+  --template-file infra/main.bicep \
+  --parameters @infra/parameters.json
+```
+
+This creates:
+- `noise2quite-plan` – App Service Plan (Linux, F1 Free)
+- `noise2quite-api`  – App Service (.NET 8)
+- `noise2quite-web`  – Static Web App (Free)
+
+Note the outputs — you'll need them in later steps:
+```
+apiUrl      = https://noise2quite-api.azurewebsites.net
+frontendUrl = https://noise2quite-web.azurestaticapps.net
+```
+
+---
+
+## Step 5 – Update frontend environment
+
+Edit `frontend/src/environments/environment.production.ts`:
+
+```typescript
+export const environment = {
+  production: true,
+  apiBaseUrl: 'https://noise2quite-api.azurewebsites.net',
+  auth: {
+    tenantId:    'YOUR_TENANT_ID',
+    clientId:    'YOUR_SPA_CLIENT_ID',
+    authority:   'https://YOUR_TENANT_NAME.ciamlogin.com/YOUR_TENANT_ID',
+    redirectUri: 'https://noise2quite-web.azurestaticapps.net',
+    apiScope:    'api://YOUR_API_CLIENT_ID/access_as_user',
+  },
+};
+```
+
+Also update `backend/src/Noise2Quite.Api/appsettings.json` CORS:
+```json
+"Cors": {
+  "AllowedOrigins": [
+    "https://noise2quite-web.azurestaticapps.net"
+  ]
+}
+```
+
+---
+
+## Step 6 – Add GitHub Secrets
+
+### Secret 1: Static Web App token
+```bash
+az staticwebapp secrets list \
+  --name noise2quite-web \
+  --resource-group noise2quite-rg \
+  --query "properties.apiKey" -o tsv
+```
+→ Add as **`AZURE_STATIC_WEB_APPS_API_TOKEN`**
+
+### Secret 2: App Service publish profile
+```bash
+az webapp deployment list-publishing-profiles \
+  --name noise2quite-api \
+  --resource-group noise2quite-rg \
+  --xml
+```
+→ Copy the entire XML output and add as **`AZURE_WEBAPP_PUBLISH_PROFILE`**
+
+### Secret 3: Health URL (for keep-warm cron)
+→ Add **`API_HEALTH_URL`** = `https://noise2quite-api.azurewebsites.net/health`
+
+---
+
+## Step 7 – Push to `main`
+
+```bash
+git add .
+git commit -m "chore: add Azure deployment"
+git push origin main
+```
+
+GitHub Actions will:
+1. Build the Angular frontend → deploy to Static Web App
+2. Build & publish the .NET backend → deploy to App Service
+3. Run keep-warm pings every 14 minutes (06:00–22:00 UTC) via cron
+
+---
+
+## Step 8 – Verify
+
+```bash
+# Check API health
+curl https://noise2quite-api.azurewebsites.net/health
+
+# Open the frontend
+start https://noise2quite-web.azurestaticapps.net
+```
+
+---
+
+## Updating app settings at runtime
+
+```bash
+az webapp config appsettings set \
+  --name noise2quite-api \
+  --resource-group noise2quite-rg \
+  --settings \
+    "EntraId__TenantId=YOUR_TENANT_ID" \
+    "OpenSky__Username=your-user" \
+    "OpenSky__Password=your-pass"
+```
+
+---
+
+## Upgrading to Always-On (B1)
+
+If you need background services to run 24/7 without the keep-warm workaround:
+
+```bash
+az appservice plan update \
+  --name noise2quite-plan \
+  --resource-group noise2quite-rg \
+  --sku B1
+
+az webapp update \
+  --name noise2quite-api \
+  --resource-group noise2quite-rg \
+  --set siteConfig.alwaysOn=true
+```
+
+Cost: ~$13/month.
+
+---
+
+## Tearing down
+
+```bash
+az group delete --name noise2quite-rg --yes --no-wait
+```

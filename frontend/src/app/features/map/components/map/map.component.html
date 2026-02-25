@@ -1,0 +1,1003 @@
+<!-- Full-screen map wrapper -->
+<div class="map-wrapper">
+
+  <!-- Leaflet host + all floating overlays live inside map-container -->
+  <div #mapContainer class="map-container"
+       [style.--panel-h]="debugEnabled() ? (noiseDebugMode() && noiseDbg.result() ? '520px' : '220px') : '0px'">
+
+    <!-- ── Top bar ───────────────────────────────────────────────────────── -->
+    <header class="topbar" role="banner">
+
+      <!-- Left: branding -->
+      <div class="topbar__brand">
+        <span class="topbar__logo">🔊</span>
+        <span class="topbar__name">Noise<strong>2Quite</strong></span>
+      </div>
+
+      <!-- ── Airport selector ───────────────────────────────────────────────── -->
+      <div class="airport-selector" (click)="$event.stopPropagation()">
+        <!-- Active airport pill -->
+        <div class="airport-selector__active" [class.airport-selector__active--switching]="airportSwitching()">
+          <span class="airport-selector__icao">{{ activeAirport().icao }}</span>
+          <span class="airport-selector__sep">|</span>
+          <span class="airport-selector__city">{{ activeAirport().city || activeAirport().name }}</span>
+          @if (activeAirport().hasVnpFile) {
+            <span class="airport-selector__vnp-badge" title="{{ activeAirport().vnpCount }} noise sensors loaded">
+              📡
+            </span>
+          }
+        </div>
+
+        <!-- Search box + dropdown -->
+        <div class="airport-selector__search-wrap">
+          <input
+            class="airport-selector__input"
+            type="text"
+            [value]="airportSearchQuery()"
+            (input)="onAirportSearchInput($any($event.target).value)"
+            (focus)="onAirportSearchInput(airportSearchQuery())"
+            (blur)="closeAirportSearch()"
+            placeholder="Search airport…"
+            autocomplete="off"
+            spellcheck="false"
+            aria-label="Search airport by ICAO, name or city"/>
+          @if (airportSwitching()) {
+            <span class="airport-selector__spinner"></span>
+          } @else {
+            <span class="airport-selector__icon">✈</span>
+          }
+
+          @if (airportSearchOpen()) {
+            <div class="airport-selector__dropdown" role="listbox">
+              @for (apt of airportSearchResults(); track apt.icao) {
+                <div class="airport-selector__option"
+                     role="option"
+                     (mousedown)="selectAirport(apt)">
+                  <div class="airport-selector__option-top">
+                    <span class="airport-selector__option-icao">{{ apt.icao }}</span>
+                    @if (apt.iata) {
+                      <span class="airport-selector__option-iata">{{ apt.iata }}</span>
+                    }
+                    @if (apt.hasVnpFile) {
+                      <span class="airport-selector__option-vnp" title="Noise sensors file available">📡</span>
+                    }
+                  </div>
+                  <div class="airport-selector__option-bot">
+                    <span class="airport-selector__option-name">{{ apt.name }}</span>
+                    <span class="airport-selector__option-country">{{ apt.city }}{{ apt.city && apt.country ? ', ' : '' }}{{ apt.country }}</span>
+                  </div>
+                </div>
+              }
+            </div>
+          }
+        </div>
+      </div>
+
+      <!-- Centre: control groups -->
+      <nav class="topbar__controls" aria-label="Map controls">
+
+        <!-- ── Traffic group ──────────────────────────────────────────────── -->
+        <div class="topbar__group" aria-label="Traffic controls">
+          <span class="topbar__group-label">✈ Traffic</span>
+
+          <!-- Live toggle -->
+          <label class="tb-toggle" [class.tb-toggle--on]="trafficEnabled()" title="Show live air traffic">
+            <input type="checkbox"
+                   [checked]="trafficEnabled()"
+                   (change)="toggleTraffic($any($event.target).checked)"
+                   aria-label="Show live air traffic"/>
+            <span class="tb-toggle__track">
+              <span class="tb-toggle__thumb"></span>
+            </span>
+            <span class="tb-toggle__text">Live</span>
+          </label>
+
+          <!-- 30s delay toggle (only when traffic is on) -->
+          @if (trafficEnabled()) {
+            <label class="tb-toggle tb-toggle--amber" [class.tb-toggle--on]="delayedEnabled()" title="30-second delay mode">
+              <input type="checkbox"
+                     [checked]="delayedEnabled()"
+                     (change)="toggleDelay($any($event.target).checked)"
+                     aria-label="Enable 30-second delay"/>
+              <span class="tb-toggle__track">
+                <span class="tb-toggle__thumb"></span>
+              </span>
+              <span class="tb-toggle__text">−30 s</span>
+            </label>
+          }
+
+          <!-- Aircraft count badge -->
+          @if (trafficEnabled()) {
+            <span class="tb-badge" [class.tb-badge--amber]="delayedEnabled()">
+              {{ aircraftCount() }}
+              @if (delayedEnabled()) { <em>·delayed</em> }
+            </span>
+          }
+        </div>
+
+        <div class="topbar__divider" aria-hidden="true"></div>
+
+        <!-- ── Area group ─────────────────────────────────────────────────── -->
+        <div class="topbar__group" aria-label="Monitoring area">
+          <span class="topbar__group-label">⬡ Area</span>
+          <label class="tb-toggle tb-toggle--violet" [class.tb-toggle--on]="bboxEnabled()" title="Show monitoring area">
+            <input type="checkbox"
+                   [checked]="bboxEnabled()"
+                   (change)="toggleBbox($any($event.target).checked)"
+                   aria-label="Show monitoring area"/>
+            <span class="tb-toggle__track">
+              <span class="tb-toggle__thumb"></span>
+            </span>
+            <span class="tb-toggle__text">{{ bboxEnabled() ? 'Visible' : 'Hidden' }}</span>
+          </label>
+        </div>
+
+        <div class="topbar__divider" aria-hidden="true"></div>
+
+        <!-- ── Noise Points group ─────────────────────────────────────────── -->
+        <div class="topbar__group" aria-label="Noise point configuration">
+          <span class="topbar__group-label">📡 Sensors</span>
+          <button class="tb-btn tb-btn--ghost tb-btn--sensor"
+                  [class.tb-btn--active]="vnpConfigOpen()"
+                  (click)="openVnpConfig()"
+                  title="Configure virtual noise points">
+            Manage
+          </button>
+          <button class="tb-btn tb-btn--ghost"
+                  [class.tb-btn--active]="settingsOpen()"
+                  (click)="openSettings()"
+                  title="Display settings">
+            ⚙ Settings
+          </button>
+        </div>
+
+      </nav>
+
+      <!-- Right: clock + auth + debug -->
+      <div class="topbar__right">
+
+        <!-- Dual clock: UTC + local airport time -->
+        <div class="tb-clock-group" [title]="'UTC · ' + (activeAirport().timezone || 'local')">
+          <!-- UTC -->
+          <div class="tb-clock">
+            <span class="tb-clock__label">UTC</span>
+            <span class="tb-clock__time">{{ utcClock() }}</span>
+          </div>
+          <!-- Separator -->
+          @if (localClock()) {
+            <span class="tb-clock__sep">·</span>
+            <!-- Local airport time -->
+            <div class="tb-clock tb-clock--local">
+              <span class="tb-clock__label tb-clock__label--local">{{ localClockLabel() }}</span>
+              <span class="tb-clock__time">{{ localClock() }}</span>
+            </div>
+          }
+        </div>
+
+        <div class="topbar__divider" aria-hidden="true"></div>
+
+        <!-- Auth -->
+        @if (isLoggedIn()) {
+          <div class="tb-user">
+            <span class="tb-user__avatar">👤</span>
+            <span class="tb-user__name" [title]="currentUser()?.email ?? ''">
+              {{ currentUser()?.name ?? currentUser()?.username ?? 'User' }}
+            </span>
+            <button class="tb-btn tb-btn--ghost" (click)="goToAccount()">Account</button>
+            <button class="tb-btn tb-btn--danger" (click)="logout()">Sign out</button>
+          </div>
+        } @else {
+          <button class="tb-btn tb-btn--primary" (click)="login()">
+            Sign in
+          </button>
+        }
+
+        <!-- Debug toggle -->
+        @if (debugEnabled()) {
+          <span class="tb-debug-pill"
+                [class.tb-debug-pill--needs-traffic]="!trafficEnabled() || !delayedEnabled()"
+                [title]="delayedEnabled() ? 'Debug overlay active – target waypoints visible on map' : 'Enable −30s delay mode to see target overlay'">
+            {{ delayedEnabled() ? '🎯 Overlay ON' : '🎯 Enable −30s' }}
+          </span>
+        }
+        <button
+          class="tb-icon-btn"
+          [class.tb-icon-btn--active]="debugEnabled()"
+          (click)="toggleDebug()"
+          [title]="debugEnabled() ? 'Debug ON – click to disable' : 'Debug OFF – click to enable console + map overlay'"
+          aria-label="Toggle debug console">
+          ⚙
+        </button>
+
+      </div>
+    </header>
+
+    <!-- ── Coordinate HUD (draggable) ──────────────────────────────────── -->
+    <div class="coord-hud"
+         [style.top.px]="hudPos().top"
+         [style.left.px]="hudPos().left"
+         aria-label="Map coordinates" aria-live="polite">
+
+      <!-- drag handle -->
+      <span class="coord-hud__drag" (mousedown)="onHudDragStart($event)" title="Drag to move">⠿</span>
+
+      <span class="coord-hud__icon">📍</span>
+      @if (mouseCoords(); as c) {
+        <span class="coord-hud__block">
+          <span class="coord-hud__label">Lat</span>
+          <span class="coord-hud__val">{{ c.lat | number:'1.6-6' }}°</span>
+        </span>
+        <span class="coord-hud__sep"></span>
+        <span class="coord-hud__block">
+          <span class="coord-hud__label">Lon</span>
+          <span class="coord-hud__val">{{ c.lon | number:'1.6-6' }}°</span>
+        </span>
+        <span class="coord-hud__sep"></span>
+        <span class="coord-hud__block coord-hud__block--dms">
+          <span class="coord-hud__dms">{{ latDMS(c.lat) }}</span>
+          <span class="coord-hud__dms">{{ lonDMS(c.lon) }}</span>
+        </span>
+      } @else {
+        <span class="coord-hud__hint">Hover map for coordinates</span>
+      }
+    </div>
+
+    <!-- ── METAR HUD (bottom-right, draggable) ──────────────────────────── -->
+    <div class="metar-hud"
+         [class.metar-hud--dragged]="metarHudPos().top > 0"
+         [style.top.px]="metarHudPos().top || null"
+         [style.left.px]="metarHudPos().left || null"
+         aria-label="METAR weather" aria-live="polite">
+
+      <!-- drag handle -->
+      <div class="metar-hud__header" (mousedown)="onMetarHudDragStart($event)">
+        <span class="metar-hud__drag">⠿</span>
+        <span class="metar-hud__title">
+          @if (metar.current(); as m) { {{ m.icaoId }} METAR }
+          @else { METAR }
+        </span>
+        @if (metar.loading()) {
+          <span class="metar-hud__spinner"></span>
+        }
+        @if (metar.current(); as m) {
+          <span class="metar-hud__cat" [attr.data-cat]="m.flightCategory">
+            {{ m.flightCategory ?? '' }}
+          </span>
+        }
+        @if (metar.lastFetchedAt(); as t) {
+          <span class="metar-hud__age" [title]="'Last fetched: ' + t.toLocaleTimeString()">
+            {{ t.toLocaleTimeString('en-GB', { hour:'2-digit', minute:'2-digit' }) }}
+          </span>
+        }
+      </div>
+
+      @if (metar.current(); as m) {
+        <div class="metar-hud__body">
+
+          <!-- Row 1: weather icon + condition label -->
+          <div class="metar-hud__row metar-hud__row--cond">
+            <span class="metar-hud__icon" [attr.data-icon]="m.weatherIcon">
+              @switch (m.weatherIcon) {
+                @case ('storm')        { ⛈ }
+                @case ('rain')         { 🌧 }
+                @case ('snow')         { 🌨 }
+                @case ('fog')          { 🌫 }
+                @case ('partly-cloudy'){ ⛅ }
+                @case ('cloud')        { ☁ }
+                @default               { ☀ }
+              }
+            </span>
+            <span class="metar-hud__cond-label">{{ m.weatherLabel }}</span>
+          </div>
+
+          <!-- Row 2: Temp / Dewpoint -->
+          <div class="metar-hud__row">
+            <span class="metar-hud__chip metar-hud__chip--blue">🌡</span>
+            @if (m.temp != null) {
+              <span class="metar-hud__val">{{ m.temp }}&thinsp;°C</span>
+            } @else { <span class="metar-hud__val">—</span> }
+            @if (m.dewp != null) {
+              <span class="metar-hud__sub">dp&thinsp;{{ m.dewp }}&thinsp;°C</span>
+            }
+          </div>
+
+          <!-- Row 3: Wind -->
+          <div class="metar-hud__row">
+            <span class="metar-hud__chip metar-hud__chip--teal">💨</span>
+            @if (m.wdirVariable) {
+              <span class="metar-hud__val">VRB</span>
+            } @else if (m.wdir != null) {
+              <span class="metar-hud__arrow"
+                    [style.transform]="'rotate(' + windArrowDeg(m.wdir) + 'deg)'"
+                    title="Wind direction">↑</span>
+              <span class="metar-hud__val">{{ m.wdir }}°</span>
+            }
+            @if (m.wspd != null) {
+              <span class="metar-hud__val">{{ m.wspd }}&thinsp;kt</span>
+              <span class="metar-hud__sub">({{ (m.wspd * 1.852) | number:'1.0-0' }}&thinsp;km/h)</span>
+            }
+            @if (m.wgst != null) {
+              <span class="metar-hud__gust">G{{ m.wgst }}&thinsp;kt</span>
+            }
+          </div>
+
+          <!-- Row 4: QNH / Altimeter -->
+          @if (m.altim != null) {
+            <div class="metar-hud__row">
+              <span class="metar-hud__chip metar-hud__chip--amber">⬆</span>
+              <span class="metar-hud__val">{{ m.altim | number:'1.0-0' }}&thinsp;hPa</span>
+              <span class="metar-hud__sub">QNH</span>
+            </div>
+          }
+
+          <!-- Row 5: Visibility -->
+          @if (m.visibRaw || m.visib != null) {
+            <div class="metar-hud__row">
+              <span class="metar-hud__chip metar-hud__chip--slate">👁</span>
+              <span class="metar-hud__val">{{ m.visibRaw ?? m.visib }}&thinsp;SM</span>
+              @if (m.visib != null) {
+                <span class="metar-hud__sub">(≈&thinsp;{{ (m.visib * 1.609) | number:'1.1-1' }}&thinsp;km)</span>
+              }
+            </div>
+          }
+
+          <!-- Row 6: Clouds -->
+          @if (m.clouds) {
+            <div class="metar-hud__row">
+              <span class="metar-hud__chip metar-hud__chip--slate">☁</span>
+              <span class="metar-hud__val metar-hud__val--mono">{{ m.clouds }}</span>
+            </div>
+          }
+
+          <!-- Row 7: Raw METAR (collapsible) -->
+          @if (m.rawOb) {
+            <details class="metar-hud__raw">
+              <summary>Raw METAR</summary>
+              <span>{{ m.rawOb }}</span>
+            </details>
+          }
+        </div>
+      } @else if (!metar.loading()) {
+        <div class="metar-hud__empty">No METAR data available</div>
+      }
+    </div>
+
+    <!-- Loading overlay -->
+    @if (isLoading()) {
+      <div class="map-overlay map-overlay--loading" role="status" aria-live="polite">
+        <div class="spinner" aria-hidden="true"></div>
+        <span>Loading noise data…</span>
+      </div>
+    }
+
+    <!-- Error banner -->
+    @if (error()) {
+      <div class="map-overlay map-overlay--error" role="alert">
+        <span>⚠️ {{ error() }}</span>
+      </div>
+    }
+
+    <!-- Debug console panel (absolute bottom, full-width) -->
+    @if (debugEnabled()) {
+      <div class="debug-panel" role="log" aria-live="polite" aria-label="Debug console">
+        <div class="debug-panel__header">
+          <span class="debug-panel__title">⚙ Debug console</span>
+          <span class="debug-panel__stats">{{ debugEntries().length }} entries</span>
+          <button class="debug-panel__btn" (click)="clearDebug()" title="Clear log">⌫ Clear</button>
+          <button class="debug-panel__btn debug-panel__btn--cache" (click)="downloadPositionCache()" title="Download flight position cache as JSON">⬇ Cache ({{ posCache.frameCount }} laps)</button>
+          <!-- Noise Trace toggle -->
+          <button class="debug-panel__btn"
+                  [class.debug-panel__btn--active]="noiseDebugMode()"
+                  (click)="toggleNoiseDebugMode()"
+                  title="Toggle noise calculation trace mode – click aircraft then VNP to trace">
+            {{ noiseDebugMode() ? '🔬 Trace ON' : '🔬 Noise Trace' }}
+          </button>
+          @if (noiseDebugMode()) {
+            <button class="debug-panel__btn" (click)="clearNoiseDebug()" title="Clear trace selection">✕ Clear trace</button>
+          }
+          <button class="debug-panel__btn debug-panel__btn--close" (click)="toggleDebug()" title="Close">✕</button>
+        </div>
+
+        <!-- Noise trace selection status bar -->
+        @if (noiseDebugMode()) {
+          <div class="debug-panel__trace-bar">
+            <span class="debug-panel__trace-step" [class.debug-panel__trace-step--done]="noiseDbg.selectedAircraft()">
+              ✈ {{ noiseDbg.selectedAircraft() ? (noiseDbg.selectedAircraft()!.callsign ?? noiseDbg.selectedAircraft()!.icao24) : 'Click an aircraft' }}
+            </span>
+            <span class="debug-panel__trace-arrow">→</span>
+            <span class="debug-panel__trace-step" [class.debug-panel__trace-step--done]="noiseDbg.selectedVnp()">
+              📡 {{ noiseDbg.selectedVnp() ? noiseDbg.selectedVnp()!.name : 'Click a VNP' }}
+            </span>
+            @if (noiseDbg.loading()) {
+              <span class="debug-panel__trace-loading">⏳ Computing…</span>
+            }
+            @if (noiseDbg.error()) {
+              <span class="debug-panel__trace-error">⚠ {{ noiseDbg.error() }}</span>
+            }
+          </div>
+        }
+
+        <!-- Noise trace result panel -->
+        @if (noiseDebugMode() && noiseDbg.result(); as r) {
+          <div class="noise-trace">
+            <div class="noise-trace__title">
+              🔬 Noise Trace — {{ r.aircraftCallsign ?? r.aircraftIcao24 }} → {{ r.pointName }}
+              <span class="noise-trace__ts">{{ r.computedAtUtc | date:'HH:mm:ss' }} UTC</span>
+            </div>
+            <div class="noise-trace__grid">
+
+              <!-- Aircraft resolution -->
+              <div class="noise-trace__section">AIRCRAFT RESOLUTION</div>
+              <div class="noise-trace__row">
+                <span class="noise-trace__lbl">ICAO24</span>
+                <span class="noise-trace__val">{{ r.aircraftIcao24 }}</span>
+              </div>
+              <div class="noise-trace__row">
+                <span class="noise-trace__lbl">Callsign</span>
+                <span class="noise-trace__val">{{ r.aircraftCallsign ?? '—' }}</span>
+              </div>
+              <div class="noise-trace__row">
+                <span class="noise-trace__lbl">Noise DB found</span>
+                <span class="noise-trace__val" [class.noise-trace__val--ok]="r.noiseDbFound" [class.noise-trace__val--warn]="!r.noiseDbFound">
+                  {{ r.noiseDbFound ? '✔ Yes' : '✘ No (default params)' }}
+                </span>
+              </div>
+              @if (r.resolvedViaPrefix) {
+                <div class="noise-trace__row">
+                  <span class="noise-trace__lbl">Resolved via prefix</span>
+                  <span class="noise-trace__val">{{ r.resolvedViaPrefix }}</span>
+                </div>
+              }
+              @if (r.resolvedAircraftType) {
+                <div class="noise-trace__row">
+                  <span class="noise-trace__lbl">Aircraft type</span>
+                  <span class="noise-trace__val">{{ r.resolvedAircraftType }}</span>
+                </div>
+              }
+
+              <!-- Certification data -->
+              @if (r.noiseDbFound) {
+                <div class="noise-trace__section">CERTIFICATION DATA (EPNdB)</div>
+                <div class="noise-trace__row">
+                  <span class="noise-trace__lbl">Take-off</span>
+                  <span class="noise-trace__val">{{ r.epndb_TakeOff | number:'1.1-1' }} EPNdB</span>
+                </div>
+                <div class="noise-trace__row">
+                  <span class="noise-trace__lbl">Sideline</span>
+                  <span class="noise-trace__val">{{ r.epndb_Sideline | number:'1.1-1' }} EPNdB</span>
+                </div>
+                <div class="noise-trace__row">
+                  <span class="noise-trace__lbl">Approach</span>
+                  <span class="noise-trace__val">{{ r.epndb_Approach | number:'1.1-1' }} EPNdB</span>
+                </div>
+                @if (r.maxMtow_Tons) {
+                  <div class="noise-trace__row">
+                    <span class="noise-trace__lbl">Max MTOW</span>
+                    <span class="noise-trace__val">{{ r.maxMtow_Tons | number:'1.0-0' }} t</span>
+                  </div>
+                }
+              }
+
+              <!-- Phase selection -->
+              <div class="noise-trace__section">PHASE SELECTION</div>
+              <div class="noise-trace__row">
+                <span class="noise-trace__lbl">Selected phase</span>
+                <span class="noise-trace__val noise-trace__val--highlight">{{ r.selectedPhase }}</span>
+              </div>
+              <div class="noise-trace__row">
+                <span class="noise-trace__lbl">Reason</span>
+                <span class="noise-trace__val noise-trace__val--dim">{{ r.phaseReason }}</span>
+              </div>
+              <div class="noise-trace__row">
+                <span class="noise-trace__lbl">Lw (source power)</span>
+                <span class="noise-trace__val noise-trace__val--highlight">{{ r.lw_dB | number:'1.1-1' }} dB</span>
+              </div>
+
+              <!-- Geometry -->
+              <div class="noise-trace__section">GEOMETRY</div>
+              <div class="noise-trace__row">
+                <span class="noise-trace__lbl">Aircraft alt</span>
+                <span class="noise-trace__val">{{ r.aircraftAlt_m | number:'1.0-0' }} m</span>
+              </div>
+              <div class="noise-trace__row">
+                <span class="noise-trace__lbl">Receiver height</span>
+                <span class="noise-trace__val">{{ r.receiverHeight_m | number:'1.0-0' }} m</span>
+              </div>
+              <div class="noise-trace__row">
+                <span class="noise-trace__lbl">Horiz. distance</span>
+                <span class="noise-trace__val">{{ r.horizDistance_km | number:'1.2-2' }} km</span>
+              </div>
+              <div class="noise-trace__row">
+                <span class="noise-trace__lbl">Slant distance (3D)</span>
+                <span class="noise-trace__val">{{ r.slantDistance_m | number:'1.0-0' }} m</span>
+              </div>
+              <div class="noise-trace__row">
+                <span class="noise-trace__lbl">Influence radius</span>
+                <span class="noise-trace__val">{{ r.influenceRadiusKm | number:'1.1-1' }} km</span>
+              </div>
+              <div class="noise-trace__row">
+                <span class="noise-trace__lbl">Passed filter</span>
+                <span class="noise-trace__val" [class.noise-trace__val--ok]="r.passedInfluenceFilter" [class.noise-trace__val--warn]="!r.passedInfluenceFilter">
+                  {{ r.passedInfluenceFilter ? '✔ In range' : '✘ Out of range' }}
+                </span>
+              </div>
+
+              <!-- Propagation -->
+              <div class="noise-trace__section">PROPAGATION COMPONENTS</div>
+              <div class="noise-trace__row">
+                <span class="noise-trace__lbl">Directivity angle</span>
+                <span class="noise-trace__val">{{ r.directivityAngle_deg | number:'1.1-1' }}°</span>
+              </div>
+              <div class="noise-trace__row noise-trace__row--formula">
+                <span class="noise-trace__lbl">Directivity D(ψ)</span>
+                <span class="noise-trace__val" [class.noise-trace__val--pos]="r.directivity_dB >= 0" [class.noise-trace__val--neg]="r.directivity_dB < 0">
+                  {{ r.directivity_dB >= 0 ? '+' : '' }}{{ r.directivity_dB | number:'1.2-2' }} dB
+                </span>
+              </div>
+              <div class="noise-trace__row noise-trace__row--formula">
+                <span class="noise-trace__lbl">Geometric spreading</span>
+                <span class="noise-trace__val noise-trace__val--neg">−{{ r.geometricSpreading_dB | number:'1.2-2' }} dB</span>
+              </div>
+              <div class="noise-trace__row noise-trace__row--formula">
+                <span class="noise-trace__lbl">Atm. absorption</span>
+                <span class="noise-trace__val noise-trace__val--neg">−{{ r.atmosphericAbsorption_dB | number:'1.3-3' }} dB</span>
+              </div>
+              <div class="noise-trace__row noise-trace__row--formula">
+                <span class="noise-trace__lbl">Ground effect</span>
+                <span class="noise-trace__val noise-trace__val--neg">−{{ r.groundEffect_dB | number:'1.3-3' }} dB</span>
+              </div>
+              <div class="noise-trace__row noise-trace__row--formula">
+                <span class="noise-trace__lbl">Meteo effect</span>
+                <span class="noise-trace__val" [class.noise-trace__val--pos]="r.meteoEffect_dB <= 0" [class.noise-trace__val--neg]="r.meteoEffect_dB > 0">
+                  {{ r.meteoEffect_dB >= 0 ? '+' : '' }}{{ r.meteoEffect_dB | number:'1.3-3' }} dB
+                </span>
+              </div>
+
+              <!-- Wind -->
+              @if (r.windSpeed_mps != null) {
+                <div class="noise-trace__section">WIND (METAR)</div>
+                <div class="noise-trace__row">
+                  <span class="noise-trace__lbl">Speed</span>
+                  <span class="noise-trace__val">{{ r.windSpeed_mps | number:'1.1-1' }} m/s ({{ (r.windSpeed_mps! * 1.944) | number:'1.0-0' }} kt)</span>
+                </div>
+                <div class="noise-trace__row">
+                  <span class="noise-trace__lbl">Direction (from)</span>
+                  <span class="noise-trace__val">{{ r.windDir_deg | number:'1.0-0' }}°</span>
+                </div>
+              }
+
+              <!-- Result -->
+              <div class="noise-trace__section">RESULT</div>
+              <div class="noise-trace__row noise-trace__row--formula">
+                <span class="noise-trace__lbl">Total attenuation</span>
+                <span class="noise-trace__val noise-trace__val--neg">−{{ r.totalAttenuation_dB | number:'1.2-2' }} dB</span>
+              </div>
+              <div class="noise-trace__row noise-trace__row--result">
+                <span class="noise-trace__lbl">Lp = Lw + D − Att</span>
+                <span class="noise-trace__val noise-trace__val--result">{{ r.lp_dB | number:'1.1-1' }} dB</span>
+              </div>
+              <div class="noise-trace__formula-line">
+                {{ r.lw_dB | number:'1.1-1' }}
+                {{ r.directivity_dB >= 0 ? '+' : '' }}{{ r.directivity_dB | number:'1.1-1' }}
+                − {{ r.totalAttenuation_dB | number:'1.1-1' }}
+                = <strong>{{ r.lp_dB | number:'1.1-1' }} dB</strong>
+              </div>
+
+            </div>
+          </div>
+        }
+
+        <div class="debug-panel__body" #debugBody>
+          @for (entry of debugEntries(); track entry.id) {
+            <div class="debug-entry debug-entry--{{ entry.level }}">
+              <span class="debug-entry__time">{{ entry.timeLabel }}</span>
+              <span class="debug-entry__level">{{ entry.level.toUpperCase() }}</span>
+              <span class="debug-entry__msg">{{ entry.message }}</span>
+            </div>
+          }
+          @if (debugEntries().length === 0) {
+            <div class="debug-entry debug-entry--info">
+              <span class="debug-entry__msg">Waiting for events… interact with the map to generate logs.</span>
+            </div>
+          }
+        </div>
+      </div>
+    }
+
+    <!-- Legend (bottom-right, above debug panel when open) -->
+    <div class="map-legend" [class.map-legend--collapsed]="legendCollapsed()" aria-label="Noise level legend">
+
+      <!-- Header -->
+      <div class="map-legend__header">
+        <span class="map-legend__header-icon">📊</span>
+        <h3 class="map-legend__title">Legend</h3>
+        <!-- Collapse / expand toggle — always visible -->
+        <button
+          class="map-legend__collapse-btn"
+          (click)="legendCollapsed.set(!legendCollapsed())"
+          [title]="legendCollapsed() ? 'Expand legend' : 'Collapse legend'"
+          [attr.aria-expanded]="!legendCollapsed()"
+          aria-label="Toggle legend">
+          {{ legendCollapsed() ? '▲' : '▼' }}
+        </button>
+      </div>
+
+      <!-- Body — hidden when collapsed -->
+      @if (!legendCollapsed()) {
+      <div class="map-legend__body">
+
+        <!-- Noise level scale – matches model thresholds exactly -->
+        <p class="map-legend__section-label">Noise level (Lp)</p>
+        <ul class="map-legend__list">
+          <li class="map-legend__item">
+            <span class="map-legend__swatch map-legend__swatch--quiet"></span>
+            Quiet
+            <span class="map-legend__range">&lt; 45 dB</span>
+          </li>
+          <li class="map-legend__item">
+            <span class="map-legend__swatch map-legend__swatch--moderate"></span>
+            Moderate
+            <span class="map-legend__range">45–60 dB</span>
+          </li>
+          <li class="map-legend__item">
+            <span class="map-legend__swatch map-legend__swatch--loud"></span>
+            Loud
+            <span class="map-legend__range">60–75 dB</span>
+          </li>
+          <li class="map-legend__item">
+            <span class="map-legend__swatch map-legend__swatch--intense"></span>
+            Intense
+            <span class="map-legend__range">&gt; 75 dB</span>
+          </li>
+        </ul>
+
+        <hr class="map-legend__divider"/>
+
+        <!-- VNP sensor -->
+        <p class="map-legend__section-label">Noise sensors</p>
+        <div class="map-legend__sensor-row">
+          <span class="map-legend__sensor-chip map-legend__sensor-chip--quiet">📡 42</span>
+          <span class="map-legend__sensor-label">Virtual noise point (live dB)</span>
+        </div>
+
+        <hr class="map-legend__divider"/>
+
+        <!-- Aircraft -->
+        <p class="map-legend__section-label">Traffic</p>
+        <div class="map-legend__aircraft-row">
+          <span class="map-legend__aircraft-icon">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="22" height="22">
+              <polygon points="50,36 12,62 13,66 50,52 87,66 88,62" fill="#1d4ed8"/>
+              <ellipse cx="50" cy="51" rx="4" ry="37" fill="#1d4ed8"/>
+              <polygon points="50,76 33,86 34,89 50,82 66,89 67,86" fill="#1d4ed8"/>
+              <ellipse cx="27" cy="57" rx="4.5" ry="7.5" fill="#1e3a8a" transform="rotate(-22,27,57)"/>
+              <ellipse cx="73" cy="57" rx="4.5" ry="7.5" fill="#1e3a8a" transform="rotate(22,73,57)"/>
+            </svg>
+          </span>
+          Aircraft
+        </div>
+
+        <!-- Debug overlay entries -->
+        @if (debugEnabled() && delayedEnabled()) {
+          <hr class="map-legend__divider"/>
+          <p class="map-legend__section-label map-legend__section-label--debug">⚙ Debug overlay</p>
+          <div class="map-legend__debug-row">
+            <svg width="28" height="12" style="flex-shrink:0">
+              <circle cx="6" cy="6" r="5" fill="#22d3ee" stroke="#fff" stroke-width="1.5"/>
+            </svg>
+            <span>Target waypoint</span>
+          </div>
+          <div class="map-legend__debug-row">
+            <svg width="28" height="12" style="flex-shrink:0">
+              <line x1="2" y1="6" x2="26" y2="6" stroke="#22d3ee" stroke-width="2" stroke-dasharray="6 4"/>
+            </svg>
+            <span>Path to target</span>
+          </div>
+        }
+
+      </div><!-- /.map-legend__body -->
+      } <!-- /@if !legendCollapsed -->
+    </div><!-- /.map-legend -->
+
+    <!-- ── Disclaimer (bottom-left, collapsible) ─────────────────────────── -->
+    <div class="disclaimer" [class.disclaimer--collapsed]="disclaimerCollapsed()" aria-label="Virtual station disclaimer">
+
+      <!-- Always-visible header -->
+      <div class="disclaimer__header">
+        <span class="disclaimer__header-icon">📡</span>
+        <h3 class="disclaimer__title">Virtual Stations</h3>
+        <button
+          class="disclaimer__collapse-btn"
+          (click)="disclaimerCollapsed.set(!disclaimerCollapsed())"
+          [title]="disclaimerCollapsed() ? 'Expand disclaimer' : 'Collapse disclaimer'"
+          [attr.aria-expanded]="!disclaimerCollapsed()"
+          aria-label="Toggle disclaimer">
+          {{ disclaimerCollapsed() ? '▲' : '▼' }}
+        </button>
+      </div>
+
+      <!-- Body — hidden when collapsed -->
+      @if (!disclaimerCollapsed()) {
+        <div class="disclaimer__body">
+          <p class="disclaimer__intro">
+            A <strong>virtual station</strong> is a calculation point positioned on the map that estimates the
+            noise level generated by aircraft during their passage.
+          </p>
+          <p class="disclaimer__sub">The displayed dB level is calculated based on several dynamic parameters:</p>
+          <ul class="disclaimer__list">
+            <li>📐 3D distance between the aircraft and the immission point</li>
+            <li>🛫 Aircraft altitude and speed</li>
+            <li>🧭 Aircraft heading (simplified acoustic directivity)</li>
+            <li>🌬️ Wind (speed and direction from METAR)</li>
+            <li>🔊 Estimated acoustic power based on aircraft type</li>
+          </ul>
+          <div class="disclaimer__warning">
+            <span class="disclaimer__warning-icon">⚠️</span>
+            <span>
+              Virtual stations <strong>do not measure background noise</strong>
+              (road traffic, industrial activity, ambient environment).
+              They simulate only the <strong>instantaneous contribution of air traffic</strong>.
+            </span>
+          </div>
+          <div class="disclaimer__tags">
+            <span class="disclaimer__tag disclaimer__tag--blue">⚡ Instant aircraft noise</span>
+            <span class="disclaimer__tag disclaimer__tag--gray">🚫 No continuous ambient noise</span>
+          </div>
+        </div>
+      }
+
+    </div><!-- /.disclaimer -->
+
+  </div><!-- /.map-container -->
+
+  <!-- ── VNP "place mode" banner (floats over the map, modal is hidden) ──── -->
+  @if (vnpPlacing()) {
+    <div class="vnp-place-bar">
+      <span class="vnp-place-bar__dot"></span>
+      <span class="vnp-place-bar__text">Click anywhere on the map to place a new noise point</span>
+      <button class="vnp-place-bar__cancel" (click)="cancelPlace()">✕ Cancel</button>
+    </div>
+  }
+
+  <!-- ── VNP Configuration Modal (hidden while placing) ──────────────────── -->
+  @if (vnpConfigOpen() && !vnpPlacing()) {
+    <div class="vnp-modal-backdrop" (click)="closeVnpConfig()"></div>
+    <div class="vnp-modal" role="dialog" aria-modal="true" aria-label="Noise point configuration">
+
+      <!-- Header -->
+      <div class="vnp-modal__header">
+        <span class="vnp-modal__icon">📡</span>
+        <span class="vnp-modal__title">Virtual Noise Points</span>
+        <span class="vnp-modal__subtitle">{{ vnpPoints().length }} point(s) configured</span>
+        <button class="vnp-modal__close" (click)="closeVnpConfig()" aria-label="Close">✕</button>
+      </div>
+
+      <!-- New / edit form -->
+      @if (vnpForm(); as f) {
+        <div class="vnp-modal__form">
+          <div class="vnp-modal__form-title">
+            {{ f.isNew ? '➕ New noise point' : '✏️ Edit — ' + f.id }}
+          </div>
+          <div class="vnp-modal__form-grid">
+            <label class="vnp-modal__label">ID <span class="vnp-modal__req">*</span></label>
+            <input class="vnp-modal__input" [value]="f.id"
+                   (input)="vnpFormPatch('id', $any($event.target).value)"
+                   placeholder="e.g. F120" [disabled]="!f.isNew"/>
+
+            <label class="vnp-modal__label">Name <span class="vnp-modal__req">*</span></label>
+            <input class="vnp-modal__input" [value]="f.name"
+                   (input)="vnpFormPatch('name', $any($event.target).value)"
+                   placeholder="e.g. South gate sensor"/>
+
+            <label class="vnp-modal__label">Latitude</label>
+            <div class="vnp-modal__coord-row">
+              <input class="vnp-modal__input vnp-modal__input--mono" [value]="f.lat | number:'1.6-6'"
+                     (input)="vnpFormPatch('lat', +$any($event.target).value)" type="number" step="0.000001"/>
+              <button class="vnp-modal__remap-btn" (click)="remapPlace()" title="Pick on map">📍</button>
+            </div>
+
+            <label class="vnp-modal__label">Longitude</label>
+            <input class="vnp-modal__input vnp-modal__input--mono" [value]="f.lon | number:'1.6-6'"
+                   (input)="vnpFormPatch('lon', +$any($event.target).value)" type="number" step="0.000001"/>
+
+            <label class="vnp-modal__label">Radius (km)</label>
+            <input class="vnp-modal__input vnp-modal__input--mono" [value]="f.influenceRadiusKm"
+                   (input)="vnpFormPatch('influenceRadiusKm', +$any($event.target).value)"
+                   type="number" step="0.5" min="0.5" max="20"/>
+
+            <label class="vnp-modal__label">Enabled</label>
+            <label class="vnp-modal__check-row">
+              <input type="checkbox" [checked]="f.enabled"
+                     (change)="vnpFormPatch('enabled', $any($event.target).checked)"/>
+              <span>Active</span>
+            </label>
+          </div>
+          @if (vnpFormError()) {
+            <div class="vnp-modal__error">⚠ {{ vnpFormError() }}</div>
+          }
+          <div class="vnp-modal__form-actions">
+            <button class="vnp-modal__btn vnp-modal__btn--ghost" (click)="vnpCancelForm()">Cancel</button>
+            <button class="vnp-modal__btn vnp-modal__btn--primary" [disabled]="vnpSaving()"
+                    (click)="vnpSave()">
+              @if (vnpSaving()) { ⏳ Saving… } @else { {{ f.isNew ? 'Add point' : 'Save changes' }} }
+            </button>
+          </div>
+        </div>
+      }
+
+      <!-- Toolbar -->
+      <div class="vnp-modal__body">
+        <div class="vnp-modal__toolbar">
+          <span class="vnp-modal__count">{{ vnpPoints().length }} point(s)</span>
+          <button class="vnp-modal__btn vnp-modal__btn--primary" (click)="startPlace()">
+            📍 Place on map
+          </button>
+        </div>
+
+        <!-- Points list -->
+        <div class="vnp-modal__list">
+          @for (p of vnpPoints(); track p.id) {
+            <div class="vnp-modal__row" [class.vnp-modal__row--disabled]="!p.enabled">
+              <span class="vnp-modal__row-icon">📡</span>
+              <div class="vnp-modal__row-info">
+                <span class="vnp-modal__row-name">{{ p.name }}</span>
+                <span class="vnp-modal__row-id">{{ p.id }}</span>
+                <span class="vnp-modal__row-coords">
+                  {{ p.lat | number:'1.4-4' }}°, {{ p.lon | number:'1.4-4' }}°
+                  &nbsp;·&nbsp; ⊙ {{ p.influenceRadiusKm | number:'1.1-1' }} km
+                </span>
+              </div>
+              <div class="vnp-modal__row-actions">
+                <button class="vnp-modal__icon-btn" title="Edit" (click)="vnpEdit(p)">✏️</button>
+                <button class="vnp-modal__icon-btn vnp-modal__icon-btn--danger"
+                        title="Delete" (click)="vnpDelete(p.id)">🗑</button>
+              </div>
+            </div>
+          }
+          @if (vnpPoints().length === 0) {
+            <div class="vnp-modal__empty">No noise points — click "Place on map" to add one.</div>
+          }
+        </div>
+      </div>
+
+    </div>
+  }
+
+</div><!-- /.map-wrapper -->
+
+<!-- ── Display Settings Modal ──────────────────────────────────────────────── -->
+@if (settingsOpen()) {
+  <div class="cfg-modal-backdrop" (click)="closeSettings()"></div>
+  <div class="cfg-modal" role="dialog" aria-modal="true" aria-label="Display settings">
+
+    <!-- Header -->
+    <div class="cfg-modal__header">
+      <span class="cfg-modal__header-icon">⚙</span>
+      <span class="cfg-modal__header-title">Display Settings</span>
+      <button class="cfg-modal__close" (click)="closeSettings()" aria-label="Close">✕</button>
+    </div>
+
+    <div class="cfg-modal__body">
+
+      <!-- ── Traffic section ─────────────────────────────────────────────── -->
+      <div class="cfg-section">
+        <div class="cfg-section__label">✈ Traffic</div>
+
+        <div class="cfg-row">
+          <div class="cfg-row__info">
+            <span class="cfg-row__title">Live traffic</span>
+            <span class="cfg-row__desc">Fetch and display ADS-B aircraft positions</span>
+          </div>
+          <label class="cfg-toggle" [class.cfg-toggle--on]="trafficEnabled()"
+                 title="Toggle live traffic">
+            <input type="checkbox" [checked]="trafficEnabled()"
+                   (change)="toggleTraffic($any($event.target).checked)"/>
+            <span class="cfg-toggle__track"><span class="cfg-toggle__thumb"></span></span>
+          </label>
+        </div>
+
+        @if (trafficEnabled()) {
+          <div class="cfg-row">
+            <div class="cfg-row__info">
+              <span class="cfg-row__title">30-second delay</span>
+              <span class="cfg-row__desc">Display aircraft with a 30s buffer delay</span>
+            </div>
+            <label class="cfg-toggle cfg-toggle--amber" [class.cfg-toggle--on]="delayedEnabled()"
+                   title="Toggle 30s delay mode">
+              <input type="checkbox" [checked]="delayedEnabled()"
+                     (change)="toggleDelay($any($event.target).checked)"/>
+              <span class="cfg-toggle__track"><span class="cfg-toggle__thumb"></span></span>
+            </label>
+          </div>
+        }
+      </div>
+
+      <div class="cfg-divider"></div>
+
+      <!-- ── Area section ────────────────────────────────────────────────── -->
+      <div class="cfg-section">
+        <div class="cfg-section__label">⬡ Monitoring Area</div>
+
+        <div class="cfg-row">
+          <div class="cfg-row__info">
+            <span class="cfg-row__title">Show area overlay</span>
+            <span class="cfg-row__desc">Display the monitoring bounding box on the map</span>
+          </div>
+          <label class="cfg-toggle cfg-toggle--violet" [class.cfg-toggle--on]="bboxEnabled()"
+                 title="Toggle area overlay">
+            <input type="checkbox" [checked]="bboxEnabled()"
+                   (change)="toggleBbox($any($event.target).checked)"/>
+            <span class="cfg-toggle__track"><span class="cfg-toggle__thumb"></span></span>
+          </label>
+        </div>
+      </div>
+
+      <div class="cfg-divider"></div>
+
+      <!-- ── Noise Sensors section ────────────────────────────────────────── -->
+      <div class="cfg-section">
+        <div class="cfg-section__label">📡 Noise Sensors</div>
+
+        <div class="cfg-row">
+          <div class="cfg-row__info">
+            <span class="cfg-row__title">Show noise sensor markers</span>
+            <span class="cfg-row__desc">Display virtual noise point icons on the map</span>
+          </div>
+          <label class="cfg-toggle cfg-toggle--teal" [class.cfg-toggle--on]="vnpMarkersVisible()"
+                 title="Toggle VNP marker visibility">
+            <input type="checkbox" [checked]="vnpMarkersVisible()"
+                   (change)="toggleVnpMarkers($any($event.target).checked)"/>
+            <span class="cfg-toggle__track"><span class="cfg-toggle__thumb"></span></span>
+          </label>
+        </div>
+
+        <div class="cfg-row">
+          <div class="cfg-row__info">
+            <span class="cfg-row__title">Show influence circles</span>
+            <span class="cfg-row__desc">Draw the acoustic influence radius around each sensor</span>
+          </div>
+          <label class="cfg-toggle cfg-toggle--teal" [class.cfg-toggle--on]="vnpCirclesVisible()"
+                 title="Toggle influence circles">
+            <input type="checkbox" [checked]="vnpCirclesVisible()"
+                   (change)="toggleVnpCircles($any($event.target).checked)"/>
+            <span class="cfg-toggle__track"><span class="cfg-toggle__thumb"></span></span>
+          </label>
+        </div>
+
+        <div class="cfg-row">
+          <div class="cfg-row__info">
+            <span class="cfg-row__title">Noise calculation</span>
+            <span class="cfg-row__desc">Run the 1 Hz acoustic model at each sensor (CPU intensive)</span>
+          </div>
+          <label class="cfg-toggle cfg-toggle--green" [class.cfg-toggle--on]="noiseCalcEnabled()"
+                 title="Toggle noise computation">
+            <input type="checkbox" [checked]="noiseCalcEnabled()"
+                   (change)="toggleNoiseCalc($any($event.target).checked)"/>
+            <span class="cfg-toggle__track"><span class="cfg-toggle__thumb"></span></span>
+          </label>
+        </div>
+      </div>
+
+      <div class="cfg-divider"></div>
+
+      <!-- ── Debug section ───────────────────────────────────────────────── -->
+      <div class="cfg-section">
+        <div class="cfg-section__label">🔬 Developer</div>
+
+        <div class="cfg-row">
+          <div class="cfg-row__info">
+            <span class="cfg-row__title">Debug console &amp; overlay</span>
+            <span class="cfg-row__desc">Show live log panel and target waypoint overlay</span>
+          </div>
+          <label class="cfg-toggle cfg-toggle--cyan" [class.cfg-toggle--on]="debugEnabled()"
+                 title="Toggle debug console">
+            <input type="checkbox" [checked]="debugEnabled()"
+                   (change)="toggleDebug()"/>
+            <span class="cfg-toggle__track"><span class="cfg-toggle__thumb"></span></span>
+          </label>
+        </div>
+      </div>
+
+    </div><!-- /.cfg-modal__body -->
+  </div><!-- /.cfg-modal -->
+}

@@ -1,0 +1,141 @@
+// ============================================================================
+// Noise2Quite – Minimal Azure Infrastructure
+// ============================================================================
+// Resources created:
+//   • Azure App Service Plan (Linux, F1 Free)
+//   • Azure App Service  (backend .NET 8 API)
+//   • Azure Static Web App (frontend Angular, Free tier)
+//
+// Total cost: $0/month
+//
+// ⚠ F1 Free has no "Always On". The process sleeps after ~20 min of inactivity.
+//   Background services (traffic poller, METAR, noise ticker) will pause while
+//   the app is asleep. A GitHub Actions keep-warm cron job pings /health every
+//   14 minutes to prevent sleep during active hours (see deploy.yml).
+//
+// Deploy with:
+//   az deployment group create \
+//     --resource-group noise2quite-rg \
+//     --template-file infra/main.bicep \
+//     --parameters @infra/parameters.json
+// ============================================================================
+
+@description('Short identifier prefix used to name all resources.')
+param appName string = 'noise2quite'
+
+@description('Azure region for all resources.')
+param location string = resourceGroup().location
+
+// ── METAR settings ───────────────────────────────────────────────────────────
+@description('Default ICAO code for METAR weather fetching.')
+param metarDefaultIcao string = 'EBCI'
+
+// ── Traffic poller ───────────────────────────────────────────────────────────
+@description('Bounding-box centre latitude for the OpenSky traffic poller.')
+param trafficCenterLat string = '50.4592'
+
+@description('Bounding-box centre longitude for the OpenSky traffic poller.')
+param trafficCenterLon string = '4.4525'
+
+// ── Entra External ID ────────────────────────────────────────────────────────
+@description('Microsoft Entra External ID tenant ID.')
+@secure()
+param entraTenantId string = ''
+
+@description('Microsoft Entra External ID API client ID.')
+@secure()
+param entraClientId string = ''
+
+@description('Microsoft Entra External ID authority URL.')
+param entraAuthority string = ''
+
+// ── OpenSky credentials (optional) ──────────────────────────────────────────
+@description('OpenSky Network username (optional – anonymous if empty).')
+@secure()
+param openSkyUser string = ''
+
+@description('OpenSky Network password (optional).')
+@secure()
+param openSkyPassword string = ''
+
+// ============================================================================
+// Azure Static Web App – Angular frontend (Free tier)
+// Declared first so apiApp can reference its hostname for CORS.
+// ============================================================================
+resource staticWebApp 'Microsoft.Web/staticSites@2023-01-01' = {
+  name: '${appName}-web'
+  location: location
+  sku: {
+    name: 'Free'
+    tier: 'Free'
+  }
+  properties: {
+    allowConfigFileUpdates: true
+  }
+}
+
+// ============================================================================
+// App Service Plan – Linux, F1 Free
+// ============================================================================
+resource appServicePlan 'Microsoft.Web/serverfarms@2023-01-01' = {
+  name: '${appName}-plan'
+  location: location
+  kind: 'linux'
+  sku: {
+    name: 'F1'
+    tier: 'Free'
+  }
+  properties: {
+    reserved: true   // required for Linux
+  }
+}
+
+// ============================================================================
+// App Service – .NET 8 backend
+// alwaysOn: false  – not supported on F1 (would cause deployment error)
+// ============================================================================
+resource apiApp 'Microsoft.Web/sites@2023-01-01' = {
+  name: '${appName}-api'
+  location: location
+  kind: 'app,linux'
+  properties: {
+    serverFarmId: appServicePlan.id
+    httpsOnly: true
+    siteConfig: {
+      linuxFxVersion: 'DOTNETCORE|8.0'
+      alwaysOn: false         // F1 does not support alwaysOn
+      ftpsState: 'Disabled'
+      minTlsVersion: '1.2'
+      http20Enabled: true
+
+      appSettings: [
+        { name: 'ASPNETCORE_ENVIRONMENT',                  value: 'Production' }
+        { name: 'ASPNETCORE_URLS',                         value: 'http://+:8080' }
+        { name: 'Logging__LogLevel__Default',              value: 'Warning' }
+        { name: 'Logging__LogLevel__Microsoft.AspNetCore', value: 'Warning' }
+        { name: 'Cors__AllowedOrigins__0',                 value: 'https://${staticWebApp.properties.defaultHostname}' }
+        { name: 'Metar__DefaultIcao',                      value: metarDefaultIcao }
+        { name: 'Metar__RefreshIntervalMinutes',           value: '15' }
+        { name: 'TrafficPoller__BoundingBox__CenterLat',   value: trafficCenterLat }
+        { name: 'TrafficPoller__BoundingBox__CenterLon',   value: trafficCenterLon }
+        { name: 'EntraId__TenantId',                       value: entraTenantId }
+        { name: 'EntraId__ClientId',                       value: entraClientId }
+        { name: 'EntraId__Authority',                      value: entraAuthority }
+        { name: 'EntraId__Audience',                       value: 'api://${entraClientId}' }
+        { name: 'OpenSky__Username',                       value: openSkyUser }
+        { name: 'OpenSky__Password',                       value: openSkyPassword }
+        { name: 'WEBSITES_PORT',                           value: '8080' }
+      ]
+
+      healthCheckPath: '/health'
+    }
+  }
+}
+
+// ============================================================================
+// Outputs
+// ============================================================================
+output apiUrl string           = 'https://${apiApp.properties.defaultHostName}'
+output frontendUrl string      = 'https://${staticWebApp.properties.defaultHostname}'
+output appServiceName string   = apiApp.name
+output staticWebAppName string = staticWebApp.name

@@ -1,0 +1,158 @@
+/* You can add global styles to this file, and also import other style files */
+
+/* ── Leaflet CSS (must be global – Leaflet injects DOM nodes outside Angular) ── */
+@import 'leaflet/dist/leaflet.css';
+
+/* ── Full-screen reset ─────────────────────────────────────────────────────── */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body,
+app-root {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background: #f3f4f6;
+}
+
+/* ── Aircraft popup overrides ──────────────────────────────────────────────── */
+.aircraft-leaflet-popup {
+
+  /* Wrapper – let Angular card dictate all geometry */
+  .leaflet-popup-content-wrapper {
+    padding: 0;
+    border-radius: 12px;
+    overflow: hidden;
+    border: none;
+    box-shadow:
+      0 4px 6px  rgba(0, 0, 0, 0.07),
+      0 10px 24px rgba(0, 0, 0, 0.15),
+      0 1px  3px  rgba(0, 0, 0, 0.08);
+  }
+
+  .leaflet-popup-content {
+    margin: 0;
+    width: auto !important;
+    max-height: 500px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #e2e8f0 transparent;
+
+    app-aircraft-popup { display: block; }
+  }
+
+  /* Tip pointing to the aircraft – colour matches the blue header gradient */
+  .leaflet-popup-tip-container {
+    margin-top: -1px;   // remove gap between wrapper and tip
+  }
+  .leaflet-popup-tip {
+    background: #1d4ed8;
+    box-shadow: none;
+  }
+
+  /* Close button – placed inside the white card area, not on the header */
+  .leaflet-popup-close-button {
+    top:   8px;
+    right: 8px;
+    width: 22px;
+    height: 22px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.25);
+    color: #fff;
+    font-size: 0.95rem;
+    line-height: 1;
+    text-decoration: none;
+    transition: background 0.15s;
+    z-index: 10;
+    padding: 0;
+
+    &:hover { background: rgba(255, 255, 255, 0.45); color: #fff; }
+  }
+
+  // In compact mode hide Leaflet's × — the compact row has its own close button
+  &:has(.acp--compact) {
+    .leaflet-popup-close-button { display: none !important; }
+    .leaflet-popup-tip-container { display: none; }
+    .leaflet-popup-content-wrapper {
+      background:    transparent !important;
+      box-shadow:    none !important;
+      border-radius: 10px !important;
+      overflow:      visible !important;
+    }
+    .leaflet-popup-content { overflow: visible !important; }
+  }
+}
+
+/* ── Noise-point popup overrides ───────────────────────────────────────────── */
+// Defined globally (not in component SCSS) so they win over Leaflet's own
+// .leaflet-popup-content { margin: 13px 19px } rule which loads after components.
+.noise-point-leaflet-popup {
+
+  .leaflet-popup-content-wrapper {
+    padding:       0 !important;
+    margin:        0;
+    border-radius: 14px;
+    overflow:      hidden;
+    background:    #fff;
+    border:        none;
+    box-shadow:    0 8px 32px rgba(0,0,0,.24), 0 2px 8px rgba(0,0,0,.12);
+  }
+
+  // Kill Leaflet's default 13px 19px margin — this is the primary cause of
+  // the blank padding gap at the top of the popup.
+  // Width is driven by the component content (.acp = 300px full, auto compact;
+  // .npp = 300px+ full via min-width, auto compact).
+  .leaflet-popup-content {
+    margin:    0 !important;
+    padding:   0 !important;
+    width:     auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    display:     block;
+    line-height: normal;
+    overflow:    hidden;
+  }
+
+  // When compact mode is active the inner component sets a dark semi-transparent
+  // background — allow the wrapper to shrink and remove clipping so the pill
+  // shape and its shadow are fully visible.
+  &:has(.npp--compact),
+  &:has(.acp--compact) {
+    .leaflet-popup-content-wrapper {
+      background:    transparent !important;
+      box-shadow:    none !important;
+      border-radius: 10px !important;
+      overflow:      visible !important;
+    }
+    .leaflet-popup-content {
+      overflow: visible !important;
+    }
+    .leaflet-popup-tip-container { display: none; }
+    // Hide Leaflet's native × — compact rows have their own close + expand buttons
+    .leaflet-popup-close-button  { display: none !important; }
+  }
+
+  .leaflet-popup-tip-container { margin-top: -1px; }
+  .leaflet-popup-tip           { background: #0f172a; box-shadow: none; }
+
+  .leaflet-popup-close-button {
+    top:   6px !important; right: 6px !important;
+    color: rgba(255,255,255,.75) !important;
+    font-size: 1rem; z-index: 10; text-decoration: none;
+    width: 22px; height: 22px; line-height: 22px; text-align: center;
+    border-radius: 4px; background: transparent;
+    transition: color .15s, background .15s;
+    &:hover { color: #fff !important; background: rgba(255,255,255,.15); }
+  }
+}
+

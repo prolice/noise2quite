@@ -1,0 +1,18 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "appName":          { "value": "noise2quite" },
+    "metarDefaultIcao": { "value": "EBCI" },
+    "trafficCenterLat": { "value": "50.4592" },
+    "trafficCenterLon": { "value": "4.4525" },
+
+    "entraTenantId":   { "value": "YOUR_TENANT_ID" },
+    "entraClientId":   { "value": "YOUR_API_CLIENT_ID" },
+    "entraAuthority":  { "value": "https://YOUR_TENANT_NAME.ciamlogin.com/YOUR_TENANT_ID/v2.0" },
+
+    "openSkyUser":     { "value": "" },
+    "openSkyPassword": { "value": "" }
+  }
+}
+

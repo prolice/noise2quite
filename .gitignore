@@ -1,0 +1,27 @@
+# ── .NET ──────────────────────────────────────────────────────────────────────
+bin/
+obj/
+/packages/
+riderModule.iml
+/_ReSharper.Caches/
+*.user
+.vs/
+.idea/
+
+# ── Node / Angular ────────────────────────────────────────────────────────────
+node_modules/
+frontend/dist/
+frontend/.angular/
+
+# ── Environment / secrets ─────────────────────────────────────────────────────
+.env
+.env.*
+!.env.example
+**/appsettings.Production.json
+**/appsettings.OpenSky.json
+# Bicep parameters contain secrets – use GitHub Secrets / Key Vault instead
+infra/parameters.json
+
+# ── OS artifacts ──────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db

@@ -1,0 +1,242 @@
+namespace Noise2Quite.Api.Models;
+
+// ─── GeoJSON RFC 7946 model types ─────────────────────────────────────────────
+
+/// <summary>GeoJSON geometry types supported by this API.</summary>
+public enum GeometryType { Point }
+
+/// <summary>Root GeoJSON object types supported by this API.</summary>
+public enum GeoJsonType { Feature, FeatureCollection }
+
+/// <summary>A GeoJSON Point geometry.</summary>
+public sealed record PointGeometry(
+    GeometryType Type,
+    double[]     Coordinates   // [longitude, latitude, (optional elevation)]
+);
+
+/// <summary>A single GeoJSON Feature with a Point geometry and typed properties.</summary>
+public sealed record GeoJsonFeature<TProperties>(
+    GeoJsonType      Type,
+    PointGeometry    Geometry,
+    TProperties      Properties
+);
+
+/// <summary>A GeoJSON FeatureCollection.</summary>
+public sealed record GeoJsonFeatureCollection<TProperties>(
+    GeoJsonType                                    Type,
+    IReadOnlyList<GeoJsonFeature<TProperties>>     Features
+);
+
+// ─── Domain-specific properties ───────────────────────────────────────────────
+
+/// <summary>
+/// Properties attached to each virtual noise measurement point.
+/// <see cref="InfluenceRadiusKm"/> is computed once at startup based on the
+/// distance of the point from the reference airport:
+///   closer → larger radius (max 5 km), farther → smaller (min 1 km), base 3 km.
+/// </summary>
+public sealed record PointProperties(
+    string          Id,
+    string          Name,
+    double?         NoiseLevel,         // dB – null when not yet measured
+    string?         Category,           // "Low" | "Medium" | "High"
+    DateTimeOffset? MeasuredAt,         // null when not yet measured
+    bool            Enabled   = true,
+    /// <summary>Influence circle radius (km) used for aircraft-noise calculation.</summary>
+    double          InfluenceRadiusKm = 3.0
+);
+
+// ─── Raw resource models ──────────────────────────────────────────────────────
+
+/// <summary>Matches the shape of virtual_noise_points_ebci.json.</summary>
+public sealed record VirtualNoisePoint(
+    string Id,
+    string Name,
+    double Lat,
+    double Lon,
+    bool   Enabled,
+    /// <summary>
+    /// Optional explicit influence radius (km).
+    /// When 0 (omitted in JSON) the service computes it from distance to the airport.
+    /// </summary>
+    double InfluenceRadiusKm = 0
+);
+
+// ─── Noise history ────────────────────────────────────────────────────────────
+
+/// <summary>
+/// One computed noise observation at a virtual noise point.
+/// Produced by <see cref="Noise2Quite.Api.Services.VirtualNoiseComputerService"/>
+/// and stored in <see cref="Noise2Quite.Api.Services.NoiseHistoryService"/>.
+/// </summary>
+public sealed record NoiseObservation(
+    /// <summary>UTC timestamp of the traffic snapshot that drove this calculation.</summary>
+    DateTime  CapturedAtUtc,
+    /// <summary>
+    /// Energetic sum of all in-range aircraft contributions (dB).
+    /// 0.0 when no aircraft were in range (represents silence — never -∞).
+    /// </summary>
+    double    LpTotal_dB,
+    /// <summary>Number of aircraft within the influence radius that contributed.</summary>
+    int       AircraftCount,
+    /// <summary>Individual per-aircraft contributions (for debugging / detail view).</summary>
+    IReadOnlyList<AircraftNoiseContribution> Contributions
+)
+{
+    /// <summary>
+    /// Returns <see cref="LpTotal_dB"/> clamped to a finite value.
+    /// Guards against any legacy -∞ values stored before the fix was applied.
+    /// </summary>
+    public double LpTotal_dBSafe =>
+        double.IsFinite(LpTotal_dB) ? LpTotal_dB : 0.0;
+}
+
+/// <summary>Per-aircraft contribution to one noise observation.</summary>
+public sealed record AircraftNoiseContribution(
+    string  Icao24,
+    string? Callsign,
+    double  Lp_dB,
+    double  Distance_m
+);
+
+/// <summary>Response DTO for GET /api/points/{id}/noise.</summary>
+public sealed record PointNoiseResponse(
+    string               PointId,
+    string               PointName,
+    double               InfluenceRadiusKm,
+    /// <summary>Most recent observation, null when no aircraft has been computed yet.</summary>
+    NoiseObservation?    Latest,
+    /// <summary>Total observations stored for this point in the last 24 h.</summary>
+    int                  ObservationCount
+);
+
+/// <summary>Response DTO for GET /api/points/{id}/history.</summary>
+public sealed record PointNoiseHistoryResponse(
+    string                         PointId,
+    string                         PointName,
+    double                         InfluenceRadiusKm,
+    IReadOnlyList<NoiseObservation> Observations
+);
+
+/// <summary>
+/// Lightweight DTO for GET /api/points/noise/live.
+/// Contains only the fields needed to update the map marker label every second.
+/// Omits per-aircraft contributions to keep payload tiny (~500 bytes for 19 points).
+/// </summary>
+public sealed record PointNoiseLiveItem(
+    string   PointId,
+    /// <summary>Energetic sum Lp (dB). 0.0 when no aircraft in range.</summary>
+    double   LpTotal_dB,
+    /// <summary>Number of aircraft that contributed to this value.</summary>
+    int      AircraftCount,
+    /// <summary>UTC timestamp of the dead-reckoned calculation.</summary>
+    DateTime CapturedAtUtc,
+    /// <summary>True when at least one aircraft was in range (LpTotal_dB > 0).</summary>
+    bool     HasData
+);
+
+// ─── Client-driven real-time noise compute ────────────────────────────────────
+
+/// <summary>
+/// One aircraft as currently rendered on the frontend map.
+/// The client sends exact interpolated positions so the noise model uses
+/// the same 3-D geometry the user sees — not a server-side estimate.
+/// </summary>
+public sealed record VisibleAircraftPosition(
+    string  Icao24,
+    string? Callsign,
+    double  Latitude,
+    double  Longitude,
+    /// <summary>Barometric altitude (metres). Null → defaults to 300 m.</summary>
+    double? BaroAltitude,
+    /// <summary>True track (degrees, 0 = North). Drives directivity angle.</summary>
+    double? TrueTrack,
+    /// <summary>Ground speed (m/s). Sets the velocity vector magnitude for directivity.</summary>
+    double? Velocity,
+    bool    OnGround = false
+);
+
+/// <summary>
+/// Request body for POST /api/points/noise/compute.
+/// Sent by the Angular client once per second with the exact positions
+/// currently rendered on screen (interpolated or dead-reckoned by the frontend).
+/// </summary>
+public sealed record NoiseComputeRequest(
+    /// <summary>
+    /// Visible aircraft positions as rendered right now.
+    /// In delayed mode: 30 s behind ADS-B, interpolated between two snapshots.
+    /// In live mode: dead-reckoned forward from the latest snapshot.
+    /// </summary>
+    IReadOnlyList<VisibleAircraftPosition> Aircraft
+);
+
+// ─── Noise Debug (step-by-step) ───────────────────────────────────────────────
+
+/// <summary>Request body for POST /api/points/noise/debug.</summary>
+public sealed record NoiseDebugRequest(
+    VisibleAircraftPosition Aircraft,
+    string                  PointId
+);
+
+/// <summary>
+/// Full step-by-step acoustic trace for one aircraft → one VNP pair.
+/// Every intermediate value is exposed so the frontend can display it.
+/// </summary>
+public sealed record NoiseDebugResult(
+    // ── Identifiers ──────────────────────────────────────────────────────────
+    string  AircraftIcao24,
+    string? AircraftCallsign,
+    string  PointId,
+    string  PointName,
+
+    // ── Aircraft resolution ───────────────────────────────────────────────────
+    /// <summary>Callsign prefix tried (e.g. "EZY").</summary>
+    string? ResolvedViaPrefix,
+    /// <summary>Canonical aircraft type resolved from planes.dat, null if fallback.</summary>
+    string? ResolvedAircraftType,
+    /// <summary>True if noise DB lookup succeeded; false = DefaultParams used.</summary>
+    bool    NoiseDbFound,
+
+    // ── Certification data ────────────────────────────────────────────────────
+    double? Epndb_TakeOff,
+    double? Epndb_Sideline,
+    double? Epndb_Approach,
+    double? MaxMtow_Tons,
+
+    // ── Phase selection ────────────────────────────────────────────────────────
+    string  SelectedPhase,   // "Takeoff" | "Sideline" | "Approach" | "Default"
+    string  PhaseReason,
+
+    // ── Lw calibration ────────────────────────────────────────────────────────
+    double  Lw_dB,
+
+    // ── Geometry ───────────────────────────────────────────────────────────────
+    double  HorizDistance_km,
+    double  SlantDistance_m,
+    double  AircraftAlt_m,
+    double  ReceiverHeight_m,
+
+    // ── Filter ─────────────────────────────────────────────────────────────────
+    double  InfluenceRadiusKm,
+    bool    PassedInfluenceFilter,
+
+    // ── Propagation components ─────────────────────────────────────────────────
+    double  Directivity_dB,
+    double  DirectivityAngle_deg,
+    double  GeometricSpreading_dB,
+    double  AtmosphericAbsorption_dB,
+    double  GroundEffect_dB,
+    double  MeteoEffect_dB,
+
+    // ── Wind (from METAR) ──────────────────────────────────────────────────────
+    double? WindSpeed_mps,
+    double? WindDir_deg,
+
+    // ── Final result ───────────────────────────────────────────────────────────
+    double  TotalAttenuation_dB,
+    double  Lp_dB,
+
+    // ── Timestamp ─────────────────────────────────────────────────────────────
+    DateTime ComputedAtUtc
+);
+

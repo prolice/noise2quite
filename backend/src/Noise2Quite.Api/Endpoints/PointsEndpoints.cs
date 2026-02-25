@@ -1,0 +1,200 @@
+using Noise2Quite.Api.Models;
+using Noise2Quite.Api.Services;
+namespace Noise2Quite.Api.Endpoints;
+public static class PointsEndpoints
+{
+    public static IEndpointRouteBuilder MapPointsEndpoints(this IEndpointRouteBuilder app)
+    {
+        var group = app.MapGroup("/api/points").WithTags("Points").WithOpenApi();
+        group.MapGet("/", GetAllPoints)
+             .WithName("GetPoints")
+             .WithSummary("GeoJSON FeatureCollection of all virtual noise measurement points.");
+        group.MapGet("/{id}", GetPointById)
+             .WithName("GetPointById")
+             .WithSummary("Single point as a GeoJSON Feature.")
+             .Produces<GeoJsonFeature<PointProperties>>(200).Produces(404);
+        group.MapGet("/{id}/noise", GetPointNoise)
+             .WithName("GetPointNoise")
+             .WithSummary("Latest energetic noise level (Lp dB) at a virtual noise point.")
+             .Produces<PointNoiseResponse>(200).Produces(204).Produces(404);
+        group.MapGet("/{id}/history", GetPointHistory)
+             .WithName("GetPointNoiseHistory")
+             .WithSummary("All noise observations for this point over the last 24 hours.")
+             .Produces<PointNoiseHistoryResponse>(200).Produces(404);
+        group.MapGet("/noise", GetAllPointsNoise)
+             .WithName("GetAllPointsNoise")
+             .WithSummary("Latest noise level for every virtual noise point (dashboard overview).")
+             .Produces<IReadOnlyList<PointNoiseResponse>>(200);
+
+        // GET /api/points/noise/live
+        // Lightweight endpoint for 1-second frontend polling.
+        // Returns only pointId + lpTotal_dB + aircraftCount + capturedAtUtc.
+        // No contribution detail — keeps payload tiny (~500 bytes for 19 points).
+        group.MapGet("/noise/live", GetAllPointsNoiseLive)
+             .WithName("GetAllPointsNoiseLive")
+             .WithSummary("Sub-second live Lp snapshot for all points — optimised for 1 s frontend polling.")
+             .Produces<IReadOnlyList<PointNoiseLiveItem>>(200);
+        // POST /api/points/noise/compute
+        // Client-driven: frontend sends exact visible aircraft positions,
+        // backend computes noise from those positions and returns immediately.
+        // No state stored — pure compute, synchronised with what the user sees.
+        group.MapPost("/noise/compute", ComputeFromVisible)
+             .WithName("ComputeNoiseFromVisible")
+             .WithSummary("Compute per-point noise from exact visible aircraft positions (client-driven, 1 Hz).")
+             .Produces<IReadOnlyList<PointNoiseLiveItem>>(200)
+             .Produces(400);
+
+        // POST /api/points/noise/debug
+        // Returns a full step-by-step acoustic trace for one aircraft + one VNP.
+        group.MapPost("/noise/debug", ComputeDebugTrace)
+             .WithName("ComputeNoiseDebugTrace")
+             .WithSummary("Step-by-step noise calculation trace for one aircraft → one VNP pair.")
+             .Produces<NoiseDebugResult>(200)
+             .Produces(400).Produces(404);
+
+        // ── VNP CRUD admin endpoints ───────────────────────────────────────
+        // GET  /api/points/admin         – all points including disabled
+        // POST /api/points/admin         – create new point
+        // PUT  /api/points/admin/{id}    – update existing point
+        // DELETE /api/points/admin/{id}  – delete point
+        var admin = app.MapGroup("/api/points/admin").WithTags("Points Admin").WithOpenApi();
+
+        admin.MapGet("/", GetAllRaw)
+             .WithName("GetAllPointsAdmin")
+             .WithSummary("All virtual noise points including disabled ones (for admin CRUD).")
+             .Produces<IReadOnlyList<VirtualNoisePoint>>(200);
+
+        admin.MapPost("/", CreatePoint)
+             .WithName("CreatePoint")
+             .WithSummary("Create a new virtual noise point and persist to JSON.")
+             .Produces<VirtualNoisePoint>(201).Produces(409);
+
+        admin.MapPut("/{id}", UpdatePoint)
+             .WithName("UpdatePoint")
+             .WithSummary("Update an existing virtual noise point and persist to JSON.")
+             .Produces<VirtualNoisePoint>(200).Produces(404);
+
+        admin.MapDelete("/{id}", DeletePoint)
+             .WithName("DeletePoint")
+             .WithSummary("Delete a virtual noise point and persist to JSON.")
+             .Produces(204).Produces(404);
+
+        return app;
+    }
+    private static IResult GetAllPoints(PointsDataService svc)
+        => Results.Ok(svc.GetFeatureCollection());
+    private static IResult GetPointById(string id, PointsDataService svc)
+    {
+        var f = svc.GetById(id);
+        return f is not null ? Results.Ok(f) : Results.NotFound();
+    }
+    private static IResult GetPointNoise(
+        string id,
+        PointsDataService           pointsSvc,
+        NoiseHistoryService         historySvc,
+        VirtualNoiseComputerService computerSvc)
+    {
+        var f = pointsSvc.GetById(id);
+        if (f is null) return Results.NotFound();
+
+        // Use the 15s observation that carries full per-aircraft contributions
+        // (the 1Hz path stores lightweight frames with empty contributions).
+        var latest = historySvc.GetLatestWithContributions(id);
+        var radius = computerSvc.GetInfluenceRadius(id);
+        var response = new PointNoiseResponse(
+            PointId:           id,
+            PointName:         f.Properties.Name,
+            InfluenceRadiusKm: radius,
+            Latest:            latest,
+            ObservationCount:  historySvc.GetHistory(id).Count);
+        return latest is not null ? Results.Ok(response) : Results.NoContent();
+    }
+    private static IResult GetPointHistory(
+        string id,
+        PointsDataService           pointsSvc,
+        NoiseHistoryService         historySvc,
+        VirtualNoiseComputerService computerSvc)
+    {
+        var f = pointsSvc.GetById(id);
+        if (f is null) return Results.NotFound();
+        return Results.Ok(new PointNoiseHistoryResponse(
+            PointId:           id,
+            PointName:         f.Properties.Name,
+            InfluenceRadiusKm: computerSvc.GetInfluenceRadius(id),
+            Observations:      historySvc.GetHistory(id)));
+    }
+    private static IResult GetAllPointsNoise(
+        PointsDataService           pointsSvc,
+        NoiseHistoryService         historySvc,
+        VirtualNoiseComputerService computerSvc)
+    {
+        var fc      = pointsSvc.GetFeatureCollection();
+        var results = fc.Features.Select(f =>
+        {
+            var id = f.Properties.Id;
+            // GetLatestWithContributions returns the 15s observation with full aircraft list
+            return new PointNoiseResponse(
+                PointId:           id,
+                PointName:         f.Properties.Name,
+                InfluenceRadiusKm: computerSvc.GetInfluenceRadius(id),
+                Latest:            historySvc.GetLatestWithContributions(id),
+                ObservationCount:  historySvc.GetHistory(id).Count);
+        }).ToList();
+        return Results.Ok(results);
+    }
+
+    private static IResult GetAllPointsNoiseLive(NoiseHistoryService historySvc)
+    {
+        var frame = historySvc.LiveFrame;
+        if (frame is null || frame.Items.Count == 0)
+            return Results.NoContent();
+        return Results.Ok(frame.Items);
+    }
+
+    /// <summary>POST /api/points/noise/compute — client-driven exact-position compute.</summary>
+    private static IResult ComputeFromVisible(
+        NoiseComputeRequest         req,
+        VirtualNoiseComputerService computerSvc)
+    {
+        if (req?.Aircraft is not { Count: > 0 })
+            return Results.Ok(Array.Empty<PointNoiseLiveItem>());
+
+        var items = computerSvc.ComputeFromVisible(DateTime.UtcNow, req.Aircraft);
+        return Results.Ok(items);
+    }
+
+    /// <summary>POST /api/points/noise/debug — full step-by-step trace for one aircraft + one VNP.</summary>
+    private static IResult ComputeDebugTrace(
+        NoiseDebugRequest           req,
+        VirtualNoiseComputerService computerSvc)
+    {
+        if (req?.Aircraft is null || string.IsNullOrWhiteSpace(req.PointId))
+            return Results.BadRequest("Aircraft and PointId are required.");
+
+        var result = computerSvc.ComputeDebug(req.Aircraft, req.PointId);
+        return result is not null ? Results.Ok(result) : Results.NotFound($"Point '{req.PointId}' not found.");
+    }
+
+    // ── VNP CRUD handlers ─────────────────────────────────────────────────────
+
+    private static IResult GetAllRaw(PointsDataService svc)
+        => Results.Ok(svc.GetAllRaw());
+
+    private static IResult CreatePoint(VirtualNoisePoint point, PointsDataService svc)
+    {
+        if (string.IsNullOrWhiteSpace(point.Id) || string.IsNullOrWhiteSpace(point.Name))
+            return Results.BadRequest("Id and Name are required.");
+        return svc.Create(point)
+            ? Results.Created($"/api/points/{point.Id}", point)
+            : Results.Conflict($"A point with id '{point.Id}' already exists.");
+    }
+
+    private static IResult UpdatePoint(string id, VirtualNoisePoint point, PointsDataService svc)
+    {
+        var toUpdate = point with { Id = id };
+        return svc.Update(toUpdate) ? Results.Ok(toUpdate) : Results.NotFound();
+    }
+
+    private static IResult DeletePoint(string id, PointsDataService svc)
+        => svc.Delete(id) ? Results.NoContent() : Results.NotFound();
+}

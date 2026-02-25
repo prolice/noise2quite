@@ -1,0 +1,184 @@
+import { Injectable, inject } from '@angular/core';
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { Observable } from 'rxjs';
+import { environment } from '../../../environments/environment';
+import { NoiseMeasurementCollection, NoiseMeasurementFeature, PointNoiseResponse, PointNoiseHistoryResponse, PointNoiseLiveItem, VisibleAircraftPosition, NoiseDebugRequest, NoiseDebugResult } from '../models/geo-json.models';
+import { TrafficResponse, DelayedTrafficResponse } from '../models/traffic.models';
+import { NoiseDataResponse } from '../models/noise.models';
+import { AircraftTypeResponse, FlightRouteInfo } from '../models/wikidata.models';
+import { AirportDto, ActiveAirportDto, SetActiveAirportRequest } from '../models/airport.models';
+
+/** Shape stored in / returned from the JSON file. */
+export interface VirtualNoisePointRaw {
+  id:                string;
+  name:              string;
+  lat:               number;
+  lon:               number;
+  enabled:           boolean;
+  influenceRadiusKm: number;
+}
+
+@Injectable({ providedIn: 'root' })
+export class ApiService {
+  private readonly http = inject(HttpClient);
+  private readonly base = environment.apiBaseUrl;
+
+  getPoints(): Observable<NoiseMeasurementCollection> {
+    return this.http.get<NoiseMeasurementCollection>(`${this.base}/api/points`);
+  }
+
+  getPointById(id: string): Observable<NoiseMeasurementFeature> {
+    return this.http.get<NoiseMeasurementFeature>(`${this.base}/api/points/${id}`);
+  }
+
+  /**
+   * GET /api/traffic – live aircraft states for the visible bounding box.
+   * Uses toFixed(6) to guarantee dot-decimal regardless of browser locale.
+   */
+  getTraffic(lamin: number, lomin: number, lamax: number, lomax: number): Observable<TrafficResponse> {
+    const params = new HttpParams()
+      .set('lamin', lamin.toFixed(6))
+      .set('lomin', lomin.toFixed(6))
+      .set('lamax', lamax.toFixed(6))
+      .set('lomax', lomax.toFixed(6));
+    return this.http.get<TrafficResponse>(`${this.base}/api/traffic`, { params });
+  }
+
+  /**
+   * GET /api/traffic/delayed – returns the snapshot from ~30 s ago.
+   * The backend buffer covers the fixed EBCI bounding box; no bbox params needed.
+   * Returns null when the buffer is not yet warm (HTTP 204).
+   */
+  getTrafficDelayed(): Observable<DelayedTrafficResponse | null> {
+    return this.http.get<DelayedTrafficResponse | null>(
+      `${this.base}/api/traffic/delayed`,
+      { observe: 'body' }
+    );
+  }
+
+  /**
+   * GET /api/aircraft/noise/{aircraftType}
+   * Returns certified EPNdB noise data from noise_raw.csv.
+   * Falls back to the nearest match when an exact type is not found.
+   */
+  getAircraftNoise(aircraftType: string): Observable<NoiseDataResponse> {
+    return this.http.get<NoiseDataResponse>(
+      `${this.base}/api/aircraft/noise/${encodeURIComponent(aircraftType)}`
+    );
+  }
+
+  /**
+   * GET /api/aircraft/{icao24}/enrich?typeHint=...
+   * Resolves Wikidata metadata + noise data in one call.
+   * typeHint: ICAO designator, model name, IATA code, or raw icao24 hex.
+   */
+  getAircraftEnrich(
+    icao24:        string,
+    typeHint?:     string,
+    callsign?:     string,
+    originCountry?: string
+  ): Observable<AircraftTypeResponse> {
+    let url = `${this.base}/api/aircraft/${encodeURIComponent(icao24)}/enrich`;
+    const params: string[] = [];
+    if (typeHint)      params.push(`typeHint=${encodeURIComponent(typeHint)}`);
+    if (callsign)      params.push(`callsign=${encodeURIComponent(callsign)}`);
+    if (originCountry) params.push(`originCountry=${encodeURIComponent(originCountry)}`);
+    if (params.length) url += '?' + params.join('&');
+    return this.http.get<AircraftTypeResponse>(url);
+  }
+
+  /**
+   * GET /api/aircraft/{icao24}/flightinfo
+   * Returns the most recent flight route (origin/destination) for an aircraft.
+   * Emits null when no data is available (HTTP 204).
+   */
+  getFlightInfo(icao24: string, callsign?: string): Observable<FlightRouteInfo | null> {
+    let url = `${this.base}/api/aircraft/${encodeURIComponent(icao24)}/flightinfo`;
+    if (callsign) url += `?callsign=${encodeURIComponent(callsign)}`;
+    return this.http.get<FlightRouteInfo | null>(url, { observe: 'body' });
+  }
+
+  /** GET /api/points/noise – latest computed Lp for ALL virtual noise points. */
+  getAllPointsNoise(): Observable<PointNoiseResponse[]> {
+    return this.http.get<PointNoiseResponse[]>(`${this.base}/api/points/noise`);
+  }
+
+  /** GET /api/points/{id}/noise – latest Lp for a single point (204 → null). */
+  getPointNoise(id: string): Observable<PointNoiseResponse | null> {
+    return this.http.get<PointNoiseResponse | null>(
+      `${this.base}/api/points/${encodeURIComponent(id)}/noise`);
+  }
+
+  /** GET /api/points/{id}/history – last 24h observations for a single point. */
+  getPointNoiseHistory(id: string): Observable<PointNoiseHistoryResponse> {
+    return this.http.get<PointNoiseHistoryResponse>(
+      `${this.base}/api/points/${encodeURIComponent(id)}/history`);
+  }
+
+  /**
+   * POST /api/points/noise/compute
+   * Client-driven: send exact visible aircraft positions, get per-point Lp back.
+   * This ensures noise is computed from the same positions shown on screen,
+   * regardless of live/delayed mode.
+   */
+  computeNoiseFromVisible(aircraft: VisibleAircraftPosition[]): Observable<PointNoiseLiveItem[]> {
+    return this.http.post<PointNoiseLiveItem[]>(
+      `${this.base}/api/points/noise/compute`,
+      { aircraft }
+    );
+  }
+
+  /**
+   * POST /api/points/noise/debug
+   * Returns a full step-by-step acoustic trace for one aircraft → one VNP.
+   */
+  computeNoiseDebug(req: NoiseDebugRequest): Observable<NoiseDebugResult> {
+    return this.http.post<NoiseDebugResult>(
+      `${this.base}/api/points/noise/debug`,
+      req
+    );
+  }
+
+  // ── VNP CRUD ────────────────────────────────────────────────────────────────
+
+  /** GET /api/points/admin – all points including disabled */
+  getAllPointsRaw(): Observable<VirtualNoisePointRaw[]> {
+    return this.http.get<VirtualNoisePointRaw[]>(`${this.base}/api/points/admin`);
+  }
+
+  /** POST /api/points/admin – create */
+  createPoint(p: VirtualNoisePointRaw): Observable<VirtualNoisePointRaw> {
+    return this.http.post<VirtualNoisePointRaw>(`${this.base}/api/points/admin`, p);
+  }
+
+  /** PUT /api/points/admin/{id} – update */
+  updatePoint(p: VirtualNoisePointRaw): Observable<VirtualNoisePointRaw> {
+    return this.http.put<VirtualNoisePointRaw>(
+      `${this.base}/api/points/admin/${encodeURIComponent(p.id)}`, p);
+  }
+
+  /** DELETE /api/points/admin/{id} – delete */
+  deletePoint(id: string): Observable<void> {
+    return this.http.delete<void>(
+      `${this.base}/api/points/admin/${encodeURIComponent(id)}`);
+  }
+
+  // ── Airport endpoints ────────────────────────────────────────────────────
+
+  /** GET /api/airports/search?q=…&max=10 */
+  searchAirports(q: string, max = 10): Observable<AirportDto[]> {
+    const params = new HttpParams().set('q', q).set('max', max);
+    return this.http.get<AirportDto[]>(`${this.base}/api/airports/search`, { params });
+  }
+
+  /** GET /api/airports/active */
+  getActiveAirport(): Observable<ActiveAirportDto> {
+    return this.http.get<ActiveAirportDto>(`${this.base}/api/airports/active`);
+  }
+
+  /** PUT /api/airports/active */
+  setActiveAirport(req: SetActiveAirportRequest): Observable<ActiveAirportDto> {
+    return this.http.put<ActiveAirportDto>(`${this.base}/api/airports/active`, req);
+  }
+}
+
