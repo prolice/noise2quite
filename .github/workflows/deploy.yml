@@ -94,10 +94,10 @@ jobs:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
       - name: Restore
-        run: dotnet restore
+        run: dotnet restore src/Noise2Quite.Api/Noise2Quite.Api.csproj
 
       - name: Build (Release)
-        run: dotnet build --no-restore --configuration Release
+        run: dotnet build src/Noise2Quite.Api/Noise2Quite.Api.csproj --no-restore --configuration Release
 
       - name: Publish
         run: >
