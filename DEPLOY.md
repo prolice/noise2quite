@@ -195,7 +195,7 @@ GitHub Actions will:
 2. Build & publish the .NET backend → deploy to App Service
 3. Run keep-warm pings every 14 minutes (06:00–22:00 UTC) via cron
 
-> ✅ **Done** – pushed as commit `1efaf97` (configuration), `ea2a0ff` (re-trigger), `dae557d` (fix: dotnet restore/build path in backend job).  
+> ✅ **Done** – pushed as commit `1efaf97` (configuration), `ea2a0ff` (re-trigger), `dae557d` (fix: dotnet restore/build path), `9043d23` (fix: Angular anyComponentStyle budget for map.component.scss).  
 > Monitor the live run at: https://github.com/prolice/noise2quite/actions
 
 ---
