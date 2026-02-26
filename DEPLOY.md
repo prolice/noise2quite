@@ -210,6 +210,10 @@ Invoke-RestMethod https://noise2quite-api.azurewebsites.net/health
 Start-Process "https://ashy-dune-0178fc103.1.azurestaticapps.net"
 ```
 
+> ✅ **Done** – API returns `Healthy` as of 2026-02-26.  
+> 🌐 Frontend: https://ashy-dune-0178fc103.1.azurestaticapps.net  
+> 🔧 Backend:  https://noise2quite-api.azurewebsites.net/health
+
 ---
 
 ## Updating app settings at runtime
