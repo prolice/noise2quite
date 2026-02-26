@@ -25,3 +25,9 @@ infra/parameters.json
 # ── OS artifacts ──────────────────────────────────────────────────────────────
 .DS_Store
 Thumbs.db
+
+# ── Local temp / scratch files ────────────────────────────────────────────────
+az-out.txt
+az-err.txt
+git-status.txt
+

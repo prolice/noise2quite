@@ -1,12 +1,16 @@
 # Noise2Quite – Azure Deployment Guide
 
+> **Shell:** All commands below are written for **Windows PowerShell**.  
+> Open **Windows Terminal** or **PowerShell 5.1 / 7+** and run them from the
+> root of the repository.
+
 ## Architecture ($0/month)
 
 ```
 ┌─────────────────────────────────────────────┐
 │  Azure Static Web Apps (Free)               │
 │  Angular SPA → noise2quite-web              │
-│  URL: https://noise2quite-web.azurestaticapps.net
+│  URL: https://ashy-dune-0178fc103.1.azurestaticapps.net
 └───────────────────┬─────────────────────────┘
                     │ HTTPS API calls
 ┌───────────────────▼─────────────────────────┐
@@ -44,18 +48,18 @@
 
 ## Step 1 – Log in to Azure
 
-```bash
+```powershell
 az login
-az account set --subscription "YOUR_SUBSCRIPTION_NAME_OR_ID"
+az account set --subscription "Azure Noise2Quite"
 ```
 
 ---
 
 ## Step 2 – Create a Resource Group
 
-```bash
-az group create \
-  --name noise2quite-rg \
+```powershell
+az group create `
+  --name noise2quite-rg `
   --location westeurope
 ```
 
@@ -65,23 +69,24 @@ az group create \
 
 ## Step 3 – Edit the parameters file
 
-Open `infra/parameters.json` and fill in:
+`infra/parameters.json` is already filled in with the following values:
 
-| Parameter | Where to get it |
+| Parameter | Value |
 |---|---|
-| `entraTenantId` | Azure portal → Entra External ID → Overview |
-| `entraClientId` | App registrations → your API app → Application (client) ID |
-| `entraAuthority` | `https://<tenant-name>.ciamlogin.com/<tenantId>/v2.0` |
-| `openSkyUser` / `openSkyPassword` | Your OpenSky Network account (optional) |
+| `entraTenantId` | `<REDACTED-TOKEN>` |
+| `entraClientId` | `<REDACTED-TOKEN>` (noise2quite-api) |
+| `entraAuthority` | `https://YOUR_TENANT.ciamlogin.com/<REDACTED-TOKEN>/v2.0` |
+| `openSkyUser` | `<REDACTED-OPENSKY-CLIENT-ID>` |
+| `openSkyPassword` | *(set in parameters.json)* |
 
 ---
 
 ## Step 4 – Deploy the infrastructure
 
-```bash
-az deployment group create \
-  --resource-group noise2quite-rg \
-  --template-file infra/main.bicep \
+```powershell
+az deployment group create `
+  --resource-group noise2quite-rg `
+  --template-file infra/main.bicep `
   --parameters @infra/parameters.json
 ```
 
@@ -93,25 +98,25 @@ This creates:
 Note the outputs — you'll need them in later steps:
 ```
 apiUrl      = https://noise2quite-api.azurewebsites.net
-frontendUrl = https://noise2quite-web.azurestaticapps.net
+frontendUrl = https://ashy-dune-0178fc103.1.azurestaticapps.net
 ```
 
 ---
 
 ## Step 5 – Update frontend environment
 
-Edit `frontend/src/environments/environment.production.ts`:
+`frontend/src/environments/environment.production.ts` is already configured:
 
 ```typescript
 export const environment = {
   production: true,
   apiBaseUrl: 'https://noise2quite-api.azurewebsites.net',
   auth: {
-    tenantId:    'YOUR_TENANT_ID',
-    clientId:    'YOUR_SPA_CLIENT_ID',
-    authority:   'https://YOUR_TENANT_NAME.ciamlogin.com/YOUR_TENANT_ID',
-    redirectUri: 'https://noise2quite-web.azurestaticapps.net',
-    apiScope:    'api://YOUR_API_CLIENT_ID/access_as_user',
+    tenantId:    '<REDACTED-TOKEN>',
+    clientId:    '<REDACTED-TOKEN>',   // noise2quite-spa
+    authority:   'https://YOUR_TENANT.ciamlogin.com/<REDACTED-TOKEN>/v2.0',
+    redirectUri: 'https://ashy-dune-0178fc103.1.azurestaticapps.net',
+    apiScope:    'api://<REDACTED-TOKEN>/access_as_user',
   },
 };
 ```
@@ -120,7 +125,7 @@ Also update `backend/src/Noise2Quite.Api/appsettings.json` CORS:
 ```json
 "Cors": {
   "AllowedOrigins": [
-    "https://noise2quite-web.azurestaticapps.net"
+    "https://ashy-dune-0178fc103.1.azurestaticapps.net"
   ]
 }
 ```
@@ -130,31 +135,56 @@ Also update `backend/src/Noise2Quite.Api/appsettings.json` CORS:
 ## Step 6 – Add GitHub Secrets
 
 ### Secret 1: Static Web App token
-```bash
-az staticwebapp secrets list \
-  --name noise2quite-web \
-  --resource-group noise2quite-rg \
+```powershell
+az staticwebapp secrets list `
+  --name noise2quite-web `
+  --resource-group noise2quite-rg `
   --query "properties.apiKey" -o tsv
 ```
 → Add as **`AZURE_STATIC_WEB_APPS_API_TOKEN`**
 
+> ✅ Already retrieved: `<REDACTED-TOKEN>`
+
 ### Secret 2: App Service publish profile
-```bash
-az webapp deployment list-publishing-profiles \
-  --name noise2quite-api \
-  --resource-group noise2quite-rg \
-  --xml
+```powershell
+# Save to a temp file
+az webapp deployment list-publishing-profiles `
+  --name noise2quite-api `
+  --resource-group noise2quite-rg `
+  --xml | Out-File "$env:TEMP\publish-profile.xml" -Encoding utf8
+
+# Open to copy the content
+notepad "$env:TEMP\publish-profile.xml"
 ```
-→ Copy the entire XML output and add as **`AZURE_WEBAPP_PUBLISH_PROFILE`**
+→ Copy the entire XML content and add as **`AZURE_WEBAPP_PUBLISH_PROFILE`**
 
 ### Secret 3: Health URL (for keep-warm cron)
 → Add **`API_HEALTH_URL`** = `https://noise2quite-api.azurewebsites.net/health`
+
+### Adding secrets via GitHub CLI (fastest)
+```powershell
+# Install gh CLI if needed
+winget install GitHub.cli
+gh auth login
+
+# Secret 1
+gh secret set AZURE_STATIC_WEB_APPS_API_TOKEN `
+  --body "<REDACTED-TOKEN>"
+
+# Secret 2
+gh secret set AZURE_WEBAPP_PUBLISH_PROFILE `
+  --body (Get-Content "$env:TEMP\publish-profile.xml" -Raw)
+
+# Secret 3
+gh secret set API_HEALTH_URL `
+  --body "https://noise2quite-api.azurewebsites.net/health"
+```
 
 ---
 
 ## Step 7 – Push to `main`
 
-```bash
+```powershell
 git add .
 git commit -m "chore: add Azure deployment"
 git push origin main
@@ -169,25 +199,25 @@ GitHub Actions will:
 
 ## Step 8 – Verify
 
-```bash
+```powershell
 # Check API health
-curl https://noise2quite-api.azurewebsites.net/health
+Invoke-RestMethod https://noise2quite-api.azurewebsites.net/health
 
-# Open the frontend
-start https://noise2quite-web.azurestaticapps.net
+# Open the frontend in the default browser
+Start-Process "https://ashy-dune-0178fc103.1.azurestaticapps.net"
 ```
 
 ---
 
 ## Updating app settings at runtime
 
-```bash
-az webapp config appsettings set \
-  --name noise2quite-api \
-  --resource-group noise2quite-rg \
-  --settings \
-    "EntraId__TenantId=YOUR_TENANT_ID" \
-    "OpenSky__Username=your-user" \
+```powershell
+az webapp config appsettings set `
+  --name noise2quite-api `
+  --resource-group noise2quite-rg `
+  --settings `
+    "EntraId__TenantId=YOUR_TENANT_ID" `
+    "OpenSky__Username=your-user" `
     "OpenSky__Password=your-pass"
 ```
 
@@ -197,15 +227,15 @@ az webapp config appsettings set \
 
 If you need background services to run 24/7 without the keep-warm workaround:
 
-```bash
-az appservice plan update \
-  --name noise2quite-plan \
-  --resource-group noise2quite-rg \
+```powershell
+az appservice plan update `
+  --name noise2quite-plan `
+  --resource-group noise2quite-rg `
   --sku B1
 
-az webapp update \
-  --name noise2quite-api \
-  --resource-group noise2quite-rg \
+az webapp update `
+  --name noise2quite-api `
+  --resource-group noise2quite-rg `
   --set siteConfig.alwaysOn=true
 ```
 
@@ -215,6 +245,6 @@ Cost: ~$13/month.
 
 ## Tearing down
 
-```bash
+```powershell
 az group delete --name noise2quite-rg --yes --no-wait
 ```

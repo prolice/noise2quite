@@ -2,14 +2,14 @@
 // Used when running: ng build --configuration production
 export const environment = {
   production: true,
-  apiBaseUrl: 'https://your-api.azurewebsites.net',
+  apiBaseUrl: 'https://noise2quite-api.azurewebsites.net',
 
   auth: {
-    tenantId:    'YOUR_TENANT_ID',
-    clientId:    'YOUR_SPA_CLIENT_ID',
-    authority:   'https://YOUR_TENANT_NAME.ciamlogin.com/YOUR_TENANT_ID',
-    redirectUri: 'https://your-app.azurestaticapps.net',
-    apiScope:    'api://YOUR_API_CLIENT_ID/access_as_user',
+    tenantId:    '<REDACTED-TOKEN>',
+    clientId:    '<REDACTED-TOKEN>',
+    authority:   'https://YOUR_TENANT.ciamlogin.com/<REDACTED-TOKEN>/v2.0',
+    redirectUri: 'https://ashy-dune-0178fc103.1.azurestaticapps.net',
+    apiScope:    'api://<REDACTED-TOKEN>/access_as_user',
   },
 } as const;
 
