@@ -250,6 +250,46 @@ Cost: ~$13/month.
 
 ---
 
+## Pausing the service (POC / cost saving)
+
+> ⏸ **Currently paused** as of 2026-02-26.
+
+### Stop (keeps all config, $0 while stopped on F1)
+
+```powershell
+# Stop the API – App Service F1 is free even when running, but this also
+# prevents any background wakeups and keeps things clean.
+az webapp stop `
+  --name noise2quite-api `
+  --resource-group noise2quite-rg
+```
+
+The Static Web App (frontend) has no running process — it serves static files
+and costs $0 regardless, so no action needed there.
+
+Also disable the keep-warm cron in `.github/workflows/deploy.yml` by commenting
+out the `schedule:` block (already done).
+
+### Resume
+
+```powershell
+# 1 – Start the API
+az webapp start `
+  --name noise2quite-api `
+  --resource-group noise2quite-rg
+
+# 2 – Confirm it's healthy (~30 s cold start on F1)
+Invoke-RestMethod https://noise2quite-api.azurewebsites.net/health
+
+# 3 – Open the frontend
+Start-Process "https://ashy-dune-0178fc103.1.azurestaticapps.net"
+```
+
+Then re-enable the keep-warm cron in `.github/workflows/deploy.yml` by
+uncommenting the `schedule:` block and pushing.
+
+---
+
 ## Tearing down
 
 ```powershell

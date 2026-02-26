@@ -21,10 +21,10 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-  schedule:
-    # Keep-warm: ping /health every 14 minutes between 06:00 and 22:00 UTC
-    # Cron runs at :00 and :14 and :28 and :42 and :56 past each hour.
-    - cron: '0,14,28,42,56 6-22 * * *'
+  # ⏸ Keep-warm cron disabled while service is intentionally stopped (POC pause)
+  # Re-enable by uncommenting the schedule block below when restarting the service.
+  # schedule:
+  #   - cron: '0,14,28,42,56 6-22 * * *'
 
 env:
   NODE_VERSION:   '22'
