@@ -32,6 +32,7 @@ import { MetarService } from '../../../../core/services/metar.service';
 import { NoiseDebugService } from '../../../../core/services/noise-debug.service';
 import { AirportDto, ActiveAirportDto } from '../../../../core/models/airport.models';
 import { Router } from '@angular/router';
+import { environment } from '../../../../../environments/environment';
 
 // ── Leaflet default icon fix ──────────────────────────────────────────────────
 function fixLeafletIconPaths(): void {
@@ -248,6 +249,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   private airportSearchTimer: ReturnType<typeof setTimeout> | null = null;
 
   // ── Template signals ───────────────────────────────────────────────────────
+  readonly version        = environment.version;
   readonly isLoading      = signal(true);
   readonly error          = signal<string | null>(null);
   // Traffic + delay ON by default at startup

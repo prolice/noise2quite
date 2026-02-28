@@ -628,7 +628,7 @@ public sealed class VirtualNoiseComputerService
             Id       = meta.Id,
             LatDeg   = meta.Lat,
             LonDeg   = meta.Lon,
-            Height_m = 4.0,
+            Height_m = 10.0,
         };
 
         var contributions = new List<AircraftNoiseContribution>();

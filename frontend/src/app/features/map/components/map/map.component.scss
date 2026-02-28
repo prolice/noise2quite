@@ -55,6 +55,13 @@ $attrib-h:    26px;   // Leaflet attribution bar
 
 .coord-hud {
   position:        absolute;
+  // New anchor (top-left)
+  left:          calc(50px + 5px);    // 50px zoom column + margin  => 55px
+  top:           calc(50px + 30px);   // 50px title bar + margin    => 80px
+
+  // Remove previous anchor
+  right:         auto;
+  bottom:        auto;
   z-index:         1000;
   display:         flex;
   align-items:     center;
@@ -371,6 +378,32 @@ $attrib-h:    26px;   // Leaflet attribution bar
 
 @keyframes metar-spin {
   to { transform: rotate(360deg); }
+}
+
+// ── Version badge ───────────────────────────────────────────────────────────────
+// Anchored top-left, just below the 50px title bar and to the right of the 50px left controls.
+
+.version-badge {
+  position:      absolute;
+
+  // New anchor (top-left)
+  left:          calc(50px + 8px);   // 50px zoom column + margin
+  top:           calc(50px + 8px);   // 50px title bar + margin
+
+  // Remove previous anchor
+  right:         auto;
+  bottom:        auto;
+
+  z-index:       999;
+  font-size:     0.65rem;
+  font-family:   -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace;
+  color:         rgba(255, 255, 255, 0.55);
+  background:    rgba(0, 0, 0, 0.28);
+  padding:       1px 5px;
+  border-radius: 4px;
+  pointer-events: none;
+  user-select:   none;
+  letter-spacing: 0.02em;
 }
 
 // ── Legend ─────────────────────────────────────────────────────────────────────
