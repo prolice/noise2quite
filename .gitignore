@@ -31,3 +31,7 @@ az-out.txt
 az-err.txt
 git-status.txt
 
+
+# Large OpenSky aircraft database files (> 100 MB, exceeds GitHub limit)
+**/OpenSkyAircraftCompleteDb/*.csv
+**/*aircraft-database-complete*.csv
