@@ -44,9 +44,9 @@ public sealed record AircraftTypeResponse(
     /// </summary>
     FlightRouteInfo?           FlightRoute,
     /// <summary>
-    /// Aircraft metadata from OpenSky /api/metadata/aircraft/icao/{icao24}.
+    /// Aircraft metadata from the local OpenSky CSV database.
     /// Contains typecode, model, operator, registration, manufacturer.
-    /// Null when not found or unavailable.
+    /// Null when not found.
     /// </summary>
-    OpenSkyAircraftMetadata?   Metadata
+    CsvAircraftRecord?         Metadata
 );

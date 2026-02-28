@@ -35,6 +35,25 @@ export class NoiseTickService implements OnDestroy {
   private _sub:     Subscription | null = null;
   private _running  = false;
 
+  /**
+   * Number of airborne aircraft in the last pushed frame.
+   * Exposed so the map can show a "computing" state on VNP icons when
+   * aircraft are visible but noise results haven't arrived yet (e.g. on startup).
+   */
+  private _lastAirborneCount = 0;
+  get lastAirborneCount(): number { return this._lastAirborneCount; }
+
+  /**
+   * Timestamp (ms) of when the last frame was pushed to the backend.
+   * Allows callers to detect "pending" state: pushed recently but no result yet.
+   */
+  private _lastFramePushedMs = 0;
+  get lastFramePushedMs(): number { return this._lastFramePushedMs; }
+
+  /** True when a compute request is in-flight (frame pushed, result not yet received). */
+  private _pendingCompute = false;
+  get pendingCompute(): boolean { return this._pendingCompute; }
+
   /** Start the noise compute pipeline (idempotent). */
   start(): void {
     if (this._running) return;
@@ -43,15 +62,18 @@ export class NoiseTickService implements OnDestroy {
     this._sub = this._frames$.pipe(
       // One backend call per second — drop intermediate frames
       throttleTime(1_000, undefined, { leading: true, trailing: true }),
-      switchMap(aircraft =>
-        // Empty list → no aircraft on screen → skip the POST
-        aircraft.length === 0
-          ? of([] as PointNoiseLiveItem[])
-          : this.api.computeNoiseFromVisible(aircraft).pipe(
-              catchError(() => of([] as PointNoiseLiveItem[]))
-            )
-      )
+      switchMap(aircraft => {
+        if (aircraft.length === 0) {
+          this._pendingCompute = false;
+          return of([] as PointNoiseLiveItem[]);
+        }
+        this._pendingCompute = true;
+        return this.api.computeNoiseFromVisible(aircraft).pipe(
+          catchError(() => { this._pendingCompute = false; return of([] as PointNoiseLiveItem[]); })
+        );
+      })
     ).subscribe(list => {
+      this._pendingCompute = false;
       if (list.length === 0) return;
       const map = new Map<string, PointNoiseLiveItem>();
       list.forEach(r => map.set(r.pointId, r));
@@ -75,6 +97,10 @@ export class NoiseTickService implements OnDestroy {
     if (!this._running) return;
 
     const positions = this._toPositions(interpolated);
+    this._lastAirborneCount = positions.length;
+    if (positions.length > 0) {
+      this._lastFramePushedMs = Date.now();
+    }
     this._frames$.next(positions);
   }
 

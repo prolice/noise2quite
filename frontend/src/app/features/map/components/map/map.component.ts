@@ -17,7 +17,7 @@ import { Subscription } from 'rxjs';
 
 import { MapDataService }  from '../../services/map-data.service';
 import { TrafficService }  from '../../services/traffic.service';
-import { AircraftInterpolationService, InterpolatedAircraft, TrailPoint } from '../../services/aircraft-interpolation.service';
+import { AircraftInterpolationService, InterpolatedAircraft, TrailPoint, FuturePosition } from '../../services/aircraft-interpolation.service';
 import { FlightPositionCacheService } from '../../services/flight-position-cache.service';
 import { DebugPanelService, LogEntry } from '../../../../core/services/debug-panel.service';
 import { NoiseMeasurementFeature, PointProperties } from '../../../../core/models/geo-json.models';
@@ -32,6 +32,7 @@ import { MetarService } from '../../../../core/services/metar.service';
 import { NoiseDebugService } from '../../../../core/services/noise-debug.service';
 import { AirportDto, ActiveAirportDto } from '../../../../core/models/airport.models';
 import { Router } from '@angular/router';
+import { TrafficStatsService } from '../../services/traffic-stats.service';
 import { environment } from '../../../../../environments/environment';
 
 // ── Leaflet default icon fix ──────────────────────────────────────────────────
@@ -110,6 +111,19 @@ function utcOffsetLabel(timezone: string): string {
   } catch {
     return 'LT';
   }
+}
+
+// ── VNP noise status (used by debug stats panel) ────────────────────────────
+/** Live noise status for a single VNP, displayed in the debug stats card. */
+interface VnpNoiseStatus {
+  pointId:       string;
+  pointName:     string;
+  lp:            number | null;
+  aircraftCount: number;
+  hasData:       boolean;
+  computing:     boolean;
+  /** Human-readable reason for no-data state. */
+  reason:        string;
 }
 
 // ── B738 SVG icon ─────────────────────────────────────────────────────────────
@@ -193,6 +207,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   readonly metar                 = inject(MetarService);
   readonly posCache              = inject(FlightPositionCacheService);
   readonly noiseDbg              = inject(NoiseDebugService);
+  readonly trafficStats          = inject(TrafficStatsService);
 
   private map!: L.Map;
   private markersLayer!:         L.LayerGroup;
@@ -218,6 +233,12 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
   /** icao24 → debug dashed line (Polyline). */
   private debugLines: Record<string, L.Polyline> = {};
+
+  /** icao24 → future-position dot (+15 s ahead, orange). */
+  private debugFutureDots: Record<string, L.CircleMarker> = {};
+
+  /** icao24 → dotted line from current → future position. */
+  private debugFutureLines: Record<string, L.Polyline> = {};
 
   /** Dedicated layer for flight trail polylines (drawn below aircraft markers). */
   private trailLayer!: L.LayerGroup;
@@ -252,12 +273,15 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   readonly version        = environment.version;
   readonly isLoading      = signal(true);
   readonly error          = signal<string | null>(null);
-  // Traffic + delay ON by default at startup
+  // Traffic always-on with mandatory 60s delay — live mode is removed
   readonly trafficEnabled = signal(true);
+  /** Always true — delay is mandatory. Kept as a signal so templates still compile. */
   readonly delayedEnabled = signal(true);
   readonly aircraftCount  = signal(0);
   readonly debugEnabled   = signal(false);
   readonly debugEntries   = signal<LogEntry[]>([]);
+  /** Active tab inside the debug panel: 'log' | 'stats' */
+  readonly activeDebugTab = signal<'log' | 'stats'>('log');
   /** When true, the noise-trace sub-mode is active inside the debug panel. */
   readonly noiseDebugMode = signal(false);
   readonly bboxEnabled    = signal(false);
@@ -269,6 +293,19 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   /** Local time at the active airport, updated every second. */
   readonly localClock     = signal<string>('');
   /** UTC-offset label for the active airport, e.g. "UTC+1". Updated on airport change. */
+
+  /**
+   * Per-VNP noise status snapshot used by the debug stats card.
+   * Updated on every noise tick result.
+   */
+  readonly noisePointStatuses = signal<VnpNoiseStatus[]>([]);
+
+  /** Count of VNPs currently producing Lp (for the debug stats summary bar). */
+  readonly noiseActiveCount   = () => this.noisePointStatuses().filter(s => s.hasData).length;
+  /** Count of VNPs in "computing" state (aircraft on screen but outside radius). */
+  readonly noiseComputingCount = () => this.noisePointStatuses().filter(s => s.computing).length;
+  /** Count of VNPs with no data and not computing. */
+  readonly noiseNoDataCount   = () => this.noisePointStatuses().filter(s => !s.hasData && !s.computing).length;
   readonly localClockLabel = signal<string>('LT');
 
   // ── Display Settings modal ─────────────────────────────────────────────────
@@ -328,6 +365,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
     // Start METAR polling (fetches immediately, then every 15 min)
     this.metar.start();
+    // Always poll traffic stats for the rate-limit banner
+    this.trafficStats.start();
     // UTC + local airport clock – tick every second
     this._clockTimer = setInterval(() => {
       this.utcClock.set(utcNow());
@@ -352,9 +391,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       this.posCache.recordLap(states, bounds, this.airportSvc.active().icao);
     }, 4_000);
 
-    // ── Auto-start traffic + delay (default ON) ─────────────────────────────
+    // ── Auto-start traffic (delay is mandatory and always enabled) ──────────
     this.traffic.enable();
-    this.traffic.enableDelay();
     this.startAnimationLoop();
 
     // ── Airport: load active from backend, then react to changes ────────────
@@ -381,13 +419,50 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     //    (called in startAnimationLoop's tick function). We only need to subscribe to results here.
     this.noiseTick.start();
     this.noiseTickSub = this.noiseTick.data$.subscribe(map => {
+      const statuses: VnpNoiseStatus[] = [];
       map.forEach((item, pointId) => {
+        // "computing" = airborne aircraft were sent to the backend but none passed
+        // the influence-radius filter for this specific VNP (hasData=false but
+        // there ARE aircraft on screen being evaluated).
+        const computing = !item.hasData && this.noiseTick.lastAirborneCount > 0;
+
+        // Persist last known good Lp for the marker refresh
+        if (item.hasData && item.lpTotal_dB !== null) {
+          this.lastKnownLp[pointId] = item.lpTotal_dB;
+        }
+        const displayLp = item.hasData ? item.lpTotal_dB : (this.lastKnownLp[pointId] ?? null);
+
         this.refreshNoiseMarkerIcon(
           pointId,
-          item.hasData ? item.lpTotal_dB : null,
-          item.aircraftCount
+          displayLp,
+          item.aircraftCount,
+          computing
         );
+
+        // Build per-VNP status for the debug stats card
+        const feature = this.mapData.getFeatureById?.(pointId);
+        const name = feature?.properties?.name ?? pointId;
+        let reason = '';
+        if (item.hasData) {
+          reason = `${item.aircraftCount} aircraft in radius → Lp computed`;
+        } else if (this.noiseTick.lastAirborneCount === 0) {
+          reason = 'No airborne aircraft visible on map';
+        } else {
+          reason = `${this.noiseTick.lastAirborneCount} airborne on screen — all outside influence radius`;
+        }
+        statuses.push({
+          pointId,
+          pointName:     name,
+          lp:            displayLp,
+          aircraftCount: item.aircraftCount,
+          hasData:       item.hasData,
+          computing,
+          reason,
+        });
       });
+      if (statuses.length > 0) {
+        this.noisePointStatuses.set(statuses.sort((a, b) => a.pointName.localeCompare(b.pointName)));
+      }
     });
   }
 
@@ -425,20 +500,13 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     } else {
       this.stopAnimationLoop();
       this.traffic.disable();
-      this.delayedEnabled.set(false);
       this.clearAircraftMarkers();
       this.aircraftCount.set(0);
     }
   }
 
-  toggleDelay(enabled: boolean): void {
-    this.delayedEnabled.set(enabled);
-    if (enabled) {
-      this.traffic.enableDelay();
-    } else {
-      this.traffic.disableDelay();
-    }
-  }
+  /** No-op — delay mode is always active and cannot be disabled. */
+  toggleDelay(_enabled: boolean): void { /* delay is mandatory */ }
 
   toggleDebug(): void {
     this.debugSvc.toggle();
@@ -455,10 +523,12 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
     if (isNowEnabled) {
       this.startDebugOverlayLoop();
+      this.trafficStats.start();
     } else {
       this.debugSvc.clear();
       this.stopDebugOverlayLoop();
       this.clearDebugOverlay();
+      this.trafficStats.stop();
     }
   }
 
@@ -1051,8 +1121,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       this.aircraftCount.set(list.length);
     });
 
-    this.delaySub = this.traffic.delayedMode$.subscribe(d => {
-      this.delayedEnabled.set(d);
+    this.delaySub = this.traffic.delayedMode$.subscribe(_d => {
+      // delay is always true — no-op, kept to avoid breaking the subscription chain
     });
 
     this.debugSub = this.debugSvc.entries$.subscribe(entries => {
@@ -1341,102 +1411,134 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
   /**
    * Removes all debug shapes directly from the map.
-   * Shapes are stored directly — no LayerGroup intermediary that could
-   * trigger renderer detachment.
    */
   private clearDebugOverlay(): void {
     Object.values(this.debugTargets).forEach(m => m.remove());
     Object.values(this.debugLines).forEach(l  => l.remove());
-    this.debugTargets = {};
-    this.debugLines   = {};
+    Object.values(this.debugFutureDots).forEach(m => m.remove());
+    Object.values(this.debugFutureLines).forEach(l => l.remove());
+    this.debugTargets     = {};
+    this.debugLines       = {};
+    this.debugFutureDots  = {};
+    this.debugFutureLines = {};
   }
 
   /**
-   * Draws target dots + dashed lines — ONLY in delayed mode.
+   * Draws the debug overlay shapes on every overlay loop tick (~200 ms).
    *
-   * In delayed mode the aircraft is interpolating from previous → current
-   * snapshot.  The target dot sits at the CURRENT snapshot position (where
-   * the aircraft is heading).  The dashed line runs from the live
-   * interpolated position toward that target.
+   * ── Delayed mode ──────────────────────────────────────────────────────────
+   *   • Cyan dot  @ targetLat/Lon (the current snapshot position = where the
+   *     aircraft is heading to, always one interpolation step ahead).
+   *   • Cyan dashed line from current interpolated pos → cyan target.
+   *   • Orange dot @ dead-reckoned position 15 s ahead of current screen pos.
+   *   • Orange dotted line from current screen pos → +15s future.
    *
-   * In live mode (dead-reckoning forward) there is no known fixed target,
-   * so we draw nothing and clear any leftover shapes immediately.
+   * ── Live mode ─────────────────────────────────────────────────────────────
+   *   (No cyan target — we are already dead-reckoning, no fixed waypoint.)
+   *   • Orange dot @ dead-reckoned position 15 s ahead.
+   *   • Orange dotted line from current screen pos → +15s future.
    */
   private applyDebugOverlay(states: InterpolatedAircraft[]): void {
-    // ── Live mode → clear everything and bail out ──────────────────────────
-    if (!this.interpolation.isDelayedMode) {
-      this.clearDebugOverlay();
-      return;
+    const isDelayed = this.interpolation.isDelayedMode;
+
+    // In live mode, remove any leftover cyan target shapes from delayed mode
+    if (!isDelayed) {
+      Object.values(this.debugTargets).forEach(m => m.remove());
+      Object.values(this.debugLines).forEach(l  => l.remove());
+      this.debugTargets = {};
+      this.debugLines   = {};
     }
 
-    // Current snapshot positions = the real waypoints aircraft are heading to
-    const snapshotTargets = this.interpolation.getCurrentSnapshotPositions();
-    const seen = new Set<string>();
+    const futurePositions = this.interpolation.getFuturePositions(states, 15_000);
+    const futureByIcao    = new Map(futurePositions.map(f => [f.icao24, f]));
+    const seen            = new Set<string>();
 
     for (const a of states) {
+      if (a.onGround) continue;
       seen.add(a.icao24);
 
-      // Use the raw snapshot coordinate as the target.
-      // If an aircraft is stale (not in current snapshot) skip the overlay.
-      const snap = snapshotTargets.get(a.icao24);
-      if (!snap) continue;
-
-      const targetLL:  L.LatLngExpression = [snap.lat, snap.lon];
       const currentLL: L.LatLngExpression = [a.lat, a.lon];
 
-      const dLat = snap.lat - a.lat;
-      const dLon = snap.lon - a.lon;
-      const hasMeaningfulLine = (dLat * dLat + dLon * dLon) > (0.0001 * 0.0001);
+      // ── DELAYED MODE: cyan "current snapshot target" dot + dashed line ───
+      if (isDelayed) {
+        const targetLL: L.LatLngExpression = [a.targetLat, a.targetLon];
+        const dLat = a.targetLat - a.lat;
+        const dLon = a.targetLon - a.lon;
+        const hasLine = (dLat * dLat + dLon * dLon) > (0.00005 * 0.00005);
 
-      // ── Target dot at snapshot position ─────────────────────────────────
-      const existingDot = this.debugTargets[a.icao24];
-      if (existingDot) {
-        existingDot.setLatLng(targetLL);
-      } else {
-        this.debugTargets[a.icao24] = L.circleMarker(targetLL, {
-          radius:      7,
-          color:       '#ffffff',
-          fillColor:   '#22d3ee',
-          fillOpacity: 1,
-          weight:      2,
-          interactive: false,
-          pane:        'debugPane',
-          renderer:    this.debugOverlayRenderer,
-        }).addTo(this.map);
-      }
-
-      // ── Dashed line: interpolated position → target ──────────────────────
-      const existingLine = this.debugLines[a.icao24];
-      if (hasMeaningfulLine) {
-        if (existingLine) {
-          existingLine.setLatLngs([currentLL, targetLL]);
+        const existingDot = this.debugTargets[a.icao24];
+        if (existingDot) {
+          existingDot.setLatLng(targetLL);
         } else {
-          this.debugLines[a.icao24] = L.polyline([currentLL, targetLL], {
-            color:       '#22d3ee',
-            weight:      2.5,
-            opacity:     0.9,
-            dashArray:   '8 6',
-            interactive: false,
-            pane:        'debugPane',
-            renderer:    this.debugOverlayRenderer,
+          this.debugTargets[a.icao24] = L.circleMarker(targetLL, {
+            radius: 6, color: '#ffffff', fillColor: '#22d3ee',
+            fillOpacity: 1, weight: 2,
+            interactive: false, pane: 'debugPane', renderer: this.debugOverlayRenderer,
           }).addTo(this.map);
         }
-      } else if (existingLine) {
-        existingLine.remove();
-        delete this.debugLines[a.icao24];
+
+        const existingLine = this.debugLines[a.icao24];
+        if (hasLine) {
+          if (existingLine) {
+            existingLine.setLatLngs([currentLL, targetLL]);
+          } else {
+            this.debugLines[a.icao24] = L.polyline([currentLL, targetLL], {
+              color: '#22d3ee', weight: 2, opacity: 0.85, dashArray: '8 6',
+              interactive: false, pane: 'debugPane', renderer: this.debugOverlayRenderer,
+            }).addTo(this.map);
+          }
+        } else if (existingLine) {
+          existingLine.remove(); delete this.debugLines[a.icao24];
+        }
+      }
+
+      // ── Future dot (+15 s) in orange ──────────────────────────────────────
+      const future = futureByIcao.get(a.icao24);
+      if (future) {
+        const futureLL: L.LatLngExpression = [future.lat, future.lon];
+        const dFLat = future.lat - a.lat;
+        const dFLon = future.lon - a.lon;
+        const hasFutureLine = (dFLat * dFLat + dFLon * dFLon) > (0.00005 * 0.00005);
+
+        const existingFuture = this.debugFutureDots[a.icao24];
+        if (existingFuture) {
+          existingFuture.setLatLng(futureLL);
+        } else {
+          this.debugFutureDots[a.icao24] = L.circleMarker(futureLL, {
+            radius: 5, color: '#fff', fillColor: '#f97316',
+            fillOpacity: 0.9, weight: 1.5,
+            interactive: false, pane: 'debugPane', renderer: this.debugOverlayRenderer,
+          }).addTo(this.map);
+        }
+
+        const existingFutureLine = this.debugFutureLines[a.icao24];
+        if (hasFutureLine) {
+          if (existingFutureLine) {
+            existingFutureLine.setLatLngs([currentLL, futureLL]);
+          } else {
+            this.debugFutureLines[a.icao24] = L.polyline([currentLL, futureLL], {
+              color: '#f97316', weight: 1.5, opacity: 0.65, dashArray: '3 6',
+              interactive: false, pane: 'debugPane', renderer: this.debugOverlayRenderer,
+            }).addTo(this.map);
+          }
+        } else if (existingFutureLine) {
+          existingFutureLine.remove(); delete this.debugFutureLines[a.icao24];
+        }
       }
     }
 
-    // ── Remove shapes for aircraft no longer in snapshot ──────────────────
+    // ── Clean up shapes for aircraft no longer visible ────────────────────
     for (const icao24 of Object.keys(this.debugTargets)) {
-      if (!seen.has(icao24)) {
-        this.debugTargets[icao24].remove();
-        delete this.debugTargets[icao24];
-        if (this.debugLines[icao24]) {
-          this.debugLines[icao24].remove();
-          delete this.debugLines[icao24];
-        }
-      }
+      if (!seen.has(icao24)) { this.debugTargets[icao24].remove(); delete this.debugTargets[icao24]; }
+    }
+    for (const icao24 of Object.keys(this.debugLines)) {
+      if (!seen.has(icao24)) { this.debugLines[icao24].remove(); delete this.debugLines[icao24]; }
+    }
+    for (const icao24 of Object.keys(this.debugFutureDots)) {
+      if (!seen.has(icao24)) { this.debugFutureDots[icao24].remove(); delete this.debugFutureDots[icao24]; }
+    }
+    for (const icao24 of Object.keys(this.debugFutureLines)) {
+      if (!seen.has(icao24)) { this.debugFutureLines[icao24].remove(); delete this.debugFutureLines[icao24]; }
     }
   }
 
@@ -1458,6 +1560,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         });
         this.lastLpRendered = {};
         this.lastAcCount    = {};
+        this.lastKnownLp    = {};
         collection.features.forEach(f => this.addNoiseMarker(f));
         this.debugSvc.info(
           `[Points] Loaded ${collection.features.length} VNPs for current airport`
@@ -1569,69 +1672,105 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
   /**
    * Cache of last rendered Lp per point (rounded to integer dB).
-   * We only rebuild the DOM icon when the displayed value actually changes —
-   * avoiding ~19 icon rebuilds/second when noise values are stable.
+   * We only rebuild the DOM icon when the displayed value actually changes.
    */
   private lastLpRendered: Record<string, number | null> = {};
 
   /**
+   * Last KNOWN GOOD Lp per VNP — retained across computing/no-data ticks
+   * so the marker keeps showing the most recent value instead of '…' or '–'.
+   */
+  private lastKnownLp: Record<string, number | null> = {};
+
+  /**
    * Cache of last rendered aircraft count per point.
-   * Used to detect transitions between active/silent states (changes the pulse ring).
    */
   private lastAcCount: Record<string, number> = {};
+
+  /** Cache of last rendered computing state per point. */
+  private lastComputing: Record<string, boolean> = {};
 
   /**
    * Rebuild the noise marker icon when the displayed value changes.
    * Called from both the 1s tick subscription and the 15s full-detail subscription.
+   *
+   * When `lp` is null (computing or no data), we fall back to the last known
+   * good value so the sensor always displays its most recent measurement
+   * rather than showing '…' or '–' during transient gaps.
    */
-  private refreshNoiseMarkerIcon(pointId: string, lp: number | null, aircraftCount = 0): void {
+  private refreshNoiseMarkerIcon(pointId: string, lp: number | null, aircraftCount = 0, computing = false): void {
     const marker = this.noiseMarkers[pointId];
     if (!marker) return;
 
-    // Round to integer dB for comparison (sub-1 dB changes are not perceptible)
-    const rounded = lp !== null && isFinite(lp) ? Math.round(lp) : null;
+    // Persist the last good Lp value
+    if (lp !== null && isFinite(lp)) {
+      this.lastKnownLp[pointId] = lp;
+    }
+
+    // If the current tick has no Lp but we have a prior value, use it
+    // (the sensor is still computing or transiently without data)
+    const displayLp = lp !== null ? lp : (this.lastKnownLp[pointId] ?? null);
+
+    // Round to integer dB for comparison
+    const rounded = displayLp !== null && isFinite(displayLp) ? Math.round(displayLp) : null;
 
     // Skip DOM rebuild if nothing visually changed
-    if (rounded === this.lastLpRendered[pointId]
-     && aircraftCount === this.lastAcCount[pointId]) return;
+    if (rounded   === this.lastLpRendered[pointId]
+     && aircraftCount === this.lastAcCount[pointId]
+     && computing === this.lastComputing[pointId]) return;
 
     this.lastLpRendered[pointId] = rounded;
     this.lastAcCount[pointId]    = aircraftCount;
+    this.lastComputing[pointId]  = computing;
 
     const feature = this.mapData.getFeatureById?.(pointId);
     const radius  = feature?.properties?.influenceRadiusKm ?? 3;
-    marker.setIcon(this.buildNoiseIcon(rounded, radius, aircraftCount > 0));
+    marker.setIcon(this.buildNoiseIcon(rounded, radius, aircraftCount > 0, computing));
   }
 
   /** Build a styled div-icon for a virtual noise point. */
   private buildNoiseIcon(
-    lp:       number | null,
-    _radius:  number,
+    lp:           number | null,
+    _radius:      number,
     hasAircraft = false,
+    computing   = false,
   ): L.DivIcon {
     let cat    = 'none';
     let colour = '#6b7280';
     let label  = '–';
 
     if (lp !== null && isFinite(lp)) {
-      label = lp.toString();   // already rounded by caller
+      // We have a value (either current or last-known): show it with proper colour
+      label = lp.toString();
       if      (lp < 45) { cat = 'quiet';    colour = '#16a34a'; }
       else if (lp < 60) { cat = 'moderate'; colour = '#ca8a04'; }
       else if (lp < 75) { cat = 'loud';     colour = '#ea580c'; }
       else              { cat = 'intense';  colour = '#dc2626'; }
+    } else if (computing) {
+      // No prior value at all yet but aircraft are being evaluated — show '…'
+      cat    = 'computing';
+      colour = '#7c3aed';
+      label  = '…';
     }
+    // else: cat='none', label='–' → grey, no data
 
-    // Pulse ring is shown when at least one aircraft is currently contributing
-    const pulse = hasAircraft
-      ? `<span class="vnp-marker__pulse vnp-marker__pulse--${cat}"></span>`
+    // Show pulse ring whenever aircraft are in scope (computing or active)
+    const showPulse = hasAircraft || (computing && lp === null);
+    const pulseClass = cat === 'none' ? 'computing' : cat;
+    const pulse = showPulse
+      ? `<span class="vnp-marker__pulse vnp-marker__pulse--${pulseClass}"></span>`
       : '';
+
+    const title = lp !== null
+      ? `Lp = ${lp} dB${computing ? ' (computing…)' : ''}`
+      : (computing ? 'Computing… no prior value yet' : 'Lp = no data');
 
     return L.divIcon({
       className: '',
       html: `
         <div class="vnp-marker vnp-marker--${cat}"
              style="background:${colour};border-color:${colour}33"
-             title="Lp = ${lp !== null ? lp + ' dB' : 'no data'}">
+             title="${title}">
           ${pulse}
           <span class="vnp-marker__icon">📡</span>
           <span class="vnp-marker__val">${label}</span>

@@ -3,7 +3,7 @@
 
   <!-- Leaflet host + all floating overlays live inside map-container -->
   <div #mapContainer class="map-container"
-       [style.--panel-h]="debugEnabled() ? (noiseDebugMode() && noiseDbg.result() ? '520px' : '220px') : '0px'">
+       [style.--panel-h]="debugEnabled() ? (noiseDebugMode() && noiseDbg.result() ? '520px' : activeDebugTab() === 'stats' ? '420px' : '220px') : '0px'">
 
     <!-- ── Top bar ───────────────────────────────────────────────────────── -->
     <header class="topbar" role="banner">
@@ -80,38 +80,27 @@
         <div class="topbar__group" aria-label="Traffic controls">
           <span class="topbar__group-label">✈ Traffic</span>
 
-          <!-- Live toggle -->
-          <label class="tb-toggle" [class.tb-toggle--on]="trafficEnabled()" title="Show live air traffic">
+          <!-- Traffic ON/OFF toggle -->
+          <label class="tb-toggle" [class.tb-toggle--on]="trafficEnabled()"
+                 title="Show ADS-B traffic (always with mandatory 60s delay)">
             <input type="checkbox"
                    [checked]="trafficEnabled()"
                    (change)="toggleTraffic($any($event.target).checked)"
-                   aria-label="Show live air traffic"/>
+                   aria-label="Show traffic"/>
             <span class="tb-toggle__track">
               <span class="tb-toggle__thumb"></span>
             </span>
-            <span class="tb-toggle__text">Live</span>
+            <span class="tb-toggle__text">Traffic</span>
           </label>
 
-          <!-- 30s delay toggle (only when traffic is on) -->
-          @if (trafficEnabled()) {
-            <label class="tb-toggle tb-toggle--amber" [class.tb-toggle--on]="delayedEnabled()" title="30-second delay mode">
-              <input type="checkbox"
-                     [checked]="delayedEnabled()"
-                     (change)="toggleDelay($any($event.target).checked)"
-                     aria-label="Enable 30-second delay"/>
-              <span class="tb-toggle__track">
-                <span class="tb-toggle__thumb"></span>
-              </span>
-              <span class="tb-toggle__text">−30 s</span>
-            </label>
-          }
+          <!-- Mandatory delay badge -->
+          <span class="tb-badge tb-badge--amber tb-badge--delay" title="Mandatory 60s delay — live data is not available">
+            −60 s
+          </span>
 
           <!-- Aircraft count badge -->
           @if (trafficEnabled()) {
-            <span class="tb-badge" [class.tb-badge--amber]="delayedEnabled()">
-              {{ aircraftCount() }}
-              @if (delayedEnabled()) { <em>·delayed</em> }
-            </span>
+            <span class="tb-badge">{{ aircraftCount() }}</span>
           }
         </div>
 
@@ -195,9 +184,9 @@
         <!-- Debug toggle -->
         @if (debugEnabled()) {
           <span class="tb-debug-pill"
-                [class.tb-debug-pill--needs-traffic]="!trafficEnabled() || !delayedEnabled()"
-                [title]="delayedEnabled() ? 'Debug overlay active – target waypoints visible on map' : 'Enable −30s delay mode to see target overlay'">
-            {{ delayedEnabled() ? '🎯 Overlay ON' : '🎯 Enable −30s' }}
+                [class.tb-debug-pill--needs-traffic]="!trafficEnabled()"
+                title="Debug overlay: cyan = next checkpoint, orange = +15s dead-reckoned">
+            {{ trafficEnabled() ? '🎯 Overlay ON' : '🎯 Need traffic' }}
           </span>
         }
         <button
@@ -377,11 +366,26 @@
       </div>
     }
 
+    <!-- Rate-limit alert banner -->
+    @if (trafficStats.stats()?.isRateLimited) {
+      <div class="map-overlay map-overlay--rate-limit" role="alert" aria-live="assertive">
+        <span class="rate-limit-icon">🚫</span>
+        <span class="rate-limit-text">
+          <strong>OpenSky rate limit reached</strong> — traffic data unavailable.
+          Retrying in <strong>{{ trafficStats.stats()!.retryAfterSeconds }}s</strong>
+          (until {{ trafficStats.stats()!.rateLimitRetryAfterUtc | date:'HH:mm:ss' }} UTC)
+        </span>
+      </div>
+    }
+
     <!-- Debug console panel (absolute bottom, full-width) -->
     @if (debugEnabled()) {
       <div class="debug-panel" role="log" aria-live="polite" aria-label="Debug console">
         <div class="debug-panel__header">
           <span class="debug-panel__title">⚙ Debug console</span>
+          <!-- Tab switcher -->
+          <button class="debug-panel__tab" [class.debug-panel__tab--active]="activeDebugTab() === 'log'"   (click)="activeDebugTab.set('log')">📋 Log</button>
+          <button class="debug-panel__tab" [class.debug-panel__tab--active]="activeDebugTab() === 'stats'" (click)="activeDebugTab.set('stats')" [class.debug-panel__tab--alert]="trafficStats.stats()?.isRateLimited">📡 Stats @if (trafficStats.stats()?.isRateLimited) { 🚫 }</button>
           <span class="debug-panel__stats">{{ debugEntries().length }} entries</span>
           <button class="debug-panel__btn" (click)="clearDebug()" title="Clear log">⌫ Clear</button>
           <button class="debug-panel__btn debug-panel__btn--cache" (click)="downloadPositionCache()" title="Download flight position cache as JSON">⬇ Cache ({{ posCache.frameCount }} laps)</button>
@@ -587,20 +591,218 @@
           </div>
         }
 
-        <div class="debug-panel__body" #debugBody>
-          @for (entry of debugEntries(); track entry.id) {
-            <div class="debug-entry debug-entry--{{ entry.level }}">
-              <span class="debug-entry__time">{{ entry.timeLabel }}</span>
-              <span class="debug-entry__level">{{ entry.level.toUpperCase() }}</span>
-              <span class="debug-entry__msg">{{ entry.message }}</span>
-            </div>
-          }
-          @if (debugEntries().length === 0) {
-            <div class="debug-entry debug-entry--info">
-              <span class="debug-entry__msg">Waiting for events… interact with the map to generate logs.</span>
-            </div>
-          }
-        </div>
+        <!-- ── Log tab ──────────────────────────────────────────────────── -->
+        @if (activeDebugTab() === 'log') {
+          <div class="debug-panel__body" #debugBody>
+            @for (entry of debugEntries(); track entry.id) {
+              <div class="debug-entry debug-entry--{{ entry.level }}">
+                <span class="debug-entry__time">{{ entry.timeLabel }}</span>
+                <span class="debug-entry__level">{{ entry.level.toUpperCase() }}</span>
+                <span class="debug-entry__msg">{{ entry.message }}</span>
+              </div>
+            }
+            @if (debugEntries().length === 0) {
+              <div class="debug-entry debug-entry--info">
+                <span class="debug-entry__msg">Waiting for events… interact with the map to generate logs.</span>
+              </div>
+            }
+          </div>
+        }
+
+        <!-- ── Stats tab ─────────────────────────────────────────────────── -->
+        @if (activeDebugTab() === 'stats') {
+          <div class="debug-stats">
+            @if (trafficStats.stats(); as s) {
+
+              <div class="dstats-grid">
+
+                <!-- Card 1 – OpenSky Quota -->
+                <div class="dstats-card" [class.dstats-card--alert]="s.isRateLimited" [class.dstats-card--ok]="!s.isRateLimited && s.rateLimitRemaining > 100">
+                  <div class="dstats-card__head">
+                    <span class="dstats-card__icon">{{ s.isRateLimited ? '🚫' : '🔑' }}</span>
+                    <span class="dstats-card__title">OpenSky Quota</span>
+                    <span class="dstats-card__badge"
+                          [class.dstats-card__badge--ok]="!s.isRateLimited && s.rateLimitRemaining > 100"
+                          [class.dstats-card__badge--warn]="!s.isRateLimited && s.rateLimitRemaining >= 0 && s.rateLimitRemaining <= 100"
+                          [class.dstats-card__badge--error]="s.isRateLimited || s.rateLimitRemaining === 0">
+                      {{ s.isRateLimited ? 'LIMITED' : s.rateLimitRemaining < 0 ? 'UNKNOWN' : 'OK' }}
+                    </span>
+                  </div>
+                  @if (s.rateLimitRemaining >= 0) {
+                    <div class="dstats-bar-wrap" title="{{ s.rateLimitRemaining }} / 4000 calls remaining">
+                      <div class="dstats-bar"
+                           [style.width.%]="(s.rateLimitRemaining / 4000) * 100"
+                           [class.dstats-bar--ok]="s.rateLimitRemaining > 400"
+                           [class.dstats-bar--warn]="s.rateLimitRemaining > 0 && s.rateLimitRemaining <= 400"
+                           [class.dstats-bar--error]="s.rateLimitRemaining === 0">
+                      </div>
+                    </div>
+                    <span class="dstats-bar-label">{{ s.rateLimitRemaining | number }} / 4 000 remaining</span>
+                  } @else if (s.lastPoll && s.lastPoll.rateLimitAtPoll >= 0) {
+                    <!-- Fall back to the value recorded at last poll time -->
+                    <div class="dstats-bar-wrap" title="{{ s.lastPoll.rateLimitAtPoll }} / 4000 at last poll">
+                      <div class="dstats-bar dstats-bar--ok"
+                           [style.width.%]="(s.lastPoll.rateLimitAtPoll / 4000) * 100">
+                      </div>
+                    </div>
+                    <span class="dstats-bar-label dstats-bar-label--dim">{{ s.lastPoll.rateLimitAtPoll | number }} / 4 000 at last poll</span>
+                  } @else {
+                    <span class="dstats-bar-label dstats-bar-label--dim">Quota not reported by OpenSky</span>
+                  }
+                  <div class="dstats-rows">
+                    @if (s.isRateLimited) {
+                      <div class="dstats-row dstats-row--alert">
+                        <span class="dstats-lbl">⏱ Retry in</span>
+                        <span class="dstats-val dstats-val--error">{{ s.retryAfterSeconds }}s</span>
+                      </div>
+                      <div class="dstats-row">
+                        <span class="dstats-lbl">Until (UTC)</span>
+                        <span class="dstats-val dstats-val--error">{{ s.rateLimitRetryAfterUtc | date:'HH:mm:ss' }}</span>
+                      </div>
+                    } @else {
+                      <div class="dstats-row">
+                        <span class="dstats-lbl">Status</span>
+                        <span class="dstats-val dstats-val--ok">Active ✓</span>
+                      </div>
+                      <div class="dstats-row">
+                        <span class="dstats-lbl">Total polls</span>
+                        <span class="dstats-val">{{ s.totalPollCount | number }}</span>
+                      </div>
+                    }
+                  </div>
+                </div>
+
+                <!-- Card 2 – Polling -->
+                <div class="dstats-card">
+                  <div class="dstats-card__head">
+                    <span class="dstats-card__icon">📡</span>
+                    <span class="dstats-card__title">Last Poll (30 s)</span>
+                  </div>
+                  @if (s.lastPoll; as p) {
+                    <div class="dstats-big">
+                      <span class="dstats-big__num">{{ p.rawAircraftCount }}</span>
+                      <span class="dstats-big__unit">raw<br>aircraft</span>
+                    </div>
+                    <div class="dstats-rows">
+                      <div class="dstats-row">
+                        <span class="dstats-lbl">Time (UTC)</span>
+                        <span class="dstats-val">{{ p.pollUtc | date:'HH:mm:ss' }}</span>
+                      </div>
+                      <div class="dstats-row">
+                        <span class="dstats-lbl">✈ Valid airborne</span>
+                        <span class="dstats-val dstats-val--ok">{{ p.validAirborneCount >= 0 ? p.validAirborneCount : '—' }}</span>
+                      </div>
+                      <div class="dstats-row">
+                        <span class="dstats-lbl">🛬 On ground</span>
+                        <span class="dstats-val">{{ p.onGroundCount >= 0 ? p.onGroundCount : '—' }}</span>
+                      </div>
+                      <div class="dstats-row">
+                        <span class="dstats-lbl">⚠ Outliers filtered</span>
+                        <span class="dstats-val" [class.dstats-val--warn]="p.outlierCount > 0">{{ p.outlierCount >= 0 ? p.outlierCount : '—' }}</span>
+                      </div>
+                      <div class="dstats-row">
+                        <span class="dstats-lbl">Bbox (lat)</span>
+                        <span class="dstats-val dstats-val--dim">{{ p.bbox.lamin | number:'1.2-2' }} → {{ p.bbox.lamax | number:'1.2-2' }}</span>
+                      </div>
+                      <div class="dstats-row">
+                        <span class="dstats-lbl">Bbox (lon)</span>
+                        <span class="dstats-val dstats-val--dim">{{ p.bbox.lomin | number:'1.2-2' }} → {{ p.bbox.lomax | number:'1.2-2' }}</span>
+                      </div>
+                    </div>
+                  } @else {
+                    <div class="dstats-rows">
+                      <div class="dstats-row">
+                        <span class="dstats-lbl">Waiting for first poll…</span>
+                        <span class="dstats-val">⏳</span>
+                      </div>
+                    </div>
+                  }
+                </div>
+
+                <!-- Card 3 – Trajectory cache -->
+                <div class="dstats-card">
+                  <div class="dstats-card__head">
+                    <span class="dstats-card__icon">🗄️</span>
+                    <span class="dstats-card__title">24h Cache</span>
+                  </div>
+                  <div class="dstats-big">
+                    <span class="dstats-big__num">{{ s.trackedAircraftCount }}</span>
+                    <span class="dstats-big__unit">aircraft<br>tracked</span>
+                  </div>
+                  <div class="dstats-rows">
+                    <div class="dstats-row">
+                      <span class="dstats-lbl">Cached positions</span>
+                      <span class="dstats-val">{{ s.totalCachedPositions | number }}</span>
+                    </div>
+                    <div class="dstats-row">
+                      <span class="dstats-lbl">Avg / aircraft</span>
+                      <span class="dstats-val">{{ s.trackedAircraftCount > 0 ? ((s.totalCachedPositions / s.trackedAircraftCount) | number:'1.0-0') : '—' }}</span>
+                    </div>
+                    <div class="dstats-row">
+                      <span class="dstats-lbl">Est. history</span>
+                      <span class="dstats-val">
+                        @if (s.trackedAircraftCount > 0) {
+                          @let mins = (s.totalCachedPositions / s.trackedAircraftCount) * 30 / 60;
+                          {{ mins >= 60 ? ((mins / 60) | number:'1.1-1') + ' h' : (mins | number:'1.0-0') + ' min' }}
+                        } @else { — }
+                      </span>
+                    </div>
+                    <div class="dstats-row">
+                      <span class="dstats-lbl">Buffer depth</span>
+                      <span class="dstats-val">{{ s.bufferDepth }} snap.</span>
+                    </div>
+                  </div>
+                </div>
+
+              </div><!-- /.dstats-grid -->
+
+              <!-- ── Noise Sensors full-width panel ─────────────────────── -->
+              @if (noisePointStatuses().length > 0) {
+                <div class="dstats-vnp-panel">
+                  <div class="dstats-vnp-panel__head">
+                    <span>📡 Noise Sensors — Lp status</span>
+                    <span class="dstats-vnp-panel__hint">
+                      {{ noisePointStatuses().length }} sensors ·
+                      {{ noiseActiveCount() }} active ·
+                      {{ noiseComputingCount() }} computing ·
+                      {{ noiseNoDataCount() }} no data
+                    </span>
+                  </div>
+                  <div class="dstats-vnp-list">
+                    @for (vnp of noisePointStatuses(); track vnp.pointId) {
+                      <div class="dstats-vnp-row"
+                           [class.dstats-vnp-row--ok]="vnp.hasData"
+                           [class.dstats-vnp-row--computing]="vnp.computing"
+                           [class.dstats-vnp-row--none]="!vnp.hasData && !vnp.computing">
+                        <span class="dstats-vnp-name" [title]="vnp.pointId">{{ vnp.pointName }}</span>
+                        <span class="dstats-vnp-lp">
+                          @if (vnp.hasData) {
+                            <strong>{{ vnp.lp! | number:'1.1-1' }} dB</strong>
+                          } @else if (vnp.computing) {
+                            <span class="dstats-vnp-lp--computing">⏳ …</span>
+                          } @else {
+                            <span class="dstats-vnp-lp--none">– no data</span>
+                          }
+                        </span>
+                        <span class="dstats-vnp-reason">{{ vnp.reason }}</span>
+                      </div>
+                    }
+                  </div>
+                </div>
+              }
+
+              <div class="debug-stats__footer">
+                ↻ {{ s.serverUtc | date:'HH:mm:ss' }} UTC &nbsp;·&nbsp; auto-refresh every 10 s
+              </div>
+
+            } @else {
+              <div class="debug-stats__empty">
+                @if (trafficStats.error()) { ⚠ {{ trafficStats.error() }} }
+                @else { ⏳ Loading stats… }
+              </div>
+            }
+          </div>
+        }
       </div>
     }
 
@@ -677,21 +879,67 @@
           Aircraft
         </div>
 
-        <!-- Debug overlay entries -->
-        @if (debugEnabled() && delayedEnabled()) {
+        <hr class="map-legend__divider"/>
+
+        <!-- VNP sensor colour states -->
+        <p class="map-legend__section-label">Sensor states</p>
+
+        <div class="map-legend__sensor-row">
+          <span class="map-legend__sensor-chip map-legend__sensor-chip--none">📡 –</span>
+          <span class="map-legend__sensor-label">No data — no aircraft in range</span>
+        </div>
+        <div class="map-legend__sensor-row">
+          <span class="map-legend__sensor-chip map-legend__sensor-chip--computing">📡 …</span>
+          <span class="map-legend__sensor-label">Computing — aircraft on screen, outside radius</span>
+        </div>
+        <div class="map-legend__sensor-row">
+          <span class="map-legend__sensor-chip map-legend__sensor-chip--quiet">📡 42</span>
+          <span class="map-legend__sensor-label">Quiet — &lt; 45 dB</span>
+        </div>
+        <div class="map-legend__sensor-row">
+          <span class="map-legend__sensor-chip map-legend__sensor-chip--moderate">📡 52</span>
+          <span class="map-legend__sensor-label">Moderate — 45–60 dB</span>
+        </div>
+        <div class="map-legend__sensor-row">
+          <span class="map-legend__sensor-chip map-legend__sensor-chip--loud">📡 67</span>
+          <span class="map-legend__sensor-label">Loud — 60–75 dB</span>
+        </div>
+        <div class="map-legend__sensor-row">
+          <span class="map-legend__sensor-chip map-legend__sensor-chip--intense">📡 82</span>
+          <span class="map-legend__sensor-label">Intense — &gt; 75 dB</span>
+        </div>
+        <div class="map-legend__sensor-row map-legend__sensor-row--pulse">
+          <span class="map-legend__pulse-demo"></span>
+          <span class="map-legend__sensor-label">Pulse ring — aircraft actively contributing Lp</span>
+        </div>
+
+        <!-- Debug overlay entries — shown whenever debug is ON -->
+        @if (debugEnabled()) {
           <hr class="map-legend__divider"/>
           <p class="map-legend__section-label map-legend__section-label--debug">⚙ Debug overlay</p>
           <div class="map-legend__debug-row">
             <svg width="28" height="12" style="flex-shrink:0">
               <circle cx="6" cy="6" r="5" fill="#22d3ee" stroke="#fff" stroke-width="1.5"/>
             </svg>
-            <span>Target waypoint</span>
+            <span>Next 4 s checkpoint target</span>
           </div>
           <div class="map-legend__debug-row">
             <svg width="28" height="12" style="flex-shrink:0">
               <line x1="2" y1="6" x2="26" y2="6" stroke="#22d3ee" stroke-width="2" stroke-dasharray="6 4"/>
             </svg>
-            <span>Path to target</span>
+            <span>Path to next checkpoint</span>
+          </div>
+          <div class="map-legend__debug-row">
+            <svg width="28" height="12" style="flex-shrink:0">
+              <circle cx="6" cy="6" r="4" fill="#f97316" stroke="#fff" stroke-width="1.5"/>
+            </svg>
+            <span>+15 s dead-reckoned position</span>
+          </div>
+          <div class="map-legend__debug-row">
+            <svg width="28" height="12" style="flex-shrink:0">
+              <line x1="2" y1="6" x2="26" y2="6" stroke="#f97316" stroke-width="2" stroke-dasharray="3 5"/>
+            </svg>
+            <span>Path to +15 s position</span>
           </div>
         }
 
@@ -888,31 +1136,28 @@
 
         <div class="cfg-row">
           <div class="cfg-row__info">
-            <span class="cfg-row__title">Live traffic</span>
-            <span class="cfg-row__desc">Fetch and display ADS-B aircraft positions</span>
+            <span class="cfg-row__title">Show traffic</span>
+            <span class="cfg-row__desc">Fetch and display ADS-B aircraft positions on the map</span>
           </div>
           <label class="cfg-toggle" [class.cfg-toggle--on]="trafficEnabled()"
-                 title="Toggle live traffic">
+                 title="Toggle traffic display">
             <input type="checkbox" [checked]="trafficEnabled()"
                    (change)="toggleTraffic($any($event.target).checked)"/>
             <span class="cfg-toggle__track"><span class="cfg-toggle__thumb"></span></span>
           </label>
         </div>
 
-        @if (trafficEnabled()) {
-          <div class="cfg-row">
-            <div class="cfg-row__info">
-              <span class="cfg-row__title">30-second delay</span>
-              <span class="cfg-row__desc">Display aircraft with a 30s buffer delay</span>
-            </div>
-            <label class="cfg-toggle cfg-toggle--amber" [class.cfg-toggle--on]="delayedEnabled()"
-                   title="Toggle 30s delay mode">
-              <input type="checkbox" [checked]="delayedEnabled()"
-                     (change)="toggleDelay($any($event.target).checked)"/>
-              <span class="cfg-toggle__track"><span class="cfg-toggle__thumb"></span></span>
-            </label>
+        <!-- Mandatory delay info row (read-only) -->
+        <div class="cfg-row cfg-row--info">
+          <div class="cfg-row__info">
+            <span class="cfg-row__title">Mandatory 60 s delay</span>
+            <span class="cfg-row__desc">
+              All traffic is always delayed by ≥ 60 s from ADS-B real-time.
+              Live position display is not available.
+            </span>
           </div>
-        }
+          <span class="cfg-badge cfg-badge--amber">−60 s</span>
+        </div>
       </div>
 
       <div class="cfg-divider"></div>

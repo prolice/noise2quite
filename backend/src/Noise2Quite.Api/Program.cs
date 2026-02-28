@@ -171,12 +171,22 @@ builder.Services.AddHttpClient<OpenSkyFlightInfoService>(c =>
 });
 builder.Services.AddSingleton<OpenSkyFlightInfoService>();
 
-// OpenSky aircraft metadata (metadata/aircraft/icao endpoint, 1-hour cache)
-builder.Services.AddHttpClient<OpenSkyMetadataService>(c =>
-{
-    c.Timeout = TimeSpan.FromSeconds(15);
-});
-builder.Services.AddSingleton<OpenSkyMetadataService>();
+// ── Aircraft CSV metadata (replaces OpenSkyMetadataService) ──────────────────
+// Loads aircraft-database-complete-2025-08.csv once at startup; hot-reloads on file change.
+builder.Services.AddSingleton<AircraftCsvMetadataService>();
+
+// ── Outlier filter ────────────────────────────────────────────────────────────
+builder.Services.Configure<OutlierFilterOptions>(
+    builder.Configuration.GetSection(OutlierFilterOptions.Section));
+builder.Services.AddSingleton<OutlierFilterService>();
+
+// ── Trajectory store ──────────────────────────────────────────────────────────
+builder.Services.Configure<TrajectoryStoreOptions>(
+    builder.Configuration.GetSection(TrajectoryStoreOptions.Section));
+builder.Services.AddSingleton<TrajectoryStoreService>();
+
+// ── Trajectory interpolation (Catmull-Rom, 4-second steps) ───────────────────
+builder.Services.AddSingleton<TrajectoryInterpolationService>();
 
 // OpenSky – credentials bound from appsettings.OpenSky.json
 builder.Services.Configure<OpenSkyOptions>(
@@ -187,10 +197,13 @@ builder.Services.Configure<TrafficPollerOptions>(
     builder.Configuration.GetSection(TrafficPollerOptions.Section));
 
 // Named HttpClient for OpenSky with a sensible timeout
-builder.Services.AddHttpClient<OpenSkyService>(c =>
+// OpenSkyService is a singleton so it shares rate-limit/poll-stats state across the app.
+// We register a named HttpClient and let OpenSkyService resolve it via IHttpClientFactory.
+builder.Services.AddHttpClient("OpenSkyService", c =>
 {
     c.Timeout = TimeSpan.FromSeconds(15);
 });
+builder.Services.AddSingleton<OpenSkyService>();
 
 // Named HttpClient for Planespotters photo proxy
 builder.Services.AddHttpClient<PlanespottersService>(c =>
@@ -254,6 +267,7 @@ app.MapUserEndpoints();
 app.MapAcousticEndpoints();
 app.MapFlightCacheEndpoints();
 app.MapMetarEndpoints();
+app.MapTracksEndpoints();
 
 app.Run();
 

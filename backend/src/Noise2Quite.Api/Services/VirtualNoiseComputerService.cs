@@ -44,7 +44,7 @@ public sealed class VirtualNoiseComputerService
     private readonly NoiseHistoryService                  _history;
     private readonly NoiseDataService                     _noise;
     private readonly PlanesDatService                     _planesDat;
-    private readonly OpenSkyMetadataService               _metadata;
+    private readonly AircraftCsvMetadataService           _metadata;
     private readonly AirportReferenceOptions              _airport;
     private readonly MetarService                         _metar;
     private readonly ILogger<VirtualNoiseComputerService> _log;
@@ -61,7 +61,7 @@ public sealed class VirtualNoiseComputerService
         NoiseHistoryService                     history,
         NoiseDataService                        noise,
         PlanesDatService                        planesDat,
-        OpenSkyMetadataService                  metadata,
+        AircraftCsvMetadataService              metadata,
         IOptions<TrafficPollerOptions>          opts,
         MetarService                            metar,
         ILogger<VirtualNoiseComputerService>    log)
@@ -407,7 +407,7 @@ public sealed class VirtualNoiseComputerService
 
         // ── Metadata-first resolution (icao24 → typecode/model → planes.dat) ─
         // Mirrors the AircraftEnrichmentService Phase 0 / Phase 0b pipeline.
-        var openSkyMeta = await _metadata.GetMetadataAsync(ac.Icao24, ct);
+        var openSkyMeta = _metadata.Lookup(ac.Icao24);
         PlanesDatEntry? entry = null;
 
         if (openSkyMeta is not null)
@@ -692,8 +692,8 @@ public sealed class VirtualNoiseComputerService
     {
         PlanesDatEntry? entry = null;
 
-        // ── 1 + 2: OpenSky metadata → typecode / model ────────────────────────
-        var openSkyMeta = await _metadata.GetMetadataAsync(ac.Icao24, ct);
+        // ── 1 + 2: CSV metadata → typecode / model ────────────────────────────
+        var openSkyMeta = _metadata.Lookup(ac.Icao24);
 
         if (openSkyMeta is not null)
         {

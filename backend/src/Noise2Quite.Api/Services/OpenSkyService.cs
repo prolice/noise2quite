@@ -31,6 +31,13 @@ public sealed class OpenSkyService
     // DateTimeOffset cannot be volatile; store the UTC ticks as a long instead
     // and use Interlocked for lock-free reads/writes.
     private long _rateLimitedUntilTicks = DateTimeOffset.MinValue.UtcTicks;
+    private int  _rateLimitRemaining    = -1;   // -1 = unknown
+    private long _lastPollUtcTicks      = 0;
+    private int  _lastAircraftCount     = 0;
+    private long _totalPollCount        = 0;
+
+    // Richer last-poll snapshot (written atomically via Interlocked on a reference)
+    private volatile LastPollDetails? _lastPollDetails;
 
     private DateTimeOffset RateLimitedUntil
     {
@@ -38,17 +45,42 @@ public sealed class OpenSkyService
         set => Interlocked.Exchange(ref _rateLimitedUntilTicks, value.UtcTicks);
     }
 
+    // ─── Public stats ─────────────────────────────────────────────────────────
+
+    /// <summary>Remaining OpenSky API calls quota (-1 = unknown).</summary>
+    public int  RateLimitRemaining   => Volatile.Read(ref _rateLimitRemaining);
+
+    /// <summary>UTC time until which the rate-limit backoff is active (MinValue = not rate-limited).</summary>
+    public DateTimeOffset RateLimitRetryAfterUtc => RateLimitedUntil;
+
+    /// <summary>Whether OpenSky is currently rate-limited (retry-after in the future).</summary>
+    public bool IsRateLimited => RateLimitedUntil > DateTimeOffset.UtcNow;
+
+    /// <summary>UTC time of the last successful OpenSky poll (null = never polled).</summary>
+    public DateTime? LastPollUtc
+        => _lastPollUtcTicks == 0 ? null
+         : new DateTime(Interlocked.Read(ref _lastPollUtcTicks), DateTimeKind.Utc);
+
+    /// <summary>Number of aircraft in the last successful poll.</summary>
+    public int LastAircraftCount => Volatile.Read(ref _lastAircraftCount);
+
+    /// <summary>Total number of successful polls since startup.</summary>
+    public long TotalPollCount => Interlocked.Read(ref _totalPollCount);
+
+    /// <summary>Detailed stats of the most recent successful poll.</summary>
+    public LastPollDetails? LastPoll => _lastPollDetails;
+
     private static readonly JsonSerializerOptions _jsonOpts = new()
     {
         PropertyNameCaseInsensitive = true,
     };
 
     public OpenSkyService(
-        HttpClient             http,
+        IHttpClientFactory       httpFactory,
         IOptions<OpenSkyOptions> opts,
-        ILogger<OpenSkyService> log)
+        ILogger<OpenSkyService>  log)
     {
-        _http = http;
+        _http = httpFactory.CreateClient("OpenSkyService");
         _opts = opts.Value;
         _log  = log;
     }
@@ -120,6 +152,20 @@ public sealed class OpenSkyService
             .Cast<AircraftState>()
             .ToList();
 
+        // Record poll stats
+        var polledAt = DateTime.UtcNow;
+        Interlocked.Exchange(ref _lastPollUtcTicks, polledAt.Ticks);
+        Volatile.Write(ref _lastAircraftCount, aircraft.Count);
+        Interlocked.Increment(ref _totalPollCount);
+
+        _lastPollDetails = new LastPollDetails(
+            PollUtc:              polledAt,
+            RawAircraftCount:     aircraft.Count,
+            Lamin: lamin, Lomin: lomin, Lamax: lamax, Lomax: lomax,
+            RateLimitRemaining:   Volatile.Read(ref _rateLimitRemaining),
+            DurationMs:           0   // filled below if needed, left 0 for now
+        );
+
         return new TrafficResponse(
             Timestamp: raw.Time ?? (int)DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
             Aircraft:  aircraft
@@ -155,6 +201,7 @@ public sealed class OpenSkyService
         if (response.Headers.TryGetValues("X-Rate-Limit-Remaining", out var remainingValues) &&
             int.TryParse(remainingValues.FirstOrDefault(), out var remaining))
         {
+            Volatile.Write(ref _rateLimitRemaining, remaining);
             _log.LogDebug("{Caller} X-Rate-Limit-Remaining: {Remaining}", caller, remaining);
         }
 
@@ -165,6 +212,7 @@ public sealed class OpenSkyService
         {
             var until = DateTimeOffset.UtcNow.AddSeconds(retryAfter);
             RateLimitedUntil = until;
+            Volatile.Write(ref _rateLimitRemaining, 0);
             _log.LogWarning("{Caller} OpenSky rate-limit hit – retry after {Sec}s (until {Until:HH:mm:ss} UTC).",
                 caller, retryAfter, until.UtcDateTime);
         }
@@ -251,5 +299,34 @@ public sealed class OpenSkyService
             _tokenLock.Release();
         }
     }
+
+    /// <summary>
+    /// Called by <see cref="TrafficPollerService"/> after trajectory filtering
+    /// to enrich the last-poll snapshot with valid/outlier counts.
+    /// </summary>
+    public void RecordValidCounts(int validAirborne, int outliers)
+    {
+        var current = _lastPollDetails;
+        if (current is not null)
+            _lastPollDetails = current with
+            {
+                ValidAirborneCount = validAirborne,
+                OutlierCount       = outliers,
+            };
+    }
+}
+
+/// <summary>Snapshot of one completed OpenSky poll, exposed via /api/traffic/stats.</summary>
+public sealed record LastPollDetails(
+    DateTime PollUtc,
+    int      RawAircraftCount,
+    double   Lamin, double Lomin, double Lamax, double Lomax,
+    int      RateLimitRemaining,
+    long     DurationMs)
+{
+    /// <summary>Updated by TrafficPollerService after outlier filtering.</summary>
+    public int ValidAirborneCount { get; init; } = -1;
+    /// <summary>Updated by TrafficPollerService after outlier filtering.</summary>
+    public int OutlierCount       { get; init; } = -1;
 }
 

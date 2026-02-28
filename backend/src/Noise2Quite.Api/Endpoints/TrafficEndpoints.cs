@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using Noise2Quite.Api.Models;
 using Noise2Quite.Api.Services;
@@ -25,7 +26,12 @@ public static class TrafficEndpoints
         // GET /api/traffic/delayed
         group.MapGet("/delayed", GetTrafficDelayed)
              .WithName("GetTrafficDelayed")
-             .WithSummary("Returns aircraft states with a configurable delay (default 30 s) from the in-memory buffer.");
+             .WithSummary("Returns aircraft states with a configurable delay (default 60 s) from the in-memory buffer.");
+
+        // GET /api/traffic/stats
+        group.MapGet("/stats", GetTrafficStats)
+             .WithName("GetTrafficStats")
+             .WithSummary("Returns OpenSky rate-limit state, poll counters, and trajectory cache size.");
 
         return app;
     }
@@ -51,8 +57,8 @@ public static class TrafficEndpoints
     }
 
     private static IResult GetTrafficDelayed(
-        TrafficBufferService              buffer,
-        IOptions<TrafficPollerOptions>    opts)
+        [FromServices] TrafficBufferService           buffer,
+        [FromServices] IOptions<TrafficPollerOptions> opts)
     {
         var delay    = TimeSpan.FromSeconds(Math.Max(1, opts.Value.DelaySeconds));
         var utcNow   = DateTime.UtcNow;
@@ -67,6 +73,68 @@ public static class TrafficEndpoints
             Aircraft:      snapshot.Aircraft);
 
         return Results.Ok(response);
+    }
+
+    private static IResult GetTrafficStats(
+        [FromServices] OpenSkyService          openSky,
+        [FromServices] TrajectoryStoreService  trajectoryStore,
+        [FromServices] TrafficBufferService    buffer)
+    {
+        var isLimited  = openSky.IsRateLimited;
+        var retryUntil = openSky.RateLimitRetryAfterUtc;
+        var lastPoll   = openSky.LastPoll;
+
+        var allTracks  = trajectoryStore.GetAll();
+        var trackedAc  = allTracks.Count;
+        var totalPts   = allTracks.Values.Sum(t => { lock (t) { return t.Points.Count; } });
+
+        var stats = new
+        {
+            // ── Rate-limit ─────────────────────────────────────────────────
+            rateLimitRemaining       = openSky.RateLimitRemaining,
+            isRateLimited            = isLimited,
+            rateLimitRetryAfterUtc   = isLimited ? retryUntil.UtcDateTime : (DateTime?)null,
+            retryAfterSeconds        = isLimited
+                ? (int)Math.Ceiling((retryUntil - DateTimeOffset.UtcNow).TotalSeconds)
+                : 0,
+
+            // ── Poll stats ─────────────────────────────────────────────────
+            lastPollUtc              = openSky.LastPollUtc,
+            lastAircraftCount        = openSky.LastAircraftCount,
+            totalPollCount           = openSky.TotalPollCount,
+
+            // ── Last poll details ──────────────────────────────────────────
+            lastPoll = lastPoll is null ? null : new
+            {
+                pollUtc               = lastPoll.PollUtc,
+                rawAircraftCount      = lastPoll.RawAircraftCount,
+                validAirborneCount    = lastPoll.ValidAirborneCount,
+                outlierCount          = lastPoll.OutlierCount,
+                onGroundCount         = lastPoll.RawAircraftCount
+                                        - (lastPoll.ValidAirborneCount < 0 ? 0 : lastPoll.ValidAirborneCount)
+                                        - (lastPoll.OutlierCount       < 0 ? 0 : lastPoll.OutlierCount),
+                rateLimitAtPoll       = lastPoll.RateLimitRemaining,
+                bbox = new
+                {
+                    lamin = lastPoll.Lamin,
+                    lomin = lastPoll.Lomin,
+                    lamax = lastPoll.Lamax,
+                    lomax = lastPoll.Lomax,
+                },
+            },
+
+            // ── Trajectory cache ───────────────────────────────────────────
+            trackedAircraftCount     = trackedAc,
+            totalCachedPositions     = totalPts,
+
+            // ── Buffer ─────────────────────────────────────────────────────
+            bufferDepth              = buffer.Count,
+
+            // ── Timestamp ─────────────────────────────────────────────────
+            serverUtc                = DateTime.UtcNow,
+        };
+
+        return Results.Ok(stats);
     }
 }
 

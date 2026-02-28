@@ -164,7 +164,7 @@ public sealed record VisibleAircraftPosition(
 public sealed record NoiseComputeRequest(
     /// <summary>
     /// Visible aircraft positions as rendered right now.
-    /// In delayed mode: 30 s behind ADS-B, interpolated between two snapshots.
+    /// In delayed mode: 60 s behind ADS-B, interpolated between two snapshots.
     /// In live mode: dead-reckoned forward from the latest snapshot.
     /// </summary>
     IReadOnlyList<VisibleAircraftPosition> Aircraft

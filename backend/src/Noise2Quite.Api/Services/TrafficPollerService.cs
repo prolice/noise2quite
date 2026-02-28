@@ -7,24 +7,29 @@ public sealed class TrafficPollerService : BackgroundService
     private readonly TrafficBufferService          _buffer;
     private readonly VirtualNoiseComputerService   _noiseComputer;
     private readonly AirportSwitchService          _airportSwitch;
+    private readonly TrajectoryStoreService        _trajectoryStore;
     private readonly TrafficPollerOptions          _opts;
     private readonly ILogger<TrafficPollerService> _log;
+    // Minimum 30 s to respect OpenSky quota (≈ 2 880 calls/day at 30 s)
     private readonly TimeSpan _pollInterval;
     public TrafficPollerService(
         OpenSkyService                 openSky,
         TrafficBufferService           buffer,
         VirtualNoiseComputerService    noiseComputer,
         AirportSwitchService           airportSwitch,
+        TrajectoryStoreService         trajectoryStore,
         IOptions<TrafficPollerOptions> opts,
         ILogger<TrafficPollerService>  log)
     {
-        _openSky       = openSky;
-        _buffer        = buffer;
-        _noiseComputer = noiseComputer;
-        _airportSwitch = airportSwitch;
-        _opts          = opts.Value;
-        _log           = log;
-        _pollInterval  = TimeSpan.FromSeconds(Math.Max(5, _opts.PollIntervalSeconds));
+        _openSky         = openSky;
+        _buffer          = buffer;
+        _noiseComputer   = noiseComputer;
+        _airportSwitch   = airportSwitch;
+        _trajectoryStore = trajectoryStore;
+        _opts            = opts.Value;
+        _log             = log;
+        // Enforce 30-second minimum to respect OpenSky quota
+        _pollInterval = TimeSpan.FromSeconds(Math.Max(30, _opts.PollIntervalSeconds));
     }
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -45,17 +50,30 @@ public sealed class TrafficPollerService : BackgroundService
                     airport.Lamin, airport.Lomin, airport.Lamax, airport.Lomax, stoppingToken);
                 if (response is not null)
                 {
+                    var capturedAt = DateTime.UtcNow;
+
+                    // 1. Feed trajectory store (outlier-filters internally, returns valid airborne states)
+                    var validAirborne = _trajectoryStore.Ingest(response.Aircraft, capturedAt);
+
+                    // Enrich OpenSky stats with valid/outlier breakdown
+                    var outliers = response.Aircraft.Count(a => !a.OnGround) - validAirborne.Count;
+                    _openSky.RecordValidCounts(validAirborne.Count, Math.Max(0, outliers));
+
+                    // 2. Store full raw snapshot in delayed-traffic ring buffer (for 30s delay view)
                     var snapshot = new AircraftSnapshot(
-                        CapturedAtUtc: DateTime.UtcNow,
+                        CapturedAtUtc: capturedAt,
                         Aircraft:      response.Aircraft);
-                    // 1. Store in delayed-traffic ring buffer
                     _buffer.Push(snapshot);
-                    // 2. Compute energetic noise at every virtual noise point
-                    //    Pure CPU, no I/O – typically < 5 ms for ~20 points × ~30 aircraft
-                    _noiseComputer.ComputeAndStore(snapshot);
+
+                    // 3. Compute energetic noise only from valid, airborne aircraft
+                    var noiseSnapshot = new AircraftSnapshot(
+                        CapturedAtUtc: capturedAt,
+                        Aircraft:      validAirborne);
+                    _noiseComputer.ComputeAndStore(noiseSnapshot);
+
                     _log.LogInformation(
-                        "[TrafficPoller] Snapshot stored – {Count} aircraft, buffer depth: {Depth}.",
-                        snapshot.Aircraft.Count, _buffer.Count);
+                        "[TrafficPoller] Snapshot stored – {Total} aircraft ({Valid} valid airborne, {Outliers} outliers), buffer depth: {Depth}.",
+                        response.Aircraft.Count, validAirborne.Count, Math.Max(0, outliers), _buffer.Count);
                 }
                 else
                 {

@@ -48,12 +48,8 @@ public static class AircraftEndpoints
 
         aircraft.MapGet("{icao24}/metadata", GetMetadata)
                 .WithName("GetAircraftMetadata")
-                .WithSummary("Returns OpenSky aircraft metadata: typecode, model, operator, registration.")
-                .WithDescription(
-                    "Calls OpenSky /api/metadata/aircraft/icao/{icao24}. " +
-                    "Results are cached for 1 hour per ICAO24. " +
-                    "Returns 204 when no metadata is available.")
-                .Produces<OpenSkyAircraftMetadata>(200)
+                .WithSummary("Returns aircraft metadata from the local CSV database: typecode, model, operator, registration.")
+                .Produces<CsvAircraftRecord>(200)
                 .Produces(204);
 
         // ── Wikidata group ────────────────────────────────────────────────────
@@ -122,13 +118,12 @@ public static class AircraftEndpoints
             : Results.NotFound(new { message = "Noise database is empty or unavailable." });
     }
 
-    private static async Task<IResult> GetMetadata(
-        string                   icao24,
-        OpenSkyMetadataService   metaSvc,
-        CancellationToken        ct)
+    private static IResult GetMetadata(
+        string                     icao24,
+        AircraftCsvMetadataService metaSvc)
     {
         if (string.IsNullOrWhiteSpace(icao24)) return Results.BadRequest("ICAO24 required.");
-        var meta = await metaSvc.GetMetadataAsync(icao24.Trim(), ct);
+        var meta = metaSvc.Lookup(icao24.Trim());
         return meta is not null ? Results.Ok(meta) : Results.NoContent();
     }
 

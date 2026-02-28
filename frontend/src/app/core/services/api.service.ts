@@ -45,7 +45,7 @@ export class ApiService {
   }
 
   /**
-   * GET /api/traffic/delayed – returns the snapshot from ~30 s ago.
+   * GET /api/traffic/delayed – returns the snapshot from ~60 s ago.
    * The backend buffer covers the fixed EBCI bounding box; no bbox params needed.
    * Returns null when the buffer is not yet warm (HTTP 204).
    */

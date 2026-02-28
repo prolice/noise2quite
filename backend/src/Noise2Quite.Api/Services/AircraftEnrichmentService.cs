@@ -25,23 +25,23 @@ public sealed class AircraftEnrichmentService
     private readonly WikidataAircraftService            _wikidata;
     private readonly NoiseDataService                   _noise;
     private readonly OpenSkyFlightInfoService           _flightInfo;
-    private readonly OpenSkyMetadataService             _metadata;
+    private readonly AircraftCsvMetadataService         _csvMeta;
     private readonly PlanesDatService                   _planesDat;
     private readonly ILogger<AircraftEnrichmentService> _log;
     public AircraftEnrichmentService(
         WikidataAircraftService            wikidata,
         NoiseDataService                   noise,
         OpenSkyFlightInfoService           flightInfo,
-        OpenSkyMetadataService             metadata,
+        AircraftCsvMetadataService         csvMeta,
         PlanesDatService                   planesDat,
         ILogger<AircraftEnrichmentService> log)
     {
-        _wikidata  = wikidata;
-        _noise     = noise;
+        _wikidata   = wikidata;
+        _noise      = noise;
         _flightInfo = flightInfo;
-        _metadata  = metadata;
-        _planesDat = planesDat;
-        _log       = log;
+        _csvMeta    = csvMeta;
+        _planesDat  = planesDat;
+        _log        = log;
     }
     public async Task<AircraftTypeResponse> EnrichAsync(
         string icao24, string? typeHint, string? callsign = null,
@@ -52,14 +52,11 @@ public sealed class AircraftEnrichmentService
         string?               noiseQuery   = null;
         string                source       = "none";
         var                   hintsTried   = new List<string>();
-        // ── Phase 0: parallel metadata + flight route ─────────────────────────
-        hintsTried.Add($"opensky-meta:{icao24}");
+        // ── Phase 0: CSV metadata (sync, O(1)) + flight route (async) ────────
+        hintsTried.Add($"csv-meta:{icao24}");
         hintsTried.Add($"opensky-flight:{icao24}");
-        var metaTask  = SafeGetMetadataAsync(icao24, ct);
-        var routeTask = SafeGetFlightRouteAsync(icao24, callsign, ct);
-        await Task.WhenAll(metaTask, routeTask);
-        var metadata    = metaTask.Result;
-        var flightRoute = routeTask.Result;
+        var metadata    = _csvMeta.Lookup(icao24);
+        var flightRoute = await SafeGetFlightRouteAsync(icao24, callsign, ct);
         // Prefer authoritative callsign from flight record
         if (flightRoute?.Callsign is { Length: > 0 } fc) callsign = fc;
         // Override typeHint with metadata typecode (most reliable)
@@ -199,11 +196,6 @@ public sealed class AircraftEnrichmentService
             Icao24: icao24, WikidataType: wikidataType, NoiseData: noiseData,
             NoiseQueryString: noiseQuery, TypeSource: source, HintsTried: hintsTried,
             FlightRoute: flightRoute, Metadata: metadata);
-    }
-    private async Task<OpenSkyAircraftMetadata?> SafeGetMetadataAsync(string i, CancellationToken ct)
-    {
-        try { return await _metadata.GetMetadataAsync(i, ct); }
-        catch (Exception ex) { _log.LogWarning(ex, "[Enrichment] Meta failed {I}.", i); return null; }
     }
     private async Task<FlightRouteInfo?> SafeGetFlightRouteAsync(string i, string? cs, CancellationToken ct)
     {

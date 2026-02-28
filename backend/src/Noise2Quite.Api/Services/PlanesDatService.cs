@@ -20,8 +20,8 @@ namespace Noise2Quite.Api.Services;
 /// </summary>
 public sealed class PlanesDatService
 {
-    private readonly ILogger<PlanesDatService> _log;
-    private readonly OpenSkyMetadataService    _metadataSvc;
+    private readonly ILogger<PlanesDatService>   _log;
+    private readonly AircraftCsvMetadataService  _metadataSvc;
 
     // All rows loaded from planes.dat
     private readonly List<PlanesDatEntry> _entries = new();
@@ -31,7 +31,7 @@ public sealed class PlanesDatService
     private readonly Dictionary<string, PlanesDatEntry> _byIata  = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, PlanesDatEntry> _byName  = new(StringComparer.OrdinalIgnoreCase);
 
-    public PlanesDatService(ILogger<PlanesDatService> log, IWebHostEnvironment env, OpenSkyMetadataService metadataSvc)
+    public PlanesDatService(ILogger<PlanesDatService> log, IWebHostEnvironment env, AircraftCsvMetadataService metadataSvc)
     {
         _log         = log;
         _metadataSvc = metadataSvc;
@@ -89,18 +89,17 @@ public sealed class PlanesDatService
     ///
     /// Resolution order:
     ///   1. metadata.Typecode  (ICAO designator — most authoritative, e.g. "B738")
-    ///   2. metadata.Model     (raw model string from OpenSky, e.g. "737-8AS")
+    ///   2. metadata.Model     (raw model string from CSV, e.g. "737-8AS")
     ///   3. Falls back to <see cref="Resolve"/> with <paramref name="fallbackHint"/> if provided
     ///      (useful when metadata is unavailable and only a typeHint/callsign is known)
     ///
     /// Returns null when metadata is unavailable and no fallback resolves.
     /// </summary>
-    public async Task<PlanesDatEntry?> ResolveWithMetadataAsync(
+    public PlanesDatEntry? ResolveWithMetadata(
         string  icao24,
-        string? fallbackHint   = null,
-        CancellationToken ct   = default)
+        string? fallbackHint = null)
     {
-        var meta = await _metadataSvc.GetMetadataAsync(icao24.Trim().ToLowerInvariant(), ct);
+        var meta = _metadataSvc.Lookup(icao24.Trim().ToLowerInvariant());
 
         if (meta is not null)
         {
@@ -136,7 +135,7 @@ public sealed class PlanesDatService
         }
         else
         {
-            _log.LogDebug("[PlanesDat] {Icao24} no OpenSky metadata available.", icao24);
+            _log.LogDebug("[PlanesDat] {Icao24} no CSV metadata available.", icao24);
         }
 
         // Fallback: try the raw hint (typeHint or whatever the caller provides)
@@ -154,6 +153,13 @@ public sealed class PlanesDatService
 
         return null;
     }
+
+    /// <summary>Backward-compatible async shim for <see cref="ResolveWithMetadata"/>.</summary>
+    public Task<PlanesDatEntry?> ResolveWithMetadataAsync(
+        string  icao24,
+        string? fallbackHint  = null,
+        CancellationToken ct  = default)
+        => Task.FromResult(ResolveWithMetadata(icao24, fallbackHint));
 
     /// <summary>
     /// Returns all candidate names to try against the noise DB for a given
