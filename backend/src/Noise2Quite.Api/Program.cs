@@ -191,6 +191,9 @@ builder.Services.Configure<OutlierFilterOptions>(
     builder.Configuration.GetSection(OutlierFilterOptions.Section));
 builder.Services.AddSingleton<OutlierFilterService>();
 
+// ── Path smoother (Gaussian + Chaikin) ───────────────────────────────────────
+builder.Services.AddSingleton<PathSmootherService>();
+
 // ── Trajectory store ──────────────────────────────────────────────────────────
 builder.Services.Configure<TrajectoryStoreOptions>(
     builder.Configuration.GetSection(TrajectoryStoreOptions.Section));

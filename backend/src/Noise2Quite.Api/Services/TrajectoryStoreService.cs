@@ -22,6 +22,8 @@ namespace Noise2Quite.Api.Services;
 public sealed class TrajectoryStoreService
 {
     private readonly OutlierFilterService               _filter;
+    private readonly PathSmootherService                _smoother;
+    private readonly TrajectoryInterpolationService     _interpolator;
     private readonly TrajectoryStoreOptions             _opts;
     private readonly ILogger<TrajectoryStoreService>    _log;
 
@@ -32,13 +34,17 @@ public sealed class TrajectoryStoreService
     private readonly Timer _purgeTimer;
 
     public TrajectoryStoreService(
-        OutlierFilterService            filter,
+        OutlierFilterService             filter,
+        PathSmootherService              smoother,
+        TrajectoryInterpolationService   interpolator,
         IOptions<TrajectoryStoreOptions> opts,
-        ILogger<TrajectoryStoreService> log)
+        ILogger<TrajectoryStoreService>  log)
     {
-        _filter = filter;
-        _opts   = opts.Value;
-        _log    = log;
+        _filter       = filter;
+        _smoother     = smoother;
+        _interpolator = interpolator;
+        _opts         = opts.Value;
+        _log          = log;
         _purgeTimer = new Timer(_ => Purge(), null,
             TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
     }
@@ -46,16 +52,32 @@ public sealed class TrajectoryStoreService
     // ─── Public API ───────────────────────────────────────────────────────────
 
     /// <summary>
-    /// Ingest a new batch of aircraft states.
-    /// Each aircraft is tagged as outlier-or-not; outlier points are stored but
-    /// flagged so the interpolator can skip them.
-    /// Returns the filtered (non-outlier, airborne) states for downstream noise computation.
+    /// Ingest a new batch of aircraft states (one OpenSky poll = one call).
+    ///
+    /// Per-aircraft steps:
+    ///   1. Append the new raw point (always stored, even if it turns out to be
+    ///      an outlier — the full history is needed for re-evaluation).
+    ///   2. Trim the sliding window.
+    ///
+    /// After all raw points are appended, for every aircraft that appeared in
+    /// this batch:
+    ///   3. Re-evaluate the FULL history outlier flags from scratch
+    ///      (<see cref="OutlierFilterService.ReEvaluateOutliers"/>).
+    ///      This corrects previously-mistaken flags when a new point confirms
+    ///      a GPS jump was real or resolves a momentary position glitch.
+    ///   4. Rebuild <see cref="AircraftTrajectory.SmoothedPoints"/> using
+    ///      <see cref="PathSmootherService.Smooth"/> so the interpolator always
+    ///      has a fresh, smooth path.
+    ///
+    /// Returns the valid (non-outlier, airborne) states for downstream
+    /// noise computation — determined from the freshly-re-evaluated flags.
     /// </summary>
     public IReadOnlyList<AircraftState> Ingest(
         IReadOnlyList<AircraftState> states,
         DateTime                     capturedAtUtc)
     {
-        var validForNoise = new List<AircraftState>(states.Count);
+        // ── Phase 1: append raw points ────────────────────────────────────────
+        var touchedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var ac in states)
         {
@@ -66,10 +88,8 @@ public sealed class TrajectoryStoreService
 
             lock (trajectory)
             {
-                TrajectoryPoint? lastGoodPoint = trajectory.Points.Count > 0
-                    ? trajectory.Points[^1]
-                    : null;
-
+                // Append with a preliminary outlier check (will be corrected in phase 2)
+                TrajectoryPoint? lastGoodPoint = trajectory.Points.LastOrDefault(p => !p.IsOutlier);
                 var isOutlier = _filter.IsOutlier(ac, lastGoodPoint);
 
                 var point = new TrajectoryPoint(
@@ -91,12 +111,55 @@ public sealed class TrajectoryStoreService
                     trajectory.Points.RemoveAt(0);
             }
 
-            if (!ac.OnGround && !_filter.IsOutlier(ac,
-                _tracks[ac.Icao24].Points.Count > 1
-                    ? _tracks[ac.Icao24].Points[^2]
-                    : null))
+            touchedKeys.Add(ac.Icao24);
+        }
+
+        // ── Phase 2: re-evaluate full history + smooth for every touched aircraft ──
+        var validForNoise = new List<AircraftState>(states.Count);
+
+        foreach (var key in touchedKeys)
+        {
+            if (!_tracks.TryGetValue(key, out var trajectory)) continue;
+
+            List<TrajectoryPoint> validPts;
+            lock (trajectory)
             {
-                validForNoise.Add(ac);
+                // 2a. Re-evaluate outlier flags across the full history
+                _filter.ReEvaluateOutliers(trajectory);
+
+                // 2b. Extract valid (non-outlier, non-ground) points for smoothing
+                validPts = trajectory.Points
+                    .Where(p => !p.IsOutlier && !p.OnGround)
+                    .ToList();
+
+                // 2c. Cache the valid point list (tier 2 — Interpolated)
+                trajectory.ValidPoints = validPts;
+
+                // 2d. Rebuild smoothed path (tier 3 — SmoothedInterpolated)
+                trajectory.SmoothedPoints = _smoother.Smooth(validPts);
+
+                _log.LogTrace(
+                    "[TrajectoryStore] {Icao24}: {Raw} pts → {Valid} valid → {Smooth} smoothed.",
+                    key, trajectory.Points.Count, validPts.Count,
+                    trajectory.SmoothedPoints.Count);
+            }
+        }
+
+        // ── Determine valid-for-noise states from re-evaluated flags ─────────
+        // We use the freshest non-outlier, airborne state for each touched aircraft.
+        foreach (var ac in states)
+        {
+            if (ac.OnGround) continue;
+            if (ac.Latitude is null || ac.Longitude is null) continue;
+            if (!_tracks.TryGetValue(ac.Icao24, out var traj)) continue;
+
+            lock (traj)
+            {
+                // The last point for this aircraft is the one we just added
+                var last = traj.Points.LastOrDefault(p =>
+                    p.TimestampUtc == capturedAtUtc && !p.OnGround);
+                if (last is not null && !last.IsOutlier)
+                    validForNoise.Add(ac);
             }
         }
 
@@ -112,8 +175,95 @@ public sealed class TrajectoryStoreService
         => _tracks;
 
     /// <summary>
-    /// Returns only non-outlier points for <paramref name="icao24"/>,
-    /// suitable for interpolation.
+    /// <b>Tier 1 — Raw (30 s)</b>
+    /// Returns the full raw point list for <paramref name="icao24"/>,
+    /// including outlier-flagged points.  Use when the caller needs the
+    /// unprocessed ADS-B history.
+    /// </summary>
+    public IReadOnlyList<TrajectoryPoint> GetRawPoints(string icao24)
+    {
+        if (!_tracks.TryGetValue(icao24.Trim().ToLowerInvariant(), out var t))
+            return [];
+
+        lock (t) { return t.Points.ToList(); }
+    }
+
+    /// <summary>
+    /// <b>Tier 2 — Interpolated (4 s)</b>
+    /// Returns Catmull-Rom interpolated positions at 4-second steps derived
+    /// from the <i>raw valid</i> (non-outlier, airborne) points — no
+    /// Gaussian/Chaikin pre-smoothing.
+    ///
+    /// Falls back to the raw valid list when <see cref="AircraftTrajectory.ValidPoints"/>
+    /// has not yet been populated (first ever call before the first ingest).
+    /// </summary>
+    public IReadOnlyList<InterpolatedPoint> GetInterpolatedPoints(
+        string    icao24,
+        DateTime  fromUtc,
+        DateTime  toUtc,
+        TimeSpan? stepSize = null)
+    {
+        if (!_tracks.TryGetValue(icao24.Trim().ToLowerInvariant(), out var t))
+            return [];
+
+        IReadOnlyList<TrajectoryPoint> source;
+        lock (t)
+        {
+            source = (t.ValidPoints is { Count: > 0 }
+                ? t.ValidPoints
+                : t.Points.Where(p => !p.IsOutlier).ToList())
+                as IReadOnlyList<TrajectoryPoint> ?? [];
+        }
+
+        return _interpolator.Interpolate(source, fromUtc, toUtc, stepSize,
+            PositionTier.Interpolated);
+    }
+
+    /// <summary>
+    /// <b>Tier 3 — Smooth Interpolated (4 s)</b>
+    /// Returns Catmull-Rom interpolated positions at 4-second steps derived
+    /// from the <i>Gaussian + Chaikin smoothed</i> valid points.
+    /// This is the highest-quality tier and is preferred for noise computation.
+    ///
+    /// Falls back to <see cref="GetInterpolatedPoints"/> when
+    /// <see cref="AircraftTrajectory.SmoothedPoints"/> is not yet available.
+    /// </summary>
+    public IReadOnlyList<InterpolatedPoint> GetSmoothedInterpolatedPoints(
+        string    icao24,
+        DateTime  fromUtc,
+        DateTime  toUtc,
+        TimeSpan? stepSize = null)
+    {
+        if (!_tracks.TryGetValue(icao24.Trim().ToLowerInvariant(), out var t))
+            return [];
+
+        IReadOnlyList<TrajectoryPoint> source;
+        lock (t)
+        {
+            if (t.SmoothedPoints is { Count: > 0 })
+                source = t.SmoothedPoints.AsReadOnly();
+            else if (t.ValidPoints is { Count: > 0 })
+                source = t.ValidPoints;
+            else
+                source = t.Points.Where(p => !p.IsOutlier).ToList();
+        }
+
+        return _interpolator.Interpolate(source, fromUtc, toUtc, stepSize,
+            PositionTier.SmoothedInterpolated);
+    }
+
+    /// <summary>
+    /// Returns the smoothed trajectory for <paramref name="icao24"/>.
+    /// Uses <see cref="AircraftTrajectory.SmoothedPoints"/> when available
+    /// (rebuilt after every OpenSky poll by <see cref="PathSmootherService"/>),
+    /// falling back to the raw non-outlier points for aircraft whose first
+    /// smoothing pass has not yet run.
+    ///
+    /// <para>
+    /// Prefer the explicit tier methods (<see cref="GetRawPoints"/>,
+    /// <see cref="GetInterpolatedPoints"/>, <see cref="GetSmoothedInterpolatedPoints"/>)
+    /// for new code.  This overload is kept for backward compatibility.
+    /// </para>
     /// </summary>
     public IReadOnlyList<TrajectoryPoint> GetValidPoints(string icao24)
     {
@@ -122,6 +272,12 @@ public sealed class TrajectoryStoreService
 
         lock (t)
         {
+            // Prefer the smoothed path — it is rebuilt on every ingest so it
+            // always reflects the full history re-evaluation + Chaikin pass.
+            if (t.SmoothedPoints is { Count: > 0 })
+                return t.SmoothedPoints.AsReadOnly();
+
+            // Fallback: raw valid points (first ever call before smoothing ran)
             return t.Points.Where(p => !p.IsOutlier).ToList();
         }
     }

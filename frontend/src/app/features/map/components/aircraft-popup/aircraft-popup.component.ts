@@ -180,6 +180,29 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
             <span class="acp__row-label">Heading</span>
             <span class="acp__row-value">{{ _aircraft().heading | number:'1.0-0' }}°</span>
           </div>
+
+          <!-- Track quality badge -->
+          <div class="acp__row">
+            <span class="acp__row-icon">📡</span>
+            <span class="acp__row-label">Track</span>
+            <span class="acp__row-value">
+              <span class="acp__track-badge"
+                    [class.acp__track-badge--smooth]="_aircraft().trackTier === 'smoothInterpolated'"
+                    [class.acp__track-badge--interp]="_aircraft().trackTier === 'interpolated'"
+                    [class.acp__track-badge--dr]="_aircraft().trackTier === 'deadReckoned'"
+                    [title]="trackTierLabel()">
+                {{ trackTierIcon() }} {{ trackTierLabel() }}
+              </span>
+              @if (_aircraft().trackQuality) {
+                <span class="acp__track-quality"
+                      [class.acp__track-quality--good]="_aircraft().trackQuality === 'Good'"
+                      [class.acp__track-quality--improving]="_aircraft().trackQuality === 'Improving'"
+                      [class.acp__track-quality--poor]="_aircraft().trackQuality === 'Poor'">
+                  {{ _aircraft().trackQuality }}
+                </span>
+              }
+            </span>
+          </div>
         </div>
 
         <!-- ── OpenSky metadata card ──────────────────────────────────────── -->
@@ -441,6 +464,24 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
               }
               <span class="acp__pos-key">Heading</span>
               <span class="acp__pos-val acp__pos-val--mono">{{ _aircraft().heading | number:'1.1-1' }}°</span>
+              <!-- Track tier / quality -->
+              <span class="acp__pos-key">Track</span>
+              <span class="acp__pos-val">
+                <span class="acp__track-badge"
+                      [class.acp__track-badge--smooth]="_aircraft().trackTier === 'smoothInterpolated'"
+                      [class.acp__track-badge--interp]="_aircraft().trackTier === 'interpolated'"
+                      [class.acp__track-badge--dr]="_aircraft().trackTier === 'deadReckoned'">
+                  {{ trackTierIcon() }} {{ trackTierLabel() }}
+                </span>
+                @if (_aircraft().trackQuality) {
+                  <span class="acp__track-quality"
+                        [class.acp__track-quality--good]="_aircraft().trackQuality === 'Good'"
+                        [class.acp__track-quality--improving]="_aircraft().trackQuality === 'Improving'"
+                        [class.acp__track-quality--poor]="_aircraft().trackQuality === 'Poor'">
+                    {{ _aircraft().trackQuality }}
+                  </span>
+                }
+              </span>
             </div>
           </div>
 
@@ -858,6 +899,24 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
     .acp__flag-img { width: 20px; height: auto; border-radius: 2px; display: inline-block; flex-shrink: 0; box-shadow: 0 0 0 1px rgba(0,0,0,0.08); vertical-align: middle; }
     .acp__flag-emoji { font-size: 0.95rem; line-height: 1; flex-shrink: 0; }
     .acp__row-sub { font-style: normal; font-weight: 400; font-size: 0.68rem; color: #9ca3af; margin-left: 0.2rem; }
+
+    /* ── Track tier badge ────────────────────────────────────────────────── */
+    .acp__track-badge {
+      display: inline-flex; align-items: center; gap: 0.2rem;
+      font-size: 0.62rem; font-weight: 700; border-radius: 4px;
+      padding: 0.08rem 0.35rem; white-space: nowrap;
+      &--smooth { background: #dcfce7; color: #15803d; }
+      &--interp { background: #dbeafe; color: #1d4ed8; }
+      &--dr     { background: #fef9c3; color: #92400e; }
+    }
+    .acp__track-quality {
+      display: inline-flex; align-items: center;
+      font-size: 0.58rem; font-weight: 600; border-radius: 3px;
+      padding: 0.05rem 0.28rem; margin-left: 0.3rem; white-space: nowrap;
+      &--good      { background: #d1fae5; color: #065f46; }
+      &--improving { background: #fef3c7; color: #92400e; }
+      &--poor      { background: #fee2e2; color: #991b1b; }
+    }
 
     /* ── Footer ─────────────────────────────────────────────────────────── */
     .acp__footer { border-top: 1px solid #f1f5f9; padding: 0.45rem 0.85rem; text-align: center; }
@@ -1278,6 +1337,22 @@ export class AircraftPopupComponent implements OnInit {
   // ── DMS computed values ────────────────────────────────────────────────────
   latDMS(): string { return toDMS(this._aircraft().lat, 'N', 'S'); }
   lonDMS(): string { return toDMS(this._aircraft().lon, 'E', 'W'); }
+
+  // ── Track tier helpers ─────────────────────────────────────────────────────
+  trackTierLabel(): string {
+    switch (this._aircraft().trackTier) {
+      case 'smoothInterpolated': return 'Smooth 4 s';
+      case 'interpolated':       return 'Interp 4 s';
+      default:                   return 'Dead-reckoned';
+    }
+  }
+  trackTierIcon(): string {
+    switch (this._aircraft().trackTier) {
+      case 'smoothInterpolated': return '✦';
+      case 'interpolated':       return '◆';
+      default:                   return '⟳';
+    }
+  }
 
   // ── Noise tab ──────────────────────────────────────────────────────────────
 

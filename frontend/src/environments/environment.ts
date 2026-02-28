@@ -2,7 +2,7 @@
 // Used when running: ng serve
 export const environment = {
   production: false,
-  version:    '0.1.0-dev',
+  version:    '0.1.1-dev',
   apiBaseUrl: 'http://localhost:5000',
 
   auth: {

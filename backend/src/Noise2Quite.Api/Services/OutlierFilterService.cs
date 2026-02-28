@@ -102,7 +102,57 @@ public sealed class OutlierFilterService
         return result;
     }
 
-    // ─── Geometry ─────────────────────────────────────────────────────────────
+    /// <summary>
+    /// Re-evaluates outlier flags for every point in <paramref name="trajectory"/>
+    /// using the full history instead of just comparing each point to its immediate
+    /// predecessor.
+    ///
+    /// Algorithm:
+    ///   1. Clear all existing IsOutlier flags.
+    ///   2. Walk forward through the points list, keeping a cursor on the last
+    ///      VALID (non-outlier) point.
+    ///   3. A point is an outlier if it fails any hard constraint (lat/lon range,
+    ///      altitude ceiling, speed ceiling) OR if its distance from the last valid
+    ///      point exceeds <see cref="OutlierFilterOptions.MaxPositionJumpKm"/>.
+    ///   4. Replace each point's IsOutlier flag in-place (records are immutable,
+    ///      so this rebuilds the list).
+    ///
+    /// Must be called under the trajectory lock.
+    /// </summary>
+    public void ReEvaluateOutliers(AircraftTrajectory trajectory)
+    {
+        var pts = trajectory.Points;
+        if (pts.Count == 0) return;
+
+        TrajectoryPoint? lastValid = null;
+        for (var i = 0; i < pts.Count; i++)
+        {
+            var p = pts[i];
+
+            // Hard constraints (altitude, speed, coordinate range)
+            var hardFail = p.Lat < -90 || p.Lat > 90
+                        || p.Lon < -180 || p.Lon > 180
+                        || (p.AltM   is { } a && a > _opts.MaxAltitudeM)
+                        || (p.SpeedMs is { } s && s > _opts.MaxSpeedMs);
+
+            // Position jump vs last valid point
+            bool jumpFail = false;
+            if (!hardFail && lastValid is not null)
+            {
+                var km = HaversineKm(lastValid.Lat, lastValid.Lon, p.Lat, p.Lon);
+                jumpFail = km > _opts.MaxPositionJumpKm;
+            }
+
+            var isOutlier = hardFail || jumpFail;
+
+            // Rebuild the record with the updated flag if it changed
+            if (isOutlier != p.IsOutlier)
+                pts[i] = p with { IsOutlier = isOutlier };
+
+            if (!isOutlier)
+                lastValid = pts[i];
+        }
+    }
 
     public static double HaversineKm(double lat1, double lon1, double lat2, double lon2)
     {

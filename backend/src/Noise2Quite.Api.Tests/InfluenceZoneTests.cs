@@ -9,131 +9,140 @@ namespace Noise2Quite.Api.Tests;
 /// pure function so it can be tested independently.  It MUST stay byte-for-byte
 /// identical to the implementation in <c>VirtualNoiseComputerService</c>.
 ///
-/// Whenever you change the production constants / formula, update both.
+/// Filter rule (slant-distance):
+///   1. Fast pre-reject:  horizKm > influenceRadiusKm + 1.0  → false
+///   2. Altitude cap:     altM    > MaxAltKm * 1000          → false
+///   3. Slant gate:       sqrt(horizKm² + altKm²) ≤ influenceRadiusKm
 /// </summary>
 public class InfluenceZoneTests
 {
     // ── Mirror of the production constants / function ────────────────────────
     // Keep in sync with VirtualNoiseComputerService.IsAircraftInInfluenceZone.
 
-    private const double MaxAltKm        = 15.0;
-    private const double GroundMinFactor = 0.10;
-    private const double GroundMinAbsKm  = 0.2;
-    private const double GroundMinCapKm  = 1.0;
+    private const double MaxAltKm = 15.0;
 
     private static bool IsAircraftInInfluenceZone(double horizKm, double altM, double influenceRadiusKm)
     {
         if (horizKm > influenceRadiusKm + 1.0) return false;
+        if (altM    > MaxAltKm * 1000.0)       return false;
 
-        var groundMin    = Math.Clamp(influenceRadiusKm * GroundMinFactor, GroundMinAbsKm, GroundMinCapKm);
-        groundMin        = Math.Min(groundMin, influenceRadiusKm);
-
-        var altKm        = Math.Clamp(altM / 1000.0, 0.0, MaxAltKm);
-        var t            = altKm / MaxAltKm;
-        var coneRadiusKm = groundMin + (influenceRadiusKm - groundMin) * t;
-
-        return horizKm <= coneRadiusKm;
+        var altKm   = altM / 1000.0;
+        var slantKm = Math.Sqrt(horizKm * horizKm + altKm * altKm);
+        return slantKm <= influenceRadiusKm;
     }
 
-    // ── Tests ────────────────────────────────────────────────────────────────
+    // ── Pre-filter (fast reject) ─────────────────────────────────────────────
 
     [Fact]
     public void Aircraft_WellOutsidePerimeter_IsRejected()
     {
-        // 3 km influence radius, aircraft 5 km away (> 3+1 = 4 km hard limit)
-        IsAircraftInInfluenceZone(horizKm: 5.0, altM: 5000, influenceRadiusKm: 3.0)
+        // horizKm 5.0 > radius 3.0 + 1.0 = 4.0 → fast reject
+        IsAircraftInInfluenceZone(horizKm: 5.0, altM: 5_000, influenceRadiusKm: 3.0)
             .Should().BeFalse();
     }
 
     [Fact]
-    public void Aircraft_HighAlt_InsideFullRadius_IsAccepted()
+    public void PreFilter_PlusOneMargin_DoesNotFastReject()
     {
-        // At 15 000 m (max) the cone equals the full influence radius (3 km)
-        // Aircraft 2.9 km away should be accepted.
-        IsAircraftInInfluenceZone(horizKm: 2.9, altM: 15_000, influenceRadiusKm: 3.0)
-            .Should().BeTrue();
+        // horizKm 3.5 ≤ 3.0 + 1.0 = 4.0 → survives pre-filter, then slant check
+        // slant = sqrt(3.5² + 1²) ≈ 3.64 km > 3.0 → still rejected by slant gate
+        IsAircraftInInfluenceZone(horizKm: 3.5, altM: 1_000, influenceRadiusKm: 3.0)
+            .Should().BeFalse("slant distance exceeds radius even though horiz is within margin");
     }
 
+    // ── Altitude cap ─────────────────────────────────────────────────────────
+
     [Fact]
-    public void Aircraft_GroundLevel_OutsideGroundMin_IsRejected()
+    public void Aircraft_AboveAltCap_IsRejected()
     {
-        // At alt = 0 m the cone radius = groundMin = max(3*0.10, 0.2) = max(0.3, 0.2) = 0.3 km
-        // Aircraft 0.5 km away should be rejected.
-        IsAircraftInInfluenceZone(horizKm: 0.5, altM: 0, influenceRadiusKm: 3.0)
+        // 16 000 m > 15 000 m cap
+        IsAircraftInInfluenceZone(horizKm: 0.1, altM: 16_000, influenceRadiusKm: 20.0)
             .Should().BeFalse();
     }
 
     [Fact]
-    public void Aircraft_GroundLevel_InsideGroundMin_IsAccepted()
+    public void Aircraft_ExactlyAtAltCap_IsNotRejectedByCapAlone()
     {
-        // At alt = 0 m the cone radius = 0.3 km; aircraft at 0.2 km should pass.
-        IsAircraftInInfluenceZone(horizKm: 0.2, altM: 0, influenceRadiusKm: 3.0)
+        // 15 000 m is the cap boundary — alt check uses strict >, so 15 000 passes
+        // slant = sqrt(0² + 15²) = 15 km ≤ 20 km → accepted
+        IsAircraftInInfluenceZone(horizKm: 0.0, altM: 15_000, influenceRadiusKm: 20.0)
             .Should().BeTrue();
     }
 
+    // ── Slant-distance gate ───────────────────────────────────────────────────
+
     [Fact]
-    public void PreFilter_PlusOneMargin_AllowsSlightOvershoot()
+    public void Aircraft_LowAlt_CloseHoriz_IsAccepted()
     {
-        // Aircraft at horizKm = 3.8 km (> radius 3.0, but ≤ 4.0 = 3+1) should not be
-        // fast-rejected by the +1 km margin.  At high alt (7500 m → t=0.5) the cone
-        // reaches 0.3 + (3-0.3)*0.5 = 1.65 km — still not enough, so it IS rejected by
-        // the cone gate (not the pre-filter).
-        IsAircraftInInfluenceZone(horizKm: 3.8, altM: 7_500, influenceRadiusKm: 3.0)
-            .Should().BeFalse("cone radius at 7.5 km alt = 1.65 km < 3.8 km");
+        // The bug scenario from the user report:
+        // alt = 195 m, horiz = 3.43 km, radius = 5 km
+        // slant = sqrt(3.43² + 0.195²) ≈ 3.435 km ≤ 5.0 → accepted
+        IsAircraftInInfluenceZone(horizKm: 3.43, altM: 195, influenceRadiusKm: 5.0)
+            .Should().BeTrue("low-altitude close aircraft must be included");
     }
 
     [Fact]
-    public void Aircraft_AtExactConeRadius_IsAccepted()
+    public void Aircraft_LowAlt_BeyondRadius_IsRejected()
     {
-        // At altitude 7500 m (t=0.5), radius for 3km VNP = 0.3 + (3-0.3)*0.5 = 1.65 km.
-        // Aircraft exactly at 1.65 km should be accepted (boundary inclusive).
-        IsAircraftInInfluenceZone(horizKm: 1.65, altM: 7_500, influenceRadiusKm: 3.0)
-            .Should().BeTrue();
-    }
-
-    [Fact]
-    public void GroundMinIsCappedAt1Km_ForLargeInfluenceRadius()
-    {
-        // Influence radius = 20 km; ground min = max(20*0.10, 0.2) = 2.0, but cap = 1.0 km
-        // → actual ground min = 1.0 km.
-        // Aircraft at 0.9 km, alt = 0 → should pass (0.9 ≤ 1.0).
-        IsAircraftInInfluenceZone(horizKm: 0.9, altM: 0, influenceRadiusKm: 20.0)
-            .Should().BeTrue();
-
-        // Aircraft at 1.1 km, alt = 0 → should fail (1.1 > 1.0).
-        IsAircraftInInfluenceZone(horizKm: 1.1, altM: 0, influenceRadiusKm: 20.0)
+        // alt = 100 m, horiz = 5.1 km, radius = 5 km
+        // slant = sqrt(5.1² + 0.1²) ≈ 5.101 km > 5.0 → rejected
+        IsAircraftInInfluenceZone(horizKm: 5.1, altM: 100, influenceRadiusKm: 5.0)
             .Should().BeFalse();
     }
 
     [Fact]
-    public void SmallVnp_GroundMinIsAbsoluteFloor()
+    public void Aircraft_HighAlt_SlantExceedsRadius_IsRejected()
     {
-        // Influence radius = 0.5 km; groundMinFactor * 0.5 = 0.05 < 0.2 (floor) → groundMin = 0.2
-        // but also capped at min(0.2, 0.5) = 0.2.
-        // Aircraft at 0.18 km, alt = 0 → should pass.
-        IsAircraftInInfluenceZone(horizKm: 0.18, altM: 0, influenceRadiusKm: 0.5)
-            .Should().BeTrue();
+        // alt = 10 000 m = 10 km, horiz = 3 km, radius = 5 km
+        // slant = sqrt(3² + 10²) ≈ 10.44 km > 5.0 → rejected (high-altitude transit)
+        IsAircraftInInfluenceZone(horizKm: 3.0, altM: 10_000, influenceRadiusKm: 5.0)
+            .Should().BeFalse("high-altitude transit must be excluded");
+    }
 
-        // Aircraft at 0.22 km, alt = 0 → should fail (0.22 > 0.2).
-        IsAircraftInInfluenceZone(horizKm: 0.22, altM: 0, influenceRadiusKm: 0.5)
+    [Fact]
+    public void Aircraft_AtExactSlantRadius_IsAccepted()
+    {
+        // radius = 5 km, alt = 3 km, need horizKm so sqrt(h²+9) = 5 → h = 4 km
+        IsAircraftInInfluenceZone(horizKm: 4.0, altM: 3_000, influenceRadiusKm: 5.0)
+            .Should().BeTrue("exact slant boundary is inclusive");
+    }
+
+    [Fact]
+    public void Aircraft_JustBeyondSlantRadius_IsRejected()
+    {
+        // Same geometry, just 0.01 km further
+        IsAircraftInInfluenceZone(horizKm: 4.01, altM: 3_000, influenceRadiusKm: 5.0)
             .Should().BeFalse();
     }
+
+    [Fact]
+    public void Aircraft_PurelyVertical_SlantEqualsAlt()
+    {
+        // Directly overhead: horizKm = 0, slant = alt
+        // alt = 4 km, radius = 5 km → slant 4 ≤ 5 → accepted
+        IsAircraftInInfluenceZone(horizKm: 0.0, altM: 4_000, influenceRadiusKm: 5.0)
+            .Should().BeTrue();
+
+        // alt = 6 km, radius = 5 km → slant 6 > 5 → rejected
+        IsAircraftInInfluenceZone(horizKm: 0.0, altM: 6_000, influenceRadiusKm: 5.0)
+            .Should().BeFalse();
+    }
+
+    // ── Theory: slant = sqrt(h² + a²) vs radius ──────────────────────────────
 
     [Theory]
-    [InlineData(0,       3.0,   0.30)]   // ground level: groundMin = 0.3 km
-    [InlineData(7_500,   3.0,   1.65)]   // half altitude: midpoint interpolation
-    [InlineData(15_000,  3.0,   3.00)]   // ceiling: full radius
-    [InlineData(0,       1.0,   0.20)]   // small VNP: groundMin = abs floor 0.2
-    [InlineData(15_000,  1.0,   1.00)]   // small VNP: full radius at ceiling
-    public void ConeRadius_MatchesExpected(double altM, double radiusKm, double expectedConeKm)
+    [InlineData(3.43,  195,    5.0,  true)]    // user's RYR8527 case — must pass
+    [InlineData(0.0,   0,      3.0,  true)]    // on ground directly below — pass
+    [InlineData(3.0,   0,      3.0,  true)]    // exactly at horiz radius, alt=0 — pass
+    [InlineData(3.001, 0,      3.0,  false)]   // 1 m beyond horiz radius — fail
+    [InlineData(2.0,   2_000,  3.0,  true)]    // sqrt(4+4) ≈ 2.83 ≤ 3 — pass
+    [InlineData(2.5,   2_000,  3.0,  false)]   // sqrt(6.25+4) ≈ 3.20 > 3 — fail
+    [InlineData(0.5,   14_999, 5.0,  false)]   // slant≈15 km >> 5 km radius — fail
+    public void SlantFilter_Theory(double horizKm, double altM, double radiusKm, bool expected)
     {
-        // Aircraft exactly at expectedConeKm should be accepted.
-        IsAircraftInInfluenceZone(horizKm: expectedConeKm - 0.001, altM: altM, influenceRadiusKm: radiusKm)
-            .Should().BeTrue($"just inside cone at alt={altM}m, radius={radiusKm}km");
-
-        // Aircraft just beyond should be rejected.
-        IsAircraftInInfluenceZone(horizKm: expectedConeKm + 0.001, altM: altM, influenceRadiusKm: radiusKm)
-            .Should().BeFalse($"just outside cone at alt={altM}m, radius={radiusKm}km");
+        IsAircraftInInfluenceZone(horizKm, altM, radiusKm)
+            .Should().Be(expected,
+                $"horizKm={horizKm}, altM={altM}, radiusKm={radiusKm}");
     }
 }
 

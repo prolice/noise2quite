@@ -1,7 +1,6 @@
 import { Injectable, inject, OnDestroy } from '@angular/core';
-import { BehaviorSubject, Subscription, timer } from 'rxjs';
+import { BehaviorSubject, Subscription, timer, of } from 'rxjs';
 import { switchMap, catchError } from 'rxjs/operators';
-import { of } from 'rxjs';
 import { ApiService } from '../../../core/services/api.service';
 import { AircraftState } from '../../../core/models/traffic.models';
 import { AircraftInterpolationService } from './aircraft-interpolation.service';
@@ -13,11 +12,10 @@ const POLL_INTERVAL_MS = 15_000;
 /**
  * TrafficService — polls the DELAYED aircraft endpoint every 15 s.
  *
- * Live mode is intentionally removed.  All data is served from the backend
- * ring-buffer which guarantees ≥ 60 s of delay from ADS-B real-time.
- *
- * The snapshot timestamp passed to pushSnapshot() is always Date.now() so
- * consecutive calls are strictly increasing and none are ever rejected.
+ * After each successful snapshot, fetches Tier 3 (smooth interpolated 4 s)
+ * backend tracks for every visible airborne aircraft and pushes them into
+ * AircraftInterpolationService so the animation uses the highest-quality
+ * position data available (Tier 3 → Tier 2 → dead-reckoning fallback).
  */
 @Injectable({ providedIn: 'root' })
 export class TrafficService implements OnDestroy {
@@ -33,6 +31,8 @@ export class TrafficService implements OnDestroy {
   readonly delayedMode$ = new BehaviorSubject<boolean>(true);
 
   private pollSub?: Subscription;
+  /** Pending per-aircraft track fetch subscriptions, cancelled on next poll. */
+  private trackSubs: Subscription[] = [];
   private _enabled = false;
 
   get enabled(): boolean { return this._enabled; }
@@ -96,11 +96,68 @@ export class TrafficService implements OnDestroy {
 
         this.interpolation.pushSnapshot(nowMs, resp.aircraft);
         this.aircraft$.next(resp.aircraft);
+
+        // ── Fetch backend tracks for all visible airborne aircraft ───────────
+        // Cancel any pending track fetches from the previous poll cycle.
+        this.trackSubs.forEach(s => s.unsubscribe());
+        this.trackSubs = [];
+
+        const airborne = resp.aircraft.filter(
+          a => !a.onGround && a.latitude != null && a.longitude != null
+        );
+
+        // Use a 5-minute window so the interpolation service has a full
+        // history of 4-second grid points to build the checkpoint chain from.
+        const trackTo   = new Date(nowMs);
+        const trackFrom = new Date(nowMs - 5 * 60 * 1000);
+
+        let tier3Count = 0;
+        let tier2Count = 0;
+
+        for (const ac of airborne) {
+          // Try Tier 3 first; fall back to Tier 2 on error.
+          const sub = this.api
+            .getSmoothedInterpolatedTrack(ac.icao24, trackFrom, trackTo, 4)
+            .pipe(
+              catchError(() =>
+                // Tier 2 fallback
+                this.api.getInterpolatedTrack(ac.icao24, trackFrom, trackTo, 4).pipe(
+                  catchError(() => of(null))
+                )
+              )
+            )
+            .subscribe(response => {
+              if (!response?.points?.length) return;
+
+              const tier = response.tier === 'SmoothedInterpolated'
+                ? 'smoothInterpolated'
+                : 'interpolated';
+
+              const quality = (response.quality as 'Poor' | 'Improving' | 'Good') ?? null;
+
+              if (tier === 'smoothInterpolated') tier3Count++;
+              else tier2Count++;
+
+              this.interpolation.pushBackendTrack(ac.icao24, response.points, tier, quality);
+            });
+
+          this.trackSubs.push(sub);
+        }
+
+        // Log track fetch summary after a short delay (allow fetches to complete)
+        setTimeout(() => {
+          this.debug.info(
+            `[Traffic] tracks – T3=${tier3Count} T2=${tier2Count} ` +
+            `DR=${airborne.length - tier3Count - tier2Count}`
+          );
+        }, 3_000);
       });
   }
 
   private stopPolling(): void {
     this.pollSub?.unsubscribe();
     this.pollSub = undefined;
+    this.trackSubs.forEach(s => s.unsubscribe());
+    this.trackSubs = [];
   }
 }

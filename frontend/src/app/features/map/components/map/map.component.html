@@ -399,6 +399,13 @@
           @if (noiseDebugMode()) {
             <button class="debug-panel__btn" (click)="clearNoiseDebug()" title="Clear trace selection">✕ Clear trace</button>
           }
+          <!-- Full Track toggle -->
+          <button class="debug-panel__btn"
+                  [class.debug-panel__btn--active]="showFullTrack()"
+                  (click)="toggleFullTrack()"
+                  title="Show the full smooth interpolated track (all 4 s points linked) for every aircraft on the map">
+            {{ showFullTrack() ? '🛤 Track ON' : '🛤 Full Track' }}
+          </button>
           <button class="debug-panel__btn debug-panel__btn--close" (click)="toggleDebug()" title="Close">✕</button>
         </div>
 

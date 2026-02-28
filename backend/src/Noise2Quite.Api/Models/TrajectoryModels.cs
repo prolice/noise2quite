@@ -32,6 +32,24 @@ public enum TrackQuality
 }
 
 /// <summary>
+/// Which data tier an interpolated track was derived from.
+/// <list type="bullet">
+///   <item><term>Raw</term><description>Original ADS-B samples at ~30 s granularity — no resampling.</description></item>
+///   <item><term>Interpolated</term><description>Raw valid points fed through a 4-second Catmull-Rom spline.</description></item>
+///   <item><term>SmoothedInterpolated</term><description>Gaussian + Chaikin pre-smoothed points fed through a 4-second Catmull-Rom spline. Best physical accuracy for noise computation.</description></item>
+/// </list>
+/// </summary>
+public enum PositionTier
+{
+    /// <summary>Original ADS-B samples, one per ~30 s OpenSky poll.</summary>
+    Raw,
+    /// <summary>4-second Catmull-Rom interpolation of raw valid points (no pre-smoothing).</summary>
+    Interpolated,
+    /// <summary>4-second Catmull-Rom interpolation of Gaussian+Chaikin pre-smoothed points.</summary>
+    SmoothedInterpolated,
+}
+
+/// <summary>
 /// A validated position sample ingested from OpenSky.
 /// OnGround / IsOutlier flags are retained for debugging.
 /// </summary>
@@ -55,6 +73,24 @@ public sealed class AircraftTrajectory
 {
     public string                  Icao24       { get; }
     public List<TrajectoryPoint>   Points       { get; } = [];
+
+    /// <summary>
+    /// Cached list of non-outlier, airborne points — the input for tier 2
+    /// (<see cref="PositionTier.Interpolated"/>).
+    /// Rebuilt after every ingest alongside <see cref="SmoothedPoints"/>.
+    /// Null until the first ingest pass has completed.
+    /// </summary>
+    public List<TrajectoryPoint>?  ValidPoints  { get; set; }
+
+    /// <summary>
+    /// Smoothed valid-point list, rebuilt after every ingest by
+    /// <see cref="Services.PathSmootherService"/>.
+    /// Null until the first smoothing pass has completed.
+    /// Consumers should prefer this list (tier 3 / <see cref="PositionTier.SmoothedInterpolated"/>)
+    /// when non-null; fall back to <see cref="ValidPoints"/> (tier 2) otherwise.
+    /// </summary>
+    public List<TrajectoryPoint>?  SmoothedPoints { get; set; }
+
     public DateTime                FirstSeenUtc { get; set; }
     public DateTime                LastSeenUtc  { get; set; }
 
@@ -73,7 +109,8 @@ public sealed record InterpolatedPoint(
     double        Lon,
     double?       AltM,
     double?       HeadingDeg,
-    TrackQuality  Quality
+    TrackQuality  Quality,
+    PositionTier  Tier = PositionTier.Interpolated
 );
 
 // ─── Outlier filter options ────────────────────────────────────────────────────

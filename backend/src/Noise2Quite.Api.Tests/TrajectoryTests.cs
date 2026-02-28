@@ -294,4 +294,178 @@ public class TrajectoryInterpolationTests
     }
 }
 
+// ─── PathSmootherService tests ────────────────────────────────────────────────
+
+public class PathSmootherTests
+{
+    private static PathSmootherService CreateSmoother() => new();
+
+    private static TrajectoryPoint Pt(double lat, double lon, int secondsOffset = 0)
+        => new(DateTime.UtcNow.AddSeconds(secondsOffset), lat, lon, 5000, 250, 90, false, false);
+
+    [Fact]
+    public void Smooth_EmptyInput_ReturnsEmpty()
+    {
+        var svc    = CreateSmoother();
+        var result = svc.Smooth([]);
+        result.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Smooth_SinglePoint_ReturnsThatPoint()
+    {
+        var svc    = CreateSmoother();
+        var result = svc.Smooth([Pt(50.0, 4.5)]);
+        result.Should().HaveCount(1);
+        result[0].Lat.Should().BeApproximately(50.0, 0.0001);
+    }
+
+    [Fact]
+    public void Smooth_TwoPoints_ProducesMorePointsViaChaikin()
+    {
+        var svc    = CreateSmoother();
+        var result = svc.Smooth([Pt(50.0, 4.0, 0), Pt(51.0, 5.0, 30)]);
+        // 2 Chaikin iterations on 2 points: 2→4→8+2 endpoints = ~10
+        result.Should().HaveCountGreaterThanOrEqualTo(4);
+    }
+
+    [Fact]
+    public void Smooth_CoordinatesStayWithinBounds()
+    {
+        var svc = CreateSmoother();
+        var pts = new[]
+        {
+            Pt(50.0, 4.0, 0),
+            Pt(50.3, 4.3, 30),
+            Pt(50.7, 4.7, 60),
+            Pt(51.0, 5.0, 90),
+        };
+
+        var result = svc.Smooth(pts);
+
+        // Smoothed path must stay between original extreme values
+        foreach (var p in result)
+        {
+            p.Lat.Should().BeInRange(49.9, 51.1);
+            p.Lon.Should().BeInRange(3.9,  5.1);
+        }
+    }
+
+    [Fact]
+    public void Smooth_TimestampsAreMonotonicallyIncreasing()
+    {
+        var svc = CreateSmoother();
+        var pts = Enumerable.Range(0, 6)
+            .Select(i => Pt(50.0 + i * 0.1, 4.5, i * 30))
+            .ToList();
+
+        var result = svc.Smooth(pts);
+
+        for (var i = 1; i < result.Count; i++)
+            result[i].TimestampUtc.Should().BeOnOrAfter(result[i - 1].TimestampUtc);
+    }
+
+    [Fact]
+    public void Smooth_NoOutlierFlagsOnOutput()
+    {
+        var svc    = CreateSmoother();
+        var pts    = Enumerable.Range(0, 4)
+            .Select(i => Pt(50.0 + i * 0.1, 4.5, i * 30))
+            .ToList();
+
+        var result = svc.Smooth(pts);
+
+        result.Should().AllSatisfy(p => p.IsOutlier.Should().BeFalse());
+    }
+
+    [Fact]
+    public void Smooth_EndpointsPreserved()
+    {
+        var svc  = CreateSmoother();
+        var first = Pt(50.0, 4.0, 0);
+        var last  = Pt(51.0, 5.0, 90);
+        var pts   = new[] { first, Pt(50.4, 4.4, 30), Pt(50.7, 4.7, 60), last };
+
+        var result = svc.Smooth(pts);
+
+        result.First().Lat.Should().BeApproximately(first.Lat, 0.0001);
+        result.First().Lon.Should().BeApproximately(first.Lon, 0.0001);
+        result.Last().Lat.Should().BeApproximately(last.Lat,  0.0001);
+        result.Last().Lon.Should().BeApproximately(last.Lon,  0.0001);
+    }
+}
+
+// ─── OutlierFilterService.ReEvaluateOutliers tests ───────────────────────────
+
+public class ReEvaluateOutliersTests
+{
+    private static OutlierFilterService CreateFilter(OutlierFilterOptions? opts = null)
+    {
+        var options = Options.Create(opts ?? new OutlierFilterOptions());
+        return new OutlierFilterService(options, NullLogger<OutlierFilterService>.Instance);
+    }
+
+    private static TrajectoryPoint Pt(double lat, double lon, bool isOutlier = false, int secondsOffset = 0)
+        => new(DateTime.UtcNow.AddSeconds(secondsOffset), lat, lon, 5000, 250, 90, false, isOutlier);
+
+    [Fact]
+    public void ReEvaluate_AllValid_NoneMarkedOutlier()
+    {
+        var filter = CreateFilter();
+        var traj   = new AircraftTrajectory("abc123", DateTime.UtcNow);
+        traj.Points.Add(Pt(50.0, 4.0));
+        traj.Points.Add(Pt(50.01, 4.01, secondsOffset: 30));
+        traj.Points.Add(Pt(50.02, 4.02, secondsOffset: 60));
+
+        filter.ReEvaluateOutliers(traj);
+
+        traj.Points.Should().AllSatisfy(p => p.IsOutlier.Should().BeFalse());
+    }
+
+    [Fact]
+    public void ReEvaluate_JumpPoint_MarkedOutlier()
+    {
+        var filter = CreateFilter();
+        var traj   = new AircraftTrajectory("abc123", DateTime.UtcNow);
+        traj.Points.Add(Pt(50.0,  4.0,  secondsOffset: 0));
+        traj.Points.Add(Pt(50.01, 4.01, secondsOffset: 30));   // valid
+        traj.Points.Add(Pt(60.0,  4.01, secondsOffset: 60));   // huge jump → outlier
+        traj.Points.Add(Pt(50.02, 4.02, secondsOffset: 90));   // should be ok again
+
+        filter.ReEvaluateOutliers(traj);
+
+        traj.Points[0].IsOutlier.Should().BeFalse();
+        traj.Points[1].IsOutlier.Should().BeFalse();
+        traj.Points[2].IsOutlier.Should().BeTrue();
+        // Point after the outlier is measured from last valid (50.01), not from the outlier
+        traj.Points[3].IsOutlier.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ReEvaluate_PreviouslyMistakenFlag_Corrected()
+    {
+        // Simulate a point that was wrongly flagged as outlier (e.g. initial single-point comparison)
+        var filter = CreateFilter();
+        var traj   = new AircraftTrajectory("abc123", DateTime.UtcNow);
+        // Two consecutive close points — second one was incorrectly marked outlier before
+        traj.Points.Add(Pt(50.0,  4.0,  isOutlier: false, secondsOffset: 0));
+        traj.Points.Add(Pt(50.01, 4.01, isOutlier: true,  secondsOffset: 30)); // wrongly flagged
+
+        filter.ReEvaluateOutliers(traj);
+
+        // Should be corrected to valid (jump is only ~1.1 km)
+        traj.Points[1].IsOutlier.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ReEvaluate_EmptyTrajectory_DoesNotThrow()
+    {
+        var filter = CreateFilter();
+        var traj   = new AircraftTrajectory("abc123", DateTime.UtcNow);
+
+        var act = () => filter.ReEvaluateOutliers(traj);
+        act.Should().NotThrow();
+    }
+}
+
 

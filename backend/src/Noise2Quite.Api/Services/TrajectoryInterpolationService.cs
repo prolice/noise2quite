@@ -32,12 +32,16 @@ public sealed class TrajectoryInterpolationService
     ///
     /// <paramref name="history"/> must be sorted ascending by TimestampUtc and
     /// must NOT contain outlier points (call TrajectoryStoreService.GetValidPoints first).
+    ///
+    /// <paramref name="tier"/> is stamped on every output point so consumers
+    /// know which data tier (raw valid or smoothed) the positions come from.
     /// </summary>
     public IReadOnlyList<InterpolatedPoint> Interpolate(
         IReadOnlyList<TrajectoryPoint> history,
         DateTime                       fromUtc,
         DateTime                       toUtc,
-        TimeSpan?                      stepSize = null)
+        TimeSpan?                      stepSize = null,
+        PositionTier                   tier     = PositionTier.Interpolated)
     {
         var step   = stepSize ?? TimeSpan.FromSeconds(4);
         var result = new List<InterpolatedPoint>();
@@ -50,10 +54,10 @@ public sealed class TrajectoryInterpolationService
         for (var t = fromUtc; t <= toUtc; t += step)
         {
             var pt = history.Count == 1
-                ? SinglePoint(history[0], t, quality)
+                ? SinglePoint(history[0], t, quality, tier)
                 : history.Count < 4
-                    ? LinearInterpolate(history, t, quality)
-                    : CatmullRomInterpolate(history, t, quality);
+                    ? LinearInterpolate(history, t, quality, tier)
+                    : CatmullRomInterpolate(history, t, quality, tier);
 
             if (pt is not null)
                 result.Add(pt);
@@ -71,15 +75,15 @@ public sealed class TrajectoryInterpolationService
     // ─── Interpolation kernels ────────────────────────────────────────────────
 
     private static InterpolatedPoint? SinglePoint(
-        TrajectoryPoint p, DateTime t, TrackQuality q)
+        TrajectoryPoint p, DateTime t, TrackQuality q, PositionTier tier)
     {
         // Only emit if the timestamp is within ±30 s of the known point
         if (Math.Abs((t - p.TimestampUtc).TotalSeconds) > 30) return null;
-        return new InterpolatedPoint(t, p.Lat, p.Lon, p.AltM, p.TrackDeg, q);
+        return new InterpolatedPoint(t, p.Lat, p.Lon, p.AltM, p.TrackDeg, q, tier);
     }
 
     private static InterpolatedPoint? LinearInterpolate(
-        IReadOnlyList<TrajectoryPoint> pts, DateTime t, TrackQuality q)
+        IReadOnlyList<TrajectoryPoint> pts, DateTime t, TrackQuality q, PositionTier tier)
     {
         // Find bracketing segment
         for (var i = 0; i < pts.Count - 1; i++)
@@ -89,7 +93,7 @@ public sealed class TrajectoryInterpolationService
             if (t < a.TimestampUtc || t > b.TimestampUtc) continue;
 
             var span = (b.TimestampUtc - a.TimestampUtc).TotalSeconds;
-            if (span <= 0) return new InterpolatedPoint(t, a.Lat, a.Lon, a.AltM, a.TrackDeg, q);
+            if (span <= 0) return new InterpolatedPoint(t, a.Lat, a.Lon, a.AltM, a.TrackDeg, q, tier);
 
             var alpha = (t - a.TimestampUtc).TotalSeconds / span;
             return new InterpolatedPoint(
@@ -98,7 +102,8 @@ public sealed class TrajectoryInterpolationService
                 Lon:          Lerp(a.Lon, b.Lon, alpha),
                 AltM:         LerpNullable(a.AltM, b.AltM, alpha),
                 HeadingDeg:   LerpAngle(a.TrackDeg, b.TrackDeg, alpha),
-                Quality:      q);
+                Quality:      q,
+                Tier:         tier);
         }
 
         // Extrapolate from last known point (dead-reckoning up to 30 s)
@@ -115,14 +120,15 @@ public sealed class TrajectoryInterpolationService
                 Lon:          Lerp(prev.Lon, last.Lon, alpha),
                 AltM:         LerpNullable(prev.AltM, last.AltM, alpha),
                 HeadingDeg:   last.TrackDeg,
-                Quality:      q);
+                Quality:      q,
+                Tier:         tier);
         }
 
         return null;
     }
 
     private static InterpolatedPoint? CatmullRomInterpolate(
-        IReadOnlyList<TrajectoryPoint> pts, DateTime t, TrackQuality q)
+        IReadOnlyList<TrajectoryPoint> pts, DateTime t, TrackQuality q, PositionTier tier)
     {
         // Find segment index so that pts[i] <= t <= pts[i+1]
         int seg = -1;
@@ -135,7 +141,7 @@ public sealed class TrajectoryInterpolationService
         if (seg < 0)
         {
             // Fallback to linear for out-of-range (extrapolation)
-            return LinearInterpolate(pts, t, q);
+            return LinearInterpolate(pts, t, q, tier);
         }
 
         // Catmull-Rom needs 4 control points: p0, p1, p2, p3
@@ -149,7 +155,7 @@ public sealed class TrajectoryInterpolationService
         var p2 = pts[i2]; var p3 = pts[i3];
 
         var span  = (p2.TimestampUtc - p1.TimestampUtc).TotalSeconds;
-        if (span <= 0) return new InterpolatedPoint(t, p1.Lat, p1.Lon, p1.AltM, p1.TrackDeg, q);
+        if (span <= 0) return new InterpolatedPoint(t, p1.Lat, p1.Lon, p1.AltM, p1.TrackDeg, q, tier);
 
         var alpha = (t - p1.TimestampUtc).TotalSeconds / span;
         alpha = Math.Clamp(alpha, 0.0, 1.0);
@@ -159,7 +165,7 @@ public sealed class TrajectoryInterpolationService
         var alt = CatmullRomNullable(p0.AltM, p1.AltM, p2.AltM, p3.AltM, alpha);
         var hdg = LerpAngle(p1.TrackDeg, p2.TrackDeg, alpha);
 
-        return new InterpolatedPoint(t, lat, lon, alt, hdg, q);
+        return new InterpolatedPoint(t, lat, lon, alt, hdg, q, tier);
     }
 
     // ─── Math helpers ─────────────────────────────────────────────────────────

@@ -7,6 +7,7 @@ import { TrafficResponse, DelayedTrafficResponse } from '../models/traffic.model
 import { NoiseDataResponse } from '../models/noise.models';
 import { AircraftTypeResponse, FlightRouteInfo } from '../models/wikidata.models';
 import { AirportDto, ActiveAirportDto, SetActiveAirportRequest } from '../models/airport.models';
+import { RawTrackResponse, InterpolatedTrackResponse } from '../models/trajectory.models';
 
 /** Shape stored in / returned from the JSON file. */
 export interface VirtualNoisePointRaw {
@@ -137,6 +138,57 @@ export class ApiService {
       `${this.base}/api/points/noise/debug`,
       req
     );
+  }
+
+  // ── Track / Trajectory tiers ────────────────────────────────────────────────
+
+  /**
+   * Tier 1 — Raw (30 s)
+   * GET /api/tracks/{icao24}
+   * Returns the full ADS-B history at ~30 s granularity, including outlier flags.
+   */
+  getRawTrack(icao24: string): Observable<RawTrackResponse> {
+    return this.http.get<RawTrackResponse>(
+      `${this.base}/api/tracks/${encodeURIComponent(icao24)}`);
+  }
+
+  /**
+   * Tier 2 — Interpolated (4 s)
+   * GET /api/tracks/{icao24}/interpolated
+   * Catmull-Rom spline on raw valid (non-outlier) points at 4-second steps.
+   */
+  getInterpolatedTrack(
+    icao24:       string,
+    from?:        Date,
+    to?:          Date,
+    stepSeconds = 4
+  ): Observable<InterpolatedTrackResponse> {
+    let params = new HttpParams().set('stepSeconds', stepSeconds);
+    if (from) params = params.set('from', from.toISOString());
+    if (to)   params = params.set('to',   to.toISOString());
+    return this.http.get<InterpolatedTrackResponse>(
+      `${this.base}/api/tracks/${encodeURIComponent(icao24)}/interpolated`,
+      { params });
+  }
+
+  /**
+   * Tier 3 — Smooth Interpolated (4 s)
+   * GET /api/tracks/{icao24}/interpolated/smooth
+   * Catmull-Rom spline on Gaussian + Chaikin pre-smoothed points at 4-second steps.
+   * Preferred tier for noise computation.
+   */
+  getSmoothedInterpolatedTrack(
+    icao24:       string,
+    from?:        Date,
+    to?:          Date,
+    stepSeconds = 4
+  ): Observable<InterpolatedTrackResponse> {
+    let params = new HttpParams().set('stepSeconds', stepSeconds);
+    if (from) params = params.set('from', from.toISOString());
+    if (to)   params = params.set('to',   to.toISOString());
+    return this.http.get<InterpolatedTrackResponse>(
+      `${this.base}/api/tracks/${encodeURIComponent(icao24)}/interpolated/smooth`,
+      { params });
   }
 
   // ── VNP CRUD ────────────────────────────────────────────────────────────────

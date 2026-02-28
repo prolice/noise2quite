@@ -240,6 +240,22 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   /** icao24 → dotted line from current → future position. */
   private debugFutureLines: Record<string, L.Polyline> = {};
 
+  /**
+   * When true the debug overlay draws the full smooth interpolated track
+   * (all 4-second points linked) for every aircraft instead of just the
+   * next-target dot and the +15 s dead-reckoned arrow.
+   */
+  readonly showFullTrack = signal(false);
+
+  /** icao24 → full-track polyline (Tier 3, smoothed 4 s). */
+  private fullTrackPolylines: Record<string, L.Polyline> = {};
+
+  /** icao24 → active HTTP subscription for the track fetch. */
+  private fullTrackSubs: Record<string, import('rxjs').Subscription> = {};
+
+  /** Interval handle that refreshes full tracks every 30 s while the toggle is on. */
+  private _fullTrackRefreshTimer: ReturnType<typeof setInterval> | null = null;
+
   /** Dedicated layer for flight trail polylines (drawn below aircraft markers). */
   private trailLayer!: L.LayerGroup;
 
@@ -478,9 +494,11 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   ngOnDestroy(): void {
     this.stopAnimationLoop();
     this.stopDebugOverlayLoop();
-    if (this._clockTimer)        clearInterval(this._clockTimer);
-    if (this._radarLapTimer)     clearInterval(this._radarLapTimer);
-    if (this._noiseDebugTimer)   clearInterval(this._noiseDebugTimer);
+    if (this._clockTimer)            clearInterval(this._clockTimer);
+    if (this._radarLapTimer)         clearInterval(this._radarLapTimer);
+    if (this._noiseDebugTimer)       clearInterval(this._noiseDebugTimer);
+    if (this._fullTrackRefreshTimer) clearInterval(this._fullTrackRefreshTimer);
+    this.clearFullTracks();
     this.noiseSub?.unsubscribe();
     this.noisePollSub?.unsubscribe();
     this.noiseTickSub?.unsubscribe();
@@ -568,6 +586,102 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   }
 
   clearNoiseDebug(): void { this.noiseDbg.clear(); }
+
+  /**
+   * Toggles the "full track" overlay in the debug panel.
+   * When ON: fetches the smooth interpolated track (Tier 3) for every currently
+   * visible aircraft and draws it as a coloured polyline on the map.
+   * Refreshes automatically every 30 s and whenever new snapshots arrive.
+   */
+  toggleFullTrack(): void {
+    const next = !this.showFullTrack();
+    this.showFullTrack.set(next);
+
+    if (next) {
+      this.refreshAllFullTracks();
+      // Auto-refresh every 30 s
+      if (this._fullTrackRefreshTimer) clearInterval(this._fullTrackRefreshTimer);
+      this._fullTrackRefreshTimer = setInterval(() => this.refreshAllFullTracks(), 30_000);
+      this.debugSvc.info('[FullTrack] ON – drawing smooth 4 s tracks for all aircraft');
+    } else {
+      if (this._fullTrackRefreshTimer) { clearInterval(this._fullTrackRefreshTimer); this._fullTrackRefreshTimer = null; }
+      this.clearFullTracks();
+      this.debugSvc.info('[FullTrack] OFF');
+    }
+  }
+
+  /** Fetches and redraws the full smooth track for every currently visible aircraft. */
+  private refreshAllFullTracks(): void {
+    const states  = this.interpolation.getInterpolatedStates(Date.now());
+    const visible = new Set(states.map(a => a.icao24));
+
+    // Remove tracks for aircraft that have left the viewport
+    for (const id of Object.keys(this.fullTrackPolylines)) {
+      if (!visible.has(id)) {
+        this.fullTrackPolylines[id].remove();
+        delete this.fullTrackPolylines[id];
+        this.fullTrackSubs[id]?.unsubscribe();
+        delete this.fullTrackSubs[id];
+      }
+    }
+
+    // Fetch / refresh each visible aircraft
+    for (const a of states) {
+      if (a.onGround) continue;
+      this.refreshFullTrack(a.icao24);
+    }
+  }
+
+  /** Fetches the smooth 4 s track for one aircraft and updates its polyline. */
+  private refreshFullTrack(icao24: string): void {
+    // Cancel any in-flight request for this aircraft
+    this.fullTrackSubs[icao24]?.unsubscribe();
+
+    const now  = new Date();
+    const from = new Date(now.getTime() - 30 * 60 * 1000); // last 30 min
+
+    this.fullTrackSubs[icao24] = this.api
+      .getSmoothedInterpolatedTrack(icao24, from, now, 4)
+      .subscribe({
+        next: response => {
+          if (!response?.points?.length) return;
+
+          const latlngs: L.LatLngExpression[] = response.points.map(
+            p => [p.lat, p.lon] as L.LatLngExpression
+          );
+
+          const existing = this.fullTrackPolylines[icao24];
+          if (existing) {
+            existing.setLatLngs(latlngs);
+          } else {
+            this.fullTrackPolylines[icao24] = L.polyline(latlngs, {
+              color:        '#a78bfa',   // violet-400
+              weight:       2,
+              opacity:      0.85,
+              dashArray:    undefined,
+              interactive:  false,
+              pane:         'debugPane',
+              renderer:     this.debugOverlayRenderer,
+            }).addTo(this.map);
+          }
+        },
+        error: () => {
+          // Silently ignore 404 (aircraft not yet in trajectory store)
+        },
+      });
+  }
+
+  /** Removes all full-track polylines and cancels pending fetches. */
+  private clearFullTracks(): void {
+    for (const id of Object.keys(this.fullTrackPolylines)) {
+      this.fullTrackPolylines[id].remove();
+    }
+    for (const id of Object.keys(this.fullTrackSubs)) {
+      this.fullTrackSubs[id]?.unsubscribe();
+    }
+    this.fullTrackPolylines = {};
+    this.fullTrackSubs      = {};
+  }
 
   /** Triggers a JSON download of the full flight position cache. */
   downloadPositionCache(): void { this.posCache.downloadCache(); }
@@ -1430,6 +1544,9 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     this.debugLines       = {};
     this.debugFutureDots  = {};
     this.debugFutureLines = {};
+    this.clearFullTracks();
+    if (this._fullTrackRefreshTimer) { clearInterval(this._fullTrackRefreshTimer); this._fullTrackRefreshTimer = null; }
+    this.showFullTrack.set(false);
   }
 
   /**
