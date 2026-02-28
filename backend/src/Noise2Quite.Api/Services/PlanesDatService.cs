@@ -21,6 +21,7 @@ namespace Noise2Quite.Api.Services;
 public sealed class PlanesDatService
 {
     private readonly ILogger<PlanesDatService> _log;
+    private readonly OpenSkyMetadataService    _metadataSvc;
 
     // All rows loaded from planes.dat
     private readonly List<PlanesDatEntry> _entries = new();
@@ -30,9 +31,10 @@ public sealed class PlanesDatService
     private readonly Dictionary<string, PlanesDatEntry> _byIata  = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, PlanesDatEntry> _byName  = new(StringComparer.OrdinalIgnoreCase);
 
-    public PlanesDatService(ILogger<PlanesDatService> log, IWebHostEnvironment env)
+    public PlanesDatService(ILogger<PlanesDatService> log, IWebHostEnvironment env, OpenSkyMetadataService metadataSvc)
     {
-        _log = log;
+        _log         = log;
+        _metadataSvc = metadataSvc;
         Load(env);
     }
 
@@ -76,6 +78,78 @@ public sealed class PlanesDatService
         {
             if (qLower.Contains(e.FullName.ToLowerInvariant()))
                 return e;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Resolves an aircraft to a <see cref="PlanesDatEntry"/> by first fetching
+    /// OpenSky metadata for the given <paramref name="icao24"/> address (hex transponder code).
+    ///
+    /// Resolution order:
+    ///   1. metadata.Typecode  (ICAO designator — most authoritative, e.g. "B738")
+    ///   2. metadata.Model     (raw model string from OpenSky, e.g. "737-8AS")
+    ///   3. Falls back to <see cref="Resolve"/> with <paramref name="fallbackHint"/> if provided
+    ///      (useful when metadata is unavailable and only a typeHint/callsign is known)
+    ///
+    /// Returns null when metadata is unavailable and no fallback resolves.
+    /// </summary>
+    public async Task<PlanesDatEntry?> ResolveWithMetadataAsync(
+        string  icao24,
+        string? fallbackHint   = null,
+        CancellationToken ct   = default)
+    {
+        var meta = await _metadataSvc.GetMetadataAsync(icao24.Trim().ToLowerInvariant(), ct);
+
+        if (meta is not null)
+        {
+            // Prefer typecode (ICAO designator) — most authoritative
+            if (!string.IsNullOrWhiteSpace(meta.Typecode))
+            {
+                var byTypecode = Resolve(meta.Typecode);
+                if (byTypecode is not null)
+                {
+                    _log.LogDebug(
+                        "[PlanesDat] {Icao24} resolved via metadata typecode '{Typecode}' → '{Name}'",
+                        icao24, meta.Typecode, byTypecode.FullName);
+                    return byTypecode;
+                }
+            }
+
+            // Fall back to model string
+            if (!string.IsNullOrWhiteSpace(meta.Model))
+            {
+                var byModel = Resolve(meta.Model);
+                if (byModel is not null)
+                {
+                    _log.LogDebug(
+                        "[PlanesDat] {Icao24} resolved via metadata model '{Model}' → '{Name}'",
+                        icao24, meta.Model, byModel.FullName);
+                    return byModel;
+                }
+            }
+
+            _log.LogDebug(
+                "[PlanesDat] {Icao24} metadata present (typecode={T} model={M}) but no planes.dat match.",
+                icao24, meta.Typecode, meta.Model);
+        }
+        else
+        {
+            _log.LogDebug("[PlanesDat] {Icao24} no OpenSky metadata available.", icao24);
+        }
+
+        // Fallback: try the raw hint (typeHint or whatever the caller provides)
+        if (!string.IsNullOrWhiteSpace(fallbackHint))
+        {
+            var byHint = Resolve(fallbackHint);
+            if (byHint is not null)
+            {
+                _log.LogDebug(
+                    "[PlanesDat] {Icao24} resolved via fallbackHint '{Hint}' → '{Name}'",
+                    icao24, fallbackHint, byHint.FullName);
+                return byHint;
+            }
         }
 
         return null;

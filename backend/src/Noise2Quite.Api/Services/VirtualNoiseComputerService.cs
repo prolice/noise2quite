@@ -40,12 +40,13 @@ public sealed class VirtualNoiseComputerService
         GroundAbsCoeff    = 0.7,
     };
 
-    private readonly PointsDataService                  _points;
-    private readonly NoiseHistoryService                _history;
-    private readonly NoiseDataService                   _noise;
-    private readonly PlanesDatService                   _planesDat;
-    private readonly AirportReferenceOptions            _airport;
-    private readonly MetarService                       _metar;
+    private readonly PointsDataService                    _points;
+    private readonly NoiseHistoryService                  _history;
+    private readonly NoiseDataService                     _noise;
+    private readonly PlanesDatService                     _planesDat;
+    private readonly OpenSkyMetadataService               _metadata;
+    private readonly AirportReferenceOptions              _airport;
+    private readonly MetarService                         _metar;
     private readonly ILogger<VirtualNoiseComputerService> _log;
 
     // ── Live point list ───────────────────────────────────────────────────────
@@ -60,6 +61,7 @@ public sealed class VirtualNoiseComputerService
         NoiseHistoryService                     history,
         NoiseDataService                        noise,
         PlanesDatService                        planesDat,
+        OpenSkyMetadataService                  metadata,
         IOptions<TrafficPollerOptions>          opts,
         MetarService                            metar,
         ILogger<VirtualNoiseComputerService>    log)
@@ -68,6 +70,7 @@ public sealed class VirtualNoiseComputerService
         _history   = history;
         _noise     = noise;
         _planesDat = planesDat;
+        _metadata  = metadata;
         _airport   = opts.Value.AirportReference;
         _metar     = metar;
         _log       = log;
@@ -84,14 +87,14 @@ public sealed class VirtualNoiseComputerService
     /// the energetic noise level and store it in the 24h history.
     /// Called by <see cref="TrafficPollerService"/> every 15 s (raw ADS-B cadence).
     /// </summary>
-    public void ComputeAndStore(AircraftSnapshot snapshot)
+    public async Task ComputeAndStoreAsync(AircraftSnapshot snapshot, CancellationToken ct = default)
     {
         if (snapshot.Aircraft.Count == 0) return;
         foreach (var meta in _pointMetas)
         {
             try
             {
-                var obs = ComputePointForAircraft(meta, snapshot.CapturedAtUtc, snapshot.Aircraft);
+                var obs = await ComputePointForAircraftAsync(meta, snapshot.CapturedAtUtc, snapshot.Aircraft, ct);
                 _history.Push(meta.Id, obs);
             }
             catch (Exception ex)
@@ -102,71 +105,62 @@ public sealed class VirtualNoiseComputerService
     }
 
     /// <summary>
+    /// Synchronous shim kept for callers that have not yet been migrated to async.
+    /// Runs the async pipeline on the thread-pool and blocks.
+    /// </summary>
+    public void ComputeAndStore(AircraftSnapshot snapshot)
+        => ComputeAndStoreAsync(snapshot).GetAwaiter().GetResult();
+
+    /// <summary>
     /// Computes the noise level at every virtual point for a given aircraft list
     /// WITHOUT writing to any store.  Called by <see cref="NoiseTickerService"/>
     /// every second with dead-reckoned positions.
     ///
-    /// Parallelisation strategy
-    /// ─────────────────────────
-    /// Work is parallelised over the set of POINTS (outer loop), not aircraft.
-    /// Rationale: point count is fixed and small (≤ 50); parallelising over
-    /// aircraft per point would require ConcurrentBag or lock-per-point —
-    /// more complexity for no gain at typical fleet sizes (≤ 60 aircraft).
-    ///
-    /// Each worker thread gets its own pre-allocated accumulator (local state),
-    /// so no shared mutable state exists during the compute phase.
-    ///
-    /// MaxDegreeOfParallelism is capped at min(pointCount, processorCount/2)
-    /// to avoid over-scheduling on small machines while still utilising multiple
-    /// cores on production deployments.
+    /// Each point is computed concurrently via Task.WhenAll.
+    /// </summary>
+    public async Task<IReadOnlyList<PointNoiseLiveItem>> ComputeAllAsync(
+        DateTime                     capturedAtUtc,
+        IReadOnlyList<AircraftState> aircraft,
+        CancellationToken            ct = default)
+    {
+        var metas = _pointMetas;
+        var tasks = metas.Select(meta => ComputePointToLiveItemAsync(meta, capturedAtUtc, aircraft, ct)
+            .ContinueWith(t =>
+            {
+                if (t.IsFaulted)
+                {
+                    _log.LogWarning(t.Exception, "[NoiseComputer] ComputeAll failed for point {Id}.", meta.Id);
+                    return new PointNoiseLiveItem(
+                        PointId:       meta.Id,
+                        LpTotal_dB:    0.0,
+                        AircraftCount: 0,
+                        CapturedAtUtc: capturedAtUtc,
+                        HasData:       false);
+                }
+                return t.Result;
+            }, TaskScheduler.Default));
+
+        return await Task.WhenAll(tasks);
+    }
+
+    /// <summary>
+    /// Synchronous shim for <see cref="ComputeAllAsync"/>.
     /// </summary>
     public IReadOnlyList<PointNoiseLiveItem> ComputeAll(
         DateTime                     capturedAtUtc,
         IReadOnlyList<AircraftState> aircraft)
-    {
-        var count   = _pointMetas.Count;
-        // Pre-allocated results array — indexed by position in _pointMetas.
-        // Parallel workers write to distinct slots → no contention.
-        var results = new PointNoiseLiveItem[count];
-
-        var pOptions = new ParallelOptions
-        {
-            MaxDegreeOfParallelism = Math.Max(1,
-                Math.Min(count, Environment.ProcessorCount / 2))
-        };
-
-        Parallel.For(0, count, pOptions, i =>
-        {
-            var meta = _pointMetas[i];
-            try
-            {
-                results[i] = ComputePointToLiveItem(meta, capturedAtUtc, aircraft);
-            }
-            catch (Exception ex)
-            {
-                _log.LogWarning(ex, "[NoiseComputer] ComputeAll failed for point {Id}.", meta.Id);
-                // On error emit a zero item so the array slot is never null
-                results[i] = new PointNoiseLiveItem(
-                    PointId:       meta.Id,
-                    LpTotal_dB:    0.0,
-                    AircraftCount: 0,
-                    CapturedAtUtc: capturedAtUtc,
-                    HasData:       false);
-            }
-        });
-
-        return results;   // array implements IReadOnlyList<T> via covariance
-    }
+        => ComputeAllAsync(capturedAtUtc, aircraft).GetAwaiter().GetResult();
 
     /// <summary>
-    /// Inner compute kernel — called by both the parallel ComputeAll path
-    /// (tick, 1 Hz) and by ComputePointForAircraft (15s full-contribution path).
+    /// Inner compute kernel — called by both the async ComputeAllAsync path
+    /// (tick, 1 Hz) and by ComputePointForAircraftAsync (15s full-contribution path).
     /// Returns a lightweight <see cref="PointNoiseLiveItem"/> with no per-aircraft detail.
     /// </summary>
-    private PointNoiseLiveItem ComputePointToLiveItem(
+    private async Task<PointNoiseLiveItem> ComputePointToLiveItemAsync(
         PointMeta                    meta,
         DateTime                     capturedAtUtc,
-        IReadOnlyList<AircraftState> aircraft)
+        IReadOnlyList<AircraftState> aircraft,
+        CancellationToken            ct)
     {
         var receiver = new Receiver
         {
@@ -179,8 +173,6 @@ public sealed class VirtualNoiseComputerService
         var linearSum    = 0.0;
         var acCount      = 0;
 
-        // Sequential scan over aircraft for this point.
-        // Acoustic model calls are fast (<0.1 ms each) and aircraft lists are small.
         foreach (var ac in aircraft)
         {
             if (ac.Latitude is null || ac.Longitude is null) continue;
@@ -188,7 +180,7 @@ public sealed class VirtualNoiseComputerService
             var distKm = HaversineKm(meta.Lat, meta.Lon, ac.Latitude.Value, ac.Longitude.Value);
             if (distKm > meta.InfluenceRadiusKm) continue;
 
-            var acParams = ResolveAcousticParams(ac);
+            var acParams = await ResolveAcousticParamsAsync(ac, ct);
             var acSnapshot = new AircraftSnapshotState
             {
                 LatDeg          = ac.Latitude.Value,
@@ -223,7 +215,7 @@ public sealed class VirtualNoiseComputerService
     /// Computes noise levels at all virtual points from the exact aircraft
     /// positions currently rendered on the frontend map.
     ///
-    /// Key differences from <see cref="ComputeAll"/> (server-side ticker):
+    /// Key differences from <see cref="ComputeAllAsync"/> (server-side ticker):
     ///
     ///   • Positions come from the client (already interpolated / dead-reckoned
     ///     by the Angular animation loop) — guaranteed to match what the user sees.
@@ -240,46 +232,45 @@ public sealed class VirtualNoiseComputerService
     /// This method does NOT write to the history store.
     /// Called from POST /api/points/noise/compute.
     /// </summary>
-    public IReadOnlyList<PointNoiseLiveItem> ComputeFromVisible(
+    public async Task<IReadOnlyList<PointNoiseLiveItem>> ComputeFromVisibleAsync(
         DateTime                              capturedAtUtc,
-        IReadOnlyList<VisibleAircraftPosition> aircraft)
+        IReadOnlyList<VisibleAircraftPosition> aircraft,
+        CancellationToken                     ct = default)
     {
-        var count   = _pointMetas.Count;
-        var results = new PointNoiseLiveItem[count];
-
-        var pOptions = new ParallelOptions
-        {
-            MaxDegreeOfParallelism = Math.Max(1,
-                Math.Min(count, Environment.ProcessorCount / 2))
-        };
-
-        Parallel.For(0, count, pOptions, i =>
-        {
-            var meta = _pointMetas[i];
-            try
+        var metas = _pointMetas;
+        var tasks = metas.Select(meta => ComputePointFromVisibleAsync(meta, capturedAtUtc, aircraft, ct)
+            .ContinueWith(t =>
             {
-                results[i] = ComputePointFromVisible(meta, capturedAtUtc, aircraft);
-            }
-            catch (Exception ex)
-            {
-                _log.LogWarning(ex,
-                    "[NoiseComputer] ComputeFromVisible failed for point {Id}.", meta.Id);
-                results[i] = new PointNoiseLiveItem(
-                    PointId: meta.Id, LpTotal_dB: 0.0,
-                    AircraftCount: 0, CapturedAtUtc: capturedAtUtc, HasData: false);
-            }
-        });
+                if (t.IsFaulted)
+                {
+                    _log.LogWarning(t.Exception,
+                        "[NoiseComputer] ComputeFromVisible failed for point {Id}.", meta.Id);
+                    return new PointNoiseLiveItem(
+                        PointId: meta.Id, LpTotal_dB: 0.0,
+                        AircraftCount: 0, CapturedAtUtc: capturedAtUtc, HasData: false);
+                }
+                return t.Result;
+            }, TaskScheduler.Default));
 
-        return results;
+        return await Task.WhenAll(tasks);
     }
 
     /// <summary>
-    /// Inner kernel for <see cref="ComputeFromVisible"/> — one point, all visible aircraft.
+    /// Synchronous shim for <see cref="ComputeFromVisibleAsync"/>.
     /// </summary>
-    private PointNoiseLiveItem ComputePointFromVisible(
-        PointMeta                             meta,
+    public IReadOnlyList<PointNoiseLiveItem> ComputeFromVisible(
         DateTime                              capturedAtUtc,
         IReadOnlyList<VisibleAircraftPosition> aircraft)
+        => ComputeFromVisibleAsync(capturedAtUtc, aircraft).GetAwaiter().GetResult();
+
+    /// <summary>
+    /// Inner kernel for <see cref="ComputeFromVisibleAsync"/> — one point, all visible aircraft.
+    /// </summary>
+    private async Task<PointNoiseLiveItem> ComputePointFromVisibleAsync(
+        PointMeta                             meta,
+        DateTime                              capturedAtUtc,
+        IReadOnlyList<VisibleAircraftPosition> aircraft,
+        CancellationToken                     ct)
     {
         var receiver = new Receiver
         {
@@ -292,20 +283,27 @@ public sealed class VirtualNoiseComputerService
         var linearSum = 0.0;
         var acCount   = 0;
 
+        // ── Cone params (narrow near ground, widening with altitude, capped at InfluenceRadiusKm) ──
+        const double maxAltKm = 15.0;
+
+        // "Small margin at ground": choose a safe default.
+        // Option A (fixed): 0.5 km
+        // Option B (relative): 10% of InfluenceRadiusKm, clamped
+        var groundMinKm = Math.Clamp(meta.InfluenceRadiusKm * 0.10, 0.2, 1.0); // tweak if you want
+        groundMinKm = Math.Min(groundMinKm, meta.InfluenceRadiusKm);          // safety
+
         foreach (var ac in aircraft)
         {
+            ct.ThrowIfCancellationRequested();
             if (ac.OnGround) continue;
 
-            // ── Horizontal pre-filter (fast Haversine, avoids full model call) ──
-            // Use influence radius + generous altitude allowance.
-            // A cruising aircraft at 10 000 m has a slant range of
-            // √(R² + 10000²) — if R ≤ influenceRadius we still want to include it.
-            // We therefore pre-filter on horizontal distance ≤ influenceRadius + 10 km.
+            // ── Horizontal pre-filter (cheap) ─────────────────────────────────────────
+            // Since max allowed at ground is InfluenceRadiusKm, no need for +15 km here.
             var horizKm = HaversineKm(meta.Lat, meta.Lon, ac.Latitude, ac.Longitude);
-            if (horizKm > meta.InfluenceRadiusKm + 10.0) continue;
+            if (horizKm > meta.InfluenceRadiusKm + 1.0) // small margin to avoid edge rejects
+                continue;
 
-            // ── Resolve acoustic parameters from noise DB ──────────────────────
-            // Build a synthetic AircraftState for the resolver (uses callsign prefix)
+            // ── Resolve acoustic parameters from noise DB ────────────────────────────
             var syntheticState = new AircraftState(
                 Icao24:        ac.Icao24,
                 Callsign:      ac.Callsign,
@@ -317,33 +315,35 @@ public sealed class VirtualNoiseComputerService
                 TrueTrack:     ac.TrueTrack,
                 OnGround:      false);
 
-            var acParams = ResolveAcousticParams(syntheticState);
+            var acParams = await ResolveAcousticParamsAsync(syntheticState, ct);
+
+            var altM = ac.BaroAltitude ?? 300.0;
 
             var acSnapshot = new AircraftSnapshotState
             {
                 LatDeg          = ac.Latitude,
                 LonDeg          = ac.Longitude,
-                Alt_m           = ac.BaroAltitude ?? 300.0,
-                Track_deg       = ac.TrueTrack    ?? 0.0,
-                GroundSpeed_mps = ac.Velocity     ?? 0.0,
+                Alt_m           = altM,
+                Track_deg       = ac.TrueTrack ?? 0.0,
+                GroundSpeed_mps = ac.Velocity  ?? 0.0,
             };
 
-            // ── Full propagation model (uses real 3-D slant distance) ──────────
             var result = AircraftNoiseModel.ComputeVirtualNoiseSnapshot(
                 acParams, acSnapshot, receiver, meteo: _metar.CurrentMeteo);
 
-            // Post-filter: if the full 3-D propagation gives a negligible level
-            // (< 0 dB, physically impossible at receiver) skip it.
             if (result.Lp_dB <= 0.0) continue;
 
-            // ── Influence radius re-check using actual 3-D slant distance ───────
-            // An aircraft directly overhead at 800 m altitude but horizontally
-            // 0.5 km away has a slant range of ~940 m (≈ 0.94 km) — well within
-            // a 3 km influence radius.  The horizontal pre-filter already let it
-            // through; here we confirm the slant distance is within a generous
-            // 3-D influence sphere (influenceRadius + 15 km for high-altitude).
-            var slantKm = result.Distance_m / 1000.0;
-            if (slantKm > meta.InfluenceRadiusKm + 15.0) continue;
+            // ── Cone gating (widen with altitude, capped at InfluenceRadiusKm on ground) ───────────
+            // allowedRadiusKm = groundMinKm + (InfluenceRadiusKm - groundMinKm) * (altKm / maxAltKm)
+            // altKm is AGL-approx; replace with true AGL if you have it.
+            var altAglM = Math.Max(0.0, altM - receiver.Height_m);
+            var altKm   = Math.Clamp(altAglM / 1000.0, 0.0, maxAltKm);
+
+            var t = altKm / maxAltKm; // 0..1
+            var allowedRadiusKm = groundMinKm + (meta.InfluenceRadiusKm - groundMinKm) * t;
+
+            if (horizKm > allowedRadiusKm)
+                continue;
 
             linearSum += Math.Pow(10.0, result.Lp_dB / 10.0);
             acCount++;
@@ -363,7 +363,10 @@ public sealed class VirtualNoiseComputerService
     /// Returns a full step-by-step acoustic trace for a single aircraft → single VNP pair.
     /// Called by POST /api/points/noise/debug.
     /// </summary>
-    public NoiseDebugResult? ComputeDebug(VisibleAircraftPosition ac, string pointId)
+    public async Task<NoiseDebugResult?> ComputeDebugAsync(
+        VisibleAircraftPosition ac,
+        string                  pointId,
+        CancellationToken       ct = default)
     {
         var meta = _pointMetas.FirstOrDefault(m =>
             string.Equals(m.Id, pointId, StringComparison.OrdinalIgnoreCase));
@@ -378,7 +381,7 @@ public sealed class VirtualNoiseComputerService
         // ── Step 2: influence filter ─────────────────────────────────────────
         var passed = horizKm <= meta.InfluenceRadiusKm + 10.0;
 
-        // ── Step 3: aircraft resolution ──────────────────────────────────────
+        // ── Step 3: aircraft resolution via metadata ─────────────────────────
         string? resolvedPrefix = null;
         string? resolvedType   = null;
         bool    noiseDbFound   = false;
@@ -388,18 +391,6 @@ public sealed class VirtualNoiseComputerService
         double? maxMtow        = null;
         string  selectedPhase  = "Default";
         string  phaseReason    = "No noise DB match — using DefaultParams (Lw=140 dB)";
-
-        // Synthetic state for resolver
-        var syntheticState = new AircraftState(
-            Icao24:        ac.Icao24,
-            Callsign:      ac.Callsign,
-            OriginCountry: null,
-            Longitude:     ac.Longitude,
-            Latitude:      ac.Latitude,
-            BaroAltitude:  ac.BaroAltitude,
-            Velocity:      ac.Velocity,
-            TrueTrack:     ac.TrueTrack,
-            OnGround:      false);
 
         double lw_dB = DefaultParams.Lw_dB;
 
@@ -414,26 +405,50 @@ public sealed class VirtualNoiseComputerService
 
         AircraftAcousticParameters? acParams = null;
 
-        // Try callsign prefix resolution
-        if (!string.IsNullOrWhiteSpace(ac.Callsign))
+        // ── Metadata-first resolution (icao24 → typecode/model → planes.dat) ─
+        // Mirrors the AircraftEnrichmentService Phase 0 / Phase 0b pipeline.
+        var openSkyMeta = await _metadata.GetMetadataAsync(ac.Icao24, ct);
+        PlanesDatEntry? entry = null;
+
+        if (openSkyMeta is not null)
+        {
+            // Priority 1: ICAO type designator (most authoritative, e.g. "B738")
+            if (!string.IsNullOrWhiteSpace(openSkyMeta.Typecode))
+            {
+                entry = _planesDat.Resolve(openSkyMeta.Typecode);
+                if (entry is not null) resolvedPrefix = $"typecode:{openSkyMeta.Typecode}";
+            }
+            // Priority 2: model string (e.g. "737-8AS")
+            if (entry is null && !string.IsNullOrWhiteSpace(openSkyMeta.Model))
+            {
+                entry = _planesDat.Resolve(openSkyMeta.Model);
+                if (entry is not null) resolvedPrefix = $"model:{openSkyMeta.Model}";
+            }
+        }
+
+        // Priority 3: callsign prefix fallback (airline code heuristic)
+        if (entry is null && !string.IsNullOrWhiteSpace(ac.Callsign))
         {
             var cs = ac.Callsign.Trim().ToUpperInvariant();
             for (var len = Math.Min(4, cs.Length); len >= 2; len--)
             {
                 var prefix = cs[..len];
-                var entry  = _planesDat.Resolve(prefix);
-                if (entry is null) continue;
+                entry = _planesDat.Resolve(prefix);
+                if (entry is not null) { resolvedPrefix = $"callsign-prefix:{prefix}"; break; }
+            }
+        }
 
-                var noiseRow = _noise.Lookup(entry.FullName) ?? _noise.Lookup(entry.IcaoCode);
-                if (noiseRow is null) continue;
-
-                resolvedPrefix = prefix;
-                resolvedType   = noiseRow.MatchedType;
-                noiseDbFound   = true;
-                epndbTo        = noiseRow.AvgTakeoffEpndb;
-                epndbSl        = noiseRow.AvgSidelineEpndb;
-                epndbAp        = noiseRow.AvgApproachEpndb;
-                maxMtow        = noiseRow.MaxMtowTonnes;
+        if (entry is not null)
+        {
+            var noiseRow = _noise.Lookup(entry.FullName) ?? _noise.Lookup(entry.IcaoCode);
+            if (noiseRow is not null)
+            {
+                resolvedType = noiseRow.MatchedType;
+                noiseDbFound = true;
+                epndbTo      = noiseRow.AvgTakeoffEpndb;
+                epndbSl      = noiseRow.AvgSidelineEpndb;
+                epndbAp      = noiseRow.AvgApproachEpndb;
+                maxMtow      = noiseRow.MaxMtowTonnes;
 
                 var reference = new AircraftNoiseReference
                 {
@@ -445,8 +460,7 @@ public sealed class VirtualNoiseComputerService
                     SamplesCount   = noiseRow.SampleCount,
                 };
 
-                var calibrated = AircraftAcousticCalibrator.FromReference(
-                    reference, 6.0, 0.5, 0.7);
+                var calibrated = AircraftAcousticCalibrator.FromReference(reference, 6.0, 0.5, 0.7);
 
                 var phase = PhaseSelector.SelectPhase(acSnapshot);
                 selectedPhase = phase.ToString();
@@ -462,7 +476,6 @@ public sealed class VirtualNoiseComputerService
 
                 acParams = AircraftAcousticCalibrator.SelectAndBuild(calibrated, acSnapshot, ac.Icao24);
                 lw_dB    = acParams.Lw_dB;
-                break;
             }
         }
 
@@ -493,7 +506,6 @@ public sealed class VirtualNoiseComputerService
             acParams, acSnapshot, receiver, meteo: _metar.CurrentMeteo);
 
         // ── Step 5: recompute individual components for trace ────────────────
-        // Flat-earth projection (receiver origin)
         var latR = meta.Lat   * Math.PI / 180.0;
         var lonR = meta.Lon   * Math.PI / 180.0;
         var latA = ac.Latitude  * Math.PI / 180.0;
@@ -505,7 +517,6 @@ public sealed class VirtualNoiseComputerService
         var dist3d = Math.Sqrt(dx * dx + dy * dy + (dz - ReceiverHeight_m) * (dz - ReceiverHeight_m));
         dist3d = Math.Max(dist3d, 0.1);
 
-        // Directivity angle
         var trackRad = (ac.TrueTrack ?? 0.0) * Math.PI / 180.0;
         var speed    = ac.Velocity ?? 0.0;
         double dirAngleDeg = 0.0;
@@ -588,6 +599,12 @@ public sealed class VirtualNoiseComputerService
     }
 
     /// <summary>
+    /// Synchronous shim for <see cref="ComputeDebugAsync"/>.
+    /// </summary>
+    public NoiseDebugResult? ComputeDebug(VisibleAircraftPosition ac, string pointId)
+        => ComputeDebugAsync(ac, pointId).GetAwaiter().GetResult();
+
+    /// <summary>
     /// Returns the pre-computed influence radius (km) for the given point ID.
     /// Returns <see cref="AirportReferenceOptions.BaseRadiusKm"/> when the ID is not found.
     /// </summary>
@@ -600,10 +617,11 @@ public sealed class VirtualNoiseComputerService
 
     // ─── Private ──────────────────────────────────────────────────────────────
 
-    private NoiseObservation ComputePointForAircraft(
+    private async Task<NoiseObservation> ComputePointForAircraftAsync(
         PointMeta meta,
         DateTime  capturedAtUtc,
-        IReadOnlyList<AircraftState> aircraft)
+        IReadOnlyList<AircraftState> aircraft,
+        CancellationToken ct)
     {
         var receiver = new Receiver
         {
@@ -623,7 +641,7 @@ public sealed class VirtualNoiseComputerService
             var distKm = HaversineKm(meta.Lat, meta.Lon, ac.Latitude.Value, ac.Longitude.Value);
             if (distKm > meta.InfluenceRadiusKm) continue;
 
-            var acParams = ResolveAcousticParams(ac);
+            var acParams = await ResolveAcousticParamsAsync(ac, ct);
             var acSnapshot = new AircraftSnapshotState
             {
                 LatDeg          = ac.Latitude.Value,
@@ -656,70 +674,93 @@ public sealed class VirtualNoiseComputerService
             LpTotal_dB:     lpTotal,
             AircraftCount:  contributions.Count,
             Contributions:  contributions);
-    }    /// <summary>
+    }
+
+    /// <summary>
     /// Resolves <see cref="AircraftAcousticParameters"/> for the given aircraft.
     ///
-    /// Strategy:
-    ///   1. planes.dat ICAO lookup on Callsign prefix (no metadata available at this stage)
-    ///      — use what the live state vector gives us.
-    ///   2. Noise DB lookup with the planes.dat canonical name.
-    ///   3. Fallback to <see cref="DefaultParams"/> (conservative 140 dB Lw).
+    /// Resolution pipeline (mirrors AircraftEnrichmentService Phase 0 / 0b):
+    ///   1. Fetch OpenSky metadata for <c>ac.Icao24</c> (1-hour cache — fast after first call).
+    ///   2. Resolve via <c>metadata.Typecode</c> (ICAO designator, e.g. "B738") — most authoritative.
+    ///   3. Resolve via <c>metadata.Model</c>    (raw model string, e.g. "737-8AS").
+    ///   4. Fallback: callsign prefix heuristic  (e.g. "EZY" → strips digits → planes.dat).
+    ///   5. Fallback: <see cref="DefaultParams"/> (conservative 140 dB Lw).
     /// </summary>
-    private AircraftAcousticParameters ResolveAcousticParams(AircraftState ac)
+    private async Task<AircraftAcousticParameters> ResolveAcousticParamsAsync(
+        AircraftState     ac,
+        CancellationToken ct)
     {
-        // Try to resolve via planes.dat using the callsign prefix (e.g. "EZY" → "Airbus A320")
-        // then look that canonical name up in the noise DB.
-        var candidates = new List<string?>();
+        PlanesDatEntry? entry = null;
 
-        // Callsign prefix heuristic (strip flight number digits)
-        if (!string.IsNullOrWhiteSpace(ac.Callsign))
+        // ── 1 + 2: OpenSky metadata → typecode / model ────────────────────────
+        var openSkyMeta = await _metadata.GetMetadataAsync(ac.Icao24, ct);
+
+        if (openSkyMeta is not null)
+        {
+            // Priority 1: ICAO type designator (most authoritative, e.g. "B738")
+            if (!string.IsNullOrWhiteSpace(openSkyMeta.Typecode))
+                entry = _planesDat.Resolve(openSkyMeta.Typecode);
+
+            // Priority 2: model string (e.g. "737-8AS")
+            if (entry is null && !string.IsNullOrWhiteSpace(openSkyMeta.Model))
+                entry = _planesDat.Resolve(openSkyMeta.Model);
+        }
+
+        // ── 3: callsign prefix fallback ───────────────────────────────────────
+        if (entry is null && !string.IsNullOrWhiteSpace(ac.Callsign))
         {
             var cs = ac.Callsign.Trim().ToUpperInvariant();
-            // Try 4-char, 3-char prefixes (ICAO airline codes)
             for (var len = Math.Min(4, cs.Length); len >= 2; len--)
-                candidates.Add(cs[..len]);
+            {
+                entry = _planesDat.Resolve(cs[..len]);
+                if (entry is not null) break;
+            }
         }
 
-        foreach (var hint in candidates.Where(c => c is not null))
+        // ── Noise DB lookup ───────────────────────────────────────────────────
+        if (entry is not null)
         {
-            var entry = _planesDat.Resolve(hint);
-            if (entry is null) continue;
-
             var noiseRow = _noise.Lookup(entry.FullName) ?? _noise.Lookup(entry.IcaoCode);
-            if (noiseRow is null) continue;
-
-            var reference = new AircraftNoiseReference
+            if (noiseRow is not null)
             {
-                AircraftType   = noiseRow.MatchedType,
-                TakeOff_EPNdB  = noiseRow.AvgTakeoffEpndb,
-                Sideline_EPNdB = noiseRow.AvgSidelineEpndb,
-                Approach_EPNdB = noiseRow.AvgApproachEpndb,
-                MaxMtow_Tons   = noiseRow.MaxMtowTonnes,
-                SamplesCount   = noiseRow.SampleCount,
-            };
+                var reference = new AircraftNoiseReference
+                {
+                    AircraftType   = noiseRow.MatchedType,
+                    TakeOff_EPNdB  = noiseRow.AvgTakeoffEpndb,
+                    Sideline_EPNdB = noiseRow.AvgSidelineEpndb,
+                    Approach_EPNdB = noiseRow.AvgApproachEpndb,
+                    MaxMtow_Tons   = noiseRow.MaxMtowTonnes,
+                    SamplesCount   = noiseRow.SampleCount,
+                };
 
-            // ── Proper EPNdB → Lw calibration (ICAO Annex 16 geometry) ──────
-            // Uses per-phase reference distances (450 m for takeoff/sideline,
-            // 2 000 m for approach) plus duration and weighting corrections.
-            // Phase is selected from altitude + vertical rate via PhaseSelector.
-            var calibrated = AircraftAcousticCalibrator.FromReference(
-                reference,
-                directivityMax_dB: 6.0,
-                alpha_dB_per_km:   0.5,
-                groundAbsCoeff:    0.7);
+                var calibrated = AircraftAcousticCalibrator.FromReference(
+                    reference,
+                    directivityMax_dB: 6.0,
+                    alpha_dB_per_km:   0.5,
+                    groundAbsCoeff:    0.7);
 
-            var acSnapshot = new AircraftSnapshotState
-            {
-                LatDeg          = ac.Latitude!.Value,
-                LonDeg          = ac.Longitude!.Value,
-                Alt_m           = ac.BaroAltitude ?? 300.0,
-                Track_deg       = ac.TrueTrack    ?? 0.0,
-                GroundSpeed_mps = ac.Velocity     ?? 0.0,
-            };
+                var acSnapshot = new AircraftSnapshotState
+                {
+                    LatDeg          = ac.Latitude!.Value,
+                    LonDeg          = ac.Longitude!.Value,
+                    Alt_m           = ac.BaroAltitude ?? 300.0,
+                    Track_deg       = ac.TrueTrack    ?? 0.0,
+                    GroundSpeed_mps = ac.Velocity     ?? 0.0,
+                };
 
-            return AircraftAcousticCalibrator.SelectAndBuild(
-                calibrated, acSnapshot, ac.Icao24);
+                _log.LogDebug(
+                    "[NoiseComputer] {Icao24} resolved to '{Type}' via planes.dat (typecode={T} model={M})",
+                    ac.Icao24, noiseRow.MatchedType,
+                    openSkyMeta?.Typecode, openSkyMeta?.Model);
+
+                return AircraftAcousticCalibrator.SelectAndBuild(calibrated, acSnapshot, ac.Icao24);
+            }
         }
+
+        // ── 4: DefaultParams ──────────────────────────────────────────────────
+        _log.LogDebug(
+            "[NoiseComputer] {Icao24} (callsign={CS}, typecode={T}) — no noise DB match, using DefaultParams.",
+            ac.Icao24, ac.Callsign, openSkyMeta?.Typecode);
 
         return new AircraftAcousticParameters
         {
@@ -772,13 +813,11 @@ public sealed class VirtualNoiseComputerService
         if (distToAirportKm <= a.NearThresholdKm) return a.MaxRadiusKm;
         if (distToAirportKm >= a.FarThresholdKm)  return a.MinRadiusKm;
 
-        // Linear interpolation between near and far thresholds
         var t = (distToAirportKm - a.NearThresholdKm)
               / (a.FarThresholdKm  - a.NearThresholdKm);
         return a.MaxRadiusKm + t * (a.MinRadiusKm - a.MaxRadiusKm);
     }
 
-    /// <summary>Resolves point metadata (id, lat, lon, influence radius) once at startup.</summary>
     /// <summary>
     /// Builds the current list of active point metadata directly from
     /// <see cref="PointsDataService"/>.  Called on every noise-computation
@@ -798,7 +837,6 @@ public sealed class VirtualNoiseComputerService
             if (!p.Enabled) continue;
 
             var dist   = HaversineKm(p.Lat, p.Lon, _airport.Lat, _airport.Lon);
-            // Use stored radius when explicitly set, otherwise compute from airport distance
             var radius = p.InfluenceRadiusKm > 0
                 ? p.InfluenceRadiusKm
                 : ComputeInfluenceRadius(dist);
@@ -825,6 +863,4 @@ public sealed class VirtualNoiseComputerService
         double DistToAirport_km,
         double InfluenceRadiusKm);
 }
-
-
 
