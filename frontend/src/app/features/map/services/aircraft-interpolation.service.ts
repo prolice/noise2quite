@@ -37,6 +37,7 @@ export interface InterpolatedAircraft {
   heading:       number;
   baroAltitude:  number | null;
   velocity:      number | null;
+  verticalRate:  number | null;
   callsign:      string | null;
   originCountry: string | null;
   onGround:      boolean;
@@ -305,6 +306,7 @@ export class AircraftInterpolationService {
         result.push({
           icao24: id, lat: cp.lat, lon: cp.lon, heading: cp.heading,
           baroAltitude: ac.baroAltitude, velocity: ac.velocity,
+          verticalRate: ac.verticalRate ?? null,
           callsign: ac.callsign, originCountry: ac.originCountry,
           onGround: ac.onGround, isNew: true,
           targetLat: cp.lat, targetLon: cp.lon, alpha: 1,
@@ -334,6 +336,7 @@ export class AircraftInterpolationService {
         heading:       lerpHeading(cp0.heading, cp1.heading, alpha),
         baroAltitude:  ac.baroAltitude,
         velocity:      ac.velocity,
+        verticalRate:  ac.verticalRate ?? null,
         callsign:      ac.callsign,
         originCountry: ac.originCountry,
         onGround:      ac.onGround,
@@ -356,6 +359,7 @@ export class AircraftInterpolationService {
           icao24: id, lat: prevAc.latitude!, lon: prevAc.longitude!,
           heading: prevAc.trueTrack ?? 0,
           baroAltitude: prevAc.baroAltitude, velocity: prevAc.velocity,
+          verticalRate: prevAc.verticalRate ?? null,
           callsign: prevAc.callsign, originCountry: prevAc.originCountry,
           onGround: prevAc.onGround, isNew: false,
           targetLat: prevAc.latitude!, targetLon: prevAc.longitude!, alpha: 1,

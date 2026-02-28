@@ -4,7 +4,7 @@ import {
 } from '@angular/core';
 import { CommonModule, DecimalPipe, DatePipe } from '@angular/common';
 import { Subscription } from 'rxjs';
-import { PointProperties, PointNoiseResponse, NoiseObservation, AircraftNoiseContribution } from '../../../../core/models/geo-json.models';
+import { PointProperties, NoiseObservation, AircraftNoiseContribution, PointNoiseLiveItem } from '../../../../core/models/geo-json.models';
 import { NoisePointPollingService } from '../../services/noise-point-polling.service';
 import { NoiseTickService } from '../../services/noise-tick.service';
 import { ApiService } from '../../../../core/services/api.service';
@@ -44,10 +44,9 @@ function barPct(lp: number): number {
           <span class="npp__compact-icon">📡</span>
           <div class="npp__compact-info">
             <span class="npp__compact-name">{{ point.name }}</span>
-            @if (liveLp() !== null || noiseData() !== null) {
-              @let displayLp = liveLp() ?? noiseData()?.lpTotal_dB ?? 0;
-              <span class="npp__compact-db" [class]="'npp__compact-db--' + category(displayLp)">
-                {{ displayLp | number:'1.1-1' }}&thinsp;dB
+            @if (liveLp() !== null) {
+              <span class="npp__compact-db" [class]="'npp__compact-db--' + category(liveLp()!)">
+                {{ liveLp()! | number:'1.1-1' }}&thinsp;dB
               </span>
             }
           </div>
@@ -92,8 +91,8 @@ function barPct(lp: number): number {
         <div class="npp__body">
 
           <!-- Live gauge – driven by 1-second NoiseTickService (exact visible positions) -->
-          @if (liveLp() !== null || noiseData() !== null) {
-            @let displayLp = liveLp() ?? noiseData()?.lpTotal_dB ?? 0;
+          @if (liveLp() !== null) {
+            @let displayLp = liveLp() ?? 0;
             <div class="npp__gauge-wrap">
               <!-- Live indicator -->
               <div class="npp__live-row">
@@ -118,17 +117,17 @@ function barPct(lp: number): number {
 
             <div class="npp__divider"></div>
 
-            @if (noiseData(); as nd) {
+            @if (liveItem(); as item) {
               <div class="npp__meta-grid">
                 <span class="npp__meta-key">Aircraft in range</span>
                 <span class="npp__meta-val">
-                  <strong>{{ nd.aircraftCount }}</strong>
-                  @if (nd.aircraftCount === 0) { <em class="npp__meta-muted"> (none)</em> }
+                  <strong>{{ item.aircraftCount }}</strong>
+                  @if (item.aircraftCount === 0) { <em class="npp__meta-muted"> (none)</em> }
                 </span>
 
-                <span class="npp__meta-key">Last ADS-B</span>
+                <span class="npp__meta-key">Last computed</span>
                 <span class="npp__meta-val npp__meta-val--mono">
-                  {{ nd.capturedAtUtc | date:'HH:mm:ss' : 'UTC' }} UTC
+                  {{ item.capturedAtUtc | date:'HH:mm:ss' : 'UTC' }} UTC
                 </span>
 
                 <span class="npp__meta-key">Influence radius</span>
@@ -153,10 +152,10 @@ function barPct(lp: number): number {
       <!-- ══ TAB 2: Per-aircraft contributions ════════════════════════════ -->
       @if (activeTab() === 'contrib') {
         <div class="npp__body">
-          @if (noiseData(); as nd) {
-            @if (nd.contributions.length > 0) {
+          @if (liveItem(); as item) {
+            @if (item.hasData && item.contributions && item.contributions.length > 0) {
               <div class="npp__contrib-list">
-                @for (c of sortedContribs(nd.contributions); track c.icao24) {
+                @for (c of sortedContribs(item.contributions); track c.icao24) {
                   <div class="npp__contrib-row">
                     <div class="npp__contrib-id">
                       <span class="npp__contrib-icao">{{ c.icao24.toUpperCase() }}</span>
@@ -175,16 +174,17 @@ function barPct(lp: number): number {
                 }
               </div>
             } @else {
+              <!-- item exists but no aircraft in range -->
               <div class="npp__empty">
+                <span class="npp__empty-icon">✈</span>
                 <span>No aircraft in range</span>
                 <span class="npp__empty-sub">Influence radius: {{ point.influenceRadiusKm.toFixed(1) }} km</span>
+                <span class="npp__empty-sub">{{ item.aircraftCount === 0 ? 'No airborne aircraft detected' : item.aircraftCount + ' aircraft evaluated — all below noise threshold' }}</span>
               </div>
             }
           } @else {
-            <div class="npp__empty">
-              <span class="npp__empty-icon">✈</span>
-              <span>No data available yet</span>
-            </div>
+            <!-- liveItem is null — first tick hasn't arrived yet -->
+            <div class="npp__skeleton"><div class="npp__skeleton-shine"></div></div>
           }
         </div>
       }
@@ -672,20 +672,29 @@ export class NoisePointPopupComponent implements OnInit, OnDestroy {
   readonly compact        = signal(false);  // toggle between full and lite popup
   readonly loading        = signal(true);
   readonly historyLoading = signal(false);
-  readonly noiseData      = signal<NoiseObservation | null>(null);
   readonly history        = signal<NoiseObservation[]>([]);
 
-  /** Live Lp value updated every second from NoiseTickService (exact visible positions). */
+  /**
+   * The latest PointNoiseLiveItem from the 1-second NoiseTickService.
+   * This is the SINGLE SOURCE OF TRUTH for the gauge, aircraft count, aircraft
+   * list, and timestamp — ensuring all three tabs always agree with the marker.
+   */
+  readonly liveItem = signal<PointNoiseLiveItem | null>(null);
+
+  /** Live Lp value updated every second from NoiseTickService (exact visible positions).
+   *  Retains the last known-good value across ticks so the popup always shows the
+   *  same value as the marker (which uses lastKnownLp in MapComponent). */
   readonly liveLp = signal<number | null>(null);
+  /** Last non-null Lp received from the tick stream — retained across computing/quiet ticks. */
+  private _lastKnownLp: number | null = null;
 
   readonly historyMin = signal(0);
   readonly historyAvg = signal(0);
   readonly historyMax = signal(0);
 
-  private _pollSub?:    Subscription;
-  private _histSub?:    Subscription;
-  private _contribSub?: Subscription;
-  private _tickSub?:    Subscription;
+  private _pollSub?:  Subscription;
+  private _histSub?:  Subscription;
+  private _tickSub?:  Subscription;
 
   // ── Expose pure functions to template ─────────────────────────────────
   readonly category      = noiseCategory;
@@ -693,66 +702,73 @@ export class NoisePointPopupComponent implements OnInit, OnDestroy {
   readonly barPct        = barPct;
 
   ngOnInit(): void {
-    // Subscribe to the shared 15s polling map for initial data load
+    // ── Seed immediately from the current snapshot ────────────────────────────
+    // NoiseTickService holds a BehaviorSubject so data$ replays the latest value
+    // on subscribe — liveItem is populated before the first tick arrives.
+    // We still keep the subscription below to get live updates every second.
+    const existing = this.noiseTick.snapshot.get(this.point.id);
+    if (existing) {
+      this.liveItem.set(existing);
+      if (existing.hasData && existing.lpTotal_dB !== null && isFinite(existing.lpTotal_dB)) {
+        this._lastKnownLp = existing.lpTotal_dB;
+        this.liveLp.set(existing.lpTotal_dB);
+      }
+      this.loading.set(false);
+    }
+
+    // Subscribe to the shared 15s polling map only to resolve the initial loading state
+    // when the tick snapshot has no entry yet (e.g. very first open).
     this._pollSub = this.polling.data$.subscribe(map => {
-      const r = map.get(this.point.id);
-      if (r) {
-        this.noiseData.set(r.latest);
-        this.loading.set(false);
-      } else if (this.loading()) {
-        this.loading.set(false);
+      if (this.loading()) {
+        if (map.size > 0) this.loading.set(false);
       }
       this.cdr.markForCheck();
     });
 
-    // Subscribe to the 1-second tick for live gauge value in the Noise tab.
-    // This uses the exact interpolated aircraft positions on screen.
+    // ── SINGLE SOURCE OF TRUTH: 1-second tick from NoiseTickService ──────────
+    // Drives the gauge, aircraft count, timestamp AND the contributions list.
+    // Identical source as the map marker icon → popup and marker always agree.
     this._tickSub = this.noiseTick.data$.subscribe(map => {
       const item = map.get(this.point.id);
-      this.liveLp.set(item?.hasData ? item.lpTotal_dB : null);
+      if (item) {
+        this.liveItem.set(item);
+        if (item.hasData && item.lpTotal_dB !== null && isFinite(item.lpTotal_dB)) {
+          this._lastKnownLp = item.lpTotal_dB;
+          this.liveLp.set(item.lpTotal_dB);
+        } else {
+          // No new Lp this tick — keep showing last known-good value
+          this.liveLp.set(this._lastKnownLp);
+        }
+        this.loading.set(false);
+      } else {
+        // Point not yet in the tick map — retain previous liveItem and liveLp
+        this.liveLp.set(this._lastKnownLp);
+      }
       this.cdr.markForCheck();
     });
-
-    // Immediate full fetch on popup open so we don't wait up to 15 s
-    this.fetchPointNoise();
   }
 
   ngOnDestroy(): void {
     this._pollSub?.unsubscribe();
     this._histSub?.unsubscribe();
-    this._contribSub?.unsubscribe();
     this._tickSub?.unsubscribe();
-  }
-
-  /** Fetch the full per-point noise response (with contributions) immediately. */
-  private fetchPointNoise(): void {
-    this._contribSub?.unsubscribe();
-    this._contribSub = this.api.getPointNoise(this.point.id).subscribe({
-      next: res => {
-        if (res) {
-          this.noiseData.set(res.latest);
-          this.loading.set(false);
-          this.cdr.markForCheck();
-        }
-      },
-      error: () => {
-        this.loading.set(false);
-        this.cdr.markForCheck();
-      }
-    });
+    this._lastKnownLp = null;
   }
 
   onContribTab(): void {
     this.activeTab.set('contrib');
-    // Always refresh contributions when the tab is opened
-    this.fetchPointNoise();
+    // No extra fetch needed: contributions come from noiseTick.data$ (same source as gauge)
   }
 
   onHistoryTab(): void {
     this.activeTab.set('history');
-    if (this.history().length > 0) return; // already loaded
+    // Always fetch fresh — history now includes 1Hz client-driven observations
+    this._loadHistory();
+  }
 
+  private _loadHistory(): void {
     this.historyLoading.set(true);
+    this._histSub?.unsubscribe();
     this._histSub = this.api.getPointNoiseHistory(this.point.id).subscribe({
       next: res => {
         const obs = res.observations ?? [];

@@ -113,6 +113,7 @@ public sealed record MetarObservation
         WindSpeed_mps = WindSpeedMs ?? 0.0,
         // Variable wind direction → use 0 (no dominant direction)
         WindDir_deg   = WdirVariable ? 0.0 : (Wdir ?? 0.0),
+        Qnh_hPa       = Altim,
     };
 
     // ── Condition decoder (mirrors PHP decodeMetarConditions) ─────────────────

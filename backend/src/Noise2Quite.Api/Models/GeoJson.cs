@@ -119,9 +119,11 @@ public sealed record PointNoiseHistoryResponse(
 );
 
 /// <summary>
-/// Lightweight DTO for GET /api/points/noise/live.
-/// Contains only the fields needed to update the map marker label every second.
-/// Omits per-aircraft contributions to keep payload tiny (~500 bytes for 19 points).
+/// DTO for GET /api/points/noise/live and POST /api/points/noise/compute.
+/// The live endpoint omits per-aircraft contributions (empty list) to keep
+/// the payload tiny.  The client-driven compute endpoint always populates
+/// <see cref="Contributions"/> so the popup Aircraft tab always shows the
+/// aircraft that match the exact positions rendered on screen.
 /// </summary>
 public sealed record PointNoiseLiveItem(
     string   PointId,
@@ -132,7 +134,14 @@ public sealed record PointNoiseLiveItem(
     /// <summary>UTC timestamp of the dead-reckoned calculation.</summary>
     DateTime CapturedAtUtc,
     /// <summary>True when at least one aircraft was in range (LpTotal_dB > 0).</summary>
-    bool     HasData
+    bool     HasData,
+    /// <summary>
+    /// Per-aircraft contributions.  Populated by the client-driven compute
+    /// path (POST /api/points/noise/compute) so the popup Aircraft tab is
+    /// always consistent with the live gauge.  Empty for the server-side
+    /// 1 Hz ticker path (keeps the live-endpoint payload small).
+    /// </summary>
+    IReadOnlyList<AircraftNoiseContribution>? Contributions = null
 );
 
 // ─── Client-driven real-time noise compute ────────────────────────────────────

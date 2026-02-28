@@ -75,9 +75,11 @@ export class NoiseTickService implements OnDestroy {
     ).subscribe(list => {
       this._pendingCompute = false;
       if (list.length === 0) return;
-      const map = new Map<string, PointNoiseLiveItem>();
-      list.forEach(r => map.set(r.pointId, r));
-      this._data.next(map);
+      // Merge new results into the existing map — keep contributions from
+      // any point that wasn't returned in this batch (e.g. points with no aircraft)
+      const prev = new Map<string, PointNoiseLiveItem>(this._data.value);
+      list.forEach(r => prev.set(r.pointId, r));
+      this._data.next(prev);
     });
   }
 
@@ -136,6 +138,7 @@ export class NoiseTickService implements OnDestroy {
         trueTrack:    a.heading,
         velocity:     a.velocity,
         onGround:     false,
+        verticalRate: a.verticalRate ?? null,
       }));
   }
 

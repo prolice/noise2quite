@@ -361,7 +361,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     fixLeafletIconPaths();
     this.initMap();
     this.loadPoints();
-    this.hudPos.set({ top: 48 + 74 + 10, left: 10 });
+    // coord-hud: right of the 50px zoom column, below topbar (48px) + a bit of margin
+    this.hudPos.set({ top: 48 + 10, left: 55 });
 
     // Start METAR polling (fetches immediately, then every 15 min)
     this.metar.start();
@@ -422,9 +423,13 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       const statuses: VnpNoiseStatus[] = [];
       map.forEach((item, pointId) => {
         // "computing" = airborne aircraft were sent to the backend but none passed
-        // the influence-radius filter for this specific VNP (hasData=false but
-        // there ARE aircraft on screen being evaluated).
-        const computing = !item.hasData && this.noiseTick.lastAirborneCount > 0;
+        // the influence-radius filter AND noise threshold for this specific VNP.
+        // Sub-states:
+        //   • aircraftCount > 0  → at least one aircraft contributed (hasData should be true)
+        //   • aircraftCount === 0 AND airborne > 0 → aircraft on screen, all outside radius
+        //     OR inside radius but Lp below MinContributionLp (sub-threshold)
+        const airborne  = this.noiseTick.lastAirborneCount;
+        const computing = !item.hasData && airborne > 0;
 
         // Persist last known good Lp for the marker refresh
         if (item.hasData && item.lpTotal_dB !== null) {
@@ -445,10 +450,14 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         let reason = '';
         if (item.hasData) {
           reason = `${item.aircraftCount} aircraft in radius → Lp computed`;
-        } else if (this.noiseTick.lastAirborneCount === 0) {
+        } else if (airborne === 0) {
           reason = 'No airborne aircraft visible on map';
+        } else if (item.aircraftCount === 0) {
+          // Aircraft were evaluated but none reached MinContributionLp
+          // (could be outside radius, or inside radius but too far/quiet)
+          reason = `${airborne} airborne evaluated — all outside radius or below noise threshold`;
         } else {
-          reason = `${this.noiseTick.lastAirborneCount} airborne on screen — all outside influence radius`;
+          reason = `${airborne} airborne on screen — being computed`;
         }
         statuses.push({
           pointId,

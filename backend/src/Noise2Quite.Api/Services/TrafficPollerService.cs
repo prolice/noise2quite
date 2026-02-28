@@ -5,7 +5,6 @@ public sealed class TrafficPollerService : BackgroundService
 {
     private readonly OpenSkyService                _openSky;
     private readonly TrafficBufferService          _buffer;
-    private readonly VirtualNoiseComputerService   _noiseComputer;
     private readonly AirportSwitchService          _airportSwitch;
     private readonly TrajectoryStoreService        _trajectoryStore;
     private readonly TrafficPollerOptions          _opts;
@@ -15,7 +14,6 @@ public sealed class TrafficPollerService : BackgroundService
     public TrafficPollerService(
         OpenSkyService                 openSky,
         TrafficBufferService           buffer,
-        VirtualNoiseComputerService    noiseComputer,
         AirportSwitchService           airportSwitch,
         TrajectoryStoreService         trajectoryStore,
         IOptions<TrafficPollerOptions> opts,
@@ -23,7 +21,6 @@ public sealed class TrafficPollerService : BackgroundService
     {
         _openSky         = openSky;
         _buffer          = buffer;
-        _noiseComputer   = noiseComputer;
         _airportSwitch   = airportSwitch;
         _trajectoryStore = trajectoryStore;
         _opts            = opts.Value;
@@ -65,11 +62,11 @@ public sealed class TrafficPollerService : BackgroundService
                         Aircraft:      response.Aircraft);
                     _buffer.Push(snapshot);
 
-                    // 3. Compute energetic noise only from valid, airborne aircraft
-                    var noiseSnapshot = new AircraftSnapshot(
-                        CapturedAtUtc: capturedAt,
-                        Aircraft:      validAirborne);
-                    _noiseComputer.ComputeAndStore(noiseSnapshot);
+                    // NOTE: Noise computation is NOT done here.
+                    // The NoiseTickerService (1 Hz) reads the DELAYED snapshot from the buffer
+                    // and computes Lp from those exact positions — same as what the frontend shows.
+                    // Calling ComputeAndStore here with live positions would cause a 60 s
+                    // synchronisation gap between the displayed aircraft and the displayed Lp.
 
                     _log.LogInformation(
                         "[TrafficPoller] Snapshot stored – {Total} aircraft ({Valid} valid airborne, {Outliers} outliers), buffer depth: {Depth}.",

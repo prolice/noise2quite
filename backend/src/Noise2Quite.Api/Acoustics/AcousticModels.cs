@@ -260,6 +260,12 @@ public sealed class Meteo
     /// Meteorological wind direction (degrees, FROM which the wind blows, 0 = North).
     /// </summary>
     public double WindDir_deg   { get; init; }
+
+    /// <summary>
+    /// Station QNH pressure (hPa).  Used to correct ADS-B barometric altitude to
+    /// geometric (MSL) altitude.  Null when METAR data is unavailable.
+    /// </summary>
+    public double? Qnh_hPa      { get; init; }
 }
 
 // ─── Output models ────────────────────────────────────────────────────────────

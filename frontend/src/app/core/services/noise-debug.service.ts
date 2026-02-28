@@ -93,6 +93,7 @@ export class NoiseDebugService {
       trueTrack:    a.heading,
       velocity:     a.velocity,
       onGround:     false,
+      verticalRate: a.verticalRate ?? null,
     };
 
     this.api.computeNoiseDebug({ aircraft: pos, pointId: p.id }).pipe(

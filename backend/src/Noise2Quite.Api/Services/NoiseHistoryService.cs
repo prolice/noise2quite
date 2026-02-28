@@ -140,11 +140,14 @@ public sealed class NoiseHistoryService
 
     /// <summary>
     /// Per-point write used by <see cref="VirtualNoiseComputerService.ComputeAndStore"/>
-    /// (15-second ADS-B cadence) which supplies full per-aircraft contributions.
+    /// (15-second ADS-B cadence) and by POST /api/points/noise/compute (1 Hz client path).
     /// Sanitises non-finite Lp values before storage.
     /// Does NOT update the live-slot (the ticker owns that).
     /// DOES update the latest-with-contributions slot so the popup Aircraft tab
     /// always has the most recent full observation.
+    /// Contributions are stored ONLY in the latest-with-contributions slot; the
+    /// history ring buffer always receives a lightweight observation so memory usage
+    /// stays bounded regardless of the call frequency.
     /// </summary>
     public void Push(string pointId, NoiseObservation observation)
     {
@@ -161,7 +164,14 @@ public sealed class NoiseHistoryService
                 list = new LinkedList<NoiseObservation>();
                 _store[pointId] = list;
             }
-            list.AddLast(observation);
+
+            // Strip contributions from the ring-buffer entry to limit memory growth.
+            // The history graph only needs Lp + aircraft count + timestamp.
+            var lightweight = observation.Contributions.Count > 0
+                ? observation with { Contributions = [] }
+                : observation;
+
+            list.AddLast(lightweight);
             Purge(list, observation.CapturedAtUtc);
         }
 

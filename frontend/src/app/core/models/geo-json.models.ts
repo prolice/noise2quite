@@ -80,6 +80,13 @@ export interface PointNoiseLiveItem {
   capturedAtUtc: string;
   /** True when at least one aircraft was in range. */
   hasData:       boolean;
+  /**
+   * Per-aircraft contributions — populated by POST /api/points/noise/compute
+   * (client-driven path). Always present when hasData is true so the popup
+   * Aircraft tab is consistent with the live gauge.
+   * Absent / empty on the server-side ticker path (GET /live).
+   */
+  contributions?: AircraftNoiseContribution[];
 }
 
 /**
@@ -95,6 +102,8 @@ export interface VisibleAircraftPosition {
   trueTrack:    number | null;
   velocity:     number | null;
   onGround:     boolean;
+  /** Vertical rate (m/s). Positive = climbing, negative = descending. */
+  verticalRate?: number | null;
 }
 
 // ─── Noise Debug ──────────────────────────────────────────────────────────────

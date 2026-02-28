@@ -2,7 +2,7 @@
 // Used when running: ng build --configuration production
 export const environment = {
   production: true,
-  version:    '0.0.1-alpha',
+  version:    '0.1.0-alpha',
   apiBaseUrl: 'https://noise2quite-api.azurewebsites.net',
 
   auth: {

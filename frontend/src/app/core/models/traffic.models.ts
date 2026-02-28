@@ -11,6 +11,8 @@ export interface AircraftState {
   velocity:      number | null;  // m/s
   trueTrack:     number | null;  // degrees (heading)
   onGround:      boolean;
+  /** Vertical rate (m/s). Positive = climbing, negative = descending. Null when not provided by ADS-B. */
+  verticalRate:  number | null;
 }
 
 /** Response envelope from GET /api/traffic (live) */

@@ -152,14 +152,39 @@ public static class PointsEndpoints
     }
 
     /// <summary>POST /api/points/noise/compute — client-driven exact-position compute.</summary>
+    /// <remarks>
+    /// In addition to returning the per-point live items, this endpoint also
+    /// stores the computed results into <see cref="NoiseHistoryService"/> so the
+    /// 24h history graph is always driven by the same positions the frontend renders
+    /// (interpolated/dead-reckoned client positions), keeping the history consistent
+    /// with the live gauge and the Aircraft list in the popup.
+    /// </remarks>
     private static IResult ComputeFromVisible(
         NoiseComputeRequest         req,
-        VirtualNoiseComputerService computerSvc)
+        VirtualNoiseComputerService computerSvc,
+        NoiseHistoryService         historySvc)
     {
         if (req?.Aircraft is not { Count: > 0 })
             return Results.Ok(Array.Empty<PointNoiseLiveItem>());
 
-        var items = computerSvc.ComputeFromVisible(DateTime.UtcNow, req.Aircraft);
+        var now   = DateTime.UtcNow;
+        var items = computerSvc.ComputeFromVisible(now, req.Aircraft);
+
+        // ── Persist into history using the same positions that drive the gauge ──
+        // We store a LIGHTWEIGHT observation (no contributions) into the history ring
+        // buffer to avoid 1 Hz × full contributions inflating memory.  The full
+        // contributions are kept only in the latest-with-contributions slot so the
+        // Aircraft tab always shows the most recent in-range aircraft.
+        foreach (var item in items)
+        {
+            var obsWithContribs = new NoiseObservation(
+                CapturedAtUtc:  now,
+                LpTotal_dB:     item.LpTotal_dB,
+                AircraftCount:  item.AircraftCount,
+                Contributions:  item.Contributions ?? []);
+            historySvc.Push(item.PointId, obsWithContribs);
+        }
+
         return Results.Ok(items);
     }
 
