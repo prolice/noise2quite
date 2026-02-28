@@ -52,6 +52,24 @@ public static class AircraftEndpoints
                 .Produces<CsvAircraftRecord>(200)
                 .Produces(204);
 
+        // ── Aircraft database management ──────────────────────────────────────
+        aircraft.MapPost("db/upload", UploadAircraftDb)
+                .WithName("UploadAircraftDb")
+                .WithSummary("Uploads a new full OpenSky aircraft-database CSV, splits it into ≤20 MB parts and reloads.")
+                .WithDescription(
+                    "Accepts the raw full CSV as multipart/form-data (field name: 'file') or as application/octet-stream body. " +
+                    "The service splits the upload into part_001.csv … part_NNN.csv files (≤20 MB each), " +
+                    "deletes the previous parts, and hot-reloads the in-memory dictionary — no restart needed. " +
+                    "Only the last version of the database is kept on disk.")
+                .Produces<AircraftDbUploadResult>(200)
+                .Produces(400)
+                .DisableAntiforgery();
+
+        aircraft.MapGet("db/status", GetAircraftDbStatus)
+                .WithName("GetAircraftDbStatus")
+                .WithSummary("Returns the current aircraft database status: record count and part file names.")
+                .Produces<AircraftDbStatusResult>(200);
+
         // ── Wikidata group ────────────────────────────────────────────────────
         var wikidata = app.MapGroup("/api/wikidata")
                           .WithTags("Wikidata")
@@ -218,7 +236,89 @@ public static class AircraftEndpoints
                 FlagUrl: $"https://flagcdn.com/w40/{iso2.ToLowerInvariant()}.png"))
             : Results.NotFound(new { message = $"No ISO-2 code found for '{country}'." });
     }
+
+    /// <summary>
+    /// Accepts either:
+    ///   • multipart/form-data with a field named "file"  (browser / Swagger UI)
+    ///   • application/octet-stream body                  (curl / scripts)
+    /// Streams the CSV into <see cref="AircraftCsvMetadataService.ReplaceWithNewCsvAsync"/>.
+    /// </summary>
+    private static async Task<IResult> UploadAircraftDb(
+        HttpContext                context,
+        AircraftCsvMetadataService metaSvc,
+        CancellationToken          ct)
+    {
+        Stream? csvStream = null;
+
+        var contentType = context.Request.ContentType ?? string.Empty;
+
+        if (contentType.StartsWith("multipart/form-data", StringComparison.OrdinalIgnoreCase))
+        {
+            var form = await context.Request.ReadFormAsync(ct);
+            var file = form.Files["file"];
+            if (file is null || file.Length == 0)
+                return Results.BadRequest("No file provided. Use multipart/form-data with field name 'file'.");
+            if (!file.FileName.EndsWith(".csv", StringComparison.OrdinalIgnoreCase))
+                return Results.BadRequest("Only .csv files are accepted.");
+            csvStream = file.OpenReadStream();
+        }
+        else
+        {
+            // Raw octet-stream body
+            if (context.Request.ContentLength is 0 or null)
+                return Results.BadRequest("Empty request body. Supply the CSV as the raw request body or as multipart/form-data.");
+            csvStream = context.Request.Body;
+        }
+
+        try
+        {
+            var count = await metaSvc.ReplaceWithNewCsvAsync(csvStream, ct);
+            return Results.Ok(new AircraftDbUploadResult(
+                RecordsLoaded: count,
+                PartFiles:     metaSvc.PartFileNames,
+                ReplacedAtUtc: DateTime.UtcNow));
+        }
+        catch (OperationCanceledException)
+        {
+            return Results.StatusCode(499); // client closed request
+        }
+        catch (Exception ex)
+        {
+            return Results.Problem(
+                title:  "Aircraft database upload failed",
+                detail: ex.Message,
+                statusCode: 500);
+        }
+        finally
+        {
+            if (csvStream is not null &&
+                !ReferenceEquals(csvStream, context.Request.Body))
+                await csvStream.DisposeAsync();
+        }
+    }
+
+    private static IResult GetAircraftDbStatus(AircraftCsvMetadataService metaSvc)
+        => Results.Ok(new AircraftDbStatusResult(
+            RecordCount: metaSvc.RecordCount,
+            PartFiles:   metaSvc.PartFileNames,
+            MaxPartMB:   AircraftCsvMetadataService.MaxPartBytes / (1024.0 * 1024.0)));
 }
+
+// ─── Response DTOs ────────────────────────────────────────────────────────────
+
+/// <summary>Response body for POST /api/aircraft/db/upload.</summary>
+public sealed record AircraftDbUploadResult(
+    int                    RecordsLoaded,
+    IReadOnlyList<string>  PartFiles,
+    DateTime               ReplacedAtUtc
+);
+
+/// <summary>Response body for GET /api/aircraft/db/status.</summary>
+public sealed record AircraftDbStatusResult(
+    int                    RecordCount,
+    IReadOnlyList<string>  PartFiles,
+    double                 MaxPartMB
+);
 
 /// <summary>Response body for GET /api/countries/{country}/flag-url.</summary>
 public sealed record FlagUrlResponse(string Iso2, string FlagUrl);

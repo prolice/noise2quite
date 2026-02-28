@@ -172,8 +172,19 @@ builder.Services.AddHttpClient<OpenSkyFlightInfoService>(c =>
 builder.Services.AddSingleton<OpenSkyFlightInfoService>();
 
 // ── Aircraft CSV metadata (replaces OpenSkyMetadataService) ──────────────────
-// Loads aircraft-database-complete-2025-08.csv once at startup; hot-reloads on file change.
+// Loads split part files (part_001.csv … part_NNN.csv, ≤20 MB each) at startup.
+// POST /api/aircraft/db/upload accepts a fresh full CSV, splits it, and hot-reloads.
 builder.Services.AddSingleton<AircraftCsvMetadataService>();
+
+// Allow large file uploads for the aircraft DB endpoint (up to 200 MB raw body)
+builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(o =>
+{
+    o.MultipartBodyLengthLimit = 200L * 1024 * 1024; // 200 MB
+});
+builder.WebHost.ConfigureKestrel(k =>
+{
+    k.Limits.MaxRequestBodySize = 200L * 1024 * 1024; // 200 MB
+});
 
 // ── Outlier filter ────────────────────────────────────────────────────────────
 builder.Services.Configure<OutlierFilterOptions>(

@@ -1,11 +1,28 @@
-using System.Collections.Concurrent;
 using Noise2Quite.Api.Models;
 
 namespace Noise2Quite.Api.Services;
 
 /// <summary>
-/// Loads aircraft metadata from the OpenSky full aircraft-database CSV.
-/// Replaces the per-request OpenSkyMetadataService with a zero-latency local lookup.
+/// Loads aircraft metadata from the OpenSky full aircraft-database CSV,
+/// which is stored as a set of ≤20 MB split parts:
+///
+///   Resources/OpenSkyAircraftCompleteDb/part_001.csv
+///   Resources/OpenSkyAircraftCompleteDb/part_002.csv
+///   …
+///
+/// Why split files?
+///   The full database (≈ 103 MB) exceeds GitHub's 100 MB hard limit per file.
+///   Splitting into ≤20 MB parts keeps every file well within the limit while
+///   the runtime loads them all in sequence and merges into one in-memory dictionary.
+///
+/// Lifecycle:
+///   • Constructor: loads all existing parts synchronously (fast startup for small parts).
+///   • FileSystemWatcher: reloads whenever any part file is created / changed / deleted
+///     (debounced 500 ms to absorb multi-file write bursts during a version swap).
+///   • <see cref="ReplaceWithNewCsvAsync"/>: accepts a stream of a freshly downloaded
+///     full CSV, splits it into ≤<see cref="MaxPartBytes"/> byte parts, atomically
+///     replaces the old set of parts, and triggers a reload.  The original full CSV
+///     is never persisted to disk.
 ///
 /// CSV layout (no header row, single-quoted values):
 ///   col  0 : icao24
@@ -17,21 +34,34 @@ namespace Noise2Quite.Api.Services;
 ///   col 21 : operatorIcao
 ///   col 26 : registration
 ///   col 30 : typecode
-///
-/// Watching: a FileSystemWatcher reloads the dictionary whenever the CSV file
-/// is replaced (debounced 500 ms to avoid double-fire on Windows).
 /// </summary>
 public sealed class AircraftCsvMetadataService : IDisposable
 {
-    private readonly ILogger<AircraftCsvMetadataService> _log;
-    private readonly string _csvPath;
+    // ── Configuration ─────────────────────────────────────────────────────────
 
-    // Swapped atomically on reload
-    private volatile Dictionary<string, CsvAircraftRecord> _db = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Maximum part size in bytes (20 MB).</summary>
+    public const long MaxPartBytes = 20L * 1024 * 1024;
+
+    /// <summary>Prefix used to identify part files in the directory.</summary>
+    public const string PartPrefix = "part_";
+
+    /// <summary>Extension of the split part files.</summary>
+    public const string PartExt = ".csv";
+
+    // ── State ─────────────────────────────────────────────────────────────────
+
+    private readonly ILogger<AircraftCsvMetadataService> _log;
+    private readonly string _dbDir;
+
+    /// <summary>Swapped atomically on every reload.</summary>
+    private volatile Dictionary<string, CsvAircraftRecord> _db =
+        new(StringComparer.OrdinalIgnoreCase);
 
     private readonly FileSystemWatcher _watcher;
     private readonly SemaphoreSlim     _reloadLock = new(1, 1);
     private          Timer?            _debounceTimer;
+
+    // ── Constructor ───────────────────────────────────────────────────────────
 
     public AircraftCsvMetadataService(
         IWebHostEnvironment                      env,
@@ -39,37 +69,44 @@ public sealed class AircraftCsvMetadataService : IDisposable
     {
         _log = log;
 
-        _csvPath = Path.Combine(
+        _dbDir = Path.Combine(
             env.ContentRootPath,
-            "Resources", "OpenSkyAircraftCompleteDb",
-            "aircraft-database-complete-2025-08.csv");
+            "Resources", "OpenSkyAircraftCompleteDb");
 
-        if (!File.Exists(_csvPath))
+        Directory.CreateDirectory(_dbDir); // ensure directory exists
+
+        var parts = GetPartFiles(_dbDir);
+        if (parts.Length == 0)
         {
-            _log.LogWarning("[CsvMeta] CSV not found at {Path}. Metadata lookups will return null.", _csvPath);
+            _log.LogWarning(
+                "[CsvMeta] No part files (part_NNN.csv) found in {Dir}. " +
+                "Metadata lookups will return null until a database is uploaded.",
+                _dbDir);
         }
         else
         {
-            _db = LoadCsv(_csvPath, _log);
-            _log.LogInformation("[CsvMeta] Loaded {Count:N0} records from CSV.", _db.Count);
+            _db = LoadParts(parts, _log);
+            _log.LogInformation(
+                "[CsvMeta] Loaded {Count:N0} records from {Parts} part file(s) in {Dir}.",
+                _db.Count, parts.Length, _dbDir);
         }
 
-        // Watch for file replacement (rare but supported)
-        var dir  = Path.GetDirectoryName(_csvPath)!;
-        var file = Path.GetFileName(_csvPath);
-        _watcher = new FileSystemWatcher(dir, file)
+        // Watch for any part-file creation / change / deletion in the directory
+        _watcher = new FileSystemWatcher(_dbDir, $"{PartPrefix}*{PartExt}")
         {
-            NotifyFilter           = NotifyFilters.LastWrite | NotifyFilters.FileName,
-            EnableRaisingEvents    = true,
-            IncludeSubdirectories  = false,
+            NotifyFilter          = NotifyFilters.LastWrite | NotifyFilters.FileName,
+            EnableRaisingEvents   = true,
+            IncludeSubdirectories = false,
         };
-        _watcher.Changed += OnFileChanged;
-        _watcher.Created += OnFileChanged;
+        _watcher.Changed += OnDirectoryChanged;
+        _watcher.Created += OnDirectoryChanged;
+        _watcher.Deleted += OnDirectoryChanged;
+        _watcher.Renamed += OnDirectoryChanged;
     }
 
-    // ─── Public API ───────────────────────────────────────────────────────────
+    // ── Public API ────────────────────────────────────────────────────────────
 
-    /// <summary>O(1) lookup. Returns null when icao24 is not in the database.</summary>
+    /// <summary>O(1) lookup. Returns null when the icao24 is not in the database.</summary>
     public CsvAircraftRecord? Lookup(string? icao24)
     {
         if (string.IsNullOrWhiteSpace(icao24)) return null;
@@ -77,29 +114,83 @@ public sealed class AircraftCsvMetadataService : IDisposable
         return r;
     }
 
-    // ─── Hot-reload ───────────────────────────────────────────────────────────
+    /// <summary>Number of records currently loaded.</summary>
+    public int RecordCount => _db.Count;
 
-    private void OnFileChanged(object sender, FileSystemEventArgs e)
-    {
-        // Debounce: reset the 500 ms timer on every event
-        _debounceTimer?.Dispose();
-        _debounceTimer = new Timer(_ => _ = ReloadAsync(), null,
-            TimeSpan.FromMilliseconds(500), Timeout.InfiniteTimeSpan);
-    }
+    /// <summary>
+    /// Returns the sorted list of part file names currently on disk.
+    /// Useful for diagnostics / the admin endpoint.
+    /// </summary>
+    public IReadOnlyList<string> PartFileNames =>
+        GetPartFiles(_dbDir).Select(Path.GetFileName).OfType<string>().ToList();
 
-    private async Task ReloadAsync()
+    /// <summary>
+    /// Accepts a stream of a freshly downloaded full OpenSky aircraft-database CSV,
+    /// splits it into ≤<see cref="MaxPartBytes"/> byte parts, atomically replaces
+    /// the old set of parts on disk, and reloads the in-memory dictionary.
+    ///
+    /// The original unsplit CSV stream is never persisted — only the parts are written.
+    ///
+    /// Strategy:
+    ///   1. Stream lines from <paramref name="fullCsvStream"/> into a set of temp files
+    ///      (part_001.csv.tmp, part_002.csv.tmp, …) in the same directory.
+    ///   2. Reload from the temp files to validate they parse correctly.
+    ///   3. Delete all existing part_NNN.csv files.
+    ///   4. Rename each .tmp file to its final name.
+    ///   5. Atomically swap the in-memory dictionary.
+    /// </summary>
+    /// <param name="fullCsvStream">Readable stream of the new full CSV (not disposed by this method).</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Number of records loaded from the new database.</returns>
+    public async Task<int> ReplaceWithNewCsvAsync(Stream fullCsvStream, CancellationToken ct = default)
     {
-        if (!await _reloadLock.WaitAsync(0)) return; // already reloading
+        if (!await _reloadLock.WaitAsync(TimeSpan.FromMinutes(5), ct))
+            throw new InvalidOperationException("Another database replacement is already in progress.");
+
         try
         {
-            _log.LogInformation("[CsvMeta] File changed – reloading CSV.");
-            var newDb = LoadCsv(_csvPath, _log);
-            _db = newDb;   // atomic reference swap (volatile)
-            _log.LogInformation("[CsvMeta] Reload complete – {Count:N0} records.", newDb.Count);
+            _log.LogInformation("[CsvMeta] Starting database replacement from new CSV stream.");
+
+            // ── Step 1: split into temp files ─────────────────────────────────
+            var tmpFiles = await SplitStreamToTempFilesAsync(fullCsvStream, _dbDir, ct);
+            _log.LogInformation("[CsvMeta] Written {N} temp part file(s).", tmpFiles.Count);
+
+            // ── Step 2: validate by loading temp files ────────────────────────
+            var newDb = LoadParts(tmpFiles.ToArray(), _log);
+            _log.LogInformation("[CsvMeta] Validated {Count:N0} records from new parts.", newDb.Count);
+
+            // ── Step 3: delete old parts ──────────────────────────────────────
+            foreach (var old in GetPartFiles(_dbDir))
+            {
+                try   { File.Delete(old); }
+                catch (Exception ex)
+                { _log.LogWarning(ex, "[CsvMeta] Could not delete old part {F}.", old); }
+            }
+
+            // ── Step 4: rename .tmp → .csv ────────────────────────────────────
+            foreach (var tmp in tmpFiles)
+            {
+                var final = tmp[..^4]; // strip ".tmp"
+                File.Move(tmp, final, overwrite: true);
+            }
+
+            // ── Step 5: atomic swap ───────────────────────────────────────────
+            _db = newDb;
+
+            _log.LogInformation(
+                "[CsvMeta] Database replacement complete. {Count:N0} records, {Parts} part(s).",
+                newDb.Count, tmpFiles.Count);
+
+            return newDb.Count;
         }
-        catch (Exception ex)
+        catch
         {
-            _log.LogWarning(ex, "[CsvMeta] Reload failed.");
+            // Clean up any leftover temp files on failure
+            foreach (var tmp in Directory.GetFiles(_dbDir, "*.tmp"))
+            {
+                try { File.Delete(tmp); } catch { /* best-effort */ }
+            }
+            throw;
         }
         finally
         {
@@ -107,43 +198,156 @@ public sealed class AircraftCsvMetadataService : IDisposable
         }
     }
 
-    // ─── CSV loader ───────────────────────────────────────────────────────────
+    // ── Hot-reload (FileSystemWatcher) ────────────────────────────────────────
 
-    private static Dictionary<string, CsvAircraftRecord> LoadCsv(
-        string path, ILogger log)
+    private void OnDirectoryChanged(object sender, FileSystemEventArgs e)
     {
-        var db    = new Dictionary<string, CsvAircraftRecord>(600_000, StringComparer.OrdinalIgnoreCase);
-        var lines = 0;
+        // Debounce: absorb burst writes during a multi-part version swap
+        _debounceTimer?.Dispose();
+        _debounceTimer = new Timer(
+            _ => _ = ReloadFromDiskAsync(),
+            null,
+            TimeSpan.FromMilliseconds(500),
+            Timeout.InfiniteTimeSpan);
+    }
+
+    private async Task ReloadFromDiskAsync()
+    {
+        if (!await _reloadLock.WaitAsync(0)) return; // already reloading
+        try
+        {
+            var parts = GetPartFiles(_dbDir);
+            if (parts.Length == 0)
+            {
+                _log.LogWarning("[CsvMeta] Hot-reload: no part files found.");
+                return;
+            }
+            _log.LogInformation("[CsvMeta] Hot-reload triggered – reloading {N} part(s).", parts.Length);
+            var newDb = LoadParts(parts, _log);
+            _db = newDb;
+            _log.LogInformation("[CsvMeta] Hot-reload complete – {Count:N0} records.", newDb.Count);
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "[CsvMeta] Hot-reload failed.");
+        }
+        finally
+        {
+            _reloadLock.Release();
+        }
+    }
+
+    // ── Static helpers ────────────────────────────────────────────────────────
+
+    /// <summary>Returns sorted part file paths (part_001.csv, part_002.csv, …).</summary>
+    private static string[] GetPartFiles(string dir) =>
+        Directory.GetFiles(dir, $"{PartPrefix}*{PartExt}")
+                 .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
+                 .ToArray();
+
+    /// <summary>
+    /// Reads all part files in order and merges them into one dictionary.
+    /// Later parts overwrite earlier ones on duplicate icao24 (consistent with
+    /// a single-file load where the last occurrence wins).
+    /// </summary>
+    private static Dictionary<string, CsvAircraftRecord> LoadParts(
+        string[] partFiles, ILogger log)
+    {
+        var db      = new Dictionary<string, CsvAircraftRecord>(700_000, StringComparer.OrdinalIgnoreCase);
+        var total   = 0;
         var skipped = 0;
 
-        foreach (var rawLine in File.ReadLines(path))
+        foreach (var path in partFiles)
         {
-            lines++;
-            // Simple split – values may be single-quoted; strip quotes and trim
-            var parts = rawLine.Split(',');
-            if (parts.Length < 31) { skipped++; continue; }
+            foreach (var rawLine in File.ReadLines(path))
+            {
+                total++;
+                var parts = rawLine.Split(',');
+                if (parts.Length < 31) { skipped++; continue; }
 
-            var icao24 = Strip(parts[0]);
-            if (string.IsNullOrWhiteSpace(icao24)) { skipped++; continue; }
+                var icao24 = Strip(parts[0]);
+                if (string.IsNullOrWhiteSpace(icao24)) { skipped++; continue; }
 
-            var record = new CsvAircraftRecord(
-                Icao24:           icao24,
-                Registration:     Strip(parts[26]),
-                ManufacturerCode: Strip(parts[12]),
-                ManufacturerName: Strip(parts[13]),
-                Model:            Strip(parts[14]),
-                Typecode:         Strip(parts[30]),
-                OperatorIcao:     Strip(parts[21]),
-                OperatorName:     Strip(parts[18]),
-                Country:          Strip(parts[6])
-            );
-
-            db[icao24] = record;
+                db[icao24] = new CsvAircraftRecord(
+                    Icao24:           icao24,
+                    Registration:     Strip(parts[26]),
+                    ManufacturerCode: Strip(parts[12]),
+                    ManufacturerName: Strip(parts[13]),
+                    Model:            Strip(parts[14]),
+                    Typecode:         Strip(parts[30]),
+                    OperatorIcao:     Strip(parts[21]),
+                    OperatorName:     Strip(parts[18]),
+                    Country:          Strip(parts[6])
+                );
+            }
         }
 
-        log.LogDebug("[CsvMeta] Parsed {Lines} lines – {Loaded} loaded, {Skipped} skipped.",
-            lines, db.Count, skipped);
+        log.LogDebug("[CsvMeta] Parsed {Lines} lines across {Files} file(s) – {Loaded} loaded, {Skipped} skipped.",
+            total, partFiles.Length, db.Count, skipped);
         return db;
+    }
+
+    /// <summary>
+    /// Reads <paramref name="fullCsvStream"/> line-by-line and writes successive
+    /// ≤<see cref="MaxPartBytes"/>-byte temp files into <paramref name="dir"/>.
+    ///
+    /// Uses a byte-budget approach: starts a new part when the accumulated
+    /// UTF-8 byte count of lines written so far would exceed <see cref="MaxPartBytes"/>.
+    ///
+    /// Temp file names: part_001.csv.tmp, part_002.csv.tmp, …
+    /// </summary>
+    private static async Task<List<string>> SplitStreamToTempFilesAsync(
+        Stream fullCsvStream, string dir, CancellationToken ct)
+    {
+        var tmpFiles  = new List<string>();
+        var partIndex = 1;
+        StreamWriter? writer   = null;
+        long          partSize = 0;
+
+        try
+        {
+            using var reader = new StreamReader(fullCsvStream, leaveOpen: true);
+
+            while (true)
+            {
+                ct.ThrowIfCancellationRequested();
+                var line = await reader.ReadLineAsync(ct);
+                if (line is null) break;
+
+                var lineBytes = System.Text.Encoding.UTF8.GetByteCount(line) + 1; // +1 for newline
+
+                // Open a new part if this is the first line or the part is full
+                if (writer is null || partSize + lineBytes > MaxPartBytes)
+                {
+                    if (writer is not null)
+                    {
+                        await writer.FlushAsync(ct);
+                        writer.Dispose();
+                        writer = null;
+                    }
+
+                    var tmpPath = Path.Combine(dir, $"{PartPrefix}{partIndex:D3}{PartExt}.tmp");
+                    tmpFiles.Add(tmpPath);
+                    writer    = new StreamWriter(tmpPath, append: false,
+                        encoding: System.Text.Encoding.UTF8);
+                    partSize  = 0;
+                    partIndex++;
+                }
+
+                await writer.WriteLineAsync(line.AsMemory(), ct);
+                partSize += lineBytes;
+            }
+        }
+        finally
+        {
+            if (writer is not null)
+            {
+                await writer.FlushAsync(ct);
+                writer.Dispose();
+            }
+        }
+
+        return tmpFiles;
     }
 
     /// <summary>Removes surrounding single-quotes and whitespace; returns null for empty / placeholder values.</summary>
@@ -152,6 +356,8 @@ public sealed class AircraftCsvMetadataService : IDisposable
         var v = s.Trim().Trim('\'').Trim();
         return v.Length == 0 || v == "unknown" || v == "unknow" ? null : v;
     }
+
+    // ── IDisposable ───────────────────────────────────────────────────────────
 
     public void Dispose()
     {
