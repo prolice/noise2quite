@@ -29,6 +29,14 @@ public sealed class VirtualNoiseComputerService
     private const double EarthRadius_km  = EarthRadius_m / 1000.0;
 
     /// <summary>
+    /// Microphone / receiver height above ground (metres) used for all virtual
+    /// noise point calculations.  4 m approximates a first-floor window height,
+    /// consistent with ISO 1996-2 community noise monitoring practice.
+    /// Applied uniformly across all computation paths to ensure consistency.
+    /// </summary>
+    private const double ReceiverHeight_m = 4.0;
+
+    /// <summary>
     /// Default acoustic parameters used when the aircraft type is not found in the noise DB.
     /// Lw_dB = 140 dB is a conservative estimate for a commercial jet.
     /// </summary>
@@ -167,7 +175,7 @@ public sealed class VirtualNoiseComputerService
             Id       = meta.Id,
             LatDeg   = meta.Lat,
             LonDeg   = meta.Lon,
-            Height_m = 4.0,
+            Height_m = ReceiverHeight_m,
         };
 
         var linearSum    = 0.0;
@@ -183,16 +191,18 @@ public sealed class VirtualNoiseComputerService
             var acParams = await ResolveAcousticParamsAsync(ac, ct);
             var acSnapshot = new AircraftSnapshotState
             {
-                LatDeg          = ac.Latitude.Value,
-                LonDeg          = ac.Longitude.Value,
-                Alt_m           = ac.BaroAltitude ?? 300.0,
-                Track_deg       = ac.TrueTrack    ?? 0.0,
-                GroundSpeed_mps = ac.Velocity     ?? 0.0,
+                LatDeg           = ac.Latitude.Value,
+                LonDeg           = ac.Longitude.Value,
+                Alt_m            = ac.BaroAltitude ?? 300.0,
+                Track_deg        = ac.TrueTrack    ?? 0.0,
+                GroundSpeed_mps  = ac.Velocity     ?? 0.0,
+                VerticalRate_mps = ac.VerticalRate,
             };
 
             var result = AircraftNoiseModel.ComputeVirtualNoiseSnapshot(
                 acParams, acSnapshot, receiver, meteo: _metar.CurrentMeteo);
 
+            if (result.Lp_dB < AircraftAcousticParameters.MinContributionLp_dB) continue;
             linearSum += Math.Pow(10.0, result.Lp_dB / 10.0);
             acCount++;
         }
@@ -277,7 +287,7 @@ public sealed class VirtualNoiseComputerService
             Id       = meta.Id,
             LatDeg   = meta.Lat,
             LonDeg   = meta.Lon,
-            Height_m = 4.0,
+            Height_m = ReceiverHeight_m,
         };
 
         var linearSum = 0.0;
@@ -286,24 +296,18 @@ public sealed class VirtualNoiseComputerService
         // ── Cone params (narrow near ground, widening with altitude, capped at InfluenceRadiusKm) ──
         const double maxAltKm = 15.0;
 
-        // "Small margin at ground": choose a safe default.
-        // Option A (fixed): 0.5 km
-        // Option B (relative): 10% of InfluenceRadiusKm, clamped
-        var groundMinKm = Math.Clamp(meta.InfluenceRadiusKm * 0.10, 0.2, 1.0); // tweak if you want
-        groundMinKm = Math.Min(groundMinKm, meta.InfluenceRadiusKm);          // safety
+        var groundMinKm = Math.Clamp(meta.InfluenceRadiusKm * 0.10, 0.2, 1.0);
+        groundMinKm = Math.Min(groundMinKm, meta.InfluenceRadiusKm);
 
         foreach (var ac in aircraft)
         {
             ct.ThrowIfCancellationRequested();
             if (ac.OnGround) continue;
 
-            // ── Horizontal pre-filter (cheap) ─────────────────────────────────────────
-            // Since max allowed at ground is InfluenceRadiusKm, no need for +15 km here.
             var horizKm = HaversineKm(meta.Lat, meta.Lon, ac.Latitude, ac.Longitude);
-            if (horizKm > meta.InfluenceRadiusKm + 1.0) // small margin to avoid edge rejects
+            if (horizKm > meta.InfluenceRadiusKm + 1.0)
                 continue;
 
-            // ── Resolve acoustic parameters from noise DB ────────────────────────────
             var syntheticState = new AircraftState(
                 Icao24:        ac.Icao24,
                 Callsign:      ac.Callsign,
@@ -321,25 +325,23 @@ public sealed class VirtualNoiseComputerService
 
             var acSnapshot = new AircraftSnapshotState
             {
-                LatDeg          = ac.Latitude,
-                LonDeg          = ac.Longitude,
-                Alt_m           = altM,
-                Track_deg       = ac.TrueTrack ?? 0.0,
-                GroundSpeed_mps = ac.Velocity  ?? 0.0,
+                LatDeg           = ac.Latitude,
+                LonDeg           = ac.Longitude,
+                Alt_m            = altM,
+                Track_deg        = ac.TrueTrack      ?? 0.0,
+                GroundSpeed_mps  = ac.Velocity       ?? 0.0,
+                VerticalRate_mps = ac.VerticalRate,
             };
 
             var result = AircraftNoiseModel.ComputeVirtualNoiseSnapshot(
                 acParams, acSnapshot, receiver, meteo: _metar.CurrentMeteo);
 
-            if (result.Lp_dB <= 0.0) continue;
+            if (result.Lp_dB < AircraftAcousticParameters.MinContributionLp_dB) continue;
 
-            // ── Cone gating (widen with altitude, capped at InfluenceRadiusKm on ground) ───────────
-            // allowedRadiusKm = groundMinKm + (InfluenceRadiusKm - groundMinKm) * (altKm / maxAltKm)
-            // altKm is AGL-approx; replace with true AGL if you have it.
+            // ── Cone gating ──────────────────────────────────────────────────────────
             var altAglM = Math.Max(0.0, altM - receiver.Height_m);
             var altKm   = Math.Clamp(altAglM / 1000.0, 0.0, maxAltKm);
-
-            var t = altKm / maxAltKm; // 0..1
+            var t       = altKm / maxAltKm;
             var allowedRadiusKm = groundMinKm + (meta.InfluenceRadiusKm - groundMinKm) * t;
 
             if (horizKm > allowedRadiusKm)
@@ -373,7 +375,6 @@ public sealed class VirtualNoiseComputerService
         if (meta is null) return null;
 
         // ── Step 1: geometry ─────────────────────────────────────────────────
-        const double ReceiverHeight_m = 4.0;
         var horizKm   = HaversineKm(meta.Lat, meta.Lon, ac.Latitude, ac.Longitude);
         var alt_m     = ac.BaroAltitude ?? 300.0;
         var slant_m   = Math.Sqrt(horizKm * horizKm * 1_000_000.0 + alt_m * alt_m);
@@ -396,11 +397,12 @@ public sealed class VirtualNoiseComputerService
 
         var acSnapshot = new AircraftSnapshotState
         {
-            LatDeg          = ac.Latitude,
-            LonDeg          = ac.Longitude,
-            Alt_m           = alt_m,
-            Track_deg       = ac.TrueTrack    ?? 0.0,
-            GroundSpeed_mps = ac.Velocity     ?? 0.0,
+            LatDeg           = ac.Latitude,
+            LonDeg           = ac.Longitude,
+            Alt_m            = alt_m,
+            Track_deg        = ac.TrueTrack      ?? 0.0,
+            GroundSpeed_mps  = ac.Velocity       ?? 0.0,
+            VerticalRate_mps = ac.VerticalRate,
         };
 
         AircraftAcousticParameters? acParams = null;
@@ -474,7 +476,8 @@ public sealed class VirtualNoiseComputerService
                         $"Alt {alt_m:F0} m > {PhaseSelector.AltLowThreshold_m} m (en-route / default)",
                 };
 
-                acParams = AircraftAcousticCalibrator.SelectAndBuild(calibrated, acSnapshot, ac.Icao24);
+                acParams = AircraftAcousticCalibrator.SelectAndBuild(
+                    calibrated, acSnapshot, ac.Icao24, ac.VerticalRate);
                 lw_dB    = acParams.Lw_dB;
             }
         }
@@ -628,7 +631,7 @@ public sealed class VirtualNoiseComputerService
             Id       = meta.Id,
             LatDeg   = meta.Lat,
             LonDeg   = meta.Lon,
-            Height_m = 10.0,
+            Height_m = ReceiverHeight_m,
         };
 
         var contributions = new List<AircraftNoiseContribution>();
@@ -644,15 +647,18 @@ public sealed class VirtualNoiseComputerService
             var acParams = await ResolveAcousticParamsAsync(ac, ct);
             var acSnapshot = new AircraftSnapshotState
             {
-                LatDeg          = ac.Latitude.Value,
-                LonDeg          = ac.Longitude.Value,
-                Alt_m           = ac.BaroAltitude ?? 300.0,
-                Track_deg       = ac.TrueTrack    ?? 0.0,
-                GroundSpeed_mps = ac.Velocity     ?? 0.0,
+                LatDeg           = ac.Latitude.Value,
+                LonDeg           = ac.Longitude.Value,
+                Alt_m            = ac.BaroAltitude ?? 300.0,
+                Track_deg        = ac.TrueTrack    ?? 0.0,
+                GroundSpeed_mps  = ac.Velocity     ?? 0.0,
+                VerticalRate_mps = ac.VerticalRate,
             };
 
             var result = AircraftNoiseModel.ComputeVirtualNoiseSnapshot(
                 acParams, acSnapshot, receiver, meteo: _metar.CurrentMeteo);
+
+            if (result.Lp_dB < AircraftAcousticParameters.MinContributionLp_dB) continue;
 
             contributions.Add(new AircraftNoiseContribution(
                 Icao24:     ac.Icao24,
@@ -741,11 +747,12 @@ public sealed class VirtualNoiseComputerService
 
                 var acSnapshot = new AircraftSnapshotState
                 {
-                    LatDeg          = ac.Latitude!.Value,
-                    LonDeg          = ac.Longitude!.Value,
-                    Alt_m           = ac.BaroAltitude ?? 300.0,
-                    Track_deg       = ac.TrueTrack    ?? 0.0,
-                    GroundSpeed_mps = ac.Velocity     ?? 0.0,
+                    LatDeg           = ac.Latitude!.Value,
+                    LonDeg           = ac.Longitude!.Value,
+                    Alt_m            = ac.BaroAltitude ?? 300.0,
+                    Track_deg        = ac.TrueTrack    ?? 0.0,
+                    GroundSpeed_mps  = ac.Velocity     ?? 0.0,
+                    VerticalRate_mps = ac.VerticalRate,
                 };
 
                 _log.LogDebug(
@@ -753,7 +760,8 @@ public sealed class VirtualNoiseComputerService
                     ac.Icao24, noiseRow.MatchedType,
                     openSkyMeta?.Typecode, openSkyMeta?.Model);
 
-                return AircraftAcousticCalibrator.SelectAndBuild(calibrated, acSnapshot, ac.Icao24);
+                return AircraftAcousticCalibrator.SelectAndBuild(
+                    calibrated, acSnapshot, ac.Icao24, ac.VerticalRate);
             }
         }
 

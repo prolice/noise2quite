@@ -147,13 +147,19 @@ public sealed record VisibleAircraftPosition(
     string? Callsign,
     double  Latitude,
     double  Longitude,
-    /// <summary>Barometric altitude (metres). Null → defaults to 300 m.</summary>
+    /// <summary>Barometric altitude (metres MSL). Null → defaults to 300 m.</summary>
     double? BaroAltitude,
     /// <summary>True track (degrees, 0 = North). Drives directivity angle.</summary>
     double? TrueTrack,
     /// <summary>Ground speed (m/s). Sets the velocity vector magnitude for directivity.</summary>
     double? Velocity,
-    bool    OnGround = false
+    bool    OnGround = false,
+    /// <summary>
+    /// Vertical rate (m/s). Positive = climbing, negative = descending. Null when unknown.
+    /// Used by <see cref="AircraftNoiseModel"/> to build the 3-D velocity vector for
+    /// correct directivity angle computation during climbs, descents, and overhead passes.
+    /// </summary>
+    double? VerticalRate = null
 );
 
 /// <summary>

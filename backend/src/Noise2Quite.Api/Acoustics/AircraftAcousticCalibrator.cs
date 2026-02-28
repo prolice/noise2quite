@@ -311,33 +311,69 @@ public static class AircraftAcousticCalibrator
     /// given instantaneous aircraft snapshot, using the phase decision logic from
     /// <see cref="PhaseSelector.SelectPhase"/>.
     ///
+    /// The returned object has:
+    ///   <list type="bullet">
+    ///     <item><description>
+    ///       <see cref="AircraftAcousticParameters.ComputationMode"/> =
+    ///       <see cref="NoiseComputationMode.CalibratedEpnDbMode"/>
+    ///     </description></item>
+    ///     <item><description>
+    ///       <see cref="AircraftAcousticParameters.ReferenceDistance_m"/> set to the
+    ///       ICAO certification distance for the selected phase (450 m for takeoff /
+    ///       sideline; 2000 m for approach).
+    ///     </description></item>
+    ///   </list>
+    ///
     /// This is the primary entry point for <see cref="VirtualNoiseComputerService"/>.
     /// </summary>
     public static AircraftAcousticParameters SelectAndBuild(
         AircraftAcousticParametersV2 calibrated,
         AircraftSnapshotState        snapshot,
-        string                       aircraftId)
+        string                       aircraftId,
+        double?                      verticalRate_mps = null)
     {
-        var phase = PhaseSelector.SelectPhase(snapshot);
-        var lw    = phase switch
+        var phase = PhaseSelector.SelectPhase(
+            snapshot,
+            // Use the explicit parameter if provided; fall back to what's in the snapshot.
+            verticalRate_mps ?? snapshot.VerticalRate_mps);
+        var (lw, r_ref) = phase switch
         {
-            CertificationPhase.Approach => calibrated.Lw_Approach_dB,
-            CertificationPhase.Sideline => calibrated.Lw_Sideline_dB,
-            _                           => calibrated.Lw_TakeOff_dB,
+            CertificationPhase.Approach => (calibrated.Lw_Approach_dB, ApproachRef_m),
+            CertificationPhase.Sideline => (calibrated.Lw_Sideline_dB, SidelineRef_m),
+            _                           => (calibrated.Lw_TakeOff_dB,  TakeoffRef_m),
         };
 
         return new AircraftAcousticParameters
         {
-            AircraftId        = aircraftId,
-            Lw_dB             = lw,
-            DirectivityMax_dB = calibrated.DirectivityMax_dB,
-            Alpha_dB_per_m    = calibrated.Alpha_dB_per_m,
-            GroundAbsCoeff    = calibrated.GroundAbsCoeff,
+            AircraftId          = aircraftId,
+            Lw_dB               = lw,
+            ComputationMode     = NoiseComputationMode.CalibratedEpnDbMode,
+            ReferenceDistance_m = r_ref,
+            DirectivityMax_dB   = calibrated.DirectivityMax_dB,
+            Alpha_dB_per_m      = calibrated.Alpha_dB_per_m,
+            GroundAbsCoeff      = calibrated.GroundAbsCoeff,
         };
     }
 
     // ── Private helpers ───────────────────────────────────────────────────────
 
+    /// <summary>
+    /// Converts an EPNdB value to the source level stored in
+    /// <see cref="AircraftAcousticParametersV2"/> for use with
+    /// <see cref="NoiseComputationMode.CalibratedEpnDbMode"/>.
+    ///
+    /// The stored value is <b>Lp at the ICAO reference microphone</b>:
+    ///   Lp_ref = EPNdB + EpndbToLpPeak_Offset   (−23 dB)
+    ///
+    /// This is NOT an absolute Lw.  The spreading formula in
+    /// <see cref="NoiseComputationMode.CalibratedEpnDbMode"/> uses
+    /// <c>20·log10(d / r_ref)</c>, which equals 0 dB at <c>d = r_ref</c>,
+    /// so the model yields <c>Lp = Lp_ref</c> when the receiver is exactly
+    /// at the ICAO certification microphone — which is the correct starting point.
+    ///
+    /// Optional MTOW scaling adjusts for aircraft that are heavier or lighter
+    /// than the certification reference weight.
+    /// </summary>
     private static double ConvertEpndbToLw(
         double epndb,
         CertificationPhase phase,
@@ -345,14 +381,16 @@ public static class AircraftAcousticCalibrator
         double referenceMtow,
         double kScaling)
     {
-        // Step 1+2: EPNdB → Lw via fixed offsets
-        var lw = epndb + EpndbToLw_Offset(phase);
+        // Step 1: EPNdB → Lp at reference microphone (strip the perceptual
+        // and duration corrections; do NOT add the spreading back-calculation
+        // because the relative spreading formula handles propagation at runtime).
+        var lpRef = epndb + EpndbToLpPeak_Offset;   // −23 dB
 
-        // Step 3: MTOW scaling (0 when actual == reference)
+        // Step 2 (optional): MTOW scaling (0 when actual == reference)
         if (actualMtow > 0 && referenceMtow > 0 && Math.Abs(actualMtow - referenceMtow) > 0.01)
-            lw += kScaling * Math.Log10(actualMtow / referenceMtow);
+            lpRef += kScaling * Math.Log10(actualMtow / referenceMtow);
 
-        return lw;
+        return lpRef;
     }
 }
 

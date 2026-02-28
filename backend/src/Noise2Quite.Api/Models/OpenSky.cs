@@ -41,10 +41,12 @@ public sealed record AircraftState(
     string? OriginCountry,
     double? Longitude,
     double? Latitude,
-    double? BaroAltitude,    // metres
-    double? Velocity,        // m/s
-    double? TrueTrack,       // degrees (heading)
-    bool    OnGround
+    double? BaroAltitude,    // metres MSL
+    double? Velocity,        // ground speed (m/s)
+    double? TrueTrack,       // degrees (heading, 0=North, CW)
+    bool    OnGround,
+    /// <summary>Vertical rate (m/s). Positive = climbing, negative = descending. Null when not available.</summary>
+    double? VerticalRate = null
 )
 {
     /// <summary>Parses one raw state-vector array returned by the OpenSky API.</summary>
@@ -56,15 +58,17 @@ public sealed record AircraftState(
         if (string.IsNullOrWhiteSpace(icao24)) return null;
 
         return new AircraftState(
-            Icao24:        icao24,
-            Callsign:      raw[1]?.ToString()?.Trim(),
+            Icao24:       icao24,
+            Callsign:     raw[1]?.ToString()?.Trim(),
             OriginCountry: raw[2]?.ToString(),
-            Longitude:     TryDouble(raw[5]),
-            Latitude:      TryDouble(raw[6]),
-            BaroAltitude:  TryDouble(raw[7]),
-            Velocity:      TryDouble(raw[9]),
-            TrueTrack:     TryDouble(raw[10]),
-            OnGround:      raw[8] is System.Text.Json.JsonElement je && je.GetBoolean()
+            Longitude:    TryDouble(raw[5]),
+            Latitude:     TryDouble(raw[6]),
+            BaroAltitude: TryDouble(raw[7]),
+            Velocity:     TryDouble(raw[9]),
+            TrueTrack:    TryDouble(raw[10]),
+            OnGround:     raw[8] is System.Text.Json.JsonElement je && je.GetBoolean(),
+            // OpenSky index 11 = vertical rate (m/s); present in most responses
+            VerticalRate: raw.Count > 11 ? TryDouble(raw[11]) : null
         );
     }
 

@@ -1,5 +1,38 @@
 namespace Noise2Quite.Acoustics;
 
+// ─── Computation mode ─────────────────────────────────────────────────────────
+
+/// <summary>
+/// Controls which geometric-spreading formula is used inside
+/// <see cref="AircraftNoiseModel"/>.
+///
+/// <list type="bullet">
+///   <item><description>
+///     <b>LegacyPhpMode</b> — original PHP port.
+///     Geometric spreading: <c>20·log10(d) + 11</c>  (absolute, assumes true Lw).
+///     Use this when <see cref="AircraftAcousticParameters.Lw_dB"/> really is a
+///     sound-power level (dB re 1 pW, free-field spherical spreading from a point source).
+///   </description></item>
+///   <item><description>
+///     <b>CalibratedEpnDbMode</b> — physics-correct path for EPNdB-derived source levels.
+///     Geometric spreading: <c>20·log10(d / r_ref)</c>  (relative to the ICAO
+///     certification measurement distance <c>r_ref</c>).
+///     The "Lw" stored in <see cref="AircraftAcousticParameters.Lw_dB"/> in this mode
+///     is actually <em>Lp at the reference point</em> back-calculated from EPNdB,
+///     so the spreading term must be relative, not absolute.
+///     Requires <see cref="AircraftAcousticParameters.ReferenceDistance_m"/> ≠ null.
+///   </description></item>
+/// </list>
+/// </summary>
+public enum NoiseComputationMode
+{
+    /// <summary>Original PHP port — absolute 20·log10(d)+11 spreading (true Lw path).</summary>
+    LegacyPhpMode,
+
+    /// <summary>EPNdB-calibrated path — relative 20·log10(d/r_ref) spreading.</summary>
+    CalibratedEpnDbMode,
+}
+
 // ─── Input models ─────────────────────────────────────────────────────────────
 
 /// <summary>
@@ -34,82 +67,126 @@ public sealed class AircraftNoiseReference
 /// </summary>
 public sealed class AircraftAcousticParameters
 {
+    // ── Source level ───────────────────────────────────────────────────────────
+
     /// <summary>
-    /// Baseline sound-power level at source (dB re 1 pW).
-    /// Typical commercial jet: 140–160 dB.
+    /// Source level at origin (dB).
+    ///
+    /// Interpretation depends on <see cref="ComputationMode"/>:
+    /// <list type="bullet">
+    ///   <item><description>
+    ///     <b>LegacyPhpMode</b>: true sound-power level Lw (dB re 1 pW).
+    ///     Typical commercial jet at takeoff: 140–160 dB.
+    ///   </description></item>
+    ///   <item><description>
+    ///     <b>CalibratedEpnDbMode</b>: back-calculated Lp at the ICAO reference
+    ///     microphone distance (<see cref="ReferenceDistance_m"/>).
+    ///     Produced by <see cref="AircraftAcousticCalibrator.FromReference"/>.
+    ///   </description></item>
+    /// </list>
     /// </summary>
-    public double  Lw_dB             { get; init; } = 140.0;
+    public double Lw_dB { get; init; } = 140.0;
+
+    /// <summary>
+    /// Computation mode that governs the geometric-spreading formula.
+    /// See <see cref="NoiseComputationMode"/> for a full description.
+    /// </summary>
+    public NoiseComputationMode ComputationMode { get; init; } = NoiseComputationMode.LegacyPhpMode;
+
+    /// <summary>
+    /// ICAO certification reference distance (metres) used in
+    /// <see cref="NoiseComputationMode.CalibratedEpnDbMode"/>.
+    ///
+    /// Must be non-null when <see cref="ComputationMode"/> is
+    /// <see cref="NoiseComputationMode.CalibratedEpnDbMode"/>.
+    /// Set by <see cref="AircraftAcousticCalibrator.SelectAndBuild"/>.
+    ///
+    /// Typical values (from ICAO Annex 16):
+    ///   450 m — takeoff / sideline microphones
+    ///  2000 m — approach microphone
+    /// </summary>
+    public double? ReferenceDistance_m { get; init; }
+
+    // ── Propagation parameters ─────────────────────────────────────────────────
 
     /// <summary>
     /// Maximum directivity gain towards the rear arc (dB).
     /// Default 6 dB (same as PHP model).
     /// </summary>
-    public double  DirectivityMax_dB { get; init; } = 6.0;
+    public double DirectivityMax_dB { get; init; } = 6.0;
 
     /// <summary>
     /// Atmospheric absorption coefficient (dB/m).
     /// PHP model default: 0.5 dB/km → 0.0005 dB/m.
     /// </summary>
-    public double  Alpha_dB_per_m    { get; init; } = 0.0005;
+    public double Alpha_dB_per_m { get; init; } = 0.0005;
 
     /// <summary>
     /// Ground absorption coefficient [0, 1].
     /// 0 = hard ground (max reflection), 1 = fully absorbing.
     /// </summary>
-    public double  GroundAbsCoeff    { get; init; } = 0.7;
+    public double GroundAbsCoeff { get; init; } = 0.7;
 
     /// <summary>Optional aircraft identifier (ICAO24 or type).</summary>
-    public string? AircraftId        { get; init; }
+    public string? AircraftId { get; init; }
 
-    // ── Factory ───────────────────────────────────────────────────────────────
+    // ── Constants ─────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// Constructs acoustic parameters from a certification noise reference.
+    /// Per-aircraft Lp contributions below this threshold (dB) are skipped
+    /// during energetic summation.  Prevents sub-audible distant aircraft
+    /// from artificially inflating the aggregate level.
+    /// Physical basis: 10 dB ≈ threshold of very quiet rural environment.
+    /// </summary>
+    public const double MinContributionLp_dB = 10.0;
+
+    // ── Legacy factory ────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// [LEGACY] Constructs acoustic parameters from certification data using a
+    /// simple additive offset (EPNdB + constant → Lw_dB).
     ///
-    /// EPNdB → Lw_dB mapping strategy (placeholder — can be refined with a
-    /// physics-based emission model when better data are available):
+    /// <para>
+    /// This factory sets <see cref="ComputationMode"/> =
+    /// <see cref="NoiseComputationMode.LegacyPhpMode"/> and uses the absolute
+    /// spreading formula <c>20·log10(d) + 11</c>.  The EPNdB → Lw mapping is a
+    /// coarse empirical constant that does NOT correctly account for the ICAO
+    /// measurement geometry.
+    /// </para>
     ///
-    ///   Lw_dB ≈ EPNdB_phase + EpndbToLwOffset
-    ///
-    /// The offset (default 50 dB) is a coarse empirical constant that accounts for
-    /// the difference between EPNdB (perceived, weighted, integrated over time) and
-    /// the instantaneous broad-band sound-power level in dB.
-    ///
-    /// Replace <paramref name="epndbToLwOffset"/> with a MTOW-based lookup table
-    /// or a regression model once more accurate calibration data are available.
+    /// <para>
+    /// Prefer <see cref="AircraftAcousticCalibrator.FromReference"/> +
+    /// <see cref="AircraftAcousticCalibrator.SelectAndBuild"/> for all new code.
+    /// This method is retained for backward compatibility.
+    /// </para>
     /// </summary>
     /// <param name="reference">Certification reference row.</param>
     /// <param name="phase">"takeoff" | "sideline" | "approach"</param>
     /// <param name="epndbToLwOffset">
-    ///   Empirical offset added to the EPNdB value to derive Lw_dB.
-    ///   Default 50 dB.
+    ///   Empirical offset added to the EPNdB value to derive Lw_dB.  Default 50 dB.
     /// </param>
+    [Obsolete("Use AircraftAcousticCalibrator.FromReference + SelectAndBuild instead.")]
     public static AircraftAcousticParameters FromReference(
         AircraftNoiseReference reference,
-        string phase               = "takeoff",
-        double epndbToLwOffset     = 50.0,
-        double directivityMax_dB   = 6.0,
-        double alpha_dB_per_m      = 0.0005,
-        double groundAbsCoeff      = 0.7)
+        string phase             = "takeoff",
+        double epndbToLwOffset   = 50.0,
+        double directivityMax_dB = 6.0,
+        double alpha_dB_per_m    = 0.0005,
+        double groundAbsCoeff    = 0.7)
     {
         var epndb = phase.ToLowerInvariant() switch
         {
             "sideline" => reference.Sideline_EPNdB,
             "approach" => reference.Approach_EPNdB,
-            _          => reference.TakeOff_EPNdB,   // default: takeoff
+            _          => reference.TakeOff_EPNdB,
         };
-
-        // ⚠ Placeholder mapping — document the calibration gap clearly:
-        // EPNdB is a perceived, A-weighted, time-integrated metric;
-        // Lw_dB is an instantaneous broad-band sound power level.
-        // The simple additive offset below is intentionally conservative.
-        // TODO: replace with a proper emission model (e.g. ANP database lookup).
-        var lw = epndb + epndbToLwOffset;
 
         return new AircraftAcousticParameters
         {
             AircraftId        = reference.AircraftType,
-            Lw_dB             = lw,
+            Lw_dB             = epndb + epndbToLwOffset,
+            ComputationMode   = NoiseComputationMode.LegacyPhpMode,
+            ReferenceDistance_m = null,
             DirectivityMax_dB = directivityMax_dB,
             Alpha_dB_per_m    = alpha_dB_per_m,
             GroundAbsCoeff    = groundAbsCoeff,
@@ -124,19 +201,37 @@ public sealed class AircraftAcousticParameters
 public sealed class AircraftSnapshotState
 {
     /// <summary>Geodetic latitude (decimal degrees, WGS-84).</summary>
-    public double LatDeg         { get; init; }
+    public double LatDeg          { get; init; }
 
     /// <summary>Geodetic longitude (decimal degrees, WGS-84).</summary>
-    public double LonDeg         { get; init; }
+    public double LonDeg          { get; init; }
 
-    /// <summary>Barometric altitude above MSL (metres).</summary>
-    public double Alt_m          { get; init; }
+    /// <summary>
+    /// Barometric altitude above Mean Sea Level (metres, MSL).
+    ///
+    /// ⚠ This is an MSL value.  The receiver is typically modelled at a small
+    /// height above local ground (<see cref="Receiver.Height_m"/>), which is
+    /// treated as AGL.  For flat terrain near the airport the MSL / AGL
+    /// difference is absorbed into the flat-earth approximation.
+    /// The propagation model accounts for receiver height by placing the
+    /// receiver at <c>(0, 0, receiver.Height_m)</c> in local coordinates and
+    /// computing the slant distance to the aircraft at <c>(dx, dy, Alt_m)</c>.
+    /// </summary>
+    public double Alt_m           { get; init; }
 
     /// <summary>True track over ground (degrees, 0 = North, clockwise).</summary>
-    public double Track_deg      { get; init; }
+    public double Track_deg       { get; init; }
 
     /// <summary>Ground speed (m/s).</summary>
     public double GroundSpeed_mps { get; init; }
+
+    /// <summary>
+    /// Vertical rate (m/s, positive = climbing, negative = descending).
+    /// Optional — used by <see cref="AircraftNoiseModel"/> to construct the
+    /// full 3-D velocity vector for directivity angle computation.
+    /// When null the velocity is treated as purely horizontal.
+    /// </summary>
+    public double? VerticalRate_mps { get; init; }
 }
 
 /// <summary>Noise receiver (a monitoring point on the ground).</summary>
