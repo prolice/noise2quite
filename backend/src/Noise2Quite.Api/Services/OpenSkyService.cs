@@ -13,6 +13,8 @@ namespace Noise2Quite.Api.Services;
 ///   2. Cache the token until it expires (with a 30-second safety margin).
 ///   3. Fetch aircraft states for a given bounding box.
 ///   4. Fall back to unauthenticated requests if credentials are not configured.
+///   5. Track the X-Rate-Limit-Remaining / X-Rate-Limit-Retry-After-Seconds
+///      response headers and gate all outgoing requests when rate-limited.
 /// </summary>
 public sealed class OpenSkyService
 {
@@ -24,6 +26,17 @@ public sealed class OpenSkyService
     private string?        _cachedToken;
     private DateTimeOffset _tokenExpiresAt = DateTimeOffset.MinValue;
     private readonly SemaphoreSlim _tokenLock = new(1, 1);
+
+    // ─── Rate-limit gate (shared across all OpenSky services) ─────────────────
+    // DateTimeOffset cannot be volatile; store the UTC ticks as a long instead
+    // and use Interlocked for lock-free reads/writes.
+    private long _rateLimitedUntilTicks = DateTimeOffset.MinValue.UtcTicks;
+
+    private DateTimeOffset RateLimitedUntil
+    {
+        get => new DateTimeOffset(Interlocked.Read(ref _rateLimitedUntilTicks), TimeSpan.Zero);
+        set => Interlocked.Exchange(ref _rateLimitedUntilTicks, value.UtcTicks);
+    }
 
     private static readonly JsonSerializerOptions _jsonOpts = new()
     {
@@ -49,6 +62,8 @@ public sealed class OpenSkyService
         double lamin, double lomin, double lamax, double lomax,
         CancellationToken ct = default)
     {
+        await WaitIfRateLimitedAsync("[OpenSky/States]", ct);
+
         // Use InvariantCulture (R = round-trip) to guarantee dot-decimal formatting.
         // Without this, a French/Belgian OS culture would produce "50,302" which
         // OpenSky rejects with a 400 NumberFormatException.
@@ -76,6 +91,8 @@ public sealed class OpenSkyService
             _log.LogError(ex, "[OpenSky] HTTP request failed.");
             return null;
         }
+
+        RecordRateLimitHeaders(response, "[OpenSky/States]");
 
         if (!response.IsSuccessStatusCode)
         {
@@ -107,6 +124,50 @@ public sealed class OpenSkyService
             Timestamp: raw.Time ?? (int)DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
             Aircraft:  aircraft
         );
+    }
+
+    // ─── Rate-limit helpers (internal – reused by sibling services) ───────────
+
+    /// <summary>
+    /// If a previous OpenSky response set a Retry-After delay, waits until
+    /// that delay has elapsed before returning.
+    /// </summary>
+    internal async Task WaitIfRateLimitedAsync(string caller, CancellationToken ct)
+    {
+        var until = RateLimitedUntil;
+        if (until <= DateTimeOffset.UtcNow) return;
+
+        var delay = until - DateTimeOffset.UtcNow;
+        if (delay <= TimeSpan.Zero) return;
+
+        _log.LogWarning("{Caller} Rate-limited by OpenSky – waiting {Sec:F1}s before retrying.",
+            caller, delay.TotalSeconds);
+        await Task.Delay(delay, ct);
+    }
+
+    /// <summary>
+    /// Reads X-Rate-Limit-Remaining and X-Rate-Limit-Retry-After-Seconds from
+    /// the response headers and updates the shared rate-limit gate when needed.
+    /// </summary>
+    internal void RecordRateLimitHeaders(HttpResponseMessage response, string caller)
+    {
+        // Log remaining quota whenever the header is present
+        if (response.Headers.TryGetValues("X-Rate-Limit-Remaining", out var remainingValues) &&
+            int.TryParse(remainingValues.FirstOrDefault(), out var remaining))
+        {
+            _log.LogDebug("{Caller} X-Rate-Limit-Remaining: {Remaining}", caller, remaining);
+        }
+
+        // Set backoff when OpenSky tells us to wait
+        if (response.Headers.TryGetValues("X-Rate-Limit-Retry-After-Seconds", out var retryValues) &&
+            int.TryParse(retryValues.FirstOrDefault(), out var retryAfter) &&
+            retryAfter > 0)
+        {
+            var until = DateTimeOffset.UtcNow.AddSeconds(retryAfter);
+            RateLimitedUntil = until;
+            _log.LogWarning("{Caller} OpenSky rate-limit hit – retry after {Sec}s (until {Until:HH:mm:ss} UTC).",
+                caller, retryAfter, until.UtcDateTime);
+        }
     }
 
     // ─── Token acquisition ────────────────────────────────────────────────────

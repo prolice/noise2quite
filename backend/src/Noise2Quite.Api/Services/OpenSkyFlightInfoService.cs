@@ -94,6 +94,8 @@ public sealed class OpenSkyFlightInfoService
     private async Task<FlightRouteInfo?> FetchAsync(
         string icao24, string? callsignHint, CancellationToken ct)
     {
+        await _openSky.WaitIfRateLimitedAsync("[FlightInfo]", ct);
+
         var now   = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var begin = now - 7200;
         var end   = now + 7200;
@@ -122,6 +124,8 @@ public sealed class OpenSkyFlightInfoService
             _log.LogWarning(ex, "[FlightInfo] HTTP request failed for {Icao24}.", icao24);
             return null;
         }
+
+        _openSky.RecordRateLimitHeaders(response, "[FlightInfo]");
 
         if (!response.IsSuccessStatusCode)
         {

@@ -65,6 +65,8 @@ public sealed class OpenSkyMetadataService
 
     private async Task<OpenSkyAircraftMetadata?> FetchAsync(string icao24, CancellationToken ct)
     {
+        await _openSky.WaitIfRateLimitedAsync("[Metadata]", ct);
+
         var url = $"{_opts.ApiBaseUrl.TrimEnd('/')}/metadata/aircraft/icao/{Uri.EscapeDataString(icao24)}";
         _log.LogDebug("[Metadata] GET {Url}", url);
 
@@ -80,6 +82,8 @@ public sealed class OpenSkyMetadataService
             _log.LogWarning(ex, "[Metadata] HTTP failed for {Icao24}.", icao24);
             return null;
         }
+
+        _openSky.RecordRateLimitHeaders(response, "[Metadata]");
 
         if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
 
