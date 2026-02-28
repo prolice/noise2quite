@@ -28,6 +28,10 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>Resources\%(RecursiveDir)%(Filename)%(Extension)</Link>
     </Content>
+    <!-- Exclude developer scripts and documentation from the deployed output -->
+    <Content Remove="Resources\**\*.ps1" />
+    <Content Remove="Resources\**\*.sh" />
+    <Content Remove="Resources\**\README.md" />
   </ItemGroup>
 
 </Project>
