@@ -14,7 +14,7 @@ import { CommonModule, DatePipe } from '@angular/common';
 import { FormsModule }  from '@angular/forms';
 import * as L from 'leaflet';
 import { Subscription, of } from 'rxjs';
-import { catchError } from 'rxjs/operators';
+import { catchError, filter, first } from 'rxjs/operators';
 
 import { MapDataService }  from '../../services/map-data.service';
 import { TrafficService }  from '../../services/traffic.service';
@@ -35,7 +35,19 @@ import { AirportDto, ActiveAirportDto } from '../../../../core/models/airport.mo
 import { Router } from '@angular/router';
 import { TrafficStatsService } from '../../services/traffic-stats.service';
 import { TrackDiagnosticsService } from '../../../../core/services/track-diagnostics.service';
+import { BasemapService } from '../../../../core/services/basemap.service';
+import { BasemapId } from '../../../../core/models/basemap.models';
+import { ImageUrlService } from '../../../../core/services/image-url.service';
 import { environment } from '../../../../../environments/environment';
+import { OverlayUploadApiService } from '../../../../core/services/overlay-upload.service';
+import { OverlayRenderService } from '../../services/overlay-render.service';
+import {
+  OverlayUploadDto,
+  OverlayLayerType,
+  OVERLAY_LAYER_TYPES,
+  OVERLAY_LAYER_LABELS,
+  UploadProgress,
+} from '../../../../core/models/overlay-upload.models';
 
 // ── Leaflet default icon fix ──────────────────────────────────────────────────
 function fixLeafletIconPaths(): void {
@@ -211,6 +223,10 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   readonly noiseDbg              = inject(NoiseDebugService);
   readonly trafficStats          = inject(TrafficStatsService);
   readonly trackDiag             = inject(TrackDiagnosticsService);
+  readonly basemapSvc            = inject(BasemapService);
+  readonly imageUrl              = inject(ImageUrlService);
+  private readonly overlayApi    = inject(OverlayUploadApiService);
+  readonly overlayRender         = inject(OverlayRenderService);
 
   private map!: L.Map;
   private markersLayer!:         L.LayerGroup;
@@ -362,6 +378,18 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   private _vnpRemapping = false;
   private _vnpPlaceHandler: ((e: L.LeafletMouseEvent) => void) | null = null;
 
+  // ── Upload Overlay State ──────────────────────────────────────────────────
+  /** Expose layer types + labels to template */
+  readonly overlayLayerTypes  = OVERLAY_LAYER_TYPES;
+  readonly overlayLayerLabels = OVERLAY_LAYER_LABELS;
+
+  readonly uploadedLayers     = signal<OverlayUploadDto[]>([]);
+  readonly uploadProgress     = signal<UploadProgress>({ state: 'idle' });
+  readonly uploadLayerType    = signal<OverlayLayerType>('RunwaysOverlay');
+  readonly uploadIcao         = signal<string>('');
+  readonly uploadFile         = signal<File | null>(null);
+  readonly overlayPanelOpen   = signal(false);
+
   private _clockTimer:      ReturnType<typeof setInterval> | null = null;
   /** 4-second interval that records the visible aircraft positions to the JSON cache. */
   private _radarLapTimer:   ReturnType<typeof setInterval> | null = null;
@@ -382,8 +410,11 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     fixLeafletIconPaths();
     this.initMap();
     this.loadPoints();
-    // coord-hud: right of the 50px zoom column, below topbar (48px) + a bit of margin
-    this.hudPos.set({ top: 48 + 10, left: 55 });
+    // coord-hud: right of the 50px zoom column, below topbar.
+    // On mobile (≤480px) the topbar wraps to ~88px; otherwise it's 48px.
+    const isMobile = window.innerWidth <= 480;
+    const topbarH  = isMobile ? 88 : 48;
+    this.hudPos.set({ top: topbarH + 10, left: 55 });
 
     // Start METAR polling (fetches immediately, then every 15 min)
     this.metar.start();
@@ -425,6 +456,9 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     this.airportSub = this.airportSvc.airportChanged$.subscribe(dto => {
       this.onAirportChanged(dto);
     });
+
+    // ── Load uploaded overlays and render enabled ones ───────────────────
+    this.loadUploadedLayers();
 
     // ── Noise marker icon updates ───────────────────────────────────────────
     // 1) 15-second full-detail poll → feeds popup component (NoisePointPollingService)
@@ -781,6 +815,148 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
   openSettings():  void { this.settingsOpen.set(true); }
   closeSettings(): void { this.settingsOpen.set(false); }
+
+  // ── Upload Overlay panel ──────────────────────────────────────────────────
+
+  openOverlayPanel(): void {
+    this.overlayPanelOpen.set(true);
+    this.loadUploadedLayers();
+  }
+
+  closeOverlayPanel(): void {
+    this.overlayPanelOpen.set(false);
+    this.uploadProgress.set({ state: 'idle' });
+    this.uploadFile.set(null);
+  }
+
+  onOverlayFileChange(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file  = input.files?.[0] ?? null;
+    this.uploadFile.set(file);
+    this.uploadProgress.set({ state: 'idle' });
+  }
+
+  submitOverlayUpload(): void {
+    const file = this.uploadFile();
+    if (!file) { this.uploadProgress.set({ state: 'error', error: 'Please select a file.' }); return; }
+
+    const icao = this.uploadIcao().trim().toUpperCase();
+    if (icao && !/^[A-Z0-9]{4}$/.test(icao)) {
+      this.uploadProgress.set({ state: 'error', error: 'ICAO must be exactly 4 uppercase letters/digits.' });
+      return;
+    }
+
+    this.uploadProgress.set({ state: 'uploading' });
+
+    this.overlayApi.uploadFile(this.uploadLayerType(), file, icao || undefined).subscribe({
+      next: dto => {
+        this.uploadProgress.set({ state: 'success' });
+        this.uploadFile.set(null);
+        this.uploadedLayers.update(layers => [dto, ...layers]);
+        // Render the new layer on the map immediately (it's enabled by default)
+        if (dto.enabled) this.renderOverlay(dto);
+      },
+      error: err => {
+        const msg = err?.error?.error ?? err?.message ?? 'Upload failed. Check server logs.';
+        this.uploadProgress.set({ state: 'error', error: msg });
+      },
+    });
+  }
+
+  loadUploadedLayers(): void {
+    this.overlayApi.listUploads().subscribe({
+      next: layers => {
+        this.uploadedLayers.set(layers);
+        // Restore enabled layers on map
+        for (const layer of layers) {
+          if (layer.enabled && !this.overlayRender.isRendered(layer.id)) {
+            this.renderOverlay(layer);
+          }
+        }
+      },
+      error: () => {
+        // Non-fatal — silently ignore
+      },
+    });
+  }
+
+  toggleOverlayEnabled(upload: OverlayUploadDto): void {
+    const newState = !upload.enabled;
+    this.overlayApi.setEnabled(upload.id, newState).subscribe({
+      next: updated => {
+        this.uploadedLayers.update(layers =>
+          layers.map(l => l.id === updated.id ? updated : l));
+        if (newState) {
+          this.renderOverlay(updated);
+        } else {
+          this.overlayRender.remove(updated.id);
+        }
+      },
+      error: () => {},
+    });
+  }
+
+  reloadOverlayOnMap(upload: OverlayUploadDto): void {
+    this.renderOverlay(upload);
+  }
+
+  deleteOverlay(upload: OverlayUploadDto): void {
+    this.overlayApi.deleteUpload(upload.id).subscribe({
+      next: () => {
+        this.overlayRender.remove(upload.id);
+        this.uploadedLayers.update(layers => layers.filter(l => l.id !== upload.id));
+      },
+      error: () => {},
+    });
+  }
+
+  private renderOverlay(upload: OverlayUploadDto): void {
+    this.overlayApi.getGeoJson(upload.id).subscribe({
+      next: geoJson => this.overlayRender.render(upload, geoJson),
+      error: () => {},
+    });
+  }
+
+  /** Reload all enabled overlays from backend (e.g. after airport switch). */
+  private reloadAllOverlays(): void {
+    this.overlayRender.removeAll();
+    this.overlayApi.listUploads().subscribe({
+      next: layers => {
+        this.uploadedLayers.set(layers);
+        for (const layer of layers) {
+          if (layer.enabled) this.renderOverlay(layer);
+        }
+      },
+      error: () => {},
+    });
+  }
+
+  // ── Basemap delegates (called from Settings modal) ────────────────────────
+
+  /** Switch the active basemap immediately. */
+  setCurrentBasemap(id: string): void {
+    this.basemapSvc.setCurrentBasemap(id as BasemapId);
+  }
+
+  /** Change the startup-default basemap. */
+  setDefaultBasemap(id: string): void {
+    this.basemapSvc.setDefaultBasemap(id as BasemapId);
+  }
+
+  /** Promote the currently-displayed basemap to be the startup default. */
+  setCurrentAsDefault(): void {
+    this.basemapSvc.setCurrentAsDefault();
+  }
+
+  /** Live-adjust tile opacity (clamped 0.20–1.00). */
+  setBasemapOpacity(raw: number): void {
+    this.basemapSvc.setBasemapOpacity(raw);
+  }
+
+  /** Reset basemap settings to factory defaults. */
+  resetBasemapSettings(): void {
+    this.basemapSvc.resetSettings();
+  }
 
   // ── Airport selector ──────────────────────────────────────────────────────
 
@@ -1256,11 +1432,12 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     // Custom zoom control positioned below the 48px topbar
     L.control.zoom({ position: 'topleft' }).addTo(this.map);
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution:
-        '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors',
-      maxZoom: 19,
-    }).addTo(this.map);
+    // Apply persisted (or default) basemap via the basemap service.
+    // This replaces the hard-coded tileLayer call.
+    this.basemapSvc.attach(this.map);
+
+    // Attach the overlay render service so it can create panes and render GeoJSON
+    this.overlayRender.attach(this.map);
 
     // ── Mouse coordinate tracker ─────────────────────────────────────────────
     this.map.on('mousemove', (e: L.LeafletMouseEvent) => {
@@ -1297,6 +1474,22 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     this.trafficSub = this.traffic.aircraft$.subscribe(list => {
       this.aircraftCount.set(list.length);
     });
+
+    // ── Hide splash after 2nd traffic poll completes ─────────────────────────
+    // The splash screen stays up through the first poll (map + first batch of
+    // aircraft appearing) and is dismissed only after the second poll finishes.
+    // pollCompletedCount$ increments on every poll cycle (success OR error) so
+    // the splash always disappears even when the backend is unreachable.
+    // The 12-second safety timeout in index.html is a belt-and-suspenders guard.
+    this.traffic.pollCompletedCount$
+      .pipe(
+        filter(count => count >= 2),
+        first(),
+      )
+      .subscribe(() => {
+        const hide = (window as unknown as Record<string, unknown>)['n2qHideSplash'];
+        if (typeof hide === 'function') (hide as () => void)();
+      });
 
     this.delaySub = this.traffic.delayedMode$.subscribe(_d => {
       // delay is always true — no-op, kept to avoid breaking the subscription chain

@@ -1,3 +1,5 @@
+@use 'sass:color';
+
 // ── Layout ─────────────────────────────────────────────────────────────────────
 $topbar-h:    48px;
 $debug-h:     220px;
@@ -791,14 +793,24 @@ $attrib-h:    26px;   // Leaflet attribution bar
   user-select: none;
 
   &__brand {
-    display: flex; align-items: center; gap: 0.45rem;
-    flex-shrink: 0; margin-right: 1rem;
+    display:      flex;
+    align-items:  center;
+    flex-shrink:  0;
+    margin-right: 0.75rem;
   }
-  &__logo { font-size: 1.15rem; line-height: 1; }
-  &__name {
-    font-size: 0.9rem; font-weight: 400; letter-spacing: 0.01em;
-    color: rgba(255,255,255,0.85);
-    strong { font-weight: 700; color: #fff; }
+  // Transparent logo — only element inside __brand.
+  // Height drives sizing; width tracks aspect ratio automatically.
+  // Never exceeds 160px wide so it doesn't crowd the topbar.
+  &__logo-img {
+    height:      32px;
+    width:       auto;
+    max-width:   160px;
+    object-fit:  contain;
+    display:     block;
+    flex-shrink: 0;
+    filter:      drop-shadow(0 1px 3px rgba(0,0,0,0.5));
+    // Never upscale below minimum to keep logo crisp
+    min-height:  20px;
   }
   &__controls {
     flex: 1; display: flex; align-items: center; gap: 0.25rem; min-width: 0;
@@ -1558,6 +1570,111 @@ $cfg-cyan:   #06b6d4;
   &.cfg-toggle--cyan.cfg-toggle--on   .cfg-toggle__track { background: $cfg-cyan;   border-color: $cfg-cyan; }
 }
 
+// ── Basemap settings ──────────────────────────────────────────────────────────
+
+// Row variants
+.cfg-row--select  { align-items: flex-start; flex-wrap: wrap; gap: 0.5rem; padding-bottom: 0.55rem; }
+.cfg-row--opacity { align-items: center; }
+.cfg-row--action  { align-items: center; }
+
+// Dropdown
+.cfg-select {
+  flex-shrink:   0;
+  padding:       0.28rem 0.45rem;
+  border:        1px solid #d1d5db;
+  border-radius: 6px;
+  font-size:     0.77rem;
+  color:         #1e293b;
+  background:    #fff;
+  cursor:        pointer;
+  min-width:     175px;
+  max-width:     220px;
+  &:focus { outline: 2px solid $cfg-blue; outline-offset: 1px; }
+  option { font-size: 0.77rem; }
+}
+
+// Select + button grouped horizontally
+.cfg-select-group {
+  display:    flex;
+  flex-wrap:  wrap;
+  gap:        0.35rem;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+// Opacity slider + percentage label
+.cfg-opacity-group {
+  display:     flex;
+  align-items: center;
+  gap:         0.5rem;
+  flex-shrink: 0;
+}
+
+.cfg-slider {
+  -webkit-appearance: none;
+  appearance:         none;
+  width:              120px;
+  height:             4px;
+  border-radius:      9999px;
+  background:         #d1d5db;
+  cursor:             pointer;
+  &::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width:              16px;
+    height:             16px;
+    border-radius:      50%;
+    background:         $cfg-blue;
+    border:             2px solid #fff;
+    box-shadow:         0 1px 3px rgba(0,0,0,.25);
+    cursor:             pointer;
+    margin-top:         -6px;
+  }
+  &::-moz-range-thumb {
+    width:        16px;
+    height:       16px;
+    border-radius:50%;
+    background:   $cfg-blue;
+    border:       2px solid #fff;
+    box-shadow:   0 1px 3px rgba(0,0,0,.25);
+    cursor:       pointer;
+  }
+  &::-webkit-slider-runnable-track {
+    height:       4px;
+    border-radius:9999px;
+    background:   #d1d5db;
+  }
+  &:focus { outline: none; }
+}
+
+.cfg-opacity-label {
+  font-size:   0.73rem;
+  font-weight: 600;
+  color:       #475569;
+  min-width:   34px;
+  text-align:  right;
+}
+
+// Shared button style (small)
+.cfg-btn {
+  display:       inline-flex;
+  align-items:   center;
+  gap:           0.25rem;
+  padding:       0.25rem 0.6rem;
+  border-radius: 6px;
+  font-size:     0.72rem;
+  font-weight:   600;
+  cursor:        pointer;
+  border:        1px solid $cfg-blue;
+  background:    $cfg-blue;
+  color:         #fff;
+  white-space:   nowrap;
+  transition:    background 0.15s, opacity 0.15s;
+  &:hover       { background: color.adjust($cfg-blue, $lightness: -8%); }
+  &--ghost      { background: #fff; color: #64748b; border-color: #d1d5db; }
+  &--ghost:hover{ background: #f1f5f9; }
+  &--sm         { padding: 0.22rem 0.55rem; font-size: 0.70rem; }
+}
+
 // ── Airport selector dropdown ─────────────────────────────────────────────────
 .airport-selector {
   display:     flex;
@@ -2267,3 +2384,675 @@ $cfg-cyan:   #06b6d4;
 }
 
 .td-hint--sm { font-size: 0.62rem; color: #6b7280; padding: 0.2rem 0; }
+
+// ── Upload Overlay (cfg-upload) ───────────────────────────────────────────────
+
+.cfg-modal--wide {
+  width: min(640px, calc(100vw - 24px));
+}
+
+.cfg-upload {
+  display:        flex;
+  flex-direction: column;
+  gap:            0.55rem;
+  padding:        0.5rem 0 0.25rem;
+
+  &__row {
+    display:     flex;
+    align-items: center;
+    gap:         0.65rem;
+    flex-wrap:   wrap;
+    min-height:  36px;
+  }
+
+  &__label {
+    font-size:   0.78rem;
+    font-weight: 600;
+    color:       #1e293b;
+    min-width:   80px;
+    flex-shrink: 0;
+  }
+  &__req    { color: #dc2626; font-size: 0.72rem; }
+  &__opt    { color: #94a3b8; font-size: 0.68rem; font-weight: 400; }
+
+  &__select-wrap {
+    display:        flex;
+    flex-direction: column;
+    gap:            0.2rem;
+    flex:           1;
+    max-width:      300px;
+  }
+
+  &__geom-hint {
+    font-size:  0.65rem;
+    color:      #7c3aed;
+    font-style: italic;
+    padding-left: 0.2rem;
+  }
+
+  &__field-wrap {
+    display:        flex;
+    flex-direction: column;
+    gap:            0.2rem;
+  }
+
+  &__field-hint {
+    font-size:  0.64rem;
+    color:      #94a3b8;
+    font-style: italic;
+  }
+
+  // ── Collapsible format reference ─────────────────────────────────────────
+  &__format-ref {
+    border:        1px solid #e2e8f0;
+    border-radius: 8px;
+    background:    #f8fafc;
+    margin-top:    0.15rem;
+    overflow:      hidden;
+  }
+
+  &__format-summary {
+    cursor:        pointer;
+    padding:       0.45rem 0.7rem;
+    font-size:     0.73rem;
+    font-weight:   600;
+    color:         #475569;
+    list-style:    none;
+    user-select:   none;
+    display:       flex;
+    align-items:   center;
+    gap:           0.4rem;
+    transition:    background 0.12s;
+
+    &::-webkit-details-marker { display: none; }
+    &::before {
+      content:    '▶';
+      font-size:  0.6rem;
+      color:      #94a3b8;
+      transition: transform 0.15s;
+    }
+
+    details[open] > &::before { transform: rotate(90deg); }
+
+    &:hover { background: #f1f5f9; }
+  }
+
+  &__format-body {
+    padding:        0.5rem 0.75rem 0.6rem;
+    border-top:     1px solid #e2e8f0;
+    display:        flex;
+    flex-direction: column;
+    gap:            0.55rem;
+  }
+
+  &__format-rule {
+    font-size:   0.73rem;
+    color:       #334155;
+    line-height: 1.5;
+
+    code {
+      background:    #e2e8f0;
+      color:         #1d4ed8;
+      border-radius: 3px;
+      padding:       0.05rem 0.3rem;
+      font-size:     0.72rem;
+      font-family:   'Cascadia Code', 'Fira Code', 'Consolas', monospace;
+    }
+
+    &--note {
+      background:    #fffbeb;
+      border:        1px solid #fde68a;
+      border-radius: 6px;
+      padding:       0.35rem 0.55rem;
+      font-size:     0.70rem;
+      code {
+        background: #fef3c7;
+        color:      #92400e;
+      }
+    }
+  }
+
+  &__format-tabs {
+    display:        flex;
+    flex-direction: column;
+    gap:            0.2rem;
+  }
+
+  &__format-tab-label {
+    font-size:   0.65rem;
+    font-weight: 700;
+    color:       #64748b;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+
+  &__code {
+    margin:        0;
+    padding:       0.5rem 0.65rem;
+    background:    #0f172a;
+    color:         #94a3b8;
+    border-radius: 6px;
+    font-family:   'Cascadia Code', 'Fira Code', 'Consolas', monospace;
+    font-size:     0.65rem;
+    line-height:   1.55;
+    overflow-x:    auto;
+    white-space:   pre;
+    scrollbar-width: thin;
+    scrollbar-color: #334155 transparent;
+  }
+
+  &__geom-table {
+    width:           100%;
+    border-collapse: collapse;
+    font-size:       0.68rem;
+
+    th {
+      text-align:   left;
+      color:        #64748b;
+      font-weight:  700;
+      padding:      0.2rem 0.4rem;
+      border-bottom: 2px solid #e2e8f0;
+      background:   #f8fafc;
+    }
+
+    td {
+      padding:     0.22rem 0.4rem;
+      border-bottom: 1px solid #f1f5f9;
+      color:       #334155;
+      vertical-align: middle;
+      code {
+        background:    #e2e8f0;
+        color:         #1d4ed8;
+        border-radius: 3px;
+        padding:       0.05rem 0.25rem;
+        font-size:     0.66rem;
+        font-family:   'Cascadia Code', 'Fira Code', 'Consolas', monospace;
+      }
+    }
+
+    &-row--active td {
+      background: #eff6ff;
+      font-weight: 600;
+      &:first-child code { color: #1e40af; background: #dbeafe; }
+    }
+
+    tr:last-child td { border-bottom: none; }
+  }
+
+  &__input {
+    padding:       0.28rem 0.5rem;
+    border:        1px solid #d1d5db;
+    border-radius: 6px;
+    font-size:     0.77rem;
+    color:         #1e293b;
+    background:    #fff;
+    &:focus        { outline: 2px solid $cfg-blue; outline-offset: 1px; }
+  }
+
+  &__file-btn {
+    display:       inline-flex;
+    align-items:   center;
+    gap:           0.4rem;
+    padding:       0.28rem 0.75rem;
+    border:        1px solid #d1d5db;
+    border-radius: 6px;
+    font-size:     0.77rem;
+    color:         #475569;
+    background:    #f8fafc;
+    cursor:        pointer;
+    max-width:     300px;
+    overflow:      hidden;
+    text-overflow: ellipsis;
+    white-space:   nowrap;
+    transition:    background 0.15s, border-color 0.15s;
+    &:hover        { background: #f1f5f9; border-color: #94a3b8; }
+  }
+
+  &__file-wrap { flex: 1; min-width: 0; }
+
+  &__actions {
+    display:     flex;
+    align-items: center;
+    gap:         0.75rem;
+    padding-top: 0.15rem;
+  }
+
+  &__hint {
+    font-size:  0.67rem;
+    color:      #94a3b8;
+  }
+
+  &__status {
+    font-size:    0.76rem;
+    padding:      0.3rem 0.55rem;
+    border-radius: 6px;
+    &--loading { background: #eff6ff; color: #1d4ed8; border: 1px solid #93c5fd; }
+    &--ok      { background: #f0fdf4; color: #15803d; border: 1px solid #86efac; }
+    &--err     { background: #fef2f2; color: #b91c1c; border: 1px solid #fca5a5; }
+  }
+
+  &__list-title {
+    font-size:    0.72rem;
+    font-weight:  700;
+    color:        #475569;
+    margin:       0.5rem 0 0.25rem;
+  }
+
+  &__empty {
+    font-size:  0.75rem;
+    color:      #94a3b8;
+    font-style: italic;
+    padding:    0.4rem 0;
+  }
+
+  &__list {
+    display:        flex;
+    flex-direction: column;
+    gap:            0;
+    max-height:     180px;
+    overflow-y:     auto;
+    border:         1px solid #e2e8f0;
+    border-radius:  8px;
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 transparent;
+    &--full { max-height: 320px; }
+  }
+
+  &__list-row {
+    display:        flex;
+    align-items:    center;
+    gap:            0.5rem;
+    padding:        0.5rem 0.65rem;
+    border-bottom:  1px solid #f1f5f9;
+    transition:     background 0.12s;
+    background:     #fff;
+    &:last-child    { border-bottom: none; }
+    &:hover         { background: #f8fafc; }
+    &--disabled     { opacity: 0.55; }
+  }
+
+  &__list-info {
+    flex:        1;
+    min-width:   0;
+    display:     flex;
+    flex-direction: column;
+    gap:         0.1rem;
+  }
+
+  &__list-name {
+    font-size:     0.77rem;
+    font-weight:   600;
+    color:         #1e293b;
+    overflow:      hidden;
+    text-overflow: ellipsis;
+    white-space:   nowrap;
+  }
+
+  &__list-meta {
+    font-size:  0.65rem;
+    color:      #94a3b8;
+    display:    flex;
+    flex-wrap:  wrap;
+    align-items: center;
+    gap:        0.25rem;
+  }
+
+  &__list-actions {
+    display:     flex;
+    align-items: center;
+    gap:         0.35rem;
+    flex-shrink: 0;
+  }
+
+  &__icon-btn {
+    background:    transparent;
+    border:        1px solid #e2e8f0;
+    border-radius: 5px;
+    padding:       0.18rem 0.38rem;
+    font-size:     0.8rem;
+    cursor:        pointer;
+    color:         #64748b;
+    transition:    background 0.12s, border-color 0.12s;
+    &:hover        { background: #f1f5f9; border-color: #94a3b8; }
+    &--danger:hover { background: #fef2f2; border-color: #fca5a5; color: #b91c1c; }
+  }
+
+  &__layer-badge {
+    display:       inline-block;
+    background:    #eff6ff;
+    color:         #1d4ed8;
+    border:        1px solid #bfdbfe;
+    border-radius: 4px;
+    font-size:     0.62rem;
+    font-weight:   600;
+    padding:       0.05rem 0.3rem;
+  }
+
+  &__icao-badge {
+    display:       inline-block;
+    background:    #f0fdf4;
+    color:         #15803d;
+    border:        1px solid #bbf7d0;
+    border-radius: 4px;
+    font-size:     0.62rem;
+    font-weight:   700;
+    padding:       0.05rem 0.3rem;
+    letter-spacing: 0.05em;
+  }
+}
+
+// ── Mobile: upload modal full-screen ─────────────────────────────────────────
+@media (max-width: 480px) {
+  .cfg-modal--wide {
+    width:      100%;
+    max-width:  100%;
+  }
+  .cfg-upload__select  { max-width: 100%; }
+  .cfg-upload__file-btn { max-width: 100%; }
+}
+
+// ── Accessibility utility ─────────────────────────────────────────────────────
+.sr-only {
+  position:    absolute;
+  width:       1px;
+  height:      1px;
+  padding:     0;
+  margin:      -1px;
+  overflow:    hidden;
+  clip:        rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border:      0;
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// RESPONSIVE BREAKPOINTS
+//
+// Strategy:
+//   Base styles           → desktop (≥1024px). NEVER changed here.
+//   @media ≤768px         → tablet portrait: light compression only.
+//   @media ≤480px         → mobile phone: two-row topbar, scrollable controls.
+//   @media ≤360px         → small phone: further reduction.
+//
+// Desktop rule: anything inside @media (min-width: 1024px) is a no-op guard;
+// the BASE styles already target desktop, so we ONLY suppress/restore below.
+// ════════════════════════════════════════════════════════════════════════════
+
+// ── Tablet portrait ≤768px ────────────────────────────────────────────────
+// Goal: keep single-row topbar, just compress spacing and hide non-essentials.
+@media (max-width: 768px) {
+
+  // ── Topbar ───────────────────────────────────────────────────────────────
+  .topbar {
+    padding:    0 0.5rem;
+    height:     auto;
+    min-height: $topbar-h;
+    flex-wrap:  nowrap;   // still single row at 768px
+  }
+
+  .topbar__logo-img {
+    height:    26px;
+    max-width: 110px;
+  }
+
+  .topbar__brand { margin-right: 0.5rem; }
+
+  // Hide section labels to save space
+  .topbar__group-label { display: none; }
+
+  // Slightly tighter group padding
+  .topbar__group { padding: 0 0.35rem; gap: 0.35rem; }
+  .topbar__divider { margin: 0; }
+  .topbar__right { gap: 0.35rem; margin-left: 0.4rem; }
+
+  // Local airport clock: hide at tablet — UTC is enough
+  .tb-clock--local { display: none; }
+  .tb-clock__sep   { display: none; }
+
+  // User name: shorter truncation
+  .tb-user__name { max-width: 80px; }
+
+  // Buttons: slightly tighter
+  .tb-btn { padding: 0.28rem 0.55rem; font-size: 0.72rem; }
+
+  // Airport search input: tighter fixed width (still fits in single row)
+  .airport-selector__city  { max-width: 80px; }
+  .airport-selector__input {
+    width: 130px;
+    &:focus { width: 150px; }
+  }
+
+  // Modals: wider to use available screen space
+  .cfg-modal,
+  .vnp-modal {
+    width:      calc(100vw - 16px);
+    max-height: calc(100vh - 56px);
+  }
+}
+
+// ── Mobile phone ≤480px ───────────────────────────────────────────────────
+// Goal: two-row topbar.  Row 1 = brand + airport pill (flex, no-wrap).
+//                        Row 2 = controls (overflow-x:auto) + right buttons.
+// The map fills the rest of the viewport. No horizontal page scroll.
+@media (max-width: 480px) {
+
+  // ── CSS variable: taller topbar for two rows (~88px) ─────────────────
+  // Used by overlays / leaflet zoom control that offset from topbar bottom.
+  :root { --topbar-mobile-h: 88px; }
+
+  // ── Topbar: two-row wrap ──────────────────────────────────────────────
+  .topbar {
+    padding:    0;
+    height:     auto;
+    min-height: $topbar-h;
+    flex-wrap:  wrap;
+    align-items: stretch;
+    gap:         0;
+
+    // Hairline separator between row 1 and row 2
+    &::after {
+      content:    '';
+      display:    block;
+      order:      2;
+      width:      100%;
+      height:     1px;
+      background: rgba(255,255,255,0.12);
+    }
+  }
+
+  // ── Row 1: brand + airport selector ─────────────────────────────────
+  .topbar__brand {
+    order:       1;
+    align-self:  center;
+    margin-right: 0;
+    padding:     0 0 0 0.5rem;
+    flex-shrink: 0;
+  }
+  .topbar__logo-img {
+    height:    24px;
+    max-width: 96px;
+  }
+
+  .airport-selector {
+    order:      1;
+    flex:       1;
+    min-width:  0;
+    padding:    0.2rem 0.4rem 0.2rem 0.4rem;
+    gap:        0.3rem;
+
+    // Airport pill: show only ICAO code (no city, no separator)
+    &__city    { display: none; }
+    &__sep     { display: none; }
+    &__vnp-badge { display: none; }
+
+    // Search wrap: flex-grow to fill available row-1 width
+    &__search-wrap { flex: 1; min-width: 0; }
+
+    // Input: fluid, fills the search-wrap
+    &__input {
+      width:     100%;
+      min-width: 60px;
+      &:focus   { width: 100%; }  // override the expand-on-focus from base
+    }
+
+    // Dropdown: full viewport width, anchored left
+    &__dropdown {
+      left:       -0.4rem;   // compensate for padding offset
+      right:      auto;
+      min-width:  calc(100vw - 8px);
+      max-height: 50vh;
+    }
+  }
+
+  // ── Row 2: controls + right ──────────────────────────────────────────
+  // Controls scroll horizontally; right buttons stay at the end.
+  .topbar__controls {
+    order:           3;
+    flex:            1 1 auto;
+    min-width:       0;
+    align-self:      center;
+    overflow-x:      auto;
+    overflow-y:      visible;
+    flex-wrap:       nowrap;
+    gap:             0;
+    padding:         0.15rem 0 0.15rem 0.35rem;
+    // Hide scrollbar visually (still scrollable via touch)
+    scrollbar-width: none;
+    &::-webkit-scrollbar { display: none; }
+  }
+
+  .topbar__group {
+    flex-shrink: 0;
+    gap:         0.25rem;
+    padding:     0 0.3rem;
+  }
+
+  .topbar__divider { margin: 0; }
+
+  .topbar__right {
+    order:        3;
+    flex-shrink:  0;
+    align-self:   center;
+    gap:          0.25rem;
+    margin-left:  0;
+    padding:      0.15rem 0.35rem;
+  }
+
+  // ── Clock: UTC only, compact ─────────────────────────────────────────
+  .tb-clock-group { gap: 0.15rem; }
+  .tb-clock {
+    padding:   0.15rem 0.4rem;
+    &__label  { display: none; }
+    &--local  { display: none; }
+    &__sep    { display: none; }
+  }
+
+  // ── Badges ───────────────────────────────────────────────────────────
+  .tb-badge--delay {
+    font-size: 0.6rem;
+    padding:   0.06rem 0.3rem;
+  }
+
+  // ── Auth: hide name + avatar, keep action buttons ────────────────────
+  .tb-user {
+    &__name   { display: none; }
+    &__avatar { display: none; }
+  }
+
+  // ── Buttons: adequate touch target ───────────────────────────────────
+  .tb-btn {
+    min-height: 34px;
+    padding:    0.22rem 0.45rem;
+    font-size:  0.7rem;
+  }
+  .tb-icon-btn {
+    width:  34px;
+    height: 34px;
+  }
+
+  // Debug pill: hidden on phone (use debug console instead)
+  .tb-debug-pill { display: none; }
+
+  // ── Leaflet zoom: push below the now-taller topbar ───────────────────
+  :host ::ng-deep .leaflet-top.leaflet-left {
+    top: calc(88px + 6px);  // approx two-row topbar height
+  }
+
+  // ── Coord HUD: push below zoom control ──────────────────────────────
+  .coord-hud {
+    font-size: 0.62rem;
+    padding:   0.25rem 0.5rem;
+    left:      4px;
+    top:       calc(88px + 50px + 6px);  // topbar + zoom + gap
+  }
+
+  // ── METAR HUD: default anchor moves to be visible ────────────────────
+  // (it's bottom-right by default; that's fine — only override if it
+  //  ends up behind the debug panel)
+  .metar-hud:not(.metar-hud--dragged) {
+    bottom: 28px;  // above attribution bar
+    top:    auto;
+    right:  6px;
+  }
+
+  // ── Modals: full-screen on mobile ────────────────────────────────────
+  .cfg-modal,
+  .vnp-modal {
+    position:      fixed;
+    top:           0;
+    left:          0;
+    right:         0;
+    bottom:        0;
+    transform:     none;
+    width:         100%;
+    max-height:    100%;
+    border-radius: 0;
+    // Ensure body (scroll) of modal fills remaining height
+    &__body { flex: 1; }
+  }
+
+  // Settings rows: allow wrapping + minimum tap height
+  .cfg-row {
+    flex-wrap:  wrap;
+    min-height: 44px;
+    gap:        0.4rem 0.5rem;
+  }
+  .cfg-row--select  { gap: 0.35rem; }
+  .cfg-select       { min-width: 0; width: 100%; max-width: 100%; }
+  .cfg-slider       { width: 90px; }
+  .cfg-select-group { width: 100%; }
+
+  // ── Debug panel: tighter ─────────────────────────────────────────────
+  .debug-panel {
+    font-size: 0.65rem;
+    &__header { padding: 0.22rem 0.45rem; gap: 0.35rem; }
+    &__btn    { font-size: 0.62rem; padding: 0.08rem 0.3rem; }
+  }
+
+  // ── VNP place banner ─────────────────────────────────────────────────
+  .vnp-place-bar {
+    width:     calc(100vw - 16px);
+    left:      50%;
+    transform: translateX(-50%);
+    font-size: 0.74rem;
+    padding:   0.45rem 0.9rem;
+  }
+}
+
+// ── Small phone ≤360px ────────────────────────────────────────────────────
+// Additional compression for the narrowest Android devices.
+@media (max-width: 360px) {
+
+  .topbar__logo-img  { height: 20px; max-width: 80px; }
+  .topbar__group     { padding: 0 0.2rem; gap: 0.2rem; }
+
+  // Toggle text hidden — track+thumb are enough
+  .tb-toggle__text   { display: none; }
+
+  // Delay badge hidden — too cramped
+  .tb-badge--delay   { display: none; }
+
+  .tb-btn { padding: 0.2rem 0.38rem; font-size: 0.67rem; }
+
+  .airport-selector__input { font-size: 0.7rem; }
+}
+

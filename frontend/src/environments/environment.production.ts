@@ -4,6 +4,8 @@ export const environment = {
   production: true,
   version:    '0.1.1-beta',
   apiBaseUrl: 'https://noise2quite-api.azurewebsites.net',
+  /** Base URL used to build static image URLs served by the backend. */
+  imageBaseUrl: 'https://noise2quite-api.azurewebsites.net',
 
   auth: {
     tenantId:    '<REDACTED-TOKEN>',

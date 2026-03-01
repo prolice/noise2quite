@@ -257,6 +257,10 @@ builder.Services.AddHttpClient<MetarService>(c =>
 builder.Services.AddSingleton<MetarService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<MetarService>());
 
+// ── Overlay uploads service ───────────────────────────────────────────────────
+// Stores files in <ContentRoot>/Data/OverlaysUploads/ and an uploads.json index.
+builder.Services.AddSingleton<OverlayUploadService>();
+
 // Health checks
 builder.Services.AddHealthChecks();
 
@@ -277,6 +281,35 @@ app.UseCors(CorsPolicy.Name);
 app.UseAuthentication();
 app.UseAuthorization();
 
+// ─── Static image assets ───────────────────────────────────────────────────────
+// Serves files from Resources/Image at the stable path /resources/images/<file>
+// Content-Type is resolved automatically by StaticFiles middleware.
+// Cache-Control: public, max-age=86400 (1 day) – safe for versioned filenames.
+{
+    var imagesPhysicalPath = Path.Combine(
+        app.Environment.ContentRootPath, "Resources", "Image");
+
+    if (Directory.Exists(imagesPhysicalPath))
+    {
+        app.UseStaticFiles(new StaticFileOptions
+        {
+            FileProvider  = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(imagesPhysicalPath),
+            RequestPath   = "/resources/images",
+            OnPrepareResponse = ctx =>
+            {
+                ctx.Context.Response.Headers.CacheControl =
+                    "public, max-age=86400, immutable";
+            },
+        });
+    }
+    else
+    {
+        app.Logger.LogWarning(
+            "[Images] Static images folder not found: {Path}. " +
+            "Logo and splash assets will not be served.", imagesPhysicalPath);
+    }
+}
+
 // ─── Endpoints ────────────────────────────────────────────────────────────────
 
 app.MapHealthChecks("/health");
@@ -290,6 +323,7 @@ app.MapFlightCacheEndpoints();
 app.MapMetarEndpoints();
 app.MapTracksEndpoints();
 app.MapDebugEndpoints();   // dev-only: /api/debug/...
+app.MapOverlayEndpoints(); // /api/overlays/...
 
 app.Run();
 

@@ -8,10 +8,12 @@
     <!-- ── Top bar ───────────────────────────────────────────────────────── -->
     <header class="topbar" role="banner">
 
-      <!-- Left: branding -->
+      <!-- Left: branding — transparent logo PNG only -->
       <div class="topbar__brand">
-        <span class="topbar__logo">🔊</span>
-        <span class="topbar__name">Noise<strong>2Quite</strong></span>
+        <img class="topbar__logo-img"
+             [src]="imageUrl.logoTransparentUrl"
+             alt="Noise2Quite"
+             onerror="this.style.display='none'"/>
       </div>
 
       <!-- ── Airport selector ───────────────────────────────────────────────── -->
@@ -131,6 +133,12 @@
                   (click)="openVnpConfig()"
                   title="Configure virtual noise points">
             Manage
+          </button>
+          <button class="tb-btn tb-btn--ghost"
+                  [class.tb-btn--active]="overlayPanelOpen()"
+                  (click)="openOverlayPanel()"
+                  title="Upload and manage GeoJSON overlay layers">
+            🗂 Layers
           </button>
           <button class="tb-btn tb-btn--ghost"
                   [class.tb-btn--active]="settingsOpen()"
@@ -1530,6 +1538,204 @@
 
 </div><!-- /.map-wrapper -->
 
+<!-- ── Upload Layers Modal ──────────────────────────────────────────────────── -->
+@if (overlayPanelOpen()) {
+  <div class="cfg-modal-backdrop" (click)="closeOverlayPanel()"></div>
+  <div class="cfg-modal cfg-modal--wide" role="dialog" aria-modal="true" aria-label="Upload Layers">
+
+    <div class="cfg-modal__header">
+      <span class="cfg-modal__header-icon">🗂</span>
+      <span class="cfg-modal__header-title">Upload Layers</span>
+      <button class="cfg-modal__close" (click)="closeOverlayPanel()" aria-label="Close">✕</button>
+    </div>
+
+    <div class="cfg-modal__body">
+
+      <!-- ── Upload form ──────────────────────────────────────────────────── -->
+      <div class="cfg-section">
+        <div class="cfg-section__label">📤 Upload GeoJSON / JSON</div>
+
+        <div class="cfg-upload">
+
+          <!-- Layer type -->
+          <div class="cfg-upload__row">
+            <label class="cfg-upload__label">Layer type <span class="cfg-upload__req">*</span></label>
+            <div class="cfg-upload__select-wrap">
+              <select class="cfg-select cfg-upload__select"
+                      [value]="uploadLayerType()"
+                      (change)="uploadLayerType.set($any($event.target).value)">
+                @for (lt of overlayLayerTypes; track lt) {
+                  <option [value]="lt">{{ overlayLayerLabels[lt] }}</option>
+                }
+              </select>
+              <!-- Per-layer-type geometry hint -->
+              <span class="cfg-upload__geom-hint">
+                {{ overlayGeomHints[uploadLayerType()] }}
+              </span>
+            </div>
+          </div>
+
+          <!-- ICAO -->
+          <div class="cfg-upload__row">
+            <label class="cfg-upload__label">
+              ICAO <span class="cfg-upload__opt">(optional — 4 chars)</span>
+            </label>
+            <div class="cfg-upload__field-wrap">
+              <input class="cfg-upload__input"
+                     [value]="uploadIcao()"
+                     (input)="uploadIcao.set($any($event.target).value.toUpperCase())"
+                     placeholder="EBCI"
+                     maxlength="4"
+                     style="width:90px"/>
+              <span class="cfg-upload__field-hint">Leave empty for a global (airport-independent) layer</span>
+            </div>
+          </div>
+
+          <!-- File picker -->
+          <div class="cfg-upload__row">
+            <label class="cfg-upload__label">File <span class="cfg-upload__req">*</span></label>
+            <label class="cfg-upload__file-btn">
+              📂 {{ uploadFile()?.name ?? 'Choose .json / .geojson' }}
+              <input type="file" accept=".json,.geojson" style="display:none"
+                     (change)="onOverlayFileChange($event)"/>
+            </label>
+          </div>
+
+          <!-- Status message -->
+          @if (uploadProgress().state === 'uploading') {
+            <div class="cfg-upload__status cfg-upload__status--loading">⏳ Uploading…</div>
+          }
+          @if (uploadProgress().state === 'success') {
+            <div class="cfg-upload__status cfg-upload__status--ok">✅ Upload successful — layer added to map.</div>
+          }
+          @if (uploadProgress().state === 'error') {
+            <div class="cfg-upload__status cfg-upload__status--err">⚠ {{ uploadProgress().error }}</div>
+          }
+
+          <!-- Upload button + size hint -->
+          <div class="cfg-upload__actions">
+            <button class="cfg-btn"
+                    [disabled]="!uploadFile() || uploadProgress().state === 'uploading'"
+                    (click)="submitOverlayUpload()">
+              ⬆ Upload
+            </button>
+            <span class="cfg-upload__hint">Max 5 MB · .json or .geojson only · coordinates [lon, lat]</span>
+          </div>
+
+          <!-- ── Collapsible format reference ──────────────────────────── -->
+          <details class="cfg-upload__format-ref">
+            <summary class="cfg-upload__format-summary">
+              📖 Expected file format &amp; examples
+            </summary>
+            <div class="cfg-upload__format-body">
+
+              <div class="cfg-upload__format-rule">
+                <strong>Root object</strong> must be a
+                <code>FeatureCollection</code> or a single <code>Feature</code>.
+                Coordinates must be <code>[longitude, latitude]</code> (WGS84).
+              </div>
+
+              <div class="cfg-upload__format-tabs">
+                <div class="cfg-upload__format-tab-label">FeatureCollection (recommended)</div>
+                <pre class="cfg-upload__code">{{'{'}}"type": "FeatureCollection",
+  "features": [
+    {{'{'}}
+      "type": "Feature",
+      "geometry": {{'{'}}
+        "type": "Point",
+        "coordinates": [4.4525, 50.4592]
+      {{'}'}},
+      "properties": {{'{'}} "name": "VOR EBCI", "freq": "116.4" {{'}'}}
+    {{'}'}}
+  ]
+{{'}'}}</pre>
+              </div>
+
+              <div class="cfg-upload__format-tabs">
+                <div class="cfg-upload__format-tab-label">Single Feature</div>
+                <pre class="cfg-upload__code">{{'{'}}"type": "Feature",
+  "geometry": {{'{'}}
+    "type": "Polygon",
+    "coordinates": [[[4.45,50.45],[4.46,50.45],
+                     [4.46,50.46],[4.45,50.45]]]
+  {{'}'}},
+  "properties": {{'{'}} "name": "RWY 25L", "class": "D" {{'}'}}
+{{'}'}}</pre>
+              </div>
+
+              <div class="cfg-upload__format-rule">
+                <strong>Accepted geometry types per layer:</strong>
+              </div>
+              <table class="cfg-upload__geom-table">
+                <thead>
+                  <tr><th>Layer type</th><th>Expected geometries</th></tr>
+                </thead>
+                <tbody>
+                  @for (lt of overlayLayerTypes; track lt) {
+                    <tr [class.cfg-upload__geom-table-row--active]="lt === uploadLayerType()">
+                      <td><code>{{ lt }}</code></td>
+                      <td>{{ overlayGeomHints[lt] }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+
+              <div class="cfg-upload__format-rule cfg-upload__format-rule--note">
+                💡 Tooltip-enabled properties: <code>name</code>, <code>ident</code>,
+                <code>class</code>, <code>floor</code>/<code>ceiling</code>,
+                <code>freq</code>, <code>type</code>
+              </div>
+            </div>
+          </details>
+
+        </div>
+      </div>
+
+      <div class="cfg-divider"></div>
+
+      <!-- ── Uploaded layers list ─────────────────────────────────────────── -->
+      <div class="cfg-section">
+        <div class="cfg-section__label">📋 Uploaded Layers ({{ uploadedLayers().length }})</div>
+
+        @if (uploadedLayers().length === 0) {
+          <div class="cfg-upload__empty">No layers uploaded yet. Use the form above to add one.</div>
+        } @else {
+          <div class="cfg-upload__list cfg-upload__list--full">
+            @for (ul of uploadedLayers(); track ul.id) {
+              <div class="cfg-upload__list-row" [class.cfg-upload__list-row--disabled]="!ul.enabled">
+                <div class="cfg-upload__list-info">
+                  <span class="cfg-upload__list-name" [title]="ul.originalFileName">
+                    {{ ul.originalFileName }}
+                  </span>
+                  <span class="cfg-upload__list-meta">
+                    <span class="cfg-upload__layer-badge">{{ overlayLayerLabels[ul.layerType] }}</span>
+                    @if (ul.icao) { <span class="cfg-upload__icao-badge">{{ ul.icao }}</span> }
+                    · {{ ul.featureCount }} features
+                    · {{ ul.createdAtUtc | date:'short' }}
+                  </span>
+                </div>
+                <div class="cfg-upload__list-actions">
+                  <label class="cfg-toggle cfg-toggle--teal" [class.cfg-toggle--on]="ul.enabled"
+                         [title]="ul.enabled ? 'Hide layer' : 'Show layer'">
+                    <input type="checkbox" [checked]="ul.enabled"
+                           (change)="toggleOverlayEnabled(ul)"/>
+                    <span class="cfg-toggle__track"><span class="cfg-toggle__thumb"></span></span>
+                  </label>
+                  <button class="cfg-upload__icon-btn" title="Reload on map"
+                          (click)="reloadOverlayOnMap(ul)">🔄</button>
+                  <button class="cfg-upload__icon-btn cfg-upload__icon-btn--danger" title="Delete layer"
+                          (click)="deleteOverlay(ul)">🗑</button>
+                </div>
+              </div>
+            }
+          </div>
+        }
+      </div>
+
+    </div><!-- /.cfg-modal__body -->
+  </div><!-- /.cfg-modal -->
+}
+
 <!-- ── Display Settings Modal ──────────────────────────────────────────────── -->
 @if (settingsOpen()) {
   <div class="cfg-modal-backdrop" (click)="closeSettings()"></div>
@@ -1637,6 +1843,178 @@
                    (change)="toggleNoiseCalc($any($event.target).checked)"/>
             <span class="cfg-toggle__track"><span class="cfg-toggle__thumb"></span></span>
           </label>
+        </div>
+      </div>
+
+      <div class="cfg-divider"></div>
+
+      <!-- ── Airport Layers section ───────────────────────────────────────── -->
+      <div class="cfg-section">
+        <div class="cfg-section__label">🗂 Airport Layers</div>
+
+        <!-- Upload form -->
+        <div class="cfg-upload">
+          <div class="cfg-upload__row">
+            <label class="cfg-upload__label">Layer type</label>
+            <select class="cfg-select cfg-upload__select"
+                    [value]="uploadLayerType()"
+                    (change)="uploadLayerType.set($any($event.target).value)">
+              @for (lt of overlayLayerTypes; track lt) {
+                <option [value]="lt">{{ overlayLayerLabels[lt] }}</option>
+              }
+            </select>
+          </div>
+
+          <div class="cfg-upload__row">
+            <label class="cfg-upload__label">ICAO <span class="cfg-upload__opt">(optional)</span></label>
+            <input class="cfg-upload__input"
+                   [value]="uploadIcao()"
+                   (input)="uploadIcao.set($any($event.target).value)"
+                   placeholder="e.g. EBCI"
+                   maxlength="4"
+                   style="width:80px;text-transform:uppercase"/>
+          </div>
+
+          <div class="cfg-upload__row">
+            <label class="cfg-upload__label">File <span class="cfg-upload__req">*</span></label>
+            <div class="cfg-upload__file-wrap">
+              <label class="cfg-upload__file-btn">
+                📂 {{ uploadFile()?.name ?? 'Choose .json / .geojson' }}
+                <input type="file" accept=".json,.geojson" style="display:none"
+                       (change)="onOverlayFileChange($event)"/>
+              </label>
+            </div>
+          </div>
+
+          <!-- Progress / result -->
+          @if (uploadProgress().state === 'uploading') {
+            <div class="cfg-upload__status cfg-upload__status--loading">⏳ Uploading…</div>
+          }
+          @if (uploadProgress().state === 'success') {
+            <div class="cfg-upload__status cfg-upload__status--ok">✅ Upload successful.</div>
+          }
+          @if (uploadProgress().state === 'error') {
+            <div class="cfg-upload__status cfg-upload__status--err">
+              ⚠ {{ uploadProgress().error }}
+            </div>
+          }
+
+          <button class="cfg-btn"
+                  [disabled]="!uploadFile() || uploadProgress().state === 'uploading'"
+                  (click)="submitOverlayUpload()">
+            Upload
+          </button>
+        </div>
+
+        <!-- Uploaded layers list -->
+        @if (uploadedLayers().length > 0) {
+          <div class="cfg-upload__list-title">Uploaded Layers ({{ uploadedLayers().length }})</div>
+          <div class="cfg-upload__list">
+            @for (ul of uploadedLayers(); track ul.id) {
+              <div class="cfg-upload__list-row" [class.cfg-upload__list-row--disabled]="!ul.enabled">
+                <div class="cfg-upload__list-info">
+                  <span class="cfg-upload__list-name" [title]="ul.originalFileName">
+                    {{ ul.originalFileName }}
+                  </span>
+                  <span class="cfg-upload__list-meta">
+                    {{ overlayLayerLabels[ul.layerType] }}
+                    @if (ul.icao) { · {{ ul.icao }} }
+                    · {{ ul.featureCount }} features
+                  </span>
+                </div>
+                <div class="cfg-upload__list-actions">
+                  <label class="cfg-toggle cfg-toggle--teal" [class.cfg-toggle--on]="ul.enabled"
+                         [title]="ul.enabled ? 'Disable layer' : 'Enable layer'">
+                    <input type="checkbox" [checked]="ul.enabled"
+                           (change)="toggleOverlayEnabled(ul)"/>
+                    <span class="cfg-toggle__track"><span class="cfg-toggle__thumb"></span></span>
+                  </label>
+                  <button class="cfg-upload__icon-btn" title="Reload on map"
+                          (click)="reloadOverlayOnMap(ul)">🔄</button>
+                  <button class="cfg-upload__icon-btn cfg-upload__icon-btn--danger" title="Delete"
+                          (click)="deleteOverlay(ul)">🗑</button>
+                </div>
+              </div>
+            }
+          </div>
+        } @else {
+          <div class="cfg-upload__empty">No layers uploaded yet.</div>
+        }
+      </div>
+
+      <div class="cfg-divider"></div>
+      <div class="cfg-section">
+        <div class="cfg-section__label">🗺 Basemap</div>
+
+        <!-- Current basemap (applied immediately) -->
+        <div class="cfg-row cfg-row--select">
+          <div class="cfg-row__info">
+            <span class="cfg-row__title">Basemap (current)</span>
+            <span class="cfg-row__desc">Switches tiles immediately — overlays unaffected</span>
+          </div>
+          <select class="cfg-select"
+                  [value]="basemapSvc.currentBasemapId()"
+                  (change)="setCurrentBasemap($any($event.target).value)"
+                  title="Choose active basemap">
+            @for (bm of basemapSvc.registry; track bm.id) {
+              <option [value]="bm.id"
+                      [selected]="bm.id === basemapSvc.currentBasemapId()">{{ bm.uiLabel }}</option>
+            }
+          </select>
+        </div>
+
+        <!-- Default basemap (startup) -->
+        <div class="cfg-row cfg-row--select">
+          <div class="cfg-row__info">
+            <span class="cfg-row__title">Default basemap</span>
+            <span class="cfg-row__desc">Applied on next page load when no current is saved</span>
+          </div>
+          <div class="cfg-select-group">
+            <select class="cfg-select"
+                    [value]="basemapSvc.defaultBasemapId()"
+                    (change)="setDefaultBasemap($any($event.target).value)"
+                    title="Choose default basemap">
+              @for (bm of basemapSvc.registry; track bm.id) {
+                <option [value]="bm.id"
+                        [selected]="bm.id === basemapSvc.defaultBasemapId()">{{ bm.uiLabel }}</option>
+              }
+            </select>
+            <button class="cfg-btn cfg-btn--sm"
+                    (click)="setCurrentAsDefault()"
+                    title="Use currently displayed basemap as the default">
+              Set current as default
+            </button>
+          </div>
+        </div>
+
+        <!-- Opacity slider -->
+        <div class="cfg-row cfg-row--opacity">
+          <div class="cfg-row__info">
+            <span class="cfg-row__title">Basemap opacity</span>
+            <span class="cfg-row__desc">Fade tiles without hiding overlays</span>
+          </div>
+          <div class="cfg-opacity-group">
+            <input type="range"
+                   class="cfg-slider"
+                   min="0.20" max="1.00" step="0.05"
+                   [value]="basemapSvc.basemapOpacity()"
+                   (input)="setBasemapOpacity(+$any($event.target).value)"
+                   title="Tile layer opacity" />
+            <span class="cfg-opacity-label">{{ (basemapSvc.basemapOpacity() * 100).toFixed(0) }}%</span>
+          </div>
+        </div>
+
+        <!-- Reset -->
+        <div class="cfg-row cfg-row--action">
+          <div class="cfg-row__info">
+            <span class="cfg-row__title">Reset basemap settings</span>
+            <span class="cfg-row__desc">Restore Standard (OpenStreetMap) + opacity 100%</span>
+          </div>
+          <button class="cfg-btn cfg-btn--sm cfg-btn--ghost"
+                  (click)="resetBasemapSettings()"
+                  title="Reset to defaults">
+            Reset
+          </button>
         </div>
       </div>
 

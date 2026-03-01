@@ -6,9 +6,185 @@
   <base href="/">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Interactive noise measurement map for the Noise2Quite application.">
-  <link rel="icon" type="image/x-icon" href="favicon.ico">
+  <link rel="icon" href="favicon.ico?v=2">
+  <link rel="icon" type="image/png" sizes="48x48" href="favicon-48x48.png?v=2">
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png?v=2">
+  <link rel="icon" type="image/png" sizes="16x16" href="favicon-16x16.png?v=2">
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2">
+  <link rel="manifest" href="site.webmanifest?v=2">
+
+  <!-- ── Splash screen — inline styles (render before any JS/CSS bundle) ──── -->
+  <style>
+    /* ── No scrollbars while splash is visible ─────────────────────────────
+       Restored by JS when hideSplash() is called.                           */
+    body.n2q-splashing {
+      overflow: hidden;
+    }
+
+    /* Overlay */
+    #n2q-splash {
+      position:        fixed;
+      inset:           0;
+      z-index:         99999;
+      display:         flex;
+      flex-direction:  column;
+      align-items:     center;
+      justify-content: center;
+      background:      #0f172a;
+      /* fade-out transition */
+      transition:      opacity 0.5s ease, visibility 0.5s ease;
+    }
+    #n2q-splash.n2q-splash--hidden {
+      opacity:    0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    /*
+     * Splash image: display at 1:1 pixel size on large enough screens.
+     * --splash-w / --splash-h are CSS variables set by JS after the image
+     * loads (naturalWidth × devicePixelRatio-adjusted).
+     * On screens smaller than the image it scales DOWN (preserving aspect
+     * ratio). It NEVER scales UP beyond its intrinsic size.
+     *
+     * Technique:
+     *   width / height stay "auto" so the image renders at its natural size.
+     *   max-width / max-height cap it to the viewport, shrinking if needed.
+     *   The --splash-w / --splash-h caps ensure it never enlarges.
+     *   object-fit is NOT used (we're not stretching to a box).
+     */
+    #n2q-splash-img {
+      display:          block;
+      width:            auto;
+      height:           auto;
+      /* never exceed intrinsic size (--splash-w/h set via JS once loaded) */
+      max-width:        min(100vw, var(--splash-w, 100vw));
+      max-height:       min(100vh, var(--splash-h, 100vh));
+      object-fit:       contain;  /* fallback for old browsers */
+      image-rendering:  auto;
+    }
+
+    /* Spinner container — sits below the image */
+    #n2q-splash-spinner {
+      margin-top:  24px;
+      display:     flex;
+      align-items: center;
+      gap:         10px;
+    }
+
+    /* Ring spinner */
+    .n2q-ring {
+      width:            36px;
+      height:           36px;
+      border-radius:    50%;
+      border:           3px solid rgba(255,255,255,0.15);
+      border-top-color: #38bdf8;
+      animation:        n2q-spin 0.9s linear infinite;
+      flex-shrink:      0;
+      filter:           drop-shadow(0 0 4px rgba(56,189,248,0.6));
+    }
+    @keyframes n2q-spin {
+      to { transform: rotate(360deg); }
+    }
+
+    /* "Loading…" label */
+    .n2q-spin-label {
+      font-family:    -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      font-size:      0.78rem;
+      color:          rgba(255,255,255,0.5);
+      letter-spacing: 0.04em;
+    }
+  </style>
 </head>
-<body>
+<body class="n2q-splashing">
+
+  <!-- ── Splash overlay ────────────────────────────────────────────────────── -->
+  <div id="n2q-splash" role="status" aria-label="Loading Noise2Quite…" aria-live="polite">
+    <img id="n2q-splash-img" alt="Noise2Quite" />
+    <div id="n2q-splash-spinner">
+      <div class="n2q-ring" aria-hidden="true"></div>
+      <span class="n2q-spin-label">Loading traffic data…</span>
+    </div>
+  </div>
+
   <app-root></app-root>
+
+  <script>
+    (function () {
+      'use strict';
+
+      var splash = document.getElementById('n2q-splash');
+      var img    = document.getElementById('n2q-splash-img');
+
+      /* ── 1. Resolve backend image base URL ─────────────────────────────────
+       * Angular's AppComponent writes <meta name="n2q-image-base"> in ngOnInit.
+       * Before that fires the meta is absent, so we fall back to same-origin
+       * (works in prod + dev with proxy.conf.json forwarding /resources/images).
+       */
+      function getImageBase() {
+        var m = document.querySelector('meta[name="n2q-image-base"]');
+        return (m && m.getAttribute('content')) || '';
+      }
+
+      /* ── 2. Set splash image src + natural-size CSS vars ───────────────────
+       * Once the image loads we read naturalWidth/naturalHeight and set two
+       * CSS variables on the splash element.  Combined with the CSS rule:
+       *   max-width: min(100vw, var(--splash-w))
+       *   max-height: min(100vh, var(--splash-h))
+       * the image displays at exactly 1:1 pixel size on screens large enough,
+       * and shrinks (maintaining aspect ratio) on smaller viewports.
+       * We account for devicePixelRatio so a 1920px image on a 2× Retina
+       * display is treated as 960 CSS pixels wide.
+       */
+      if (img) {
+        img.onload = function () {
+          var dpr    = window.devicePixelRatio || 1;
+          var cssW   = Math.round(this.naturalWidth  / dpr);
+          var cssH   = Math.round(this.naturalHeight / dpr);
+          if (splash && cssW > 0 && cssH > 0) {
+            splash.style.setProperty('--splash-w', cssW + 'px');
+            splash.style.setProperty('--splash-h', cssH + 'px');
+          }
+        };
+        img.onerror = function () { this.style.display = 'none'; };
+        img.src = getImageBase() + '/resources/images/Noise2Quite_splash-screen-webApp-V1.png';
+      }
+
+      /* ── 3. Hide helper ─────────────────────────────────────────────────────
+       * Called by MapComponent (Angular) once 2 traffic polls complete.
+       * Guarded against double-invocation.
+       */
+      var _hidden = false;
+      function hideSplash() {
+        if (_hidden) return;
+        _hidden = true;
+        // Restore body scrolling (the map itself has overflow:hidden but
+        // the body class must be removed so other routes can scroll)
+        document.body.classList.remove('n2q-splashing');
+        if (!splash) return;
+        splash.classList.add('n2q-splash--hidden');
+        // Remove DOM node after fade-out (0.5s + buffer)
+        setTimeout(function () {
+          if (splash && splash.parentNode) splash.parentNode.removeChild(splash);
+        }, 600);
+      }
+
+      /* ── 4. Safety timeout: 12 seconds ──────────────────────────────────────
+       * Guarantees the splash disappears even if Angular fails to boot or
+       * traffic polls error out without the Angular code calling hideSplash.
+       */
+      setTimeout(function () {
+        if (!_hidden) {
+          console.warn('[Splash] Safety timeout (12 s) — hiding splash.');
+          hideSplash();
+        }
+      }, 12000);
+
+      /* ── 5. Global API for Angular ───────────────────────────────────────────
+       * window.n2qHideSplash() is called by MapComponent after poll count ≥ 2.
+       */
+      window['n2qHideSplash'] = hideSplash;
+    })();
+  </script>
 </body>
 </html>

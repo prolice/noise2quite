@@ -26,6 +26,7 @@
     <!-- All static resources shipped inside the project (noise_raw.csv, airports.dat, planes.dat, …) -->
     <Content Include="Resources\**\*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
       <Link>Resources\%(RecursiveDir)%(Filename)%(Extension)</Link>
     </Content>
     <!-- Exclude developer scripts and documentation from the deployed output -->

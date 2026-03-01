@@ -1,6 +1,6 @@
 import { Injectable, inject, OnDestroy } from '@angular/core';
 import { BehaviorSubject, Subscription, timer, of } from 'rxjs';
-import { switchMap, catchError } from 'rxjs/operators';
+import { switchMap, catchError, finalize } from 'rxjs/operators';
 import { ApiService } from '../../../core/services/api.service';
 import { AircraftState } from '../../../core/models/traffic.models';
 import { AircraftInterpolationService } from './aircraft-interpolation.service';
@@ -29,6 +29,12 @@ export class TrafficService implements OnDestroy {
   readonly aircraft$    = new BehaviorSubject<AircraftState[]>([]);
   /** Always true — exposed only for backward-compat with template bindings. */
   readonly delayedMode$ = new BehaviorSubject<boolean>(true);
+  /**
+   * Number of completed traffic poll cycles (success OR error).
+   * Increments after each call to the traffic endpoint resolves.
+   * Used by the splash screen to know when at least 2 polls have finished.
+   */
+  readonly pollCompletedCount$ = new BehaviorSubject<number>(0);
 
   private pollSub?: Subscription;
   /** Pending per-aircraft track fetch subscriptions, cancelled on next poll. */
@@ -75,6 +81,11 @@ export class TrafficService implements OnDestroy {
             catchError(err => {
               console.error('[TrafficService] delayed poll error', err);
               return of(null);
+            }),
+            finalize(() => {
+              // Increment after every poll attempt (success or error) so the
+              // splash screen can count completed cycles reliably.
+              this.pollCompletedCount$.next(this.pollCompletedCount$.value + 1);
             })
           )
         )

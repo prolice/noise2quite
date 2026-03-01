@@ -4,6 +4,11 @@ export const environment = {
   production: false,
   version:    '0.1.1-dev',
   apiBaseUrl: 'http://localhost:5000',
+  /**
+   * Base URL for backend-hosted static images.
+   * Empty string = same origin (proxy.conf.json forwards /resources/images/* to :5000).
+   */
+  imageBaseUrl: '',
 
   auth: {
     // ── Microsoft Entra External ID ──────────────────────────────────────────
