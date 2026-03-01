@@ -18,7 +18,7 @@ import { catchError, filter, first } from 'rxjs/operators';
 
 import { MapDataService }  from '../../services/map-data.service';
 import { TrafficService }  from '../../services/traffic.service';
-import { AircraftInterpolationService, InterpolatedAircraft, TrailPoint, FuturePosition } from '../../services/aircraft-interpolation.service';
+import { AircraftInterpolationService, InterpolatedAircraft, TrailPoint, FuturePosition, TrackSeries, TrackSourceInfo } from '../../services/aircraft-interpolation.service';
 import { FlightPositionCacheService } from '../../services/flight-position-cache.service';
 import { DebugPanelService, LogEntry } from '../../../../core/services/debug-panel.service';
 import { NoiseMeasurementFeature, PointProperties } from '../../../../core/models/geo-json.models';
@@ -41,6 +41,7 @@ import { ImageUrlService } from '../../../../core/services/image-url.service';
 import { environment } from '../../../../../environments/environment';
 import { OverlayUploadApiService } from '../../../../core/services/overlay-upload.service';
 import { OverlayRenderService } from '../../services/overlay-render.service';
+import { TrackSyncService, SyncStats } from '../../services/track-sync.service';
 import {
   OverlayUploadDto,
   OverlayLayerType,
@@ -190,6 +191,21 @@ interface VnpFormPoint { id: string; name: string; lat: number; lon: number; ena
 interface VnpFormState extends VnpFormPoint { isNew: boolean; }
 
 /**
+ * Lightweight haversine distance in metres — used only in the animation loop
+ * for the trail distance threshold.  Not re-exported; use the one in the
+ * interpolation service for anything outside the component.
+ */
+function haversineMetres(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const R  = 6_371_000;
+  const φ1 = (lat1 * Math.PI) / 180;
+  const φ2 = (lat2 * Math.PI) / 180;
+  const Δφ = ((lat2 - lat1) * Math.PI) / 180;
+  const Δλ = ((lon2 - lon1) * Math.PI) / 180;
+  const a  = Math.sin(Δφ / 2) ** 2 + Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+/**
  * How often the animation frame loop updates marker positions.
  * 80 ms ≈ 12 fps – smooth enough for map markers without hammering the DOM.
  */
@@ -227,6 +243,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   readonly imageUrl              = inject(ImageUrlService);
   private readonly overlayApi    = inject(OverlayUploadApiService);
   readonly overlayRender         = inject(OverlayRenderService);
+  readonly trackSync             = inject(TrackSyncService);
 
   private map!: L.Map;
   private markersLayer!:         L.LayerGroup;
@@ -319,6 +336,32 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   readonly activeDebugTab = signal<'log' | 'stats' | 'diagnostics'>('log');
   /** ICAO24 of the currently selected aircraft (popup open). Used to load track diagnostics. */
   readonly selectedIcao24 = signal<string | null>(null);
+  /**
+   * Track source info for the currently selected aircraft.
+   * Updated whenever the diagnostics tab is activated or the selected aircraft changes.
+   * Shows whether the animation is using the smoothed, interpolated, or DR pipeline.
+   */
+  readonly selectedTrackSourceInfo = signal<TrackSourceInfo | null>(null);
+
+  /**
+   * Exposed to the template so the debug panel can bind to
+   * interpolation.lastTickStats without referencing the service directly.
+   * Read-only getter — updated every animation tick.
+   */
+  get animTickStats() { return this.interpolation.lastTickStats; }
+
+  /**
+   * Live sync stats from TrackSyncService — revision, divergence counters, etc.
+   * Bound via async pipe in the template.
+   */
+  get syncStats$() { return this.trackSync.stats$; }
+
+  /**
+   * True when the mismatch assertion fires: the position from the smoothed
+   * TrackSeries differs > 25 m from the checkpoint-chain position for the
+   * currently selected aircraft.  Displayed as a warning in the debug panel.
+   */
+  get pipelinesMismatch(): boolean { return this.interpolation.pipelinesMismatch; }
   /** When true, the noise-trace sub-mode is active inside the debug panel. */
   readonly noiseDebugMode = signal(false);
   readonly bboxEnabled    = signal(false);
@@ -383,6 +426,18 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   readonly overlayLayerTypes  = OVERLAY_LAYER_TYPES;
   readonly overlayLayerLabels = OVERLAY_LAYER_LABELS;
 
+  /** One-line geometry hint shown next to the layer-type dropdown. */
+  readonly overlayGeomHints: Record<OverlayLayerType, string> = {
+    RunwaysOverlay:  'Polygon / LineString / MultiPolygon',
+    NavaidsOverlay:  'Point / MultiPoint',
+    FixesOverlay:    'Point / MultiPoint',
+    ProceduresSID:   'LineString / MultiLineString (or Point)',
+    ProceduresSTAR:  'LineString / MultiLineString (or Point)',
+    AirspaceCTR:     'Polygon / MultiPolygon',
+    AirspaceOther:   'Polygon / MultiPolygon',
+    GenericOverlay:  'Any geometry type accepted',
+  };
+
   readonly uploadedLayers     = signal<OverlayUploadDto[]>([]);
   readonly uploadProgress     = signal<UploadProgress>({ state: 'idle' });
   readonly uploadLayerType    = signal<OverlayLayerType>('RunwaysOverlay');
@@ -393,8 +448,33 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   private _clockTimer:      ReturnType<typeof setInterval> | null = null;
   /** 4-second interval that records the visible aircraft positions to the JSON cache. */
   private _radarLapTimer:   ReturnType<typeof setInterval> | null = null;
-  /** Timestamp of the last trail-point recording tick (throttled to 500 ms). */
+
+  /**
+   * Monotonic clock epoch used by the animation loop.
+   * perfEpochMs + performance.now() ≈ Date.now() at init, but monotonic
+   * (immune to NTP jumps, DST transitions, etc.).
+   */
+  private readonly _perfEpochMs = Date.now() - performance.now();
+
+  /** Returns a monotonic wall-clock timestamp (ms). */
+  private _monoNow(): number { return this._perfEpochMs + performance.now(); }
+
+  /**
+   * Wall-clock ms of the last trail-recording tick.
+   * Trail points are recorded when EITHER:
+   *   – 500 ms have elapsed since the last record, OR
+   *   – the aircraft has moved > AircraftInterpolationService.TRAIL_DIST_M metres.
+   * This eliminates duplicate points on slow / stationary aircraft while
+   * still capturing sharp direction changes quickly.
+   */
   private _lastTrailRecordMs = 0;
+
+  /**
+   * Last recorded trail position per aircraft (for distance-threshold check).
+   * icao24 → { lat, lon }
+   */
+  private _lastTrailPos: Record<string, { lat: number; lon: number }> = {};
+
   /** 1-second interval that re-computes the noise debug trace when both aircraft+VNP selected. */
   private _noiseDebugTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -613,11 +693,26 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   /** Switches the debug panel to the given tab; loads diagnostics on first activation. */
   switchDebugTab(tab: 'log' | 'stats' | 'diagnostics'): void {
     this.activeDebugTab.set(tab);
+
+    // Always refresh source info for the selected aircraft when switching tabs —
+    // it is displayed on both the stats card and the diagnostics tab.
+    const icao24 = this.selectedIcao24();
+    if (icao24) {
+      const info = this.interpolation.getTrackSourceInfo(icao24, this._monoNow());
+      this.selectedTrackSourceInfo.set(info);
+    }
+
     if (tab === 'diagnostics') {
-      const icao24 = this.selectedIcao24();
       if (icao24) {
         this.trackDiag.loadAircraftDiag(icao24);
         this.trackDiag.loadPointsDiag(icao24);
+        this.debugSvc.info(
+          `[FullTrack] ${icao24}: source=${this.selectedTrackSourceInfo()?.source} ` +
+          `tier=${this.selectedTrackSourceInfo()?.tier} ` +
+          `cps=${this.selectedTrackSourceInfo()?.checkpointCount} ` +
+          `coversNow=${this.selectedTrackSourceInfo()?.coversNow} | ` +
+          (this.selectedTrackSourceInfo()?.reasons.join(' | ') ?? '')
+        );
       }
       this.trackDiag.loadGlobalStats(600);
     }
@@ -635,7 +730,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         const a = this.noiseDbg.selectedAircraft();
         if (!a) return;
         // Get the latest interpolated position for the selected aircraft
-        const states = this.interpolation.getInterpolatedStates(Date.now());
+        const states = this.interpolation.getBestVisibleStates(Date.now());
         const latest = states.find(s => s.icao24 === a.icao24);
         if (latest) this.noiseDbg.refresh(latest);
       }, 1000);
@@ -651,15 +746,18 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
   /**
    * Toggles the "full track" overlay in the debug panel.
-   * When ON: fetches the smooth interpolated track (Tier 3) for every currently
-   * visible aircraft and draws it as a coloured polyline on the map.
-   * Falls back to Tier 2 (interpolated) when Tier 3 is unavailable.
+   *
+   * UNIFIED PIPELINE: reads from the same backendTracks cache that drives the
+   * animation loop via `interpolation.getBestTrackForDebug()` — NO separate
+   * HTTP request is made.  Both the moving marker and the debug polyline are
+   * guaranteed to follow the exact same smoothed trajectory.
    *
    * Colour coding:
-   *   violet (#a78bfa) — Tier 3 smooth interpolated
-   *   sky    (#38bdf8) — Tier 2 interpolated (fallback)
+   *   violet (#a78bfa) — Tier 3 smooth interpolated (same data as animation)
+   *   sky    (#38bdf8) — Tier 2 interpolated fallback
    *
-   * Refreshes automatically every 30 s and whenever new snapshots arrive.
+   * Refreshes every 15 s (aligned to the traffic poll interval) so the polyline
+   * updates as soon as new track data arrives.
    */
   toggleFullTrack(): void {
     const next = !this.showFullTrack();
@@ -667,10 +765,10 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
     if (next) {
       this.refreshAllFullTracks();
-      // Auto-refresh every 30 s
+      // Refresh every 15 s (poll interval) — cheap: reads from in-memory cache, no HTTP.
       if (this._fullTrackRefreshTimer) clearInterval(this._fullTrackRefreshTimer);
-      this._fullTrackRefreshTimer = setInterval(() => this.refreshAllFullTracks(), 30_000);
-      this.debugSvc.info('[FullTrack] ON – drawing smooth 4 s tracks for all aircraft');
+      this._fullTrackRefreshTimer = setInterval(() => this.refreshAllFullTracks(), 15_000);
+      this.debugSvc.info('[FullTrack] ON – drawing from unified cache (same as animation)');
     } else {
       if (this._fullTrackRefreshTimer) { clearInterval(this._fullTrackRefreshTimer); this._fullTrackRefreshTimer = null; }
       this.clearFullTracks();
@@ -678,22 +776,22 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     }
   }
 
-  /** Fetches and redraws the full smooth track for every currently visible aircraft. */
+  /** Redraws the full smooth track for every currently visible aircraft from the unified cache. */
   private refreshAllFullTracks(): void {
-    const states  = this.interpolation.getInterpolatedStates(Date.now());
+    const states  = this.interpolation.getBestVisibleStates(this._monoNow());
     const visible = new Set(states.map(a => a.icao24));
 
-    // Remove tracks for aircraft that have left the viewport
+    // Remove polylines for aircraft that have left the viewport
     for (const id of Object.keys(this.fullTrackPolylines)) {
       if (!visible.has(id)) {
         this.fullTrackPolylines[id].remove();
         delete this.fullTrackPolylines[id];
+        // Cancel any lingering sub (kept for compat; no longer used for HTTP)
         this.fullTrackSubs[id]?.unsubscribe();
         delete this.fullTrackSubs[id];
       }
     }
 
-    // Fetch / refresh each visible aircraft
     for (const a of states) {
       if (a.onGround) continue;
       this.refreshFullTrack(a.icao24);
@@ -701,62 +799,56 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   }
 
   /**
-   * Fetches the smooth 4 s track (Tier 3) for one aircraft and updates its
-   * polyline on the debug overlay.  Falls back to Tier 2 when Tier 3 is
-   * unavailable so the overlay always shows the best available track.
+   * Draws (or updates) the full-track polyline for one aircraft using the
+   * SAME backend track data that drives the animation loop.
+   *
+   * NO HTTP request is made here.  The data comes from
+   * `interpolation.getBestTrackForDebug()` which reads the shared
+   * `backendTracks` cache populated by TrafficService during polling.
+   *
+   * This guarantees that the debug polyline and the moving aircraft marker
+   * always follow the exact same smoothed trajectory.
    *
    * Colour coding:
    *   violet (#a78bfa) — Tier 3 smooth interpolated
    *   sky    (#38bdf8) — Tier 2 interpolated (fallback)
+   *   grey   (#94a3b8) — Dead-reckoned / cache miss
    */
   private refreshFullTrack(icao24: string): void {
-    // Cancel any in-flight request for this aircraft
-    this.fullTrackSubs[icao24]?.unsubscribe();
+    // ── Read from the unified cache — same data as the animation loop ───────
+    const series = this.interpolation.getBestTrackForDebug(icao24);
 
-    const now  = new Date();
-    const from = new Date(now.getTime() - 30 * 60 * 1000); // last 30 min
+    if (!series || series.pointCount < 2) {
+      // No backend track cached yet for this aircraft (DR-only or first poll).
+      // Remove any stale polyline and log the reason.
+      if (this.fullTrackPolylines[icao24]) {
+        this.fullTrackPolylines[icao24].remove();
+        delete this.fullTrackPolylines[icao24];
+      }
+      return;
+    }
 
-    this.fullTrackSubs[icao24] = this.api
-      .getSmoothedInterpolatedTrack(icao24, from, now, 4, 'FullTrack')
-      .pipe(
-        catchError(() =>
-          // Tier 2 fallback — only reached when Tier 3 HTTP request fails.
-          this.api.getInterpolatedTrack(icao24, from, now, 4, 'FullTrack').pipe(
-            catchError(() => of(null))
-          )
-        )
-      )
-      .subscribe({
-        next: response => {
-          if (!response?.points?.length) return;
+    const isSmooth = series.tier === 'smoothInterpolated';
+    const color    = isSmooth ? '#a78bfa' : '#38bdf8'; // violet vs sky
 
-          const isSmooth = response.tier === 'SmoothedInterpolated';
-          const color    = isSmooth ? '#a78bfa' : '#38bdf8'; // violet vs sky
+    const latlngs: L.LatLngExpression[] = series.points.map(
+      p => [p.lat, p.lon] as L.LatLngExpression
+    );
 
-          const latlngs: L.LatLngExpression[] = response.points.map(
-            p => [p.lat, p.lon] as L.LatLngExpression
-          );
-
-          const existing = this.fullTrackPolylines[icao24];
-          if (existing) {
-            existing.setLatLngs(latlngs);
-            existing.setStyle({ color });
-          } else {
-            this.fullTrackPolylines[icao24] = L.polyline(latlngs, {
-              color,
-              weight:       2,
-              opacity:      0.85,
-              dashArray:    undefined,
-              interactive:  false,
-              pane:         'debugPane',
-              renderer:     this.debugOverlayRenderer,
-            }).addTo(this.map);
-          }
-        },
-        error: () => {
-          // Silently ignore any error (aircraft not yet in trajectory store)
-        },
-      });
+    const existing = this.fullTrackPolylines[icao24];
+    if (existing) {
+      existing.setLatLngs(latlngs);
+      existing.setStyle({ color });
+    } else {
+      this.fullTrackPolylines[icao24] = L.polyline(latlngs, {
+        color,
+        weight:      2,
+        opacity:     0.85,
+        interactive: false,
+        pane:        'debugPane',
+        renderer:    this.debugOverlayRenderer,
+      }).addTo(this.map);
+    }
   }
 
   /** Removes all full-track polylines and cancels pending fetches. */
@@ -784,7 +876,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   private startDebugOverlayLoop(): void {
     if (this.debugOverlayTimerId !== null) return;
     this.debugOverlayTimerId = window.setInterval(() => {
-      const states = this.interpolation.getInterpolatedStates(Date.now());
+      const states = this.interpolation.getBestVisibleStates(Date.now());
       this.applyDebugOverlay(states);
     }, 200) as unknown as number;
   }
@@ -1298,7 +1390,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
         // Immediately compute noise for the updated/new point using current
         // visible aircraft positions — no need to wait for the next 1-second tick.
-        const currentStates = this.interpolation.getInterpolatedStates(Date.now());
+        const currentStates = this.interpolation.getBestVisibleStates(Date.now());
         this.noiseTick.forceCompute(currentStates);
 
         this.vnpForm.set(null);
@@ -1471,8 +1563,15 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
 
     // aircraft$ is now used only to keep the count badge up to date.
+    // When the FullTrack debug overlay is ON, also refresh its polylines
+    // from the updated cache (no HTTP — reads from backendTracks store).
     this.trafficSub = this.traffic.aircraft$.subscribe(list => {
       this.aircraftCount.set(list.length);
+      if (this.showFullTrack()) {
+        // Small delay (200 ms) to let pushBackendTrack settle for all aircraft
+        // before we read the cache for rendering.
+        setTimeout(() => this.refreshAllFullTracks(), 200);
+      }
     });
 
     // ── Hide splash after 2nd traffic poll completes ─────────────────────────
@@ -1509,31 +1608,53 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   // ─── Animation loop ────────────────────────────────────────────────────────
 
   /**
-   * Runs every ANIMATION_INTERVAL_MS milliseconds while traffic is enabled.
-   * Asks the interpolation service for the current best-guess positions and
-   * moves existing markers in place — without destroying/recreating DOM nodes.
+   * Animation loop — runs every ANIMATION_INTERVAL_MS ms while traffic is enabled.
+   *
+   * TIMING: uses a monotonic clock (performance.now() + epoch offset) instead of
+   * Date.now() to avoid timestamp jumps from NTP corrections or DST changes.
+   *
+   * TRAIL RECORDING: records a trail point when EITHER condition is met:
+   *   – at least 500 ms have elapsed since the last record, OR
+   *   – the aircraft has moved more than TRAIL_DIST_M metres since the last point.
+   * This prevents duplicate points at low speeds while capturing sharp turns promptly.
    */
   private startAnimationLoop(): void {
     if (this.animFrameId !== null) return;
 
+    const TRAIL_DIST_M   = AircraftInterpolationService.TRAIL_DIST_M;
+    const TRAIL_TIME_MS  = 500;
+
     const tick = () => {
-      const nowMs  = Date.now();
-      const states = this.interpolation.getInterpolatedStates(nowMs);
+      const nowMs = this._monoNow();
+
+      // ── UNIFIED PIPELINE: getBestVisibleStates reads directly from the
+      // smoothed TrackSeries when available (same data as debug full-track).
+      // Falls back to checkpoint chain only when series is unavailable.
+      // Pass selectedIcao24 to enable the mismatch assertion in debug mode.
+      const states = this.interpolation.getBestVisibleStates(
+        nowMs,
+        this.debugEnabled() ? this.selectedIcao24() : null,
+      );
       this.applyInterpolatedStates(states);
 
-      // ── Record visual (interpolated) positions into the trail buffer ──────
-      // This is called AFTER getInterpolatedStates so we record the exact
-      // on-screen position — trails always show where the aircraft HAS BEEN,
-      // never a future/snapshot-ahead position.
-      // Throttle to every ~500 ms (every 5th tick at 100 ms) to avoid
-      // recording near-duplicate points when the aircraft moves slowly.
-      if (nowMs - this._lastTrailRecordMs >= 500) {
-        this._lastTrailRecordMs = nowMs;
-        for (const a of states) {
-          if (!a.onGround) {
-            this.interpolation.recordTrailPoint(a.icao24, a.lat, a.lon, nowMs);
-          }
+      // ── Trail recording: time OR distance threshold ───────────────────────
+      const timeThresholdMet = nowMs - this._lastTrailRecordMs >= TRAIL_TIME_MS;
+
+      for (const a of states) {
+        if (a.onGround) continue;
+
+        const lastPos = this._lastTrailPos[a.icao24];
+        const distMoved = lastPos
+          ? haversineMetres(lastPos.lat, lastPos.lon, a.lat, a.lon)
+          : Infinity;
+
+        if (timeThresholdMet || distMoved >= TRAIL_DIST_M) {
+          this.interpolation.recordTrailPoint(a.icao24, a.lat, a.lon, nowMs);
+          this._lastTrailPos[a.icao24] = { lat: a.lat, lon: a.lon };
         }
+      }
+      if (timeThresholdMet) {
+        this._lastTrailRecordMs = nowMs;
       }
 
       this.updateTrails(states, nowMs);
@@ -1552,6 +1673,9 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       window.clearTimeout(this.animFrameId);
       this.animFrameId = null;
     }
+    // Clear per-aircraft trail-position cache so the next enable() starts fresh
+    this._lastTrailPos = {};
+    this._lastTrailRecordMs = 0;
   }
 
   /**
@@ -1610,8 +1734,9 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         marker.on('popupopen', () => {
           this.destroyPopupRef(a.icao24);
           this._openPopupIcao = a.icao24;
-          // Track selected aircraft for the diagnostics tab
+          // Track selected aircraft for the diagnostics tab and track-sync conformity checker
           this.selectedIcao24.set(a.icao24);
+          this.trackSync.setSelectedAircraft(a.icao24);
           if (this.activeDebugTab() === 'diagnostics') {
             this.trackDiag.loadAircraftDiag(a.icao24);
             this.trackDiag.loadPointsDiag(a.icao24);
@@ -1666,6 +1791,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         marker.on('popupclose', () => {
           this._openPopupIcao = null;
           this.selectedIcao24.set(null);
+          this.trackSync.setSelectedAircraft(null);
           this.destroyPopupRef(a.icao24);
         });
 

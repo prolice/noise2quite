@@ -58,6 +58,18 @@ export class ApiService {
   }
 
   /**
+   * GET /api/traffic/revision
+   * Returns the current backend traffic revision number and the UTC timestamp
+   * of the last snapshot ingest.  Frontends use this to detect when smoothed
+   * tracks are stale and should be force-reloaded.
+   */
+  getTrafficRevision(): Observable<{ revision: number; updatedAtUtc: string }> {
+    return this.http.get<{ revision: number; updatedAtUtc: string }>(
+      `${this.base}/api/traffic/revision`
+    );
+  }
+
+  /**
    * GET /api/aircraft/noise/{aircraftType}
    * Returns certified EPNdB noise data from noise_raw.csv.
    * Falls back to the nearest match when an exact type is not found.

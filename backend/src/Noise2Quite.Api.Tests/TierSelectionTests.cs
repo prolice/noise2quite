@@ -36,7 +36,8 @@ public class TierSelectionTests
         var interpolator= new TrajectoryInterpolationService();
         var log         = NullLogger<TrajectoryStoreService>.Instance;
         var diag        = new TrackDiagnosticsService();
-        return new TrajectoryStoreService(filter, smoother, interpolator, storeOpts, filterOpts, log, diag);
+        var revision    = new TrafficRevisionService();
+        return new TrajectoryStoreService(filter, smoother, interpolator, storeOpts, filterOpts, log, diag, revision);
     }
 
     /// <summary>

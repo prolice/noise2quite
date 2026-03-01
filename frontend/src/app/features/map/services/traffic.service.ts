@@ -6,6 +6,7 @@ import { AircraftState } from '../../../core/models/traffic.models';
 import { AircraftInterpolationService } from './aircraft-interpolation.service';
 import { DebugPanelService } from '../../../core/services/debug-panel.service';
 import { AirportService } from '../../../core/services/airport.service';
+import { TrackSyncService } from './track-sync.service';
 
 const POLL_INTERVAL_MS = 15_000;
 
@@ -24,6 +25,7 @@ export class TrafficService implements OnDestroy {
   private readonly interpolation = inject(AircraftInterpolationService);
   private readonly debug         = inject(DebugPanelService);
   private readonly airportSvc    = inject(AirportService);
+  private readonly trackSync     = inject(TrackSyncService);
 
   /** Raw aircraft list from the last received snapshot (for count badge). */
   readonly aircraft$    = new BehaviorSubject<AircraftState[]>([]);
@@ -48,6 +50,7 @@ export class TrafficService implements OnDestroy {
     if (this._enabled) return;
     this._enabled = true;
     this.debug.info('[Traffic] enabled – delayed mode (≥60 s)');
+    this.trackSync.startConformityChecker();
     this.startPolling();
   }
 
@@ -55,6 +58,7 @@ export class TrafficService implements OnDestroy {
   disable(): void {
     this._enabled = false;
     this.stopPolling();
+    this.trackSync.stopConformityChecker();
     this.aircraft$.next([]);
     this.interpolation.reset();
     this.debug.info('[Traffic] disabled');
@@ -116,6 +120,13 @@ export class TrafficService implements OnDestroy {
         const airborne = resp.aircraft.filter(
           a => !a.onGround && a.latitude != null && a.longitude != null
         );
+
+        // ── Notify TrackSyncService: check revision + auto-reload stale tracks ─
+        // Done AFTER the normal poll so the interpolation service already has
+        // the new snapshot; the sync service then detects revision changes and
+        // reloads smoothed tracks that are now stale.
+        const airborneIcaos = airborne.map(a => a.icao24);
+        this.trackSync.handleSnapshot(airborneIcaos);
 
         // Use a 10-minute window so the interpolation service has a full
         // history of 4-second grid points to build the checkpoint chain from.

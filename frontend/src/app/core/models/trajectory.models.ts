@@ -62,9 +62,15 @@ export interface InterpolatedTrajectoryPoint {
 
 /** Response envelope for GET /api/tracks/{icao24}/interpolated[/smooth] */
 export interface InterpolatedTrackResponse {
-  icao24:   string;
-  tier:     PositionTier;
-  quality:  TrackQuality;
-  points:   InterpolatedTrajectoryPoint[];
+  icao24:    string;
+  tier:      PositionTier;
+  quality:   TrackQuality;
+  /**
+   * Revision number at which this track was built (only returned by
+   * GET .../interpolated/smooth after the backend upgrade).
+   * Undefined for Tier-2 responses.
+   */
+  revision?: number;
+  points:    InterpolatedTrajectoryPoint[];
 }
 

@@ -204,6 +204,10 @@ builder.Services.AddSingleton<TrackDiagnosticsService>();
 // Points provenance service — records per-call pipeline traces for divergence analysis
 builder.Services.AddSingleton<PointsProvenanceService>();
 
+// Traffic revision counter — incremented on each snapshot ingest so frontends
+// can detect when smoothed tracks are stale and need to be reloaded.
+builder.Services.AddSingleton<TrafficRevisionService>();
+
 builder.Services.AddSingleton<TrajectoryStoreService>();
 
 // ── Trajectory interpolation (Catmull-Rom, 4-second steps) ───────────────────

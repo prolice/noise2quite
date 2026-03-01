@@ -33,6 +33,20 @@ public static class TrafficEndpoints
              .WithName("GetTrafficStats")
              .WithSummary("Returns OpenSky rate-limit state, poll counters, and trajectory cache size.");
 
+        // GET /api/traffic/revision
+        group.MapGet("/revision", (
+            [FromServices] TrafficRevisionService rev) =>
+        {
+            return Results.Ok(new
+            {
+                revision     = rev.Revision,
+                updatedAtUtc = rev.UpdatedAtUtc,
+            });
+        })
+        .WithName("GetTrafficRevision")
+        .WithSummary("Returns the current traffic revision number and the UTC time of the last snapshot ingest. " +
+                     "Frontends use this to detect when smoothed tracks are stale and must be reloaded.");
+
         return app;
     }
 

@@ -33,7 +33,8 @@ public class TrackDiagnosticsTests
         var interpolator = new TrajectoryInterpolationService();
         var log          = NullLogger<TrajectoryStoreService>.Instance;
         var diag         = new TrackDiagnosticsService();
-        var store        = new TrajectoryStoreService(filter, smoother, interpolator, storeOpts, filterOpts, log, diag);
+        var revision     = new TrafficRevisionService();
+        var store        = new TrajectoryStoreService(filter, smoother, interpolator, storeOpts, filterOpts, log, diag, revision);
         return (store, diag);
     }
 

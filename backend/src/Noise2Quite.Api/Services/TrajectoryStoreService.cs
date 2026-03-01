@@ -29,6 +29,7 @@ public sealed class TrajectoryStoreService
     private readonly OutlierFilterOptions               _filterOpts;
     private readonly ILogger<TrajectoryStoreService>    _log;
     private readonly TrackDiagnosticsService            _diag;
+    private readonly TrafficRevisionService             _revision;
 
     private readonly ConcurrentDictionary<string, AircraftTrajectory> _tracks
         = new(StringComparer.OrdinalIgnoreCase);
@@ -43,7 +44,8 @@ public sealed class TrajectoryStoreService
         IOptions<TrajectoryStoreOptions> opts,
         IOptions<OutlierFilterOptions>   filterOpts,
         ILogger<TrajectoryStoreService>  log,
-        TrackDiagnosticsService          diag)
+        TrackDiagnosticsService          diag,
+        TrafficRevisionService           revision)
     {
         _filter      = filter;
         _smoother    = smoother;
@@ -52,6 +54,7 @@ public sealed class TrajectoryStoreService
         _filterOpts  = filterOpts.Value;
         _log         = log;
         _diag        = diag;
+        _revision    = revision;
         _purgeTimer  = new Timer(_ => Purge(), null,
             TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
     }
@@ -181,6 +184,11 @@ public sealed class TrajectoryStoreService
                     validForNoise.Add(ac);
             }
         }
+
+        // ── Increment traffic revision so frontends know smoothed tracks are stale ──
+        var rev = _revision.Increment();
+        _log.LogDebug("[TrajectoryStore] Revision incremented to {Rev} after ingest of {N} aircraft.",
+            rev, touchedKeys.Count);
 
         return validForNoise;
     }

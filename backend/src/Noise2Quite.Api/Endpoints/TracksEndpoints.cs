@@ -156,6 +156,8 @@ public static class TracksEndpoints
             string icao24,
             [FromServices] TrajectoryStoreService store,
             [FromServices] PointsProvenanceService provenance,
+            [FromServices] TrafficRevisionService revisionSvc,
+            HttpContext httpContext,
             DateTime? from        = null,
             DateTime? to          = null,
             int       stepSeconds = 4,
@@ -166,6 +168,12 @@ public static class TracksEndpoints
             var toUtc   = to   ?? now;
             var step    = TimeSpan.FromSeconds(Math.Clamp(stepSeconds, 1, 60));
             var uc      = ParseUseCase(useCase);
+
+            var currentRevision = revisionSvc.Revision;
+
+            // Always attach the revision header so the frontend can detect staleness
+            // even when comparing X-Traffic-Revision across calls.
+            httpContext.Response.Headers["X-Traffic-Revision"] = currentRevision.ToString();
 
             var sw = Stopwatch.StartNew();
             var interpolated = store.GetSmoothedInterpolatedPoints(icao24, fromUtc, toUtc, step);
@@ -212,10 +220,13 @@ public static class TracksEndpoints
 
             return Results.Ok(new
             {
-                Icao24  = icao24.ToUpperInvariant(),
-                Tier    = nameof(PositionTier.SmoothedInterpolated),
-                Quality = quality,
-                Points  = interpolated,
+                Icao24    = icao24.ToUpperInvariant(),
+                Tier      = nameof(PositionTier.SmoothedInterpolated),
+                Quality   = quality,
+                // Revision number at the time this track was built.
+                // Frontend caches tracks by (icao24, stepSeconds, revision).
+                Revision  = currentRevision,
+                Points    = interpolated,
             });
         })
         .WithName("GetSmoothedInterpolatedTrack")

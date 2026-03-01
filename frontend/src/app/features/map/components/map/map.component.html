@@ -777,7 +777,161 @@
 
               </div><!-- /.dstats-grid -->
 
-              <!-- ── Noise Sensors full-width panel ─────────────────────── -->
+              <!-- ── Animation Pipeline card (full-width) ──────────────── -->
+              <div class="dstats-pipeline-card" [class.dstats-pipeline-card--mismatch]="pipelinesMismatch">
+                <div class="dstats-card__head">
+                  <span class="dstats-card__icon">🎯</span>
+                  <span class="dstats-card__title">Animation Pipeline (this tick)</span>
+                  @if (pipelinesMismatch) {
+                    <span class="dstats-card__badge dstats-card__badge--error">⚠ MISMATCH &gt;25m</span>
+                  } @else {
+                    <span class="dstats-card__badge dstats-card__badge--ok">✔ Unified</span>
+                  }
+                </div>
+                <div class="dstats-rows">
+                  <div class="dstats-row">
+                    <span class="dstats-lbl">✈ Visible aircraft</span>
+                    <span class="dstats-val">{{ animTickStats.stateCount }}</span>
+                  </div>
+                  <div class="dstats-row">
+                    <span class="dstats-lbl">🟣 Smoothed used</span>
+                    <span class="dstats-val"
+                          [class.dstats-val--ok]="animTickStats.smoothedUsedCount > 0"
+                          [class.dstats-val--warn]="animTickStats.smoothedUsedCount === 0 && animTickStats.tier3Count > 0">
+                      {{ animTickStats.smoothedUsedCount }}
+                      @if (animTickStats.tier3Count > 0 && animTickStats.smoothedUsedCount === 0) {
+                        <span class="dstats-val--warn"> ⚠ T3 aircraft visible but none smoothed</span>
+                      }
+                    </span>
+                  </div>
+                  <div class="dstats-row">
+                    <span class="dstats-lbl">🔵 Fallback used</span>
+                    <span class="dstats-val">{{ animTickStats.fallbackUsedCount }}</span>
+                  </div>
+                  <div class="dstats-row">
+                    <span class="dstats-lbl">Tier 3 (smooth)</span>
+                    <span class="dstats-val td-kv-val--t3">{{ animTickStats.tier3Count }}</span>
+                  </div>
+                  <div class="dstats-row">
+                    <span class="dstats-lbl">Tier 2 (interp)</span>
+                    <span class="dstats-val td-kv-val--t2">{{ animTickStats.tier2Count }}</span>
+                  </div>
+                  <div class="dstats-row">
+                    <span class="dstats-lbl">Dead-reckoned</span>
+                    <span class="dstats-val">{{ animTickStats.deadReckonedCount }}</span>
+                  </div>
+                  <div class="dstats-row">
+                    <span class="dstats-lbl">Snapshot age</span>
+                    <span class="dstats-val"
+                          [class.dstats-val--warn]="animTickStats.avgSnapshotAgeS > 20">
+                      {{ animTickStats.avgSnapshotAgeS | number:'1.1-1' }} s
+                    </span>
+                  </div>
+                  <div class="dstats-row">
+                    <span class="dstats-lbl">Extrapolated</span>
+                    <span class="dstats-val"
+                          [class.dstats-val--warn]="animTickStats.extrapolatedCount > 0">
+                      {{ animTickStats.extrapolatedCount }}
+                    </span>
+                  </div>
+                  @if (pipelinesMismatch) {
+                    <div class="dstats-row dstats-row--alert">
+                      <span class="dstats-lbl">⚠ Mismatch</span>
+                      <span class="dstats-val dstats-val--error">
+                        Smoothed vs checkpoint &gt;25m for {{ selectedIcao24() }}
+                      </span>
+                    </div>
+                  }
+                </div>
+                @if (selectedTrackSourceInfo(); as info) {
+                  <div class="dstats-rows dstats-rows--source">
+                    <div class="dstats-row">
+                      <span class="dstats-lbl">Selected: {{ info.icao24 }}</span>
+                      <span class="dstats-val"
+                            [class.dstats-val--ok]="info.source === 'smoothed'"
+                            [class.dstats-val--warn]="info.source !== 'smoothed'">
+                        animationSource={{ info.source }} tier={{ info.tier }}
+                      </span>
+                    </div>
+                    @for (r of info.reasons; track r) {
+                      <div class="dstats-row dstats-row--reason">
+                        <span class="dstats-lbl"></span>
+                        <span class="dstats-val dstats-val--dim">→ {{ r }}</span>
+                      </div>
+                    }
+                  </div>
+                }
+              </div>
+
+              <!-- ── Track Sync card (revision + conformity) ─────────────── -->
+              @if (syncStats$ | async; as ss) {
+                <div class="dstats-pipeline-card"
+                     [class.dstats-pipeline-card--mismatch]="ss.divergenceEventsTotal > 0 && ss.autoReloadsTotal === 0">
+                  <div class="dstats-card__head">
+                    <span class="dstats-card__icon">🔄</span>
+                    <span class="dstats-card__title">Track Sync</span>
+                    @if (ss.autoReloadsTotal > 0) {
+                      <span class="dstats-card__badge dstats-card__badge--warn">
+                        ↻ {{ ss.autoReloadsTotal }} reload{{ ss.autoReloadsTotal === 1 ? '' : 's' }}
+                      </span>
+                    } @else {
+                      <span class="dstats-card__badge dstats-card__badge--ok">✔ Coherent</span>
+                    }
+                  </div>
+                  <div class="dstats-rows">
+                    <div class="dstats-row">
+                      <span class="dstats-lbl">Backend revision</span>
+                      <span class="dstats-val dstats-val--ok">{{ ss.backendRevision }}</span>
+                    </div>
+                    <div class="dstats-row">
+                      <span class="dstats-lbl">Last updated</span>
+                      <span class="dstats-val dstats-val--dim">
+                        {{ ss.backendUpdatedAtUtc | date:'HH:mm:ss' : 'UTC' }}
+                      </span>
+                    </div>
+                    <div class="dstats-row">
+                      <span class="dstats-lbl">⚠ Divergence events</span>
+                      <span class="dstats-val"
+                            [class.dstats-val--ok]="ss.divergenceEventsTotal === 0"
+                            [class.dstats-val--warn]="ss.divergenceEventsTotal > 0">
+                        {{ ss.divergenceEventsTotal }}
+                      </span>
+                    </div>
+                    <div class="dstats-row">
+                      <span class="dstats-lbl">↻ Auto-reloads</span>
+                      <span class="dstats-val"
+                            [class.dstats-val--ok]="ss.autoReloadsTotal === 0"
+                            [class.dstats-val--warn]="ss.autoReloadsTotal > 0">
+                        {{ ss.autoReloadsTotal }}
+                      </span>
+                    </div>
+                    @if (selectedIcao24(); as icao) {
+                      @let acState = trackSync.getAircraftState(icao);
+                      @if (acState) {
+                        <div class="dstats-row">
+                          <span class="dstats-lbl">{{ icao }} divergence</span>
+                          <span class="dstats-val"
+                                [class.dstats-val--ok]="acState.lastDivergenceM < 25"
+                                [class.dstats-val--warn]="acState.lastDivergenceM >= 25">
+                            {{ acState.lastDivergenceM | number:'1.0-0' }} m
+                          </span>
+                        </div>
+                        <div class="dstats-row">
+                          <span class="dstats-lbl">reloadCount</span>
+                          <span class="dstats-val">{{ acState.reloadCount }}</span>
+                        </div>
+                        @if (acState.lastReloadReason) {
+                          <div class="dstats-row">
+                            <span class="dstats-lbl">Last reload</span>
+                            <span class="dstats-val dstats-val--dim">{{ acState.lastReloadReason }}</span>
+                          </div>
+                        }
+                      }
+                    }
+                  </div>
+                </div>
+              }
+
               @if (noisePointStatuses().length > 0) {
                 <div class="dstats-vnp-panel">
                   <div class="dstats-vnp-panel__head">
