@@ -3,7 +3,7 @@
 
   <!-- Leaflet host + all floating overlays live inside map-container -->
   <div #mapContainer class="map-container"
-       [style.--panel-h]="debugEnabled() ? (noiseDebugMode() && noiseDbg.result() ? '520px' : activeDebugTab() === 'stats' ? '420px' : '220px') : '0px'">
+       [style.--panel-h]="debugEnabled() ? (noiseDebugMode() && noiseDbg.result() ? '520px' : activeDebugTab() === 'stats' ? '420px' : activeDebugTab() === 'diagnostics' ? '500px' : '220px') : '0px'">
 
     <!-- ── Top bar ───────────────────────────────────────────────────────── -->
     <header class="topbar" role="banner">
@@ -384,8 +384,9 @@
         <div class="debug-panel__header">
           <span class="debug-panel__title">⚙ Debug console</span>
           <!-- Tab switcher -->
-          <button class="debug-panel__tab" [class.debug-panel__tab--active]="activeDebugTab() === 'log'"   (click)="activeDebugTab.set('log')">📋 Log</button>
-          <button class="debug-panel__tab" [class.debug-panel__tab--active]="activeDebugTab() === 'stats'" (click)="activeDebugTab.set('stats')" [class.debug-panel__tab--alert]="trafficStats.stats()?.isRateLimited">📡 Stats @if (trafficStats.stats()?.isRateLimited) { 🚫 }</button>
+          <button class="debug-panel__tab" [class.debug-panel__tab--active]="activeDebugTab() === 'log'"         (click)="switchDebugTab('log')">📋 Log</button>
+          <button class="debug-panel__tab" [class.debug-panel__tab--active]="activeDebugTab() === 'stats'"       (click)="switchDebugTab('stats')" [class.debug-panel__tab--alert]="trafficStats.stats()?.isRateLimited">📡 Stats @if (trafficStats.stats()?.isRateLimited) { 🚫 }</button>
+          <button class="debug-panel__tab" [class.debug-panel__tab--active]="activeDebugTab() === 'diagnostics'" (click)="switchDebugTab('diagnostics')">🔍 Track Diagnostics @if (selectedIcao24()) { · {{ selectedIcao24()!.toUpperCase() }} }</button>
           <span class="debug-panel__stats">{{ debugEntries().length }} entries</span>
           <button class="debug-panel__btn" (click)="clearDebug()" title="Clear log">⌫ Clear</button>
           <button class="debug-panel__btn debug-panel__btn--cache" (click)="downloadPositionCache()" title="Download flight position cache as JSON">⬇ Cache ({{ posCache.frameCount }} laps)</button>
@@ -813,6 +814,418 @@
                 @else { ⏳ Loading stats… }
               </div>
             }
+          </div>
+        }
+
+        <!-- ── Track Diagnostics tab ─────────────────────────────────────── -->
+        @if (activeDebugTab() === 'diagnostics') {
+          <div class="td-panel">
+
+            <!-- Header bar -->
+            <div class="td-header">
+              <span class="td-header__title">🔍 Track Diagnostics</span>
+              @if (selectedIcao24()) {
+                <button class="td-refresh-btn" (click)="trackDiag.loadAircraftDiag(selectedIcao24()!); trackDiag.loadGlobalStats(600)" title="Refresh diagnostics">↻ Refresh</button>
+                @if (trackDiag.aircraftDiag(); as d) {
+                  <button class="td-copy-btn" (click)="copyDiagJson(d)" title="Copy raw JSON to clipboard">📋 Copy JSON</button>
+                }
+              }
+              @if (!selectedIcao24()) {
+                <span class="td-hint">Click an aircraft on the map to load its diagnostics</span>
+              }
+            </div>
+
+            <!-- Loading / error states -->
+            @if (trackDiag.aircraftLoading()) {
+              <div class="td-loading">⏳ Loading…</div>
+            } @else if (trackDiag.aircraftError()) {
+              <div class="td-error">⚠ {{ trackDiag.aircraftError() }}</div>
+            }
+
+            <!-- ── Section 1: Tier Decision Explanation ─────────────────── -->
+            @if (trackDiag.aircraftDiag(); as d) {
+              <div class="td-section">
+                <div class="td-section__title">
+                  ① Tier Decision
+                  <span class="td-tier-badge" [class]="trackDiag.tierClass()">
+                    Tier {{ d.tierChosen }} · {{ d.tierLabel }}
+                  </span>
+                  <span class="td-ts">{{ d.capturedAtUtc | date:'HH:mm:ss' }} UTC</span>
+                </div>
+
+                <!-- Checks table -->
+                <table class="td-table">
+                  <thead>
+                    <tr>
+                      <th>Check</th><th>Status</th><th>Details</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (c of d.tierDecision.checks; track c.name) {
+                      <tr [class.td-row--pass]="c.pass" [class.td-row--fail]="!c.pass">
+                        <td class="td-cell--name">{{ c.name }}</td>
+                        <td class="td-cell--badge">
+                          <span class="td-check-badge" [class.td-check-badge--pass]="c.pass" [class.td-check-badge--fail]="!c.pass">
+                            {{ c.pass ? '✔' : '✘' }}
+                          </span>
+                        </td>
+                        <td class="td-cell--detail">{{ c.details }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+
+                <!-- Reasons list -->
+                <div class="td-reasons">
+                  @for (r of d.tierDecision.reasons; track r) {
+                    <div class="td-reason">→ {{ r }}</div>
+                  }
+                </div>
+
+                <!-- Input summary -->
+                <div class="td-kv-row">
+                  <span class="td-kv-label">Raw pts</span>   <span class="td-kv-val">{{ d.inputs.rawPointsTotal }}</span>
+                  <span class="td-kv-label">Valid pts</span>  <span class="td-kv-val">{{ d.inputs.validPointsCount }}</span>
+                  <span class="td-kv-label">Smoothed pts</span><span class="td-kv-val">{{ d.inputs.smoothedPointsCount }}</span>
+                  <span class="td-kv-label">Coverage</span>   <span class="td-kv-val">{{ d.inputs.coverageWindowSec | number:'1.0-0' }} s</span>
+                </div>
+
+                <!-- Outliers -->
+                @if (d.outliers.total + d.outliers.onGround > 0) {
+                  <div class="td-kv-row td-kv-row--outliers">
+                    <span class="td-kv-label td-kv-label--warn">Outliers</span>
+                    <span class="td-kv-val td-kv-val--warn">{{ d.outliers.total }}</span>
+                    <span class="td-kv-label">Alt ceiling</span><span class="td-kv-val">{{ d.outliers.altCeiling }}</span>
+                    <span class="td-kv-label">Speed ceil.</span><span class="td-kv-val">{{ d.outliers.speedCeiling }}</span>
+                    <span class="td-kv-label">Pos. jump</span> <span class="td-kv-val">{{ d.outliers.positionJump }}</span>
+                    <span class="td-kv-label">On ground</span> <span class="td-kv-val">{{ d.outliers.onGround }}</span>
+                  </div>
+                }
+
+                <!-- Gaps -->
+                <div class="td-kv-row">
+                  <span class="td-kv-label">Gap avg</span>  <span class="td-kv-val">{{ d.gaps.avgSec | number:'1.1-1' }} s</span>
+                  <span class="td-kv-label">p50</span>       <span class="td-kv-val">{{ d.gaps.p50Sec | number:'1.1-1' }} s</span>
+                  <span class="td-kv-label">p90</span>       <span class="td-kv-val">{{ d.gaps.p90Sec | number:'1.1-1' }} s</span>
+                  <span class="td-kv-label">max</span>       <span class="td-kv-val">{{ d.gaps.maxSec | number:'1.1-1' }} s</span>
+                </div>
+
+                <!-- Smoothing -->
+                <div class="td-kv-row">
+                  <span class="td-kv-label">Smoothing</span>
+                  <span class="td-kv-val">{{ d.interpolation.smoothingApplied ? '✔ Applied' : '✘ Not applied' }}</span>
+                  @if (d.interpolation.smoothingApplied) {
+                    <span class="td-kv-label">Algorithm</span>
+                    <span class="td-kv-val td-kv-val--mono">{{ d.interpolation.smoothingAlgo }}</span>
+                  }
+                  <span class="td-kv-label">Interp ratio</span>
+                  <span class="td-kv-val">{{ (d.interpolation.ratio * 100) | number:'1.0-0' }}%</span>
+                  <span class="td-kv-label">Proc. time</span>
+                  <span class="td-kv-val">{{ d.performance.processingMs }} ms</span>
+                </div>
+
+                <!-- Thresholds (collapsible) -->
+                <details class="td-thresholds">
+                  <summary>Thresholds used</summary>
+                  <div class="td-kv-row">
+                    <span class="td-kv-label">Max speed</span><span class="td-kv-val">{{ d.tierDecision.thresholds.maxSpeedMs }} m/s</span>
+                    <span class="td-kv-label">Max alt</span>  <span class="td-kv-val">{{ d.tierDecision.thresholds.maxAltitudeM | number:'1.0-0' }} m</span>
+                    <span class="td-kv-label">Max jump</span> <span class="td-kv-val">{{ d.tierDecision.thresholds.maxPositionJumpKm }} km</span>
+                    <span class="td-kv-label">Min T3 pts</span><span class="td-kv-val">{{ d.tierDecision.thresholds.minPointsForTier3 }}</span>
+                  </div>
+                </details>
+              </div>
+            }
+
+            <!-- ── Section 2: Pipeline Statistics ─────────────────────────── -->
+            <div class="td-section">
+              <div class="td-section__title">
+                ② Pipeline Statistics
+                <span class="td-ts">last 10 min</span>
+                @if (trackDiag.globalLoading()) { <span class="td-loading-inline">⏳</span> }
+              </div>
+
+              @if (trackDiag.globalStats(); as g) {
+                <div class="td-kv-row">
+                  <span class="td-kv-label">Ingest cycles</span> <span class="td-kv-val">{{ g.ingestCyclesTotal }}</span>
+                  <span class="td-kv-label">Aircraft tracked</span><span class="td-kv-val">{{ g.aircraftTracked }}</span>
+                </div>
+                <div class="td-kv-row">
+                  <span class="td-kv-label">Raw pts in</span>    <span class="td-kv-val">{{ g.rawPointsTotal }}</span>
+                  <span class="td-kv-label">Valid pts</span>      <span class="td-kv-val">{{ g.validPointsTotal }}</span>
+                  <span class="td-kv-label">Smoothed pts</span>   <span class="td-kv-val">{{ g.smoothedPointsTotal }}</span>
+                  <span class="td-kv-label">Outliers</span>       <span class="td-kv-val" [class.td-kv-val--warn]="g.outliersTotal > 0">{{ g.outliersTotal }}</span>
+                </div>
+                <div class="td-kv-row">
+                  <span class="td-kv-label">Outlier / alt</span>  <span class="td-kv-val">{{ g.outliersAltCeiling }}</span>
+                  <span class="td-kv-label">/ speed</span>         <span class="td-kv-val">{{ g.outliersSpeedCeiling }}</span>
+                  <span class="td-kv-label">/ jump</span>          <span class="td-kv-val">{{ g.outliersPositionJump }}</span>
+                  <span class="td-kv-label">/ ground</span>        <span class="td-kv-val">{{ g.outliersOnGround }}</span>
+                </div>
+                <div class="td-kv-row">
+                  <span class="td-kv-label">Interp ratio avg</span><span class="td-kv-val">{{ (g.interpolationRatioAvg * 100) | number:'1.0-0' }}%</span>
+                  <span class="td-kv-label">Smoothed cycles</span> <span class="td-kv-val">{{ g.smoothingAppliedCount }}</span>
+                </div>
+                <div class="td-kv-row">
+                  <span class="td-kv-label">Gap avg</span>  <span class="td-kv-val">{{ g.gapAvgSec | number:'1.1-1' }} s</span>
+                  <span class="td-kv-label">p50</span>       <span class="td-kv-val">{{ g.gapP50Sec | number:'1.1-1' }} s</span>
+                  <span class="td-kv-label">p90</span>       <span class="td-kv-val">{{ g.gapP90Sec | number:'1.1-1' }} s</span>
+                  <span class="td-kv-label">max</span>       <span class="td-kv-val">{{ g.gapMaxSec | number:'1.1-1' }} s</span>
+                </div>
+                <div class="td-kv-row">
+                  <span class="td-kv-label">Proc avg</span>  <span class="td-kv-val">{{ g.procAvgMs | number:'1.1-1' }} ms</span>
+                  <span class="td-kv-label">p90</span>        <span class="td-kv-val">{{ g.procP90Ms | number:'1.1-1' }} ms</span>
+                  <span class="td-kv-label">max</span>        <span class="td-kv-val">{{ g.procMaxMs | number:'1.1-1' }} ms</span>
+                </div>
+                <div class="td-kv-row">
+                  <span class="td-kv-label">Tier 1 (Raw)</span>
+                  <span class="td-kv-val td-kv-val--t1">{{ g.tier1Count }}</span>
+                  <span class="td-kv-label">Tier 2 (Interp)</span>
+                  <span class="td-kv-val td-kv-val--t2">{{ g.tier2Count }}</span>
+                  <span class="td-kv-label">Tier 3 (Smooth)</span>
+                  <span class="td-kv-val td-kv-val--t3">{{ g.tier3Count }}</span>
+                </div>
+              } @else if (!trackDiag.globalLoading()) {
+                <div class="td-empty">No global stats available yet. Wait for the next ingest cycle.</div>
+              }
+            </div>
+
+            <!-- ── Section 3: Points Provenance & Divergence ──────────────── -->
+            <div class="td-section">
+              <div class="td-section__title">
+                ③ Points Provenance &amp; Divergence
+                @if (selectedIcao24()) {
+                  <button class="td-refresh-btn td-refresh-btn--sm"
+                          (click)="trackDiag.loadPointsDiag(selectedIcao24()!)"
+                          title="Reload provenance traces">↻</button>
+                  @if (trackDiag.pointsDiag(); as pd) {
+                    <button class="td-copy-btn td-copy-btn--sm"
+                            (click)="copyDiagJson(pd)"
+                            title="Copy provenance JSON">📋</button>
+                  }
+                }
+              </div>
+
+              @if (trackDiag.pointsDiagLoading()) {
+                <div class="td-loading">⏳ Loading provenance…</div>
+              } @else if (trackDiag.pointsDiagError()) {
+                <div class="td-error">⚠ {{ trackDiag.pointsDiagError() }}</div>
+              } @else if (!selectedIcao24()) {
+                <div class="td-hint">Select an aircraft to see pipeline provenance.</div>
+              } @else if (trackDiag.pointsDiag(); as pd) {
+
+                <!-- Two pipeline cards side by side -->
+                <div class="td-provenance-grid">
+
+                  <!-- Follow card -->
+                  <div class="td-prov-card" [class.td-prov-card--missing]="!pd.follow">
+                    <div class="td-prov-card__title">
+                      <span class="td-prov-badge td-prov-badge--follow">Follow Live</span>
+                      <span class="td-ts">{{ pd.follow?.capturedAtUtc | date:'HH:mm:ss' }}</span>
+                    </div>
+                    @if (pd.follow; as f) {
+                      <div class="td-kv-row">
+                        <span class="td-kv-label">Entry</span>
+                        <span class="td-kv-val td-kv-val--mono td-kv-val--sm">{{ f.entryPoint.entryClass }}.{{ f.entryPoint.entryMethod }}</span>
+                      </div>
+                      <div class="td-kv-row">
+                        <span class="td-kv-label">Route</span>
+                        <span class="td-kv-val td-kv-val--mono td-kv-val--sm">{{ f.entryPoint.httpRoute }}</span>
+                      </div>
+                      <div class="td-kv-row">
+                        <span class="td-kv-label">Tier</span>
+                        <span class="td-kv-val">{{ f.tierServed }}</span>
+                        @if (f.tierFallbackReason) {
+                          <span class="td-kv-label td-kv-label--warn">Fallback</span>
+                          <span class="td-kv-val td-kv-val--warn td-kv-val--sm">{{ f.tierFallbackReason }}</span>
+                        }
+                      </div>
+                      <div class="td-kv-row">
+                        <span class="td-kv-label">Window</span>
+                        <span class="td-kv-val">{{ f.parameters.windowSec | number:'1.0-0' }} s</span>
+                        <span class="td-kv-label">Step</span>
+                        <span class="td-kv-val">{{ f.parameters.stepSeconds }} s</span>
+                      </div>
+                      <div class="td-kv-row">
+                        <span class="td-kv-label">Source pts</span>
+                        <span class="td-kv-val">{{ f.metrics.sourceRawCount }}</span>
+                        <span class="td-kv-label">Out pts</span>
+                        <span class="td-kv-val">{{ f.metrics.pointsOut }}</span>
+                        <span class="td-kv-label">Fill</span>
+                        <span class="td-kv-val">{{ (f.metrics.interpolationRatioOut * 100) | number:'1.0-0' }}%</span>
+                      </div>
+                      <div class="td-kv-row">
+                        <span class="td-kv-label">Gap avg</span>
+                        <span class="td-kv-val">{{ f.metrics.gapAvgSec | number:'1.2-2' }} s</span>
+                        <span class="td-kv-label">max</span>
+                        <span class="td-kv-val">{{ f.metrics.gapMaxSec | number:'1.2-2' }} s</span>
+                        <span class="td-kv-label">Dur.</span>
+                        <span class="td-kv-val">{{ f.metrics.durationMs }} ms</span>
+                      </div>
+                      <div class="td-kv-row">
+                        <span class="td-kv-label">First pt</span>
+                        <span class="td-kv-val td-kv-val--sm">{{ f.metrics.firstPointUtc | date:'HH:mm:ss' }}</span>
+                        <span class="td-kv-label">Last pt</span>
+                        <span class="td-kv-val td-kv-val--sm">{{ f.metrics.lastPointUtc | date:'HH:mm:ss' }}</span>
+                      </div>
+                    } @else {
+                      <div class="td-empty">No FollowLive trace yet — wait for next poll with ?useCase=FollowLive</div>
+                    }
+                  </div>
+
+                  <!-- Full Track card -->
+                  <div class="td-prov-card" [class.td-prov-card--missing]="!pd.full">
+                    <div class="td-prov-card__title">
+                      <span class="td-prov-badge td-prov-badge--full">Full Track</span>
+                      <span class="td-ts">{{ pd.full?.capturedAtUtc | date:'HH:mm:ss' }}</span>
+                    </div>
+                    @if (pd.full; as ft) {
+                      <div class="td-kv-row">
+                        <span class="td-kv-label">Entry</span>
+                        <span class="td-kv-val td-kv-val--mono td-kv-val--sm">{{ ft.entryPoint.entryClass }}.{{ ft.entryPoint.entryMethod }}</span>
+                      </div>
+                      <div class="td-kv-row">
+                        <span class="td-kv-label">Route</span>
+                        <span class="td-kv-val td-kv-val--mono td-kv-val--sm">{{ ft.entryPoint.httpRoute }}</span>
+                      </div>
+                      <div class="td-kv-row">
+                        <span class="td-kv-label">Tier</span>
+                        <span class="td-kv-val">{{ ft.tierServed }}</span>
+                        @if (ft.tierFallbackReason) {
+                          <span class="td-kv-label td-kv-label--warn">Fallback</span>
+                          <span class="td-kv-val td-kv-val--warn td-kv-val--sm">{{ ft.tierFallbackReason }}</span>
+                        }
+                      </div>
+                      <div class="td-kv-row">
+                        <span class="td-kv-label">Window</span>
+                        <span class="td-kv-val">{{ ft.parameters.windowSec | number:'1.0-0' }} s</span>
+                        <span class="td-kv-label">Step</span>
+                        <span class="td-kv-val">{{ ft.parameters.stepSeconds }} s</span>
+                      </div>
+                      <div class="td-kv-row">
+                        <span class="td-kv-label">Source pts</span>
+                        <span class="td-kv-val">{{ ft.metrics.sourceRawCount }}</span>
+                        <span class="td-kv-label">Out pts</span>
+                        <span class="td-kv-val">{{ ft.metrics.pointsOut }}</span>
+                        <span class="td-kv-label">Fill</span>
+                        <span class="td-kv-val">{{ (ft.metrics.interpolationRatioOut * 100) | number:'1.0-0' }}%</span>
+                      </div>
+                      <div class="td-kv-row">
+                        <span class="td-kv-label">Gap avg</span>
+                        <span class="td-kv-val">{{ ft.metrics.gapAvgSec | number:'1.2-2' }} s</span>
+                        <span class="td-kv-label">max</span>
+                        <span class="td-kv-val">{{ ft.metrics.gapMaxSec | number:'1.2-2' }} s</span>
+                        <span class="td-kv-label">Dur.</span>
+                        <span class="td-kv-val">{{ ft.metrics.durationMs }} ms</span>
+                      </div>
+                      <div class="td-kv-row">
+                        <span class="td-kv-label">First pt</span>
+                        <span class="td-kv-val td-kv-val--sm">{{ ft.metrics.firstPointUtc | date:'HH:mm:ss' }}</span>
+                        <span class="td-kv-label">Last pt</span>
+                        <span class="td-kv-val td-kv-val--sm">{{ ft.metrics.lastPointUtc | date:'HH:mm:ss' }}</span>
+                      </div>
+                    } @else {
+                      <div class="td-empty">No FullTrack trace yet — enable the Full Track overlay toggle</div>
+                    }
+                  </div>
+                </div>
+
+                <!-- Divergence block -->
+                @if (pd.divergence; as dv) {
+                  <div class="td-diverg">
+                    <div class="td-diverg__title">🔀 Divergence Analysis</div>
+
+                    <!-- Flags row -->
+                    <div class="td-diverg-flags">
+                      <span class="td-flag" [class.td-flag--yes]="dv.sourcesDiffer"     [class.td-flag--no]="!dv.sourcesDiffer">
+                        {{ dv.sourcesDiffer ? '⚠' : '✔' }} Tier {{ dv.sourcesDiffer ? 'DIFFERS' : 'same' }}
+                      </span>
+                      <span class="td-flag" [class.td-flag--yes]="dv.windowsDiffer"     [class.td-flag--no]="!dv.windowsDiffer">
+                        {{ dv.windowsDiffer ? '⚠' : '✔' }} Window {{ dv.windowsDiffer ? 'DIFFERS ('+dv.followWindowSec+'s vs '+dv.fullTrackWindowSec+'s)' : 'same ('+dv.followWindowSec+'s)' }}
+                      </span>
+                      <span class="td-flag" [class.td-flag--yes]="dv.stepsDiffer"       [class.td-flag--no]="!dv.stepsDiffer">
+                        {{ dv.stepsDiffer ? '⚠' : '✔' }} Step {{ dv.stepsDiffer ? 'DIFFERS ('+dv.followStep+'s vs '+dv.fullTrackStep+'s)' : 'same ('+dv.followStep+'s)' }}
+                      </span>
+                      <span class="td-flag" [class.td-flag--yes]="dv.densityDiffers"    [class.td-flag--no]="!dv.densityDiffers">
+                        {{ dv.densityDiffers ? '⚠' : '✔' }} Density {{ dv.densityDiffers ? 'DIFFERS ('+dv.followPointsOut+' vs '+dv.fullTrackPointsOut+')' : 'same ('+dv.followPointsOut+' pts)' }}
+                      </span>
+                      <span class="td-flag" [class.td-flag--yes]="dv.entryPointsDiffer" [class.td-flag--no]="!dv.entryPointsDiffer">
+                        {{ dv.entryPointsDiffer ? '⚠' : '✔' }} Route {{ dv.entryPointsDiffer ? 'DIFFERS' : 'same' }}
+                      </span>
+                    </div>
+
+                    <!-- Spatial metrics -->
+                    <div class="td-kv-row">
+                      <span class="td-kv-label">Max Δ dist</span>
+                      <span class="td-kv-val" [class.td-kv-val--warn]="dv.maxDistanceM > 200">{{ dv.maxDistanceM | number:'1.0-0' }} m</span>
+                      <span class="td-kv-label">Mean Δ dist</span>
+                      <span class="td-kv-val">{{ dv.meanDistanceM | number:'1.0-0' }} m</span>
+                      <span class="td-kv-label">&gt;{{ dv.thresholdM }}m</span>
+                      <span class="td-kv-val" [class.td-kv-val--warn]="dv.pointsAboveThreshold > 0">{{ dv.pointsAboveThreshold }}</span>
+                    </div>
+
+                    <!-- Worst divergence point -->
+                    @if (dv.worstPoint) {
+                      <div class="td-kv-row td-kv-row--worst">
+                        <span class="td-kv-label td-kv-label--warn">Worst @ </span>
+                        <span class="td-kv-val td-kv-val--sm">{{ dv.worstPoint.timestampUtc | date:'HH:mm:ss' }}</span>
+                        <span class="td-kv-label">Δ</span>
+                        <span class="td-kv-val td-kv-val--warn">{{ dv.worstPoint.deltaM | number:'1.0-0' }} m</span>
+                        <span class="td-kv-label">Follow</span>
+                        <span class="td-kv-val td-kv-val--sm">{{ dv.worstPoint.followLat | number:'1.4-4' }}, {{ dv.worstPoint.followLon | number:'1.4-4' }}</span>
+                        <span class="td-kv-label">Full</span>
+                        <span class="td-kv-val td-kv-val--sm">{{ dv.worstPoint.fullLat | number:'1.4-4' }}, {{ dv.worstPoint.fullLon | number:'1.4-4' }}</span>
+                      </div>
+                    }
+
+                    <!-- Point samples table (first 5 of each) -->
+                    @if (dv.samples.followFirst5.length > 0 || dv.samples.fullFirst5.length > 0) {
+                      <details class="td-samples">
+                        <summary>Point samples (first 5 each)</summary>
+                        <div class="td-samples-grid">
+                          <div>
+                            <div class="td-samples__label">Follow First 5</div>
+                            <table class="td-sample-tbl">
+                              <thead><tr><th>Time</th><th>Lat</th><th>Lon</th></tr></thead>
+                              <tbody>
+                                @for (p of dv.samples.followFirst5; track p.timestampUtc) {
+                                  <tr>
+                                    <td>{{ p.timestampUtc | date:'HH:mm:ss' }}</td>
+                                    <td>{{ p.lat | number:'1.4-4' }}</td>
+                                    <td>{{ p.lon | number:'1.4-4' }}</td>
+                                  </tr>
+                                }
+                              </tbody>
+                            </table>
+                          </div>
+                          <div>
+                            <div class="td-samples__label">Full First 5</div>
+                            <table class="td-sample-tbl">
+                              <thead><tr><th>Time</th><th>Lat</th><th>Lon</th></tr></thead>
+                              <tbody>
+                                @for (p of dv.samples.fullFirst5; track p.timestampUtc) {
+                                  <tr>
+                                    <td>{{ p.timestampUtc | date:'HH:mm:ss' }}</td>
+                                    <td>{{ p.lat | number:'1.4-4' }}</td>
+                                    <td>{{ p.lon | number:'1.4-4' }}</td>
+                                  </tr>
+                                }
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      </details>
+                    }
+                  </div>
+                } @else if (pd.follow || pd.full) {
+                  <div class="td-hint td-hint--sm">Both Follow and Full Track traces needed for divergence analysis.</div>
+                }
+
+              } @else if (!trackDiag.pointsDiagLoading()) {
+                <div class="td-hint">No provenance data yet. Ensure the aircraft is selected and wait for a poll cycle.</div>
+              }
+            </div>
+
           </div>
         }
       </div>

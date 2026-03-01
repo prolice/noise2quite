@@ -156,16 +156,19 @@ export class ApiService {
    * Tier 2 — Interpolated (4 s)
    * GET /api/tracks/{icao24}/interpolated
    * Catmull-Rom spline on raw valid (non-outlier) points at 4-second steps.
+   * Pass useCase='FollowLive'|'FullTrack' to record provenance for the debug tab.
    */
   getInterpolatedTrack(
     icao24:       string,
     from?:        Date,
     to?:          Date,
-    stepSeconds = 4
+    stepSeconds = 4,
+    useCase?:     'FollowLive' | 'FullTrack'
   ): Observable<InterpolatedTrackResponse> {
     let params = new HttpParams().set('stepSeconds', stepSeconds);
-    if (from) params = params.set('from', from.toISOString());
-    if (to)   params = params.set('to',   to.toISOString());
+    if (from)    params = params.set('from', from.toISOString());
+    if (to)      params = params.set('to',   to.toISOString());
+    if (useCase) params = params.set('useCase', useCase);
     return this.http.get<InterpolatedTrackResponse>(
       `${this.base}/api/tracks/${encodeURIComponent(icao24)}/interpolated`,
       { params });
@@ -176,16 +179,19 @@ export class ApiService {
    * GET /api/tracks/{icao24}/interpolated/smooth
    * Catmull-Rom spline on Gaussian + Chaikin pre-smoothed points at 4-second steps.
    * Preferred tier for noise computation.
+   * Pass useCase='FollowLive'|'FullTrack' to record provenance for the debug tab.
    */
   getSmoothedInterpolatedTrack(
     icao24:       string,
     from?:        Date,
     to?:          Date,
-    stepSeconds = 4
+    stepSeconds = 4,
+    useCase?:     'FollowLive' | 'FullTrack'
   ): Observable<InterpolatedTrackResponse> {
     let params = new HttpParams().set('stepSeconds', stepSeconds);
-    if (from) params = params.set('from', from.toISOString());
-    if (to)   params = params.set('to',   to.toISOString());
+    if (from)    params = params.set('from', from.toISOString());
+    if (to)      params = params.set('to',   to.toISOString());
+    if (useCase) params = params.set('useCase', useCase);
     return this.http.get<InterpolatedTrackResponse>(
       `${this.base}/api/tracks/${encodeURIComponent(icao24)}/interpolated/smooth`,
       { params });

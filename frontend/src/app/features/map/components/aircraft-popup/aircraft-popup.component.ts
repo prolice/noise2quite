@@ -988,6 +988,29 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
       padding-top: 0.55rem;
     }
 
+    .acp__pos-tier-note {
+      margin-top: 0.4rem;
+      font-size: 0.64rem;
+      line-height: 1.45;
+      border-radius: 5px;
+      padding: 0.3rem 0.5rem;
+    }
+    .acp__pos-tier-note--best {
+      background: #ecfdf5;
+      color: #065f46;
+      border: 1px solid #a7f3d0;
+    }
+    .acp__pos-tier-note--mid {
+      background: #eff6ff;
+      color: #1e40af;
+      border: 1px solid #bfdbfe;
+    }
+    .acp__pos-tier-note--dr {
+      background: #fff7ed;
+      color: #92400e;
+      border: 1px solid #fed7aa;
+    }
+
     .acp__pos-copy-btn {
       flex: 1;
       font-family: inherit;

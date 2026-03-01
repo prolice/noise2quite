@@ -197,6 +197,13 @@ builder.Services.AddSingleton<PathSmootherService>();
 // ── Trajectory store ──────────────────────────────────────────────────────────
 builder.Services.Configure<TrajectoryStoreOptions>(
     builder.Configuration.GetSection(TrajectoryStoreOptions.Section));
+
+// Track diagnostics ring-buffer (must be registered BEFORE TrajectoryStoreService)
+builder.Services.AddSingleton<TrackDiagnosticsService>();
+
+// Points provenance service — records per-call pipeline traces for divergence analysis
+builder.Services.AddSingleton<PointsProvenanceService>();
+
 builder.Services.AddSingleton<TrajectoryStoreService>();
 
 // ── Trajectory interpolation (Catmull-Rom, 4-second steps) ───────────────────
@@ -282,6 +289,7 @@ app.MapAcousticEndpoints();
 app.MapFlightCacheEndpoints();
 app.MapMetarEndpoints();
 app.MapTracksEndpoints();
+app.MapDebugEndpoints();   // dev-only: /api/debug/...
 
 app.Run();
 

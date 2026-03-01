@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using Noise2Quite.Api.Models;
 using Noise2Quite.Api.Services;
@@ -27,6 +28,11 @@ namespace Noise2Quite.Api.Endpoints;
 /// Additional endpoints:
 ///   GET /api/tracks                            – last known position of every active aircraft
 ///   GET /api/tracks/{icao24}/metadata          – CSV aircraft metadata (zero HTTP calls)
+///
+/// Provenance:
+///   Both interpolated endpoints accept an optional ?useCase= query parameter
+///   (FollowLive | FullTrack) so the debug layer can distinguish the two
+///   pipeline paths in /api/debug/aircraft/{icao24}/points-diagnostics.
 /// </summary>
 public static class TracksEndpoints
 {
@@ -95,54 +101,114 @@ public static class TracksEndpoints
         grp.MapGet("{icao24}/interpolated", (
             string icao24,
             [FromServices] TrajectoryStoreService store,
-            [FromServices] TrajectoryInterpolationService interpolator,
+            [FromServices] PointsProvenanceService provenance,
             DateTime? from        = null,
             DateTime? to          = null,
-            int       stepSeconds = 4) =>
+            int       stepSeconds = 4,
+            string?   useCase     = null) =>
         {
-            var validPts = store.GetValidPoints(icao24);
-            if (validPts.Count == 0) return Results.NotFound();
-
             var now     = DateTime.UtcNow;
             var fromUtc = from ?? now.AddMinutes(-5);
             var toUtc   = to   ?? now;
             var step    = TimeSpan.FromSeconds(Math.Clamp(stepSeconds, 1, 60));
+            var uc      = ParseUseCase(useCase);
 
-            var interpolated = interpolator.Interpolate(
-                validPts, fromUtc, toUtc, step, PositionTier.Interpolated);
+            var sw = Stopwatch.StartNew();
+            var interpolated = store.GetInterpolatedPoints(icao24, fromUtc, toUtc, step);
+            sw.Stop();
+
+            if (interpolated.Count == 0) return Results.NotFound();
+
+            var t = store.GetTrajectory(icao24);
+            var quality = t is not null
+                ? TrajectoryInterpolationService.ComputeQuality(
+                    t.ValidPoints ?? (IReadOnlyList<TrajectoryPoint>)[]).ToString()
+                : TrackQuality.Poor.ToString();
+
+            // ── Record provenance trace ───────────────────────────────────────
+            if (uc != TrackUseCase.Unknown)
+            {
+                int sourceCount = 0;
+                if (t is not null) lock (t) { sourceCount = t.ValidPoints?.Count ?? 0; }
+                provenance.Record(BuildTrace(
+                    icao24, uc,
+                    entryMethod: "GetInterpolatedTrack",
+                    route:       "/api/tracks/{icao24}/interpolated",
+                    tierServed:  nameof(PositionTier.Interpolated),
+                    fallback:    string.Empty,
+                    fromUtc, toUtc, stepSeconds,
+                    sourceCount, interpolated, sw.ElapsedMilliseconds));
+            }
 
             return Results.Ok(new
             {
                 Icao24  = icao24.ToUpperInvariant(),
                 Tier    = nameof(PositionTier.Interpolated),
-                Quality = TrajectoryInterpolationService.ComputeQuality(validPts).ToString(),
+                Quality = quality,
                 Points  = interpolated,
             });
         })
         .WithName("GetInterpolatedTrack")
-        .WithSummary("Tier 2 – Interpolated (4 s): Catmull-Rom on raw valid points.");
+        .WithSummary("Tier 2 – Interpolated (4 s): Catmull-Rom on raw valid (non-smoothed) points.");
 
         // ── Tier 3: Smooth Interpolated (4 s, Gaussian + Chaikin) ────────────
         grp.MapGet("{icao24}/interpolated/smooth", (
             string icao24,
             [FromServices] TrajectoryStoreService store,
+            [FromServices] PointsProvenanceService provenance,
             DateTime? from        = null,
             DateTime? to          = null,
-            int       stepSeconds = 4) =>
+            int       stepSeconds = 4,
+            string?   useCase     = null) =>
         {
             var now     = DateTime.UtcNow;
             var fromUtc = from ?? now.AddMinutes(-5);
             var toUtc   = to   ?? now;
             var step    = TimeSpan.FromSeconds(Math.Clamp(stepSeconds, 1, 60));
+            var uc      = ParseUseCase(useCase);
 
+            var sw = Stopwatch.StartNew();
             var interpolated = store.GetSmoothedInterpolatedPoints(icao24, fromUtc, toUtc, step);
-            if (interpolated.Count == 0) return Results.NotFound();
+            sw.Stop();
 
-            // Quality is derived from the smoothed source length
+            if (interpolated.Count == 0)
+            {
+                // Tier 3 unavailable — record the miss before returning
+                if (uc != TrackUseCase.Unknown)
+                {
+                    provenance.Record(BuildTrace(
+                        icao24, uc,
+                        entryMethod: "GetSmoothedInterpolatedTrack",
+                        route:       "/api/tracks/{icao24}/interpolated/smooth",
+                        tierServed:  nameof(PositionTier.SmoothedInterpolated),
+                        fallback:    "Empty result — smoothed points not yet built",
+                        fromUtc, toUtc, stepSeconds,
+                        sourceCount: 0,
+                        points: [],
+                        durationMs: sw.ElapsedMilliseconds));
+                }
+                return Results.NotFound();
+            }
+
             var t = store.GetTrajectory(icao24);
             var quality = t?.SmoothedPoints is { Count: > 0 }
                 ? TrajectoryInterpolationService.ComputeQuality(t.SmoothedPoints).ToString()
                 : TrackQuality.Poor.ToString();
+
+            // ── Record provenance trace ───────────────────────────────────────
+            if (uc != TrackUseCase.Unknown)
+            {
+                int sourceCount = 0;
+                if (t is not null) lock (t) { sourceCount = t.SmoothedPoints?.Count ?? 0; }
+                provenance.Record(BuildTrace(
+                    icao24, uc,
+                    entryMethod: "GetSmoothedInterpolatedTrack",
+                    route:       "/api/tracks/{icao24}/interpolated/smooth",
+                    tierServed:  nameof(PositionTier.SmoothedInterpolated),
+                    fallback:    string.Empty,
+                    fromUtc, toUtc, stepSeconds,
+                    sourceCount, interpolated, sw.ElapsedMilliseconds));
+            }
 
             return Results.Ok(new
             {
@@ -168,5 +234,77 @@ public static class TracksEndpoints
 
         return app;
     }
-}
 
+    // ── Helpers ───────────────────────────────────────────────────────────────
+
+    private static TrackUseCase ParseUseCase(string? raw)
+        => raw?.Trim() switch
+        {
+            "FollowLive" => TrackUseCase.FollowLive,
+            "FullTrack"  => TrackUseCase.FullTrack,
+            _            => TrackUseCase.Unknown,
+        };
+
+    private static PointsPipelineTrace BuildTrace(
+        string                          icao24,
+        TrackUseCase                    useCase,
+        string                          entryMethod,
+        string                          route,
+        string                          tierServed,
+        string                          fallback,
+        DateTime                        fromUtc,
+        DateTime                        toUtc,
+        int                             stepSeconds,
+        int                             sourceCount,
+        IReadOnlyList<InterpolatedPoint> points,
+        long                            durationMs)
+    {
+        var windowSec = (toUtc - fromUtc).TotalSeconds;
+
+        // Gap statistics from output points
+        double gapAvg = 0, gapMax = 0;
+        if (points.Count >= 2)
+        {
+            var gaps = new List<double>(points.Count - 1);
+            for (var i = 1; i < points.Count; i++)
+                gaps.Add((points[i].TimestampUtc - points[i - 1].TimestampUtc).TotalSeconds);
+            gapAvg = gaps.Average();
+            gapMax = gaps.Max();
+        }
+
+        double idealPoints = windowSec / stepSeconds;
+        double ratio       = idealPoints > 0 ? points.Count / idealPoints : 0;
+
+        var first5 = points.Take(5)
+            .Select(p => new PointSample(p.TimestampUtc, p.Lat, p.Lon, p.AltM))
+            .ToArray();
+        var last5  = points.TakeLast(5)
+            .Select(p => new PointSample(p.TimestampUtc, p.Lat, p.Lon, p.AltM))
+            .ToArray();
+
+        return new PointsPipelineTrace(
+            Icao24:                icao24.Trim().ToLowerInvariant(),
+            UseCase:               useCase,
+            CapturedAtUtc:         DateTime.UtcNow,
+            EntryClass:            "TracksEndpoints",
+            EntryMethod:           entryMethod,
+            HttpRoute:             route,
+            WindowFrom:            fromUtc,
+            WindowTo:              toUtc,
+            WindowSec:             Math.Round(windowSec, 1),
+            StepSeconds:           stepSeconds,
+            TierServed:            tierServed,
+            TierFallbackReason:    fallback,
+            SourceRawCount:        sourceCount,
+            PointsOut:             points.Count,
+            InterpolationRatioOut: Math.Round(ratio, 3),
+            GapAvgSec:             Math.Round(gapAvg, 2),
+            GapMaxSec:             Math.Round(gapMax, 2),
+            DurationMs:            durationMs,
+            FirstPointUtc:         points.Count > 0 ? points[0].TimestampUtc : null,
+            LastPointUtc:          points.Count > 0 ? points[^1].TimestampUtc : null,
+            SampleFirst5:          first5,
+            SampleLast5:           last5
+        );
+    }
+}

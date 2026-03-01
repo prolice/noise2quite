@@ -133,8 +133,9 @@ export class AircraftInterpolationService {
   /**
    * Backend track points older than this relative to the seed time are
    * discarded — we only use the recent portion of the track for animation.
+   * 10 min matches the track fetch window in TrafficService (10 * 60 * 1000).
    */
-  private static readonly TRACK_HORIZON_MS = 5 * 60 * 1000; // 5 min
+  private static readonly TRACK_HORIZON_MS = 10 * 60 * 1000; // 10 min
 
   /**
    * If the dot-product of (unit heading vector) · (unit delta-to-new-point
@@ -185,9 +186,18 @@ export class AircraftInterpolationService {
    * Push a fresh backend track for one aircraft (called by TrafficService
    * after each poll, for every visible aircraft).
    *
+   * TIER UPGRADE POLICY
+   * ═══════════════════
+   * A cached entry is only replaced when the incoming data is of equal or
+   * higher tier.  This prevents a Tier-2 fallback (returned after a Tier-3
+   * request failed) from downgrading an already-cached Tier-3 entry.
+   *
+   *   smoothInterpolated (3) > interpolated (2) > (nothing)
+   *
    * @param icao24   Aircraft identifier.
    * @param points   4-second interpolated points, sorted ascending by timestampUtc.
    * @param tier     Which backend tier these points come from.
+   * @param quality  Overall track quality reported by the backend.
    */
   pushBackendTrack(
     icao24:  string,
@@ -196,24 +206,61 @@ export class AircraftInterpolationService {
     quality: 'Poor' | 'Improving' | 'Good' | null = null
   ): void {
     if (!points.length) return;
+
+    // Capture the wall-clock time once at the top so it is consistent
+    // between the staleness guard and the backendTracks.set call.
+    const nowMs    = Date.now();
+    const existing = this.backendTracks.get(icao24);
+
+    if (existing) {
+      const tierRank = (t: 'smoothInterpolated' | 'interpolated') =>
+        t === 'smoothInterpolated' ? 2 : 1;
+
+      // Reject if the incoming tier is LOWER than what we already have cached.
+      if (tierRank(tier) < tierRank(existing.tier)) {
+        this.debug.info(
+          `[Interp] pushBackendTrack SKIP downgrade for ${icao24}: ` +
+          `incoming=${tier} < cached=${existing.tier}`
+        );
+        return;
+      }
+
+      // For equal tier, reject out-of-order (stale) HTTP responses:
+      // if nowMs < existing.fetchedAtMs the current call started before the
+      // previously-stored response — discard it.
+      if (tierRank(tier) === tierRank(existing.tier) &&
+          nowMs < existing.fetchedAtMs) {
+        this.debug.info(
+          `[Interp] pushBackendTrack SKIP stale for ${icao24}: ` +
+          `incoming=${tier} nowMs=${nowMs} < cached.fetchedAtMs=${existing.fetchedAtMs}`
+        );
+        return;
+      }
+    }
+
     this.backendTracks.set(icao24, {
-      fetchedAtMs: Date.now(),
+      fetchedAtMs: nowMs,
       points,
       tier,
       quality,
     });
+
+    // ── Immediately rebuild checkpoints for this aircraft ──────────────────
+    if (this.snapshots.length >= 2) {
+      this._rebuildCheckpointForAircraft(icao24);
+    }
   }
 
   // ─── Checkpoint rebuild ──────────────────────────────────────────────────────
 
+  /**
+   * Rebuild checkpoints for ALL aircraft in the current snapshot.
+   * Called on every new snapshot push.
+   */
   private _rebuildCheckpoints(): void {
     const prev = this.snapshots[this.snapshots.length - 2];
     const curr = this.snapshots[this.snapshots.length - 1];
-
-    const nowMs     = Date.now();
-    const STEP      = AircraftInterpolationService.CHECKPOINT_INTERVAL_MS;
-    const LOOKAHEAD = AircraftInterpolationService.LOOKAHEAD_MS;
-    const fwdSteps  = Math.ceil(LOOKAHEAD / STEP);
+    const nowMs = Date.now();
 
     let rejectedCount = 0;
     let backendUsed   = 0;
@@ -221,179 +268,10 @@ export class AircraftInterpolationService {
 
     curr.byId.forEach((currAc, id) => {
       const prevAc = prev.byId.get(id);
-
-      // ── Step 1: compute dead-reckoned visual seed (for visual continuity
-      //            and as final fallback when no backend track is available) ──
-      let drSeedLat:     number;
-      let drSeedLon:     number;
-      let drSeedHeading: number;
-      let drSeedSpeed:   number;
-
-      const existingChain = this.checkpointCache.get(id);
-      if (existingChain && existingChain.length >= 2) {
-        const { lat, lon, heading } = evalChainFullAt(existingChain, nowMs);
-        drSeedLat     = lat;
-        drSeedLon     = lon;
-        drSeedHeading = heading;
-        drSeedSpeed   = currAc.velocity ?? (prevAc?.velocity ?? 0);
-      } else if (prevAc && prevAc.latitude != null && prevAc.longitude != null) {
-        drSeedLat     = prevAc.latitude!;
-        drSeedLon     = prevAc.longitude!;
-        drSeedHeading = prevAc.trueTrack ?? 0;
-        drSeedSpeed   = prevAc.velocity  ?? 0;
-      } else {
-        drSeedLat     = currAc.latitude!;
-        drSeedLon     = currAc.longitude!;
-        drSeedHeading = currAc.trueTrack ?? 0;
-        drSeedSpeed   = currAc.velocity  ?? 0;
-      }
-
-      // ── Step 2: validate the ADS-B anchor (used for DR fallback only) ──────
-      const distToNew   = haversineM(drSeedLat, drSeedLon, currAc.latitude!, currAc.longitude!);
-      let   useNewAnchor = distToNew >= AircraftInterpolationService.STATIONARY_M;
-
-      if (useNewAnchor) {
-        const dot = bearingDot(drSeedLat, drSeedLon, currAc.latitude!, currAc.longitude!, drSeedHeading);
-        if (dot < AircraftInterpolationService.BEHIND_DOT_THRESHOLD) {
-          useNewAnchor = false;
-          rejectedCount++;
-          this.debug.info(
-            `[Interp] REJECT behind-heading for ${id}: ` +
-            `dist=${distToNew.toFixed(0)}m dot=${dot.toFixed(2)} hdg=${drSeedHeading.toFixed(0)}°`
-          );
-        }
-      } else {
-        rejectedCount++;
-      }
-
-      // ── Step 3: build the full checkpoint chain ────────────────────────────
-      //
-      // PRIORITY: Smooth Interpolated (T3) → Interpolated (T2) → Dead-reckoned
-      //
-      // When a backend track is available we map its timestamps onto wall-clock
-      // time by aligning the track's LAST point to curr.receivedAtMs, then
-      // place CP[i] at the backend position for wallMs = nowMs + i*STEP.
-      //
-      // CP[0] is placed at the backend position for nowMs itself — NOT the
-      // dead-reckoned visual seed — so the animation starts on the high-quality
-      // position from frame 0.  The dead-reckoned seed is used only when no
-      // backend position exists at all for nowMs.
-
-      const cps: Checkpoint[] = [];
-      const backendEntry = this.backendTracks.get(id);
-      const horizon      = nowMs - AircraftInterpolationService.TRACK_HORIZON_MS;
-
-      let builtFromBackend = false;
-
-      if (backendEntry && backendEntry.points.length >= 2) {
-        const trackPts     = backendEntry.points;
-        const lastTrackMs  = new Date(trackPts[trackPts.length - 1].timestampUtc).getTime();
-        const firstTrackMs = new Date(trackPts[0].timestampUtc).getTime();
-        // Align: track's last timestamp ↔ snapshot's received-at wall-clock
-        const offset = curr.receivedAtMs - lastTrackMs;
-
-        // Build CP[0]…CP[fwdSteps] on the 4-second wall-clock grid starting at nowMs.
-        // For each wall-clock time we ask: where is the aircraft on the track?
-        //   trackTime = wallMs - offset
-        for (let i = 0; i <= fwdSteps; i++) {
-          const wallMs  = nowMs + i * STEP;
-          const trackMs = wallMs - offset;
-
-          // Guard: only use points within the track's recorded window
-          if (trackMs < firstTrackMs || trackMs > lastTrackMs + STEP * 2) break;
-          if (trackMs < horizon) continue;
-
-          const pos = interpolateTrackAt(trackPts, trackMs);
-          if (!pos) break;
-
-          // Heading: bearing from the previous CP to this one, once we have ≥2 points
-          let heading: number;
-          if (cps.length === 0) {
-            // CP[0] — look ahead to the next 4 s step for an initial heading
-            const nextTrackMs = trackMs + STEP;
-            const nextPos     = nextTrackMs <= lastTrackMs
-              ? interpolateTrackAt(trackPts, nextTrackMs)
-              : null;
-            if (nextPos) {
-              const d = haversineM(pos.lat, pos.lon, nextPos.lat, nextPos.lon);
-              heading = d > 1 ? bearingDeg(pos.lat, pos.lon, nextPos.lat, nextPos.lon) : drSeedHeading;
-            } else {
-              // Preserve existing heading if track doesn't extend forward
-              heading = drSeedHeading;
-            }
-          } else {
-            const prevCp = cps[cps.length - 1];
-            const d      = haversineM(prevCp.lat, prevCp.lon, pos.lat, pos.lon);
-            heading      = d > 1 ? bearingDeg(prevCp.lat, prevCp.lon, pos.lat, pos.lon) : prevCp.heading;
-          }
-
-          cps.push({
-            lat:    pos.lat,
-            lon:    pos.lon,
-            heading,
-            timeMs: wallMs,
-            tier:   backendEntry.tier,
-          });
-        }
-
-        if (cps.length >= 2) {
-          builtFromBackend = true;
-          backendUsed++;
-        } else {
-          // Track exists but doesn't cover nowMs — clear the partial result
-          cps.length = 0;
-        }
-      }
-
-      // ── Extend with dead-reckoning if backend didn't fully cover lookahead ──
-      if (!builtFromBackend) {
-        // ── Full dead-reckoning path ──────────────────────────────────────────
-        drUsed++;
-
-        const drHeading = useNewAnchor ? (currAc.trueTrack ?? drSeedHeading) : drSeedHeading;
-        const drSpeed   = useNewAnchor ? (currAc.velocity  ?? drSeedSpeed)   : drSeedSpeed;
-
-        let finalHeading = drHeading;
-        if (useNewAnchor && distToNew > AircraftInterpolationService.STATIONARY_M) {
-          const bearingToNew = bearingDeg(drSeedLat, drSeedLon, currAc.latitude!, currAc.longitude!);
-          finalHeading = blendHeading(drHeading, bearingToNew, 0.30);
-        }
-
-        for (let i = 0; i <= fwdSteps; i++) {
-          const elapsed = i * STEP;
-          const dr      = i === 0
-            ? { lat: drSeedLat, lon: drSeedLon }
-            : deadReckon(drSeedLat, drSeedLon, finalHeading, drSpeed, elapsed);
-          cps.push({
-            lat:    dr.lat,
-            lon:    dr.lon,
-            heading: finalHeading,
-            timeMs: nowMs + elapsed,
-            tier:   'deadReckoned',
-          });
-        }
-      } else if (cps.length <= fwdSteps) {
-        // ── Partial backend: extend tail with dead-reckoning ─────────────────
-        const lastCp   = cps[cps.length - 1];
-        const drSpeed  = useNewAnchor ? (currAc.velocity ?? drSeedSpeed) : drSeedSpeed;
-
-        for (let i = cps.length; i <= fwdSteps; i++) {
-          const elapsed = (i - (cps.length - 1)) * STEP;
-          const dr      = deadReckon(lastCp.lat, lastCp.lon, lastCp.heading, drSpeed, elapsed);
-          cps.push({
-            lat:    dr.lat,
-            lon:    dr.lon,
-            heading: lastCp.heading,
-            timeMs: lastCp.timeMs + elapsed,
-            tier:   'deadReckoned',
-          });
-        }
-      }
-
-      // ── Smooth headings across the chain ───────────────────────────────────
-      smoothChainHeadings(cps);
-
-      this.checkpointCache.set(id, cps);
+      const result = this._buildCheckpointsForAircraft(id, currAc, prevAc, curr.receivedAtMs, nowMs);
+      this.checkpointCache.set(id, result.cps);
+      if (result.builtFromBackend) backendUsed++; else drUsed++;
+      rejectedCount += result.rejected ? 1 : 0;
     });
 
     // Remove cache entries for aircraft absent from current snapshot
@@ -405,6 +283,177 @@ export class AircraftInterpolationService {
       `[Interp] rebuild: ${curr.byId.size} aircraft, ` +
       `backend=${backendUsed} dr=${drUsed} rejected=${rejectedCount}`
     );
+  }
+
+  /**
+   * Rebuild checkpoints for a SINGLE aircraft immediately after its fresh
+   * backend track arrives.  This is the key fix: track HTTP responses land
+   * 100–500 ms after the snapshot (and its checkpoint rebuild), so without
+   * this the high-quality data would not be used until the next 15-second poll.
+   */
+  private _rebuildCheckpointForAircraft(icao24: string): void {
+    const curr = this.snapshots[this.snapshots.length - 1];
+    const prev = this.snapshots[this.snapshots.length - 2];
+
+    const currAc = curr.byId.get(icao24);
+    if (!currAc) return; // aircraft not in current snapshot — skip
+
+    const prevAc = prev?.byId.get(icao24);
+    const nowMs  = Date.now();
+
+    const result = this._buildCheckpointsForAircraft(icao24, currAc, prevAc, curr.receivedAtMs, nowMs);
+    this.checkpointCache.set(icao24, result.cps);
+
+    this.debug.info(
+      `[Interp] track-driven rebuild ${icao24}: ` +
+      `tier=${result.builtFromBackend ? this.backendTracks.get(icao24)?.tier : 'dr'}`
+    );
+  }
+
+  /**
+   * Core per-aircraft checkpoint builder.  Shared by _rebuildCheckpoints (all)
+   * and _rebuildCheckpointForAircraft (single, track-driven).
+   */
+  private _buildCheckpointsForAircraft(
+    id:              string,
+    currAc:          import('../../../core/models/traffic.models').AircraftState,
+    prevAc:          import('../../../core/models/traffic.models').AircraftState | undefined,
+    snapshotReceivedAtMs: number,
+    nowMs:           number,
+  ): { cps: Checkpoint[]; builtFromBackend: boolean; rejected: boolean } {
+
+    const STEP      = AircraftInterpolationService.CHECKPOINT_INTERVAL_MS;
+    const LOOKAHEAD = AircraftInterpolationService.LOOKAHEAD_MS;
+    const fwdSteps  = Math.ceil(LOOKAHEAD / STEP);
+
+    // ── Step 1: dead-reckoned visual seed (continuity + DR fallback) ─────────
+    let drSeedLat:     number;
+    let drSeedLon:     number;
+    let drSeedHeading: number;
+    let drSeedSpeed:   number;
+
+    const existingChain = this.checkpointCache.get(id);
+    if (existingChain && existingChain.length >= 2) {
+      const { lat, lon, heading } = evalChainFullAt(existingChain, nowMs);
+      drSeedLat     = lat;
+      drSeedLon     = lon;
+      drSeedHeading = heading;
+      drSeedSpeed   = currAc.velocity ?? (prevAc?.velocity ?? 0);
+    } else if (prevAc && prevAc.latitude != null && prevAc.longitude != null) {
+      drSeedLat     = prevAc.latitude!;
+      drSeedLon     = prevAc.longitude!;
+      drSeedHeading = prevAc.trueTrack ?? 0;
+      drSeedSpeed   = prevAc.velocity  ?? 0;
+    } else {
+      drSeedLat     = currAc.latitude!;
+      drSeedLon     = currAc.longitude!;
+      drSeedHeading = currAc.trueTrack ?? 0;
+      drSeedSpeed   = currAc.velocity  ?? 0;
+    }
+
+    // ── Step 2: validate ADS-B anchor (for DR fallback only) ─────────────────
+    const distToNew    = haversineM(drSeedLat, drSeedLon, currAc.latitude!, currAc.longitude!);
+    let   useNewAnchor = distToNew >= AircraftInterpolationService.STATIONARY_M;
+    let   rejected     = false;
+
+    if (useNewAnchor) {
+      const dot = bearingDot(drSeedLat, drSeedLon, currAc.latitude!, currAc.longitude!, drSeedHeading);
+      if (dot < AircraftInterpolationService.BEHIND_DOT_THRESHOLD) {
+        useNewAnchor = false;
+        rejected     = true;
+        this.debug.info(
+          `[Interp] REJECT behind-heading for ${id}: ` +
+          `dist=${distToNew.toFixed(0)}m dot=${dot.toFixed(2)} hdg=${drSeedHeading.toFixed(0)}°`
+        );
+      }
+    } else {
+      rejected = true;
+    }
+
+    // ── Step 3: build checkpoint chain ────────────────────────────────────────
+    // PRIORITY: Smooth Interpolated (T3) → Interpolated (T2) → Dead-reckoned
+    //
+    // Backend track timestamps are mapped onto wall-clock time by aligning the
+    // track's LAST point to snapshotReceivedAtMs.
+    const cps: Checkpoint[]  = [];
+    const backendEntry        = this.backendTracks.get(id);
+    const horizon             = nowMs - AircraftInterpolationService.TRACK_HORIZON_MS;
+    let   builtFromBackend    = false;
+
+    if (backendEntry && backendEntry.points.length >= 2) {
+      const trackPts     = backendEntry.points;
+      const lastTrackMs  = new Date(trackPts[trackPts.length - 1].timestampUtc).getTime();
+      const firstTrackMs = new Date(trackPts[0].timestampUtc).getTime();
+      const offset       = snapshotReceivedAtMs - lastTrackMs;
+
+      for (let i = 0; i <= fwdSteps; i++) {
+        const wallMs  = nowMs + i * STEP;
+        const trackMs = wallMs - offset;
+
+        if (trackMs < firstTrackMs || trackMs > lastTrackMs + STEP * 2) break;
+        if (trackMs < horizon) continue;
+
+        const pos = interpolateTrackAt(trackPts, trackMs);
+        if (!pos) break;
+
+        let heading: number;
+        if (cps.length === 0) {
+          const nextTrackMs = trackMs + STEP;
+          const nextPos     = nextTrackMs <= lastTrackMs
+            ? interpolateTrackAt(trackPts, nextTrackMs)
+            : null;
+          if (nextPos) {
+            const d = haversineM(pos.lat, pos.lon, nextPos.lat, nextPos.lon);
+            heading = d > 1 ? bearingDeg(pos.lat, pos.lon, nextPos.lat, nextPos.lon) : drSeedHeading;
+          } else {
+            heading = drSeedHeading;
+          }
+        } else {
+          const prevCp = cps[cps.length - 1];
+          const d      = haversineM(prevCp.lat, prevCp.lon, pos.lat, pos.lon);
+          heading      = d > 1 ? bearingDeg(prevCp.lat, prevCp.lon, pos.lat, pos.lon) : prevCp.heading;
+        }
+
+        cps.push({ lat: pos.lat, lon: pos.lon, heading, timeMs: wallMs, tier: backendEntry.tier });
+      }
+
+      if (cps.length >= 2) {
+        builtFromBackend = true;
+      } else {
+        cps.length = 0;
+      }
+    }
+
+    // ── Full dead-reckoning (no backend track) ────────────────────────────────
+    if (!builtFromBackend) {
+      const drHeading  = useNewAnchor ? (currAc.trueTrack ?? drSeedHeading) : drSeedHeading;
+      const drSpeed    = useNewAnchor ? (currAc.velocity  ?? drSeedSpeed)   : drSeedSpeed;
+      let finalHeading = drHeading;
+      if (useNewAnchor && distToNew > AircraftInterpolationService.STATIONARY_M) {
+        const bearingToNew = bearingDeg(drSeedLat, drSeedLon, currAc.latitude!, currAc.longitude!);
+        finalHeading = blendHeading(drHeading, bearingToNew, 0.30);
+      }
+      for (let i = 0; i <= fwdSteps; i++) {
+        const elapsed = i * STEP;
+        const dr      = i === 0
+          ? { lat: drSeedLat, lon: drSeedLon }
+          : deadReckon(drSeedLat, drSeedLon, finalHeading, drSpeed, elapsed);
+        cps.push({ lat: dr.lat, lon: dr.lon, heading: finalHeading, timeMs: nowMs + elapsed, tier: 'deadReckoned' });
+      }
+    } else if (cps.length <= fwdSteps) {
+      // ── Partial backend: extend tail with dead-reckoning ───────────────────
+      const lastCp  = cps[cps.length - 1];
+      const drSpeed = useNewAnchor ? (currAc.velocity ?? drSeedSpeed) : drSeedSpeed;
+      for (let i = cps.length; i <= fwdSteps; i++) {
+        const elapsed = (i - (cps.length - 1)) * STEP;
+        const dr      = deadReckon(lastCp.lat, lastCp.lon, lastCp.heading, drSpeed, elapsed);
+        cps.push({ lat: dr.lat, lon: dr.lon, heading: lastCp.heading, timeMs: lastCp.timeMs + elapsed, tier: 'deadReckoned' });
+      }
+    }
+
+    smoothChainHeadings(cps);
+
+    return { cps, builtFromBackend, rejected };
   }
 
   // ─── Frame interpolation ─────────────────────────────────────────────────────

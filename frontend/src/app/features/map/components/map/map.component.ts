@@ -13,7 +13,8 @@ import {
 import { CommonModule, DatePipe } from '@angular/common';
 import { FormsModule }  from '@angular/forms';
 import * as L from 'leaflet';
-import { Subscription } from 'rxjs';
+import { Subscription, of } from 'rxjs';
+import { catchError } from 'rxjs/operators';
 
 import { MapDataService }  from '../../services/map-data.service';
 import { TrafficService }  from '../../services/traffic.service';
@@ -33,6 +34,7 @@ import { NoiseDebugService } from '../../../../core/services/noise-debug.service
 import { AirportDto, ActiveAirportDto } from '../../../../core/models/airport.models';
 import { Router } from '@angular/router';
 import { TrafficStatsService } from '../../services/traffic-stats.service';
+import { TrackDiagnosticsService } from '../../../../core/services/track-diagnostics.service';
 import { environment } from '../../../../../environments/environment';
 
 // ── Leaflet default icon fix ──────────────────────────────────────────────────
@@ -208,6 +210,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   readonly posCache              = inject(FlightPositionCacheService);
   readonly noiseDbg              = inject(NoiseDebugService);
   readonly trafficStats          = inject(TrafficStatsService);
+  readonly trackDiag             = inject(TrackDiagnosticsService);
 
   private map!: L.Map;
   private markersLayer!:         L.LayerGroup;
@@ -296,8 +299,10 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   readonly aircraftCount  = signal(0);
   readonly debugEnabled   = signal(false);
   readonly debugEntries   = signal<LogEntry[]>([]);
-  /** Active tab inside the debug panel: 'log' | 'stats' */
-  readonly activeDebugTab = signal<'log' | 'stats'>('log');
+  /** Active tab inside the debug panel: 'log' | 'stats' | 'diagnostics' */
+  readonly activeDebugTab = signal<'log' | 'stats' | 'diagnostics'>('log');
+  /** ICAO24 of the currently selected aircraft (popup open). Used to load track diagnostics. */
+  readonly selectedIcao24 = signal<string | null>(null);
   /** When true, the noise-trace sub-mode is active inside the debug panel. */
   readonly noiseDebugMode = signal(false);
   readonly bboxEnabled    = signal(false);
@@ -397,6 +402,9 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     this.localClock.set(localNow(initTz));
 
     // ── Radar-lap cache: record visible aircraft every 4 seconds ────────────
+    // Uses the highest-quality backend tracks (Tier 3 → Tier 2 → animated fallback)
+    // rather than the animated interpolated states, so cached positions reflect
+    // the true flight path at the best available precision.
     this._radarLapTimer = setInterval(() => {
       if (!this.map) return;
       const b      = this.map.getBounds();
@@ -405,7 +413,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         west:  b.getWest(),  east:  b.getEast(),
       };
       const states = this.interpolation.getInterpolatedStates(Date.now());
-      this.posCache.recordLap(states, bounds, this.airportSvc.active().icao);
+      this.posCache.recordLapFromBackendTracks(states, bounds, this.airportSvc.active().icao);
     }, 4_000);
 
     // ── Auto-start traffic (delay is mandatory and always enabled) ──────────
@@ -559,7 +567,27 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     }
   }
 
+  /** Copies the raw diagnostics JSON to the clipboard. */
+  copyDiagJson(data: object): void {
+    navigator.clipboard.writeText(JSON.stringify(data, null, 2))
+      .then(() => this.debugSvc.info('[Diag] Copied diagnostics JSON to clipboard.'))
+      .catch(() => this.debugSvc.warn('[Diag] Clipboard write failed.'));
+  }
+
   clearDebug(): void { this.debugSvc.clear(); }
+
+  /** Switches the debug panel to the given tab; loads diagnostics on first activation. */
+  switchDebugTab(tab: 'log' | 'stats' | 'diagnostics'): void {
+    this.activeDebugTab.set(tab);
+    if (tab === 'diagnostics') {
+      const icao24 = this.selectedIcao24();
+      if (icao24) {
+        this.trackDiag.loadAircraftDiag(icao24);
+        this.trackDiag.loadPointsDiag(icao24);
+      }
+      this.trackDiag.loadGlobalStats(600);
+    }
+  }
 
   /** Toggles the noise-trace sub-mode inside the debug panel. */
   toggleNoiseDebugMode(): void {
@@ -591,6 +619,12 @@ export class MapComponent implements AfterViewInit, OnDestroy {
    * Toggles the "full track" overlay in the debug panel.
    * When ON: fetches the smooth interpolated track (Tier 3) for every currently
    * visible aircraft and draws it as a coloured polyline on the map.
+   * Falls back to Tier 2 (interpolated) when Tier 3 is unavailable.
+   *
+   * Colour coding:
+   *   violet (#a78bfa) — Tier 3 smooth interpolated
+   *   sky    (#38bdf8) — Tier 2 interpolated (fallback)
+   *
    * Refreshes automatically every 30 s and whenever new snapshots arrive.
    */
   toggleFullTrack(): void {
@@ -632,7 +666,15 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     }
   }
 
-  /** Fetches the smooth 4 s track for one aircraft and updates its polyline. */
+  /**
+   * Fetches the smooth 4 s track (Tier 3) for one aircraft and updates its
+   * polyline on the debug overlay.  Falls back to Tier 2 when Tier 3 is
+   * unavailable so the overlay always shows the best available track.
+   *
+   * Colour coding:
+   *   violet (#a78bfa) — Tier 3 smooth interpolated
+   *   sky    (#38bdf8) — Tier 2 interpolated (fallback)
+   */
   private refreshFullTrack(icao24: string): void {
     // Cancel any in-flight request for this aircraft
     this.fullTrackSubs[icao24]?.unsubscribe();
@@ -641,10 +683,21 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     const from = new Date(now.getTime() - 30 * 60 * 1000); // last 30 min
 
     this.fullTrackSubs[icao24] = this.api
-      .getSmoothedInterpolatedTrack(icao24, from, now, 4)
+      .getSmoothedInterpolatedTrack(icao24, from, now, 4, 'FullTrack')
+      .pipe(
+        catchError(() =>
+          // Tier 2 fallback — only reached when Tier 3 HTTP request fails.
+          this.api.getInterpolatedTrack(icao24, from, now, 4, 'FullTrack').pipe(
+            catchError(() => of(null))
+          )
+        )
+      )
       .subscribe({
         next: response => {
           if (!response?.points?.length) return;
+
+          const isSmooth = response.tier === 'SmoothedInterpolated';
+          const color    = isSmooth ? '#a78bfa' : '#38bdf8'; // violet vs sky
 
           const latlngs: L.LatLngExpression[] = response.points.map(
             p => [p.lat, p.lon] as L.LatLngExpression
@@ -653,9 +706,10 @@ export class MapComponent implements AfterViewInit, OnDestroy {
           const existing = this.fullTrackPolylines[icao24];
           if (existing) {
             existing.setLatLngs(latlngs);
+            existing.setStyle({ color });
           } else {
             this.fullTrackPolylines[icao24] = L.polyline(latlngs, {
-              color:        '#a78bfa',   // violet-400
+              color,
               weight:       2,
               opacity:      0.85,
               dashArray:    undefined,
@@ -666,7 +720,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
           }
         },
         error: () => {
-          // Silently ignore 404 (aircraft not yet in trajectory store)
+          // Silently ignore any error (aircraft not yet in trajectory store)
         },
       });
   }
@@ -1363,6 +1417,12 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         marker.on('popupopen', () => {
           this.destroyPopupRef(a.icao24);
           this._openPopupIcao = a.icao24;
+          // Track selected aircraft for the diagnostics tab
+          this.selectedIcao24.set(a.icao24);
+          if (this.activeDebugTab() === 'diagnostics') {
+            this.trackDiag.loadAircraftDiag(a.icao24);
+            this.trackDiag.loadPointsDiag(a.icao24);
+          }
 
           // ── Noise debug: select this aircraft ────────────────────────────
           if (this.noiseDebugMode()) {
@@ -1412,6 +1472,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
         marker.on('popupclose', () => {
           this._openPopupIcao = null;
+          this.selectedIcao24.set(null);
           this.destroyPopupRef(a.icao24);
         });
 

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using Microsoft.Extensions.Options;
 using Noise2Quite.Api.Models;
 
@@ -25,7 +26,9 @@ public sealed class TrajectoryStoreService
     private readonly PathSmootherService                _smoother;
     private readonly TrajectoryInterpolationService     _interpolator;
     private readonly TrajectoryStoreOptions             _opts;
+    private readonly OutlierFilterOptions               _filterOpts;
     private readonly ILogger<TrajectoryStoreService>    _log;
+    private readonly TrackDiagnosticsService            _diag;
 
     private readonly ConcurrentDictionary<string, AircraftTrajectory> _tracks
         = new(StringComparer.OrdinalIgnoreCase);
@@ -38,14 +41,18 @@ public sealed class TrajectoryStoreService
         PathSmootherService              smoother,
         TrajectoryInterpolationService   interpolator,
         IOptions<TrajectoryStoreOptions> opts,
-        ILogger<TrajectoryStoreService>  log)
+        IOptions<OutlierFilterOptions>   filterOpts,
+        ILogger<TrajectoryStoreService>  log,
+        TrackDiagnosticsService          diag)
     {
-        _filter       = filter;
-        _smoother     = smoother;
+        _filter      = filter;
+        _smoother    = smoother;
         _interpolator = interpolator;
-        _opts         = opts.Value;
-        _log          = log;
-        _purgeTimer = new Timer(_ => Purge(), null,
+        _opts        = opts.Value;
+        _filterOpts  = filterOpts.Value;
+        _log         = log;
+        _diag        = diag;
+        _purgeTimer  = new Timer(_ => Purge(), null,
             TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
     }
 
@@ -121,11 +128,17 @@ public sealed class TrajectoryStoreService
         {
             if (!_tracks.TryGetValue(key, out var trajectory)) continue;
 
+            var sw = Stopwatch.StartNew();
             List<TrajectoryPoint> validPts;
+            List<TrajectoryPoint> smoothedPts;
+            int                   rawTotal;
+
             lock (trajectory)
             {
                 // 2a. Re-evaluate outlier flags across the full history
                 _filter.ReEvaluateOutliers(trajectory);
+
+                rawTotal = trajectory.Points.Count;
 
                 // 2b. Extract valid (non-outlier, non-ground) points for smoothing
                 validPts = trajectory.Points
@@ -137,12 +150,18 @@ public sealed class TrajectoryStoreService
 
                 // 2d. Rebuild smoothed path (tier 3 — SmoothedInterpolated)
                 trajectory.SmoothedPoints = _smoother.Smooth(validPts);
+                smoothedPts = trajectory.SmoothedPoints;
 
                 _log.LogTrace(
                     "[TrajectoryStore] {Icao24}: {Raw} pts → {Valid} valid → {Smooth} smoothed.",
-                    key, trajectory.Points.Count, validPts.Count,
-                    trajectory.SmoothedPoints.Count);
+                    key, rawTotal, validPts.Count, smoothedPts.Count);
             }
+
+            sw.Stop();
+
+            // ── Capture diagnostics ─────────────────────────────────────────
+            _diag.Record(BuildDiagnostics(key, capturedAtUtc, trajectory,
+                rawTotal, validPts, smoothedPts, sw.ElapsedMilliseconds));
         }
 
         // ── Determine valid-for-noise states from re-evaluated flags ─────────
@@ -280,6 +299,138 @@ public sealed class TrajectoryStoreService
             // Fallback: raw valid points (first ever call before smoothing ran)
             return t.Points.Where(p => !p.IsOutlier).ToList();
         }
+    }
+
+    // ─── Diagnostics builder ──────────────────────────────────────────────────
+
+    /// <summary>
+    /// Constructs a diagnostics snapshot from the results of one ingest cycle.
+    /// Called under NO lock — all data is captured from already-computed local
+    /// copies (rawTotal, validPts, smoothedPts).
+    /// </summary>
+    private IngestDiagnosticsSnapshot BuildDiagnostics(
+        string                   icao24,
+        DateTime                 capturedAt,
+        AircraftTrajectory       trajectory,
+        int                      rawTotal,
+        List<TrajectoryPoint>    validPts,
+        List<TrajectoryPoint>    smoothedPts,
+        long                     elapsedMs)
+    {
+        // ── Outlier breakdown ─────────────────────────────────────────────────
+        // Re-scan the raw points list for reason buckets.
+        // This is a O(N) scan of the in-memory ring buffer — negligible cost
+        // at the point counts typical for a 24-hour window (≤ 2 880 pts).
+        int altCeiling = 0, speedCeiling = 0, posJump = 0, onGround = 0;
+        TrajectoryPoint? lastValid = null;
+        IReadOnlyList<TrajectoryPoint> rawSnapshot;
+        lock (trajectory) { rawSnapshot = trajectory.Points.ToList(); }
+
+        foreach (var p in rawSnapshot)
+        {
+            if (p.OnGround)                                              { onGround++; continue; }
+            if (p.AltM   is { } a && a > _filterOpts.MaxAltitudeM)      { altCeiling++;  continue; }
+            if (p.SpeedMs is { } s && s > _filterOpts.MaxSpeedMs)        { speedCeiling++; continue; }
+            if (lastValid is not null)
+            {
+                var km = OutlierFilterService.HaversineKm(lastValid.Lat, lastValid.Lon, p.Lat, p.Lon);
+                if (km > _filterOpts.MaxPositionJumpKm) { posJump++; continue; }
+            }
+            if (!p.IsOutlier) lastValid = p;
+        }
+
+        int outliersRejected = rawTotal - validPts.Count - onGround;
+
+        // ── Gap statistics ────────────────────────────────────────────────────
+        var gaps = new List<double>(validPts.Count);
+        for (var i = 1; i < validPts.Count; i++)
+            gaps.Add((validPts[i].TimestampUtc - validPts[i - 1].TimestampUtc).TotalSeconds);
+
+        gaps.Sort();
+        double gapAvg = gaps.Count > 0 ? gaps.Average() : 0;
+        double gapP50 = Percentile(gaps, 0.50);
+        double gapP90 = Percentile(gaps, 0.90);
+        double gapMax = gaps.Count > 0 ? gaps.Max() : 0;
+
+        double coverageSec = validPts.Count >= 2
+            ? (validPts[^1].TimestampUtc - validPts[0].TimestampUtc).TotalSeconds
+            : 0;
+
+        // ── Tier decision ─────────────────────────────────────────────────────
+        int    tierChosen;
+        string tierLabel;
+        string[] reasons;
+
+        if (smoothedPts.Count >= 2)
+        {
+            tierChosen = 3;
+            tierLabel  = "SmoothedInterpolated";
+            reasons    =
+            [
+                $"SmoothedPoints has {smoothedPts.Count} pts — Gaussian+Chaikin smoothing applied.",
+                $"ValidPoints: {validPts.Count} non-outlier airborne samples available.",
+                $"Track quality: {TrajectoryInterpolationService.ComputeQuality(validPts)}.",
+            ];
+        }
+        else if (validPts.Count > 0)
+        {
+            tierChosen = 2;
+            tierLabel  = "Interpolated";
+            reasons    =
+            [
+                $"SmoothedPoints empty (input had {validPts.Count} pt(s), need ≥2 for Chaikin).",
+                $"Falling back to Tier 2: {validPts.Count} raw-valid points available for interpolation.",
+                $"Track quality: {TrajectoryInterpolationService.ComputeQuality(validPts)}.",
+            ];
+        }
+        else
+        {
+            tierChosen = 1;
+            tierLabel  = "Raw";
+            reasons    =
+            [
+                "No valid (non-outlier, airborne) points — cannot interpolate.",
+                $"Total raw points: {rawTotal}, all rejected (outliers/ground).",
+                "Consumers receive the raw ADS-B sample as-is (Tier 1).",
+            ];
+        }
+
+        return new IngestDiagnosticsSnapshot(
+            Icao24:                icao24,
+            CapturedAtUtc:         capturedAt,
+            RawPointsTotal:        rawTotal,
+            ValidPointsCount:      validPts.Count,
+            SmoothedPointsCount:   smoothedPts.Count,
+            OutliersRejected:      outliersRejected,
+            OutliersAltCeiling:    altCeiling,
+            OutliersSpeedCeiling:  speedCeiling,
+            OutliersPositionJump:  posJump,
+            OutliersOnGround:      onGround,
+            GapAvgSec:             Math.Round(gapAvg, 2),
+            GapP50Sec:             Math.Round(gapP50, 2),
+            GapP90Sec:             Math.Round(gapP90, 2),
+            GapMaxSec:             Math.Round(gapMax, 2),
+            CoverageWindowSec:     Math.Round(coverageSec, 0),
+            InterpolationRatio:    rawTotal > 0 ? Math.Round((double)validPts.Count / rawTotal, 3) : 0,
+            SmoothingApplied:      smoothedPts.Count >= 2,
+            ChaikinIterations:     smoothedPts.Count >= 2 ? 2 : 0,
+            GaussianWeights:       [0.274, 0.452, 0.274],
+            SmoothingAlgorithm:    "Gaussian (σ=1, k=3) + Chaikin (Q=0.25, R=0.75, iter=2)",
+            TierChosen:            tierChosen,
+            TierLabel:             tierLabel,
+            TierReasons:           reasons,
+            ProcessingMs:          elapsedMs
+        );
+    }
+
+    private static double Percentile(List<double> sorted, double p)
+    {
+        if (sorted.Count == 0) return 0;
+        if (sorted.Count == 1) return sorted[0];
+        var idx = (sorted.Count - 1) * p;
+        var lo  = (int)Math.Floor(idx);
+        var hi  = Math.Min(lo + 1, sorted.Count - 1);
+        return sorted[lo] + (sorted[hi] - sorted[lo]) * (idx - lo);
     }
 
     // ─── Purge ────────────────────────────────────────────────────────────────

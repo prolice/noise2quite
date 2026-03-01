@@ -106,51 +106,70 @@ export class TrafficService implements OnDestroy {
           a => !a.onGround && a.latitude != null && a.longitude != null
         );
 
-        // Use a 5-minute window so the interpolation service has a full
+        // Use a 10-minute window so the interpolation service has a full
         // history of 4-second grid points to build the checkpoint chain from.
+        // 10 min matches TRACK_HORIZON_MS in AircraftInterpolationService.
         const trackTo   = new Date(nowMs);
-        const trackFrom = new Date(nowMs - 5 * 60 * 1000);
+        const trackFrom = new Date(nowMs - 10 * 60 * 1000);
 
+        // Per-poll counters — written inside each response callback and read
+        // after all fetches have been dispatched (the setTimeout fires after
+        // the current micro-task queue drains, giving responses time to arrive).
         let tier3Count = 0;
         let tier2Count = 0;
+        let pendingCount = airborne.length;
+
+        const logSummary = () => {
+          this.debug.info(
+            `[Traffic] tracks – T3(smooth)=${tier3Count} T2(interp)=${tier2Count} ` +
+            `DR(no-track)=${airborne.length - tier3Count - tier2Count}`
+          );
+        };
 
         for (const ac of airborne) {
-          // Try Tier 3 first; fall back to Tier 2 on error.
+          // ── Always request Tier 3 (smooth) first.
+          // The catchError only fires on an HTTP error (e.g. 404 / 500).
+          // A Tier-3 success is NEVER downgraded to Tier-2 inside this chain;
+          // the interpolation service also guards against that in pushBackendTrack.
           const sub = this.api
-            .getSmoothedInterpolatedTrack(ac.icao24, trackFrom, trackTo, 4)
+            .getSmoothedInterpolatedTrack(ac.icao24, trackFrom, trackTo, 4, 'FollowLive')
             .pipe(
               catchError(() =>
-                // Tier 2 fallback
-                this.api.getInterpolatedTrack(ac.icao24, trackFrom, trackTo, 4).pipe(
+                // Tier 2 fallback — only reached when Tier 3 HTTP request failed.
+                this.api.getInterpolatedTrack(ac.icao24, trackFrom, trackTo, 4, 'FollowLive').pipe(
                   catchError(() => of(null))
                 )
               )
             )
             .subscribe(response => {
-              if (!response?.points?.length) return;
+              if (response?.points?.length) {
+                // Map the backend PositionTier string to the frontend enum.
+                // 'SmoothedInterpolated' → 'smoothInterpolated'
+                // anything else          → 'interpolated'
+                const tier: 'smoothInterpolated' | 'interpolated' =
+                  response.tier === 'SmoothedInterpolated'
+                    ? 'smoothInterpolated'
+                    : 'interpolated';
 
-              const tier = response.tier === 'SmoothedInterpolated'
-                ? 'smoothInterpolated'
-                : 'interpolated';
+                const quality = (response.quality as 'Poor' | 'Improving' | 'Good') ?? null;
 
-              const quality = (response.quality as 'Poor' | 'Improving' | 'Good') ?? null;
+                if (tier === 'smoothInterpolated') tier3Count++;
+                else                               tier2Count++;
 
-              if (tier === 'smoothInterpolated') tier3Count++;
-              else tier2Count++;
+                this.interpolation.pushBackendTrack(ac.icao24, response.points, tier, quality);
+              }
 
-              this.interpolation.pushBackendTrack(ac.icao24, response.points, tier, quality);
+              // Once all pending fetches have resolved, log the summary.
+              if (--pendingCount === 0) logSummary();
             });
 
           this.trackSubs.push(sub);
         }
 
-        // Log track fetch summary after a short delay (allow fetches to complete)
-        setTimeout(() => {
-          this.debug.info(
-            `[Traffic] tracks – T3=${tier3Count} T2=${tier2Count} ` +
-            `DR=${airborne.length - tier3Count - tier2Count}`
-          );
-        }, 3_000);
+        // Safety-net: if airborne list was empty, log immediately.
+        if (airborne.length === 0) {
+          this.debug.info('[Traffic] tracks – no airborne aircraft');
+        }
       });
   }
 
