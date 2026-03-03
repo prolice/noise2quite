@@ -364,6 +364,14 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   }
 
   /**
+   * Per-tick timestamp info for the Animation Pipeline debug card.
+   * Shows renderNowMs, smoothEvalNowMs and the tolerance used.
+   */
+  get animPipelineTimeInfo(): import('../../../../core/models/tier-decision.models').PipelineTimeInfo {
+    return this.interpolation.pipelineTimeInfo();
+  }
+
+  /**
    * Live sync stats from TrackSyncService — revision, divergence counters, etc.
    * Bound via async pipe in the template.
    */

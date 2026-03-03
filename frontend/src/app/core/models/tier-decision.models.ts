@@ -99,6 +99,25 @@ export interface AggregatedReason {
 }
 
 /**
+ * Per-tick timestamp info surfaced in the debug panel.
+ * Shows which times are used for tier evaluation vs actual rendering.
+ */
+export interface PipelineTimeInfo {
+  /** Real-time wall-clock ms driving the animation (from _monoNow). */
+  renderNowMs: number;
+  /**
+   * Time used to evaluate the Tier 3 smooth series.
+   * = renderNowMs - SMOOTH_EVAL_DELAY_MS (60 000 ms).
+   */
+  smoothEvalNowMs: number;
+  /**
+   * Tolerance window (ms) used when clamping track coverage checks for
+   * Tier 2 and other tiers.
+   */
+  coverageToleranceMs: number;
+}
+
+/**
  * Per-tick aggregated diagnostics for the "Degradation / Why not best tier?"
  * panel column.  Produced by aggregateTierDecisionTraces() in O(n).
  */

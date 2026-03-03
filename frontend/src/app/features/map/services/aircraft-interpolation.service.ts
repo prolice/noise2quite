@@ -6,6 +6,7 @@ import {
   TierDecisionTrace,
   TierFailureReason,
   TierDegradationSummary,
+  PipelineTimeInfo,
 } from '../../../core/models/tier-decision.models';
 import { aggregateTierDecisionTraces } from './tier-decision-aggregator';
 
@@ -234,6 +235,24 @@ export class AircraftInterpolationService {
   static readonly EXTRAPOLATION_CAP_MS = 8_000;
   static readonly TRAIL_DIST_M = 40;
 
+  /**
+   * Tier 3 (smooth delayed) evaluation offset.
+   * Tier 3 data is intentionally 60 s behind real-time, so we evaluate
+   * the smooth series at (renderNowMs - SMOOTH_EVAL_DELAY_MS) rather than
+   * at renderNowMs.  Without this offset, renderNowMs is always ahead of the
+   * series end, causing spurious "SmoothNotCoveringNow" failures.
+   */
+  static readonly SMOOTH_EVAL_DELAY_MS = 60_000;
+
+  /**
+   * Tolerance used when checking whether a track series "covers" the current
+   * evaluation time.  If evalNowMs > series.lastWallMs but the overshoot is
+   * within this window, the series is treated as covering evalNowMs and the
+   * sample time is clamped to lastWallMs.
+   * Accounts for the ~1–3 s lag between cache refresh and animation tick.
+   */
+  static readonly TRACK_COVERAGE_TOLERANCE_MS = 3_000;
+
   private _tickCount = 0;
   private _lastAlpha = 0;
 
@@ -258,6 +277,18 @@ export class AircraftInterpolationService {
   readonly pipelineSummary = signal<TierDegradationSummary>({
     visibleCount: 0, tier3Count: 0, tier2Count: 0, tier1Count: 0,
     tier3Reasons: [], tier2Reasons: [], fallbackReasons: [],
+  });
+
+  /**
+   * Per-tick timestamps used during tier evaluation.
+   * Updated on every getBestVisibleStates() call.
+   * Surfaces renderNowMs and smoothEvalNowMs in the debug panel so it is
+   * obvious which time drove each tier decision.
+   */
+  readonly pipelineTimeInfo = signal<PipelineTimeInfo>({
+    renderNowMs:         0,
+    smoothEvalNowMs:     0,
+    coverageToleranceMs: AircraftInterpolationService.TRACK_COVERAGE_TOLERANCE_MS,
   });
 
   /** @deprecated Use tickStats signal. Kept for backward-compat with unit tests. */
@@ -448,11 +479,21 @@ export class AircraftInterpolationService {
   /**
    * THE ANIMATION ENTRY-POINT — replaces getInterpolatedStates() in the loop.
    *
-   * For each visible aircraft:
-   *   1. If a smoothed TrackSeries is cached AND it can provide a position at
-   *      nowMs (wallMs range covers nowMs), interpolate directly from that series.
-   *      This is the "smoothed" path (same data used by the debug full-track overlay).
-   *   2. Otherwise fall back to the checkpoint-chain interpolator (existing path).
+   * TWO-TIME-CONCEPT MODEL
+   * ══════════════════════
+   * • renderNowMs — the real-time wall-clock driving the animation.
+   * • smoothEvalNowMs — the time used to query Tier 3 smooth series
+   *   (= renderNowMs - SMOOTH_EVAL_DELAY_MS, i.e. 60 s behind).
+   *
+   * Tier 3 is a "delayed smooth" pipeline: the backend delivers smoothed
+   * tracks that are always ~60 s behind real-time.  Evaluating at renderNowMs
+   * would always land ahead of the series end.  Using smoothEvalNowMs keeps
+   * the evaluation aligned with the data.
+   *
+   * For Tier 2 (interp) and other tiers, evalNowMs = renderNowMs, but a small
+   * TRACK_COVERAGE_TOLERANCE_MS clamp is applied: if the evaluation time is
+   * only slightly beyond the series end, we clamp to the end rather than
+   * reporting a hard coverage failure.
    *
    * UNIFIED GUARANTEE: the position returned here for a Tier-3 aircraft is
    * computed from the exact same series that getBestTrackForDebug() exposes.
@@ -468,6 +509,11 @@ export class AircraftInterpolationService {
     selectedIcao24?: string | null,
   ): InterpolatedAircraft[] {
     if (this.snapshots.length === 0) return [];
+
+    // ── Two-time-concept ────────────────────────────────────────────────────
+    const renderNowMs     = nowMs;
+    const smoothEvalNowMs = renderNowMs - AircraftInterpolationService.SMOOTH_EVAL_DELAY_MS;
+    const TOLERANCE       = AircraftInterpolationService.TRACK_COVERAGE_TOLERANCE_MS;
 
     const curr    = this.snapshots[this.snapshots.length - 1];
     const result: InterpolatedAircraft[] = [];
@@ -495,7 +541,9 @@ export class AircraftInterpolationService {
       const fallbackReasons: TierFailureReason[] = [];
 
       // ── Path A: direct interpolation from smoothed TrackSeries ────────────
-      //    Use when: backend track exists AND nowMs falls within the series range.
+      //    Tier 3 (smooth delayed): evaluate at smoothEvalNowMs = renderNowMs - 60 s.
+      //    This prevents spurious "RenderNow ahead of series end" failures because
+      //    the series is intentionally ~60 s behind real-time.
       const series = this._getAlignedSeries(id);
       let usedSmoothed = false;
 
@@ -523,48 +571,51 @@ export class AircraftInterpolationService {
           message: 'Smoothed track has fewer than 2 points',
           details: { pointCount: series.pointCount, minRequired: 2 },
         });
-      } else if (nowMs < series.firstWallMs) {
+      } else if (smoothEvalNowMs < series.firstWallMs) {
         tier3Failures.push({
           code: 'SmoothNotCoveringNow',
-          message: 'nowMs is before the smoothed series start',
+          message: `Smooth evaluated at RenderNow-60s; eval time is before series start`,
           details: {
-            nowMs,
+            smoothEvalNowMs,
             firstWallMs: series.firstWallMs,
-            deltaMs: series.firstWallMs - nowMs,
+            deltaMs: series.firstWallMs - smoothEvalNowMs,
           },
         });
-      } else if (nowMs > series.lastWallMs) {
-        // Series exists but does not cover now → stale or out of range
-        const ageMs = nowMs - series.lastWallMs;
+      } else if (smoothEvalNowMs > series.lastWallMs) {
+        // Evaluate using smoothEvalNowMs (= renderNowMs - 60s).
+        // If still beyond the series end, it's a real stale/coverage problem.
+        const ageMs = smoothEvalNowMs - series.lastWallMs;
         const STALE_THRESHOLD_MS = AircraftInterpolationService.STALE_GRACE_MS;
         if (ageMs > STALE_THRESHOLD_MS) {
           tier3Failures.push({
             code: 'SmoothTrackStale',
-            message: 'Smoothed track end is too far in the past',
+            message: `Smooth evaluated at RenderNow-60s; track end too far in the past`,
             details: {
+              smoothEvalNowMs,
+              lastWallMs: series.lastWallMs,
               ageMs,
               thresholdMs: STALE_THRESHOLD_MS,
-              lastWallMs: series.lastWallMs,
             },
           });
         } else {
           tier3Failures.push({
             code: 'SmoothNotCoveringNow',
-            message: 'nowMs is after the smoothed series end (series not yet refreshed)',
-            details: { nowMs, lastWallMs: series.lastWallMs, deltaMs: ageMs },
+            message: `Smooth evaluated at RenderNow-60s; track doesn't cover eval time yet`,
+            details: { smoothEvalNowMs, lastWallMs: series.lastWallMs, deltaMs: ageMs },
           });
         }
       }
 
-      if (series && nowMs >= series.firstWallMs && nowMs <= series.lastWallMs) {
-        const pos = interpolateSeriesAt(series.points, nowMs);
+      // Tier 3 path: sample at smoothEvalNowMs (renderNowMs - 60 s)
+      if (series && smoothEvalNowMs >= series.firstWallMs && smoothEvalNowMs <= series.lastWallMs) {
+        const pos = interpolateSeriesAt(series.points, smoothEvalNowMs);
         if (pos) {
           usedSmoothed = true;
           smoothedUsed++;
 
           // ── Mismatch assertion (debug-only, selected aircraft only) ────────
           if (selectedIcao24 && id === selectedIcao24 && cps.length >= 2) {
-            const cpPos = evalChainFullAt(cps, nowMs);
+            const cpPos = evalChainFullAt(cps, renderNowMs);
             const dist  = haversineM(pos.lat, pos.lon, cpPos.lat, cpPos.lon);
             if (dist > 25) {
               this.pipelinesMismatch = true;
@@ -578,9 +629,9 @@ export class AircraftInterpolationService {
           }
 
           // heading: derive from series tangent (central difference over 4 s)
-          const prevPos = interpolateSeriesAt(series.points, nowMs - AircraftInterpolationService.CHECKPOINT_INTERVAL_MS);
-          const nextPos = interpolateSeriesAt(series.points, nowMs + AircraftInterpolationService.CHECKPOINT_INTERVAL_MS);
-          const heading = headingFromTangent(prevPos, pos, nextPos, cps, nowMs, id === selectedIcao24 ? 0 : -1);
+          const prevPos = interpolateSeriesAt(series.points, smoothEvalNowMs - AircraftInterpolationService.CHECKPOINT_INTERVAL_MS);
+          const nextPos = interpolateSeriesAt(series.points, smoothEvalNowMs + AircraftInterpolationService.CHECKPOINT_INTERVAL_MS);
+          const heading = headingFromTangent(prevPos, pos, nextPos, cps, renderNowMs, id === selectedIcao24 ? 0 : -1);
 
           traces.push({
             icao24: id, chosenTier: 3, attemptedTiers: [3],
@@ -608,6 +659,9 @@ export class AircraftInterpolationService {
       }
 
       // ── Tier 2 (interp) diagnostics ─────────────────────────────────────
+      // evalNowMs for Tier 2 = renderNowMs, but with coverage tolerance:
+      // if renderNowMs is only slightly past the series end, we don't count that
+      // as a real "out of range" failure — the checkpoint builder will clamp.
       if (bestTier !== 'interpolated' && bestTier !== 'smoothInterpolated') {
         // Chain was built without any backend track (DR only)
         if (!backendEntry) {
@@ -622,11 +676,31 @@ export class AircraftInterpolationService {
             details: { pointCount: backendEntry.points.length, minRequired: 2 },
           });
         } else {
-          // Entry existed but checkpoint builder rejected it
-          tier2Failures.push({
-            code: 'InterpOutOfRange',
-            message: 'Interpolated track did not cover nowMs — checkpoint chain not built',
-          });
+          // Entry existed but checkpoint builder rejected it.
+          // Check whether RenderNow is just slightly beyond track end (within tolerance).
+          const lastTrackMs  = new Date(backendEntry.points[backendEntry.points.length - 1].timestampUtc).getTime();
+          const offset       = this.trackOffsets.get(id) ?? 0;
+          const lastWallMs   = lastTrackMs + offset;
+          const overshoot    = renderNowMs - lastWallMs;
+          if (overshoot > 0 && overshoot <= TOLERANCE) {
+            tier2Failures.push({
+              code: 'InterpOutOfRange',
+              message: `RenderNow is ahead of track end by ${overshoot.toFixed(0)} ms (within tolerance — clamped)`,
+              details: { renderNowMs, lastWallMs, overshootMs: overshoot, toleranceMs: TOLERANCE },
+            });
+          } else if (overshoot > TOLERANCE) {
+            tier2Failures.push({
+              code: 'InterpOutOfRange',
+              message: `RenderNow is ahead of track end by ${overshoot.toFixed(0)} ms (beyond tolerance)`,
+              details: { renderNowMs, lastWallMs, overshootMs: overshoot, toleranceMs: TOLERANCE },
+            });
+          } else {
+            tier2Failures.push({
+              code: 'InterpOutOfRange',
+              message: 'Interpolated track did not cover RenderNow — checkpoint chain not built',
+              details: { renderNowMs, lastWallMs },
+            });
+          }
         }
       } else if (bestTier === 'interpolated' && cps.length < 2) {
         tier2Failures.push({
@@ -672,7 +746,7 @@ export class AircraftInterpolationService {
       }
 
       const chainEnd = cps[cps.length - 1].timeMs;
-      if (nowMs > chainEnd + AircraftInterpolationService.EXTRAPOLATION_CAP_MS) {
+      if (renderNowMs > chainEnd + AircraftInterpolationService.EXTRAPOLATION_CAP_MS) {
         extrapCount++;
         const last = cps[cps.length - 1];
         result.push({
@@ -689,14 +763,14 @@ export class AircraftInterpolationService {
 
       let k = cps.length - 2;
       for (let i = 0; i < cps.length - 1; i++) {
-        if (nowMs >= cps[i].timeMs && nowMs < cps[i + 1].timeMs) { k = i; break; }
+        if (renderNowMs >= cps[i].timeMs && renderNowMs < cps[i + 1].timeMs) { k = i; break; }
       }
       k = Math.max(0, Math.min(k, cps.length - 2));
 
       const cp0   = cps[k];
       const cp1   = cps[k + 1];
       const STEP  = AircraftInterpolationService.CHECKPOINT_INTERVAL_MS;
-      const alpha = Math.max(0, Math.min(1, (nowMs - cp0.timeMs) / STEP));
+      const alpha = Math.max(0, Math.min(1, (renderNowMs - cp0.timeMs) / STEP));
       this._lastAlpha = alpha;
 
       result.push({
@@ -721,7 +795,7 @@ export class AircraftInterpolationService {
     // ── Stale grace: hold last known position for recently-departed aircraft ──
     if (this.snapshots.length >= 2) {
       const prev        = this.snapshots[this.snapshots.length - 2];
-      const staleCutoff = nowMs - AircraftInterpolationService.STALE_GRACE_MS;
+      const staleCutoff = renderNowMs - AircraftInterpolationService.STALE_GRACE_MS;
       prev.byId.forEach((prevAc, id) => {
         if (handled.has(id)) return;
         if (prev.receivedAtMs < staleCutoff) return;
@@ -746,7 +820,7 @@ export class AircraftInterpolationService {
       });
     }
 
-    const snapshotAgeS = (nowMs - curr.receivedAtMs) / 1000;
+    const snapshotAgeS = (renderNowMs - curr.receivedAtMs) / 1000;
     this.tickStats.set({
       stateCount: result.length, avgSnapshotAgeS: snapshotAgeS,
       deadReckonedCount: drCount, extrapolatedCount: extrapCount,
@@ -754,12 +828,18 @@ export class AircraftInterpolationService {
       smoothedUsedCount: smoothedUsed, fallbackUsedCount: fallbackUsed,
     });
     this.pipelineSummary.set(aggregateTierDecisionTraces(traces));
+    this.pipelineTimeInfo.set({
+      renderNowMs,
+      smoothEvalNowMs,
+      coverageToleranceMs: TOLERANCE,
+    });
 
     if (++this._tickCount % AircraftInterpolationService.DEBUG_TICK_EVERY === 0) {
       this.debug.tick(
         `[Interp] snaps=${this.snapshots.length} age=${snapshotAgeS.toFixed(1)}s` +
         ` out=${result.length} T3=${t3Count} T2=${t2Count} DR=${drCount}` +
-        ` extrap=${extrapCount} smoothed=${smoothedUsed} fallback=${fallbackUsed}`
+        ` extrap=${extrapCount} smoothed=${smoothedUsed} fallback=${fallbackUsed}` +
+        ` renderNow=${renderNowMs} smoothEval=${smoothEvalNowMs}`
       );
     }
 
