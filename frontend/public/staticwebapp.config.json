@@ -17,7 +17,9 @@
     "Permissions-Policy": "geolocation=(self)"
   },
   "mimeTypes": {
-    ".json": "application/json"
+    ".json": "application/json",
+    ".png":  "image/png",
+    ".webp": "image/webp"
   }
 }
 

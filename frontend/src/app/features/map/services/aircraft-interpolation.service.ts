@@ -1,4 +1,4 @@
-import { Injectable, inject } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
 import { AircraftState } from '../../../core/models/traffic.models';
 import { InterpolatedTrajectoryPoint } from '../../../core/models/trajectory.models';
 import { DebugPanelService } from '../../../core/services/debug-panel.service';
@@ -231,12 +231,22 @@ export class AircraftInterpolationService {
   private _tickCount = 0;
   private _lastAlpha = 0;
 
-  lastTickStats: TickStats = {
+  /**
+   * Published after every getBestVisibleStates() call as an immutable snapshot.
+   * Exposed as a Signal so the template reads a consistent value through the
+   * full Angular change-detection cycle — prevents NG0100
+   * (ExpressionChangedAfterItHasBeenCheckedError).
+   */
+  readonly tickStats = signal<TickStats>({
     stateCount: 0, avgSnapshotAgeS: 0,
     deadReckonedCount: 0, extrapolatedCount: 0,
     tier3Count: 0, tier2Count: 0,
     smoothedUsedCount: 0, fallbackUsedCount: 0,
-  };
+  });
+
+  /** @deprecated Use tickStats signal. Kept for backward-compat with unit tests. */
+  get lastTickStats(): TickStats { return this.tickStats(); }
+
   lastSnapshotStats: SnapshotStats | null = null;
 
   /**
@@ -597,12 +607,12 @@ export class AircraftInterpolationService {
     }
 
     const snapshotAgeS = (nowMs - curr.receivedAtMs) / 1000;
-    this.lastTickStats = {
+    this.tickStats.set({
       stateCount: result.length, avgSnapshotAgeS: snapshotAgeS,
       deadReckonedCount: drCount, extrapolatedCount: extrapCount,
       tier3Count: t3Count, tier2Count: t2Count,
       smoothedUsedCount: smoothedUsed, fallbackUsedCount: fallbackUsed,
-    };
+    });
 
     if (++this._tickCount % AircraftInterpolationService.DEBUG_TICK_EVERY === 0) {
       this.debug.tick(
@@ -917,14 +927,14 @@ export class AircraftInterpolationService {
     }
 
     const snapshotAgeS = (nowMs - curr.receivedAtMs) / 1000;
-    this.lastTickStats = {
+    this.tickStats.set({
       stateCount: result.length, avgSnapshotAgeS: snapshotAgeS,
       deadReckonedCount: drCount, extrapolatedCount: extrapCount,
       tier3Count: t3Count, tier2Count: t2Count,
       // getInterpolatedStates is the legacy fallback path — smoothed counts
       // are tracked in getBestVisibleStates (the animation entry-point).
       smoothedUsedCount: 0, fallbackUsedCount: result.length,
-    };
+    });
 
     if (++this._tickCount % AircraftInterpolationService.DEBUG_TICK_EVERY === 0) {
       this.debug.tick(

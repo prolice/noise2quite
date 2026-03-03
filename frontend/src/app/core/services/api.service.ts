@@ -3,7 +3,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { NoiseMeasurementCollection, NoiseMeasurementFeature, PointNoiseResponse, PointNoiseHistoryResponse, PointNoiseLiveItem, VisibleAircraftPosition, NoiseDebugRequest, NoiseDebugResult } from '../models/geo-json.models';
-import { TrafficResponse, DelayedTrafficResponse } from '../models/traffic.models';
+import { TrafficResponse, DelayedTrafficResponse, SmoothedTrafficResponse } from '../models/traffic.models';
 import { NoiseDataResponse } from '../models/noise.models';
 import { AircraftTypeResponse, FlightRouteInfo } from '../models/wikidata.models';
 import { AirportDto, ActiveAirportDto, SetActiveAirportRequest } from '../models/airport.models';
@@ -49,11 +49,32 @@ export class ApiService {
    * GET /api/traffic/delayed – returns the snapshot from ~60 s ago.
    * The backend buffer covers the fixed EBCI bounding box; no bbox params needed.
    * Returns null when the buffer is not yet warm (HTTP 204).
+   * @deprecated Use getTrafficDelayedSmooth() for smoothed-track positions.
    */
   getTrafficDelayed(): Observable<DelayedTrafficResponse | null> {
     return this.http.get<DelayedTrafficResponse | null>(
       `${this.base}/api/traffic/delayed`,
       { observe: 'body' }
+    );
+  }
+
+  /**
+   * GET /api/traffic/delayed/smooth
+   * Delayed snapshot (~60 s) whose positions are derived from the
+   * Gaussian+Chaikin smoothed track — same quality as
+   * /api/tracks/{icao}/interpolated/smooth.
+   * Aircraft without a usable smoothed track are omitted.
+   * Returns null when the store is not yet warm (HTTP 204).
+   *
+   * @param trail When true, each aircraft carries a short trailing polyline
+   *              (last ~3 min of smoothed points) for immediate polyline
+   *              rendering without extra per-icao calls.
+   */
+  getTrafficDelayedSmooth(trail = false): Observable<SmoothedTrafficResponse | null> {
+    const params = trail ? new HttpParams().set('trail', 'true') : new HttpParams();
+    return this.http.get<SmoothedTrafficResponse | null>(
+      `${this.base}/api/traffic/delayed/smooth`,
+      { observe: 'body', params }
     );
   }
 
@@ -183,6 +204,30 @@ export class ApiService {
     if (useCase) params = params.set('useCase', useCase);
     return this.http.get<InterpolatedTrackResponse>(
       `${this.base}/api/tracks/${encodeURIComponent(icao24)}/interpolated`,
+      { params });
+  }
+
+  /**
+   * Tier 3 — Smooth Interpolated (4 s) — INCREMENTAL
+   * GET /api/tracks/{icao24}/interpolated/smooth?since=...
+   * Fetches only points newer than `since`, allowing the frontend to append
+   * new smoothed points without re-fetching the full 10-minute window.
+   * Use this for the fast track-refresh loop (~5 s) to propagate turns quickly.
+   */
+  getSmoothedInterpolatedTrackSince(
+    icao24:       string,
+    since:        Date,
+    to?:          Date,
+    stepSeconds = 4,
+    useCase?:     'FollowLive' | 'FullTrack'
+  ): Observable<InterpolatedTrackResponse> {
+    let params = new HttpParams()
+      .set('since', since.toISOString())
+      .set('stepSeconds', stepSeconds);
+    if (to)      params = params.set('to', to.toISOString());
+    if (useCase) params = params.set('useCase', useCase);
+    return this.http.get<InterpolatedTrackResponse>(
+      `${this.base}/api/tracks/${encodeURIComponent(icao24)}/interpolated/smooth`,
       { params });
   }
 

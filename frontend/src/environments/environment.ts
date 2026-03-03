@@ -6,7 +6,8 @@ export const environment = {
   apiBaseUrl: 'http://localhost:5000',
   /**
    * Base URL for backend-hosted static images.
-   * Empty string = same origin (proxy.conf.json forwards /resources/images/* to :5000).
+   * Empty string = same origin (proxy.conf.json forwards /api/* to :5000,
+   * which covers the new image route /api/resources/images/*).
    */
   imageBaseUrl: '',
 

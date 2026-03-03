@@ -38,19 +38,17 @@ public sealed class PointsDataService
 
     public PointsDataService(
         ILogger<PointsDataService>     logger,
-        IOptions<TrafficPollerOptions> opts)
+        IOptions<TrafficPollerOptions> opts,
+        ResourcePathResolver           resolver)
     {
         _log     = logger;
         _airport = opts.Value.AirportReference;
 
-        // Try the runtime-copy path first, then fall back to the source path
-        _filePath = Path.Combine(
-            AppContext.BaseDirectory,
-            "resources", "virtualNoisePoints", "virtual_noise_points_ebci.json");
+        _filePath = resolver.VirtualNoisePointsFile("ebci");
 
         if (!File.Exists(_filePath))
         {
-            logger.LogError("Virtual noise points file not found at {Path}", _filePath);
+            logger.LogError("[PointsData] Virtual noise points file not found at {Path}", _filePath);
             return;
         }
 
@@ -58,7 +56,7 @@ public sealed class PointsDataService
         var loaded   = JsonSerializer.Deserialize<VirtualNoisePoint[]>(json, _readOptions) ?? [];
         _raw.AddRange(loaded);
 
-        logger.LogInformation("Loaded {Count} virtual noise points from {File}",
+        logger.LogInformation("[PointsData] Loaded {Count} virtual noise points from {File}",
             _raw.Count, _filePath);
     }
 

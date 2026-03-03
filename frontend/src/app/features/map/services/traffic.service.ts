@@ -1,22 +1,49 @@
-import { Injectable, inject, OnDestroy } from '@angular/core';
-import { BehaviorSubject, Subscription, timer, of } from 'rxjs';
-import { switchMap, catchError, finalize } from 'rxjs/operators';
+﻿import { Injectable, inject, OnDestroy } from '@angular/core';
+import { BehaviorSubject, Subscription, timer, of, Subject } from 'rxjs';
+import { switchMap, catchError, finalize, takeUntil } from 'rxjs/operators';
 import { ApiService } from '../../../core/services/api.service';
-import { AircraftState } from '../../../core/models/traffic.models';
+import { AircraftState, TrafficSmoothItem } from '../../../core/models/traffic.models';
 import { AircraftInterpolationService } from './aircraft-interpolation.service';
 import { DebugPanelService } from '../../../core/services/debug-panel.service';
 import { AirportService } from '../../../core/services/airport.service';
 import { TrackSyncService } from './track-sync.service';
 
-const POLL_INTERVAL_MS = 15_000;
+/**
+ * How often the slow traffic-snapshot poll runs (aircraft list + positions).
+ * 15 s matches the backend's 30 s OpenSky cycle (two frontend polls per cycle).
+ */
+const SNAPSHOT_POLL_MS = 5_000;
 
 /**
- * TrafficService — polls the DELAYED aircraft endpoint every 15 s.
+ * How often the fast track-refresh loop runs.
+ * 5 s is fast enough to propagate turns within one backend ingest cycle (30 s)
+ * with six update opportunities, while staying well within sane HTTP budgets.
+ */
+const TRACK_REFRESH_MS = 5_000;
+
+/**
+ * TrafficService — polls the DELAYED SMOOTHED aircraft endpoint every 15 s
+ * AND runs a fast per-aircraft track-refresh loop every 5 s.
  *
- * After each successful snapshot, fetches Tier 3 (smooth interpolated 4 s)
- * backend tracks for every visible airborne aircraft and pushes them into
- * AircraftInterpolationService so the animation uses the highest-quality
- * position data available (Tier 3 → Tier 2 → dead-reckoning fallback).
+ * WHY THE FAST LOOP?
+ * ══════════════════
+ * Without it the animation interpolates a fixed checkpoint chain built from
+ * a 15-second-old track snapshot.  When an aircraft turns, new smoothed
+ * points that describe the curve only arrive at the next 15 s poll — causing
+ * up to 15 s of straight-line dead-reckoning through the turn.
+ *
+ * The fast loop fixes this by:
+ *   1. Reading trackLastPointTimeUtc from the traffic snapshot item.
+ *   2. Comparing it to the locally-cached "lastSeenPointTime" for each icao24.
+ *   3. If the server has newer points → fetch incrementally via ?since=.
+ *   4. Pushing the new points into AircraftInterpolationService immediately.
+ * This means turns are reflected in the animation within one 5 s cycle.
+ *
+ * INCREMENTAL FETCH (?since=)
+ * ════════════════════════════
+ * Instead of re-fetching 10 minutes of points on every refresh, we only
+ * fetch points newer than the last known point time.  This keeps bandwidth
+ * very low (typically 1–3 new 4-second points per 5 s cycle).
  */
 @Injectable({ providedIn: 'root' })
 export class TrafficService implements OnDestroy {
@@ -39,28 +66,57 @@ export class TrafficService implements OnDestroy {
   readonly pollCompletedCount$ = new BehaviorSubject<number>(0);
 
   private pollSub?: Subscription;
-  /** Pending per-aircraft track fetch subscriptions, cancelled on next poll. */
+  /** Fast per-aircraft track refresh subscriptions. */
+  private trackRefreshSub?: Subscription;
+  /** Pending per-aircraft track fetch subscriptions (initial bulk load on snapshot). */
   private trackSubs: Subscription[] = [];
   private _enabled = false;
 
+  /**
+   * Per-aircraft last-seen track freshness state.
+   * Key = icao24 (lower-case).
+   * Value = { lastPointTimeMs: epoch ms, revision: backend revision, pointCount }
+   *
+   * Used by the fast track-refresh loop to decide whether to fetch incrementally.
+   */
+  private readonly _trackFreshness = new Map<string, {
+    lastPointTimeMs: number;
+    revision: number;
+    pointCount: number;
+    lastFetchMs: number;
+  }>();
+
+  /**
+   * icao24 → most recent ICAOs from the last traffic snapshot.
+   * The fast track-refresh loop only refreshes aircraft in this set.
+   */
+  private _currentIcaos = new Set<string>();
+
+  /** Emits when the fast loop should be cancelled (on disable). */
+  private _stopFastLoop$ = new Subject<void>();
+
   get enabled(): boolean { return this._enabled; }
 
-  /** Start the 15-second polling loop (always delayed mode). */
+  /** Start the 15-second polling loop (always delayed smoothed mode). */
   enable(): void {
     if (this._enabled) return;
     this._enabled = true;
-    this.debug.info('[Traffic] enabled – delayed mode (≥60 s)');
+    this.debug.info('[Traffic] enabled — delayed/smooth mode');
     this.trackSync.startConformityChecker();
     this.startPolling();
+    this.startFastTrackRefresh();
   }
 
   /** Stop polling and clear the aircraft list. */
   disable(): void {
     this._enabled = false;
     this.stopPolling();
+    this._stopFastLoop$.next();
     this.trackSync.stopConformityChecker();
     this.aircraft$.next([]);
     this.interpolation.reset();
+    this._trackFreshness.clear();
+    this._currentIcaos.clear();
     this.debug.info('[Traffic] disabled');
   }
 
@@ -73,91 +129,125 @@ export class TrafficService implements OnDestroy {
 
   ngOnDestroy(): void { this.disable(); }
 
-  // ─── Private ────────────────────────────────────────────────────────────────
+  // ─── Snapshot polling (15 s) ────────────────────────────────────────────────
 
   private startPolling(): void {
     this.stopPolling();
 
-    this.pollSub = timer(0, POLL_INTERVAL_MS)
+    this.pollSub = timer(0, SNAPSHOT_POLL_MS)
       .pipe(
         switchMap(() =>
-          this.api.getTrafficDelayed().pipe(
+          this.api.getTrafficDelayedSmooth().pipe(
             catchError(err => {
-              console.error('[TrafficService] delayed poll error', err);
+              console.error('[TrafficService] delayed/smooth poll error', err);
               return of(null);
             }),
             finalize(() => {
-              // Increment after every poll attempt (success or error) so the
-              // splash screen can count completed cycles reliably.
               this.pollCompletedCount$.next(this.pollCompletedCount$.value + 1);
             })
           )
         )
       )
       .subscribe(resp => {
-        if (!resp?.aircraft) return;
+        if (!resp?.aircraft?.length) return;
 
-        // Use Date.now() as the snapshot key so that each poll is strictly
-        // newer than the previous one and is never rejected by pushSnapshot().
-        // The checkpoint builder uses receivedAtMs internally for timing anyway.
         const nowMs = Date.now();
-        const ageS  = ('capturedAtUtc' in (resp as any))
-          ? ((nowMs - new Date((resp as any).capturedAtUtc).getTime()) / 1000).toFixed(1)
-          : '?';
 
-        this.debug.info(
-          `[Traffic] snapshot – ${resp.aircraft.length} aircraft, server-age≈${ageS}s`
+        const aircraft: AircraftState[] = resp.aircraft.map(
+          (item: TrafficSmoothItem): AircraftState => ({
+            icao24:        item.icao24,
+            callsign:      item.callsign,
+            originCountry: null,
+            longitude:     item.lon,
+            latitude:      item.lat,
+            baroAltitude:  item.altitude,
+            velocity:      item.groundSpeed,
+            trueTrack:     item.heading,
+            onGround:      false,
+            verticalRate:  null,
+          })
         );
 
-        this.interpolation.pushSnapshot(nowMs, resp.aircraft);
-        this.aircraft$.next(resp.aircraft);
+        const ageS = ((nowMs - new Date(resp.snapshotUtc).getTime()) / 1000).toFixed(1);
+        this.debug.info(
+          `[Traffic] snapshot (smooth) — ${aircraft.length} aircraft, ` +
+          `server-age≈${ageS}s, delay=${resp.delaySeconds}s`
+        );
 
-        // ── Fetch backend tracks for all visible airborne aircraft ───────────
-        // Cancel any pending track fetches from the previous poll cycle.
+        this.interpolation.pushSnapshot(nowMs, aircraft);
+        this.aircraft$.next(aircraft);
+
+        // ── Update freshness cache from traffic snapshot metadata ──────────
+        const newIcaos = new Set<string>();
+        for (const item of resp.aircraft) {
+          const key = item.icao24.toLowerCase();
+          newIcaos.add(key);
+          const lastPointMs = new Date(item.trackLastPointTimeUtc).getTime();
+          const existing    = this._trackFreshness.get(key);
+          if (!existing) {
+            this._trackFreshness.set(key, {
+              lastPointTimeMs: lastPointMs,
+              revision:        item.trackRevision,
+              pointCount:      item.trackPointCount,
+              lastFetchMs:     0,
+            });
+          } else {
+            // Only update the freshness metadata; the fast loop will react to changes.
+            existing.revision    = item.trackRevision;
+            existing.pointCount  = item.trackPointCount;
+            // Update lastPointTimeMs only if it has advanced (monotone).
+            if (lastPointMs > existing.lastPointTimeMs) {
+              existing.lastPointTimeMs = lastPointMs;
+            }
+          }
+        }
+
+        // Remove aircraft no longer in the snapshot
+        for (const key of this._trackFreshness.keys()) {
+          if (!newIcaos.has(key)) this._trackFreshness.delete(key);
+        }
+        this._currentIcaos = newIcaos;
+
+        // ── Notify TrackSyncService ────────────────────────────────────────
+        this.trackSync.handleSnapshot(Array.from(newIcaos));
+
+        // ── Initial bulk track load for newly-appearing aircraft ───────────
+        // Cancel previous bulk subscriptions; the fast loop handles refreshes
+        // from now on — this initial load just seeds the interpolation service.
         this.trackSubs.forEach(s => s.unsubscribe());
         this.trackSubs = [];
 
-        const airborne = resp.aircraft.filter(
+        const airborne = aircraft.filter(
           a => !a.onGround && a.latitude != null && a.longitude != null
         );
 
-        // ── Notify TrackSyncService: check revision + auto-reload stale tracks ─
-        // Done AFTER the normal poll so the interpolation service already has
-        // the new snapshot; the sync service then detects revision changes and
-        // reloads smoothed tracks that are now stale.
-        const airborneIcaos = airborne.map(a => a.icao24);
-        this.trackSync.handleSnapshot(airborneIcaos);
+        // Only do the initial full-window fetch for aircraft that have no
+        // backend track cached yet (avoids redundant 10-min fetches on
+        // every 15 s poll — the fast loop handles subsequent updates).
+        const needsInitialLoad = airborne.filter(a => {
+          const series = this.interpolation.getBestTrackForDebug(a.icao24);
+          return !series || series.pointCount < 5;
+        });
 
-        // Use a 10-minute window so the interpolation service has a full
-        // history of 4-second grid points to build the checkpoint chain from.
-        // 10 min matches TRACK_HORIZON_MS in AircraftInterpolationService.
         const trackTo   = new Date(nowMs);
         const trackFrom = new Date(nowMs - 10 * 60 * 1000);
 
-        // Per-poll counters — written inside each response callback and read
-        // after all fetches have been dispatched (the setTimeout fires after
-        // the current micro-task queue drains, giving responses time to arrive).
-        let tier3Count = 0;
-        let tier2Count = 0;
-        let pendingCount = airborne.length;
-
+        let tier3Count = 0, tier2Count = 0;
+        let pending = needsInitialLoad.length;
         const logSummary = () => {
-          this.debug.info(
-            `[Traffic] tracks – T3(smooth)=${tier3Count} T2(interp)=${tier2Count} ` +
-            `DR(no-track)=${airborne.length - tier3Count - tier2Count}`
-          );
+          if (needsInitialLoad.length > 0) {
+            this.debug.info(
+              `[Traffic] initial tracks — T3=${tier3Count} T2=${tier2Count} ` +
+              `DR=${needsInitialLoad.length - tier3Count - tier2Count}`
+            );
+          }
         };
 
-        for (const ac of airborne) {
-          // ── Always request Tier 3 (smooth) first.
-          // The catchError only fires on an HTTP error (e.g. 404 / 500).
-          // A Tier-3 success is NEVER downgraded to Tier-2 inside this chain;
-          // the interpolation service also guards against that in pushBackendTrack.
+        for (const ac of needsInitialLoad) {
           const sub = this.api
             .getSmoothedInterpolatedTrack(ac.icao24, trackFrom, trackTo, 4, 'FollowLive')
             .pipe(
               catchError(() =>
-                // Tier 2 fallback — only reached when Tier 3 HTTP request failed.
                 this.api.getInterpolatedTrack(ac.icao24, trackFrom, trackTo, 4, 'FollowLive').pipe(
                   catchError(() => of(null))
                 )
@@ -165,32 +255,27 @@ export class TrafficService implements OnDestroy {
             )
             .subscribe(response => {
               if (response?.points?.length) {
-                // Map the backend PositionTier string to the frontend enum.
-                // 'SmoothedInterpolated' → 'smoothInterpolated'
-                // anything else          → 'interpolated'
                 const tier: 'smoothInterpolated' | 'interpolated' =
                   response.tier === 'SmoothedInterpolated'
-                    ? 'smoothInterpolated'
-                    : 'interpolated';
-
+                    ? 'smoothInterpolated' : 'interpolated';
                 const quality = (response.quality as 'Poor' | 'Improving' | 'Good') ?? null;
-
                 if (tier === 'smoothInterpolated') tier3Count++;
                 else                               tier2Count++;
 
                 this.interpolation.pushBackendTrack(ac.icao24, response.points, tier, quality);
+
+                // Mark last-fetch time so fast loop doesn't re-fetch immediately
+                const key = ac.icao24.toLowerCase();
+                const fresh = this._trackFreshness.get(key);
+                if (fresh) fresh.lastFetchMs = Date.now();
               }
-
-              // Once all pending fetches have resolved, log the summary.
-              if (--pendingCount === 0) logSummary();
+              if (--pending === 0) logSummary();
             });
-
           this.trackSubs.push(sub);
         }
 
-        // Safety-net: if airborne list was empty, log immediately.
         if (airborne.length === 0) {
-          this.debug.info('[Traffic] tracks – no airborne aircraft');
+          this.debug.info('[Traffic] tracks — no airborne aircraft');
         }
       });
   }
@@ -200,5 +285,99 @@ export class TrafficService implements OnDestroy {
     this.pollSub = undefined;
     this.trackSubs.forEach(s => s.unsubscribe());
     this.trackSubs = [];
+  }
+
+  // ─── Fast track-refresh loop (5 s) ──────────────────────────────────────────
+
+  /**
+   * Runs every TRACK_REFRESH_MS and incrementally refreshes backend tracks
+   * for all currently-visible aircraft whose trackLastPointTimeUtc has
+   * advanced since the last fetch.
+   *
+   * Uses ?since= to fetch only NEW points (typically 1–3 per cycle at 4 s
+   * resolution), keeping bandwidth negligible.
+   *
+   * When new points arrive, pushBackendTrack() atomically replaces the
+   * checkpoint chain so the animation starts using the updated curved path
+   * on the very next animation frame.
+   */
+  private startFastTrackRefresh(): void {
+    this.trackRefreshSub?.unsubscribe();
+
+    this.trackRefreshSub = timer(TRACK_REFRESH_MS, TRACK_REFRESH_MS)
+      .pipe(takeUntil(this._stopFastLoop$))
+      .subscribe(() => {
+        const nowMs  = Date.now();
+        const icaos  = Array.from(this._currentIcaos);
+        if (!icaos.length) return;
+
+        let refreshCount = 0;
+        let skipCount    = 0;
+
+        for (const key of icaos) {
+          const fresh = this._trackFreshness.get(key);
+          if (!fresh) { skipCount++; continue; }
+
+          // Anti-spam: never re-fetch the same aircraft more than once per 4 s
+          // (matches the 4-second backend step resolution).
+          if (nowMs - fresh.lastFetchMs < 4_000) { skipCount++; continue; }
+
+          // Get current cached series to determine the since-point
+          const series = this.interpolation.getBestTrackForDebug(key);
+          const cachedLastMs = series?.lastWallMs ?? 0;
+
+          // Skip if the server's last-point-time hasn't advanced beyond what
+          // we already have (no new data available yet).
+          if (fresh.lastPointTimeMs > 0 && cachedLastMs >= fresh.lastPointTimeMs) {
+            skipCount++; continue;
+          }
+
+          refreshCount++;
+          fresh.lastFetchMs = nowMs;
+
+          // Since time: last point we have, minus a small overlap to avoid gaps
+          const sinceMs = cachedLastMs > 0
+            ? Math.max(cachedLastMs - 4_000, nowMs - 10 * 60 * 1000)
+            : nowMs - 10 * 60 * 1000;
+
+          const sinceDate = new Date(sinceMs);
+          const toDate    = new Date(nowMs);
+          const icao24    = key; // captured for closure
+
+          this.api
+            .getSmoothedInterpolatedTrackSince(icao24, sinceDate, toDate, 4, 'FollowLive')
+            .pipe(
+              catchError(() => of(null)),
+              takeUntil(this._stopFastLoop$)
+            )
+            .subscribe(response => {
+              if (!response?.points?.length) return;
+
+              const tier: 'smoothInterpolated' | 'interpolated' =
+                response.tier === 'SmoothedInterpolated'
+                  ? 'smoothInterpolated' : 'interpolated';
+              const quality = (response.quality as 'Poor' | 'Improving' | 'Good') ?? null;
+
+              // pushBackendTrack() merges new points into the existing series
+              // (it won't downgrade tier); the animation picks up new curved
+              // points on the next getBestVisibleStates() call.
+              this.interpolation.pushBackendTrack(icao24, response.points, tier, quality);
+
+              const fresh2 = this._trackFreshness.get(icao24);
+              if (fresh2) fresh2.lastFetchMs = Date.now();
+
+              this.debug.info(
+                `[Traffic/fast] ${icao24.toUpperCase()} +${response.points.length} pts ` +
+                `tier=${tier}`
+              );
+            });
+        }
+
+        if (refreshCount > 0 || skipCount > 0) {
+          this.debug.info(
+            `[Traffic/fast] cycle: refreshed=${refreshCount} skipped=${skipCount}`
+          );
+        }
+      });
   }
 }

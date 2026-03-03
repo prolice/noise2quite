@@ -160,11 +160,14 @@ public static class TracksEndpoints
             HttpContext httpContext,
             DateTime? from        = null,
             DateTime? to          = null,
+            DateTime? since       = null,
             int       stepSeconds = 4,
             string?   useCase     = null) =>
         {
             var now     = DateTime.UtcNow;
-            var fromUtc = from ?? now.AddMinutes(-5);
+            // ?since= provides incremental fetch: only return points newer than 'since'.
+            // When ?since= is provided it overrides ?from= for the lower bound.
+            var fromUtc = since?.ToUniversalTime() ?? from ?? now.AddMinutes(-5);
             var toUtc   = to   ?? now;
             var step    = TimeSpan.FromSeconds(Math.Clamp(stepSeconds, 1, 60));
             var uc      = ParseUseCase(useCase);

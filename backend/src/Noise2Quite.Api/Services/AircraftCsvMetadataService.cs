@@ -64,14 +64,12 @@ public sealed class AircraftCsvMetadataService : IDisposable
     // ── Constructor ───────────────────────────────────────────────────────────
 
     public AircraftCsvMetadataService(
-        IWebHostEnvironment                      env,
+        ResourcePathResolver                     resolver,
         ILogger<AircraftCsvMetadataService>      log)
     {
         _log = log;
 
-        _dbDir = Path.Combine(
-            env.ContentRootPath,
-            "Resources", "OpenSkyAircraftCompleteDb");
+        _dbDir = resolver.OpenSkyAircraftDbDir;
 
         Directory.CreateDirectory(_dbDir); // ensure directory exists
 

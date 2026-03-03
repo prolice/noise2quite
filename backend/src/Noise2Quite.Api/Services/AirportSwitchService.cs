@@ -39,17 +39,15 @@ public sealed class AirportSwitchService
         PointsDataService             points,
         NoiseHistoryService           history,
         ILogger<AirportSwitchService> log,
-        IWebHostEnvironment           env)
+        ResourcePathResolver          resolver)
     {
         _airports = airports;
         _points   = points;
         _history  = history;
         _log      = log;
 
-        // VNP files live in <content-root>/resources/virtualNoisePoints/ at runtime
-        _vnpDir = Path.Combine(
-            AppContext.BaseDirectory,
-            "resources", "virtualNoisePoints");
+        // VNP files live in <AppBaseDir>/resources/virtualNoisePoints/ at runtime
+        _vnpDir = resolver.VirtualNoisePointsDir;
 
         // Seed with EBCI defaults that match appsettings.json
         _active = new ActiveAirport();

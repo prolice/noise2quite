@@ -25,10 +25,10 @@ public sealed class NoiseDataService
 
     private readonly ILogger<NoiseDataService> _log;
 
-    public NoiseDataService(ILogger<NoiseDataService> log, IWebHostEnvironment env)
+    public NoiseDataService(ILogger<NoiseDataService> log, ResourcePathResolver resolver)
     {
         _log = log;
-        Load(env);
+        Load(resolver);
     }
 
     // ─── Public API ───────────────────────────────────────────────────────────
@@ -73,10 +73,10 @@ public sealed class NoiseDataService
 
     // ─── Private ──────────────────────────────────────────────────────────────
 
-    private void Load(IWebHostEnvironment env)
+    private void Load(ResourcePathResolver resolver)
     {
-        // File is copied to <ContentRoot>/Resources/noise_raw.csv by the .csproj.
-        var path = Path.Combine(env.ContentRootPath, "Resources", "noise_raw.csv");
+        // File is copied to <AppBaseDir>/resources/noise_raw.csv by the .csproj.
+        var path = resolver.NoiseRawCsv;
         if (!File.Exists(path))
         {
             _log.LogWarning("[NoiseData] noise_raw.csv not found at {Path}.", path);

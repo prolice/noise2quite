@@ -1,25 +1,39 @@
 import { Injectable } from '@angular/core';
 import { environment } from '../../../environments/environment';
 
-/** Stable paths for backend-hosted static images.
- *  Must match the RequestPath configured in Program.cs (/resources/images).
- *  Filenames are case-exact (Linux file system is case-sensitive).
+/**
+ * Stable paths for backend-hosted static images.
+ *
+ * Route convention: /api/resources/images/<filename>
+ *
+ * This path is under /api/* which:
+ *   • Azure Static Web Apps forwards to the backend API (production).
+ *   • Angular dev-server proxy (proxy.conf.json /api → :5000) forwards in dev.
+ *
+ * Filenames are case-exact — the Linux container file system is case-sensitive.
  */
 const IMAGE_PATH = {
-  logo:            '/resources/images/Noise2Quite-logo.png',
-  logoTransparent: '/resources/images/Noise2Quite-logo.transparent.png',
-  splash:          '/resources/images/Noise2Quite_splash-screen-webApp-V1.png',
+  logo:            '/api/resources/images/Noise2Quite-logo.png',
+  logoTransparent: '/api/resources/images/Noise2Quite-logo.transparent.png',
+  splash:          '/api/resources/images/Noise2Quite_splash-screen-webApp-V1.png',
 } as const;
 
 /**
  * Single source of truth for backend-hosted image URLs.
  *
- * In development the image base is `environment.imageBaseUrl` (localhost:5000).
- * In production it is the production API origin.
+ * In development `environment.imageBaseUrl` is an empty string so URLs become
+ * relative paths (e.g. `/api/resources/images/…`), resolved by the Angular dev
+ * proxy which forwards `/api/*` to `localhost:5000`.
+ *
+ * In production `environment.imageBaseUrl` is the full API origin
+ * (e.g. `https://noise2quite-api.azurewebsites.net`) because the Angular SPA
+ * is hosted on a different origin (Azure Static Web Apps).
  *
  * Usage:
- *   inject(ImageUrlService).logoUrl   → full URL to the logo PNG
- *   inject(ImageUrlService).splashUrl → full URL to the splash PNG
+ *   inject(ImageUrlService).logoUrl            → full URL to the logo PNG
+ *   inject(ImageUrlService).logoTransparentUrl → full URL to the transparent PNG
+ *   inject(ImageUrlService).splashUrl          → full URL to the splash PNG
+ *   inject(ImageUrlService).buildUrl(path)     → arbitrary /api/resources/images/* URL
  */
 @Injectable({ providedIn: 'root' })
 export class ImageUrlService {
@@ -35,9 +49,17 @@ export class ImageUrlService {
   readonly splashUrl          = `${this._base}${IMAGE_PATH.splash}`;
 
   /**
+   * Builds a full URL for any file served under /api/resources/images/.
+   * @param filename – bare filename, e.g. "Noise2Quite-logo.png"
+   */
+  buildUrl(filename: string): string {
+    return `${this._base}/api/resources/images/${filename}`;
+  }
+
+  /**
    * Injects a <meta name="n2q-image-base"> tag into <head> so the pre-Angular
    * splash screen script in index.html can resolve the correct backend origin.
-   * Must be called once, early in app bootstrap (APP_INITIALIZER or AppComponent).
+   * Must be called once, early in app bootstrap (AppComponent.ngOnInit).
    */
   injectMetaTag(): void {
     if (typeof document === 'undefined') return; // SSR guard

@@ -130,6 +130,13 @@ builder.Services.AddAuthorizationBuilder()
                                           .RequireClaim("extension_IsPremium", "true"));
 
 // Points data – loaded once from JSON resource file at startup
+builder.Services.AddSingleton<ResourcePathResolver>();
+
+// Health checks
+builder.Services.AddHealthChecks()
+    .AddCheck<ResourcesHealthCheck>("resources");
+
+// Points data – loaded once from JSON resource file at startup
 builder.Services.AddSingleton<PointsDataService>();
 
 // Airport database – parses airports.dat once at startup
@@ -209,6 +216,21 @@ builder.Services.AddSingleton<PointsProvenanceService>();
 builder.Services.AddSingleton<TrafficRevisionService>();
 
 builder.Services.AddSingleton<TrajectoryStoreService>();
+// Also expose as ITrajectoryStore so SmoothedTrafficSamplerService can be resolved
+// without coupling it to the concrete sealed class (enables unit testing with a fake).
+builder.Services.AddSingleton<ITrajectoryStore>(sp =>
+    sp.GetRequiredService<TrajectoryStoreService>());
+
+// ── Smoothed traffic sampler ──────────────────────────────────────────────────
+// Provides /api/traffic/smooth and /api/traffic/delayed/smooth by sampling
+// the in-process smoothed track store — no redundant HTTP calls.
+
+// RawPresenceService gates the sampler: only ICAOs visible in the latest raw
+// OpenSky poll are returned from the smoothed endpoints.
+builder.Services.AddSingleton<RawPresenceService>();
+builder.Services.AddSingleton<IRawPresenceService>(sp =>
+    sp.GetRequiredService<RawPresenceService>());
+builder.Services.AddSingleton<SmoothedTrafficSamplerService>();
 
 // ── Trajectory interpolation (Catmull-Rom, 4-second steps) ───────────────────
 builder.Services.AddSingleton<TrajectoryInterpolationService>();
@@ -265,8 +287,6 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<MetarService>());
 // Stores files in <ContentRoot>/Data/OverlaysUploads/ and an uploads.json index.
 builder.Services.AddSingleton<OverlayUploadService>();
 
-// Health checks
-builder.Services.AddHealthChecks();
 
 var app = builder.Build();
 
@@ -286,25 +306,32 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 // ─── Static image assets ───────────────────────────────────────────────────────
-// Serves files from Resources/Image at the stable path /resources/images/<file>
-// Content-Type is resolved automatically by StaticFiles middleware.
-// Cache-Control: public, max-age=86400 (1 day) – safe for versioned filenames.
+// Serves branding images under /api/resources/images/<file>.
+//
+// Route convention: /api/resources/images/*
+//   • Matches the /api/* route that Azure Static Web Apps forwards to the backend.
+//   • This guarantees images load correctly in production (SWA only proxies /api/*).
+//   • In development the Angular proxy also forwards /api/* to :5000.
+//   • Cache-Control: public, max-age=86400 (1 day) – safe; filenames are stable.
 {
-    var imagesPhysicalPath = Path.Combine(
-        app.Environment.ContentRootPath, "Resources", "Image");
+    var imagesPhysicalPath = app.Services
+        .GetRequiredService<ResourcePathResolver>()
+        .ImagesDir;
 
     if (Directory.Exists(imagesPhysicalPath))
     {
         app.UseStaticFiles(new StaticFileOptions
         {
-            FileProvider  = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(imagesPhysicalPath),
-            RequestPath   = "/resources/images",
+            FileProvider = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(imagesPhysicalPath),
+            RequestPath  = "/api/resources/images",
             OnPrepareResponse = ctx =>
             {
                 ctx.Context.Response.Headers.CacheControl =
                     "public, max-age=86400, immutable";
             },
         });
+        app.Logger.LogInformation(
+            "[Images] Serving static images from {Path} at /api/resources/images", imagesPhysicalPath);
     }
     else
     {

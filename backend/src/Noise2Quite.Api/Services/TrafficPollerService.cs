@@ -7,6 +7,7 @@ public sealed class TrafficPollerService : BackgroundService
     private readonly TrafficBufferService          _buffer;
     private readonly AirportSwitchService          _airportSwitch;
     private readonly TrajectoryStoreService        _trajectoryStore;
+    private readonly RawPresenceService            _rawPresence;
     private readonly TrafficPollerOptions          _opts;
     private readonly ILogger<TrafficPollerService> _log;
     // Minimum 30 s to respect OpenSky quota (≈ 2 880 calls/day at 30 s)
@@ -16,6 +17,7 @@ public sealed class TrafficPollerService : BackgroundService
         TrafficBufferService           buffer,
         AirportSwitchService           airportSwitch,
         TrajectoryStoreService         trajectoryStore,
+        RawPresenceService             rawPresence,
         IOptions<TrafficPollerOptions> opts,
         ILogger<TrafficPollerService>  log)
     {
@@ -23,6 +25,7 @@ public sealed class TrafficPollerService : BackgroundService
         _buffer          = buffer;
         _airportSwitch   = airportSwitch;
         _trajectoryStore = trajectoryStore;
+        _rawPresence     = rawPresence;
         _opts            = opts.Value;
         _log             = log;
         // Enforce 30-second minimum to respect OpenSky quota
@@ -61,6 +64,12 @@ public sealed class TrafficPollerService : BackgroundService
                         CapturedAtUtc: capturedAt,
                         Aircraft:      response.Aircraft);
                     _buffer.Push(snapshot);
+
+                    // 3. Update raw-presence set so the smoothed sampler can gate
+                    //    its output: only aircraft currently visible in the raw feed
+                    //    are eligible for smoothed traffic responses.
+                    //    Also caches callsigns for use in smoothed traffic items.
+                    _rawPresence.UpdatePresence(response.Aircraft);
 
                     // NOTE: Noise computation is NOT done here.
                     // The NoiseTickerService (1 Hz) reads the DELAYED snapshot from the buffer

@@ -23,10 +23,28 @@ public static class TrafficEndpoints
              .WithName("GetTraffic")
              .WithSummary("Returns live aircraft states for the given bounding box (proxied from OpenSky).");
 
-        // GET /api/traffic/delayed
+        // GET /api/traffic/delayed  (kept as-is for backward compatibility)
         group.MapGet("/delayed", GetTrafficDelayed)
              .WithName("GetTrafficDelayed")
              .WithSummary("Returns aircraft states with a configurable delay (default 60 s) from the in-memory buffer.");
+
+        // GET /api/traffic/smooth
+        group.MapGet("/smooth", GetTrafficSmooth)
+             .WithName("GetTrafficSmooth")
+             .WithSummary(
+                 "Returns a current-time traffic snapshot whose positions are derived from " +
+                 "the Gaussian+Chaikin smoothed track — same quality as /api/tracks/{icao}/interpolated/smooth. " +
+                 "Aircraft without a usable smoothed track are omitted. " +
+                 "Add ?trail=true to include a short trailing polyline per aircraft.");
+
+        // GET /api/traffic/delayed/smooth
+        group.MapGet("/delayed/smooth", GetTrafficDelayedSmooth)
+             .WithName("GetTrafficDelayedSmooth")
+             .WithSummary(
+                 "Returns a delayed traffic snapshot whose positions are derived from " +
+                 "the Gaussian+Chaikin smoothed track — same delay semantics as /api/traffic/delayed " +
+                 "but with high-quality smoothed coordinates. " +
+                 "Add ?trail=true to include a short trailing polyline per aircraft.");
 
         // GET /api/traffic/stats
         group.MapGet("/stats", GetTrafficStats)
@@ -44,8 +62,7 @@ public static class TrafficEndpoints
             });
         })
         .WithName("GetTrafficRevision")
-        .WithSummary("Returns the current traffic revision number and the UTC time of the last snapshot ingest. " +
-                     "Frontends use this to detect when smoothed tracks are stale and must be reloaded.");
+        .WithSummary("Returns the current traffic revision number and the UTC time of the last snapshot ingest.");
 
         return app;
     }
@@ -89,6 +106,52 @@ public static class TrafficEndpoints
         return Results.Ok(response);
     }
 
+    /// <summary>GET /api/traffic/smooth — current-time smoothed snapshot.</summary>
+    private static IResult GetTrafficSmooth(
+        [FromServices] SmoothedTrafficSamplerService sampler,
+        bool trail = false)
+    {
+        var snapshotTime = DateTime.UtcNow;
+        var aircraft     = sampler.GetSmoothedSnapshot(snapshotTime, includeTrail: trail);
+
+        if (aircraft.Count == 0)
+            return Results.NoContent();   // 204 – store not yet warm
+
+        var snapshotTrunc = snapshotTime.AddTicks(-(snapshotTime.Ticks % TimeSpan.TicksPerSecond));
+        var response = new SmoothedTrafficResponse(
+            SnapshotUtc:   new DateTimeOffset(DateTime.SpecifyKind(snapshotTrunc, DateTimeKind.Utc), TimeSpan.Zero),
+            IsDelayed:     false,
+            DelaySeconds:  0,
+            AircraftCount: aircraft.Count,
+            Aircraft:      aircraft);
+
+        return Results.Ok(response);
+    }
+
+    /// <summary>GET /api/traffic/delayed/smooth — delayed smoothed snapshot.</summary>
+    private static IResult GetTrafficDelayedSmooth(
+        [FromServices] SmoothedTrafficSamplerService  sampler,
+        [FromServices] IOptions<TrafficPollerOptions> opts,
+        bool trail = false)
+    {
+        var delaySeconds = Math.Max(1, opts.Value.DelaySeconds);
+        var aircraft     = sampler.GetDelayedSmoothedSnapshot(delaySeconds, includeTrail: trail);
+
+        if (aircraft.Count == 0)
+            return Results.NoContent();   // 204 – store not yet warm
+
+        var snapshotTime  = DateTime.UtcNow.AddSeconds(-delaySeconds);
+        var snapshotTrunc = snapshotTime.AddTicks(-(snapshotTime.Ticks % TimeSpan.TicksPerSecond));
+        var response = new SmoothedTrafficResponse(
+            SnapshotUtc:   new DateTimeOffset(DateTime.SpecifyKind(snapshotTrunc, DateTimeKind.Utc), TimeSpan.Zero),
+            IsDelayed:     true,
+            DelaySeconds:  delaySeconds,
+            AircraftCount: aircraft.Count,
+            Aircraft:      aircraft);
+
+        return Results.Ok(response);
+    }
+
     private static IResult GetTrafficStats(
         [FromServices] OpenSkyService          openSky,
         [FromServices] TrajectoryStoreService  trajectoryStore,
@@ -104,20 +167,15 @@ public static class TrafficEndpoints
 
         var stats = new
         {
-            // ── Rate-limit ─────────────────────────────────────────────────
             rateLimitRemaining       = openSky.RateLimitRemaining,
             isRateLimited            = isLimited,
             rateLimitRetryAfterUtc   = isLimited ? retryUntil.UtcDateTime : (DateTime?)null,
             retryAfterSeconds        = isLimited
                 ? (int)Math.Ceiling((retryUntil - DateTimeOffset.UtcNow).TotalSeconds)
                 : 0,
-
-            // ── Poll stats ─────────────────────────────────────────────────
             lastPollUtc              = openSky.LastPollUtc,
             lastAircraftCount        = openSky.LastAircraftCount,
             totalPollCount           = openSky.TotalPollCount,
-
-            // ── Last poll details ──────────────────────────────────────────
             lastPoll = lastPoll is null ? null : new
             {
                 pollUtc               = lastPoll.PollUtc,
@@ -136,15 +194,9 @@ public static class TrafficEndpoints
                     lomax = lastPoll.Lomax,
                 },
             },
-
-            // ── Trajectory cache ───────────────────────────────────────────
             trackedAircraftCount     = trackedAc,
             totalCachedPositions     = totalPts,
-
-            // ── Buffer ─────────────────────────────────────────────────────
             bufferDepth              = buffer.Count,
-
-            // ── Timestamp ─────────────────────────────────────────────────
             serverUtc                = DateTime.UtcNow,
         };
 

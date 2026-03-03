@@ -14,25 +14,46 @@
   </ItemGroup>
 
   <!--
-    Copy the static resource files to the output directory so the app can read
-    them at runtime via IWebHostEnvironment.ContentRootPath.
-    The relative path is preserved: resources/virtualNoisePoints/…
+    Runtime resource files.
+    ────────────────────────────────────────────────────────────────────────────
+    Convention: ALL runtime assets live under a single canonical folder:
+      <output>/resources/
+    Sub-folders:
+      images/                  – branding PNGs served via /api/resources/images/*
+      virtualNoisePoints/      – VNP JSON files per airport ICAO
+      OpenSkyAircraftCompleteDb/ – split aircraft registration CSV parts
+      airports.dat             – OpenFlights airport database (flat file)
+      noise_raw.csv            – ICAO/FAA noise certification database
+      planes.dat               – OpenFlights aircraft type dictionary
+
+    Two source locations feed the same output folder:
+      A) src/Noise2Quite.Api/resources/**  (images, noise_raw, airports, planes, OpenSky)
+      B) ../../resources/**                (virtualNoisePoints – shared with other tools)
+
+    Both CopyToOutputDirectory and CopyToPublishDirectory are set so the files
+    are present after `dotnet build`, `dotnet run`, AND `dotnet publish` (Docker).
   -->
   <ItemGroup>
-    <Content Include="..\..\resources\**\*">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <Link>resources\%(RecursiveDir)%(Filename)%(Extension)</Link>
-    </Content>
-    <!-- All static resources shipped inside the project (noise_raw.csv, airports.dat, planes.dat, …) -->
-    <Content Include="Resources\**\*">
+    <!-- A) Project-local resources: images, CSV/DAT data files, OpenSky DB -->
+    <Content Include="resources\**\*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-      <Link>Resources\%(RecursiveDir)%(Filename)%(Extension)</Link>
+      <Link>resources\%(RecursiveDir)%(Filename)%(Extension)</Link>
     </Content>
-    <!-- Exclude developer scripts and documentation from the deployed output -->
-    <Content Remove="Resources\**\*.ps1" />
-    <Content Remove="Resources\**\*.sh" />
-    <Content Remove="Resources\**\README.md" />
+
+    <!-- B) Shared resources from repository root: virtualNoisePoints JSON files -->
+    <Content Include="..\..\resources\**\*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <Link>resources\%(RecursiveDir)%(Filename)%(Extension)</Link>
+    </Content>
+
+    <!-- Exclude developer-only files that have no place in a deployed image -->
+    <Content Remove="resources\**\*.ps1" />
+    <Content Remove="resources\**\*.sh" />
+    <Content Remove="resources\**\README.md" />
+    <Content Remove="resources\**\*.php" />
+    <Content Remove="resources\**\*.zip" />
   </ItemGroup>
 
 </Project>

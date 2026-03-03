@@ -9,11 +9,6 @@
     "target": "http://localhost:5000",
     "secure": false,
     "changeOrigin": true
-  },
-  "/resources/images": {
-    "target": "http://localhost:5000",
-    "secure": false,
-    "changeOrigin": true
   }
 }
 

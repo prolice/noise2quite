@@ -119,7 +119,7 @@
       /* ── 1. Resolve backend image base URL ─────────────────────────────────
        * Angular's AppComponent writes <meta name="n2q-image-base"> in ngOnInit.
        * Before that fires the meta is absent, so we fall back to same-origin
-       * (works in prod + dev with proxy.conf.json forwarding /resources/images).
+       * (works in prod + dev — /api/* is proxied in both environments).
        */
       function getImageBase() {
         var m = document.querySelector('meta[name="n2q-image-base"]');
@@ -147,7 +147,7 @@
           }
         };
         img.onerror = function () { this.style.display = 'none'; };
-        img.src = getImageBase() + '/resources/images/Noise2Quite_splash-screen-webApp-V1.png';
+        img.src = getImageBase() + '/api/resources/images/Noise2Quite_splash-screen-webApp-V1.png';
       }
 
       /* ── 3. Hide helper ─────────────────────────────────────────────────────

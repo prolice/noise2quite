@@ -20,7 +20,7 @@ namespace Noise2Quite.Api.Services;
 ///   per-aircraft bucket access.  Each <see cref="AircraftTrajectory"/> is
 ///   mutated only under a per-aircraft <c>lock</c>.
 /// </summary>
-public sealed class TrajectoryStoreService
+public sealed class TrajectoryStoreService : ITrajectoryStore
 {
     private readonly OutlierFilterService               _filter;
     private readonly PathSmootherService                _smoother;

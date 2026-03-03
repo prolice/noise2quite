@@ -31,11 +31,11 @@ public sealed class PlanesDatService
     private readonly Dictionary<string, PlanesDatEntry> _byIata  = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, PlanesDatEntry> _byName  = new(StringComparer.OrdinalIgnoreCase);
 
-    public PlanesDatService(ILogger<PlanesDatService> log, IWebHostEnvironment env, AircraftCsvMetadataService metadataSvc)
+    public PlanesDatService(ILogger<PlanesDatService> log, ResourcePathResolver resolver, AircraftCsvMetadataService metadataSvc)
     {
         _log         = log;
         _metadataSvc = metadataSvc;
-        Load(env);
+        Load(resolver);
     }
 
     // ─── Public API ───────────────────────────────────────────────────────────
@@ -199,9 +199,9 @@ public sealed class PlanesDatService
 
     // ─── Private ──────────────────────────────────────────────────────────────
 
-    private void Load(IWebHostEnvironment env)
+    private void Load(ResourcePathResolver resolver)
     {
-        var path = Path.Combine(env.ContentRootPath, "Resources", "planes.dat");
+        var path = resolver.PlanesDat;
         if (!File.Exists(path))
         {
             _log.LogWarning("[PlanesDat] planes.dat not found at {Path}.", path);

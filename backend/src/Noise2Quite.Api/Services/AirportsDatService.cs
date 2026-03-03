@@ -33,10 +33,10 @@ public sealed class AirportsDatService
     private readonly Dictionary<string, AirportRecord> _byIata =
         new(StringComparer.OrdinalIgnoreCase);
 
-    public AirportsDatService(ILogger<AirportsDatService> log, IWebHostEnvironment env)
+    public AirportsDatService(ILogger<AirportsDatService> log, ResourcePathResolver resolver)
     {
         _log = log;
-        Load(env.ContentRootPath);
+        Load(resolver);
     }
 
     // ── Public API ────────────────────────────────────────────────────────────
@@ -98,21 +98,12 @@ public sealed class AirportsDatService
 
     // ── Loader ────────────────────────────────────────────────────────────────
 
-    private void Load(string contentRoot)
+    private void Load(ResourcePathResolver resolver)
     {
-        // Try several well-known locations
-        var candidates = new[]
+        var path = resolver.AirportsDat;
+        if (!File.Exists(path))
         {
-            Path.Combine(AppContext.BaseDirectory, "resources", "airports.dat"),
-            Path.Combine(AppContext.BaseDirectory, "Resources",  "airports.dat"),
-            Path.Combine(contentRoot, "Resources", "airports.dat"),
-        };
-
-        var path = candidates.FirstOrDefault(File.Exists);
-        if (path is null)
-        {
-            _log.LogWarning("[AirportsDatService] airports.dat not found in any of: {Paths}",
-                string.Join(", ", candidates));
+            _log.LogWarning("[AirportsDatService] airports.dat not found at {Path}", path);
             return;
         }
 

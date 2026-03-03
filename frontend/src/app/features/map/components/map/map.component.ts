@@ -18,6 +18,7 @@ import { catchError, filter, first } from 'rxjs/operators';
 
 import { MapDataService }  from '../../services/map-data.service';
 import { TrafficService }  from '../../services/traffic.service';
+import { sampleSmoothedTrackAt, nextPointInSeries } from '../../services/smooth-track-sampler';
 import { AircraftInterpolationService, InterpolatedAircraft, TrailPoint, FuturePosition, TrackSeries, TrackSourceInfo } from '../../services/aircraft-interpolation.service';
 import { FlightPositionCacheService } from '../../services/flight-position-cache.service';
 import { DebugPanelService, LogEntry } from '../../../../core/services/debug-panel.service';
@@ -344,11 +345,15 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   readonly selectedTrackSourceInfo = signal<TrackSourceInfo | null>(null);
 
   /**
-   * Exposed to the template so the debug panel can bind to
-   * interpolation.lastTickStats without referencing the service directly.
-   * Read-only getter — updated every animation tick.
+   * Exposed to the template so the debug panel can bind to tick stats.
+   * Returns the current signal value as a plain object snapshot — Angular
+   * reads this during change detection and sees a stable value within the
+   * same CD cycle because the signal is only updated via tickStats.set()
+   * (never mutated in place), preventing NG0100.
    */
-  get animTickStats() { return this.interpolation.lastTickStats; }
+  get animTickStats(): import('../../services/aircraft-interpolation.service').TickStats {
+    return this.interpolation.tickStats();
+  }
 
   /**
    * Live sync stats from TrackSyncService — revision, divergence counters, etc.
@@ -523,8 +528,10 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         north: b.getNorth(), south: b.getSouth(),
         west:  b.getWest(),  east:  b.getEast(),
       };
-      const states = this.interpolation.getInterpolatedStates(Date.now());
-      this.posCache.recordLapFromBackendTracks(states, bounds, this.airportSvc.active().icao);
+      // Use getBestVisibleStates so the cache always reads the SAME smoothed
+      // series as the animation loop (no divergence between marker and polyline).
+      const states = this.interpolation.getBestVisibleStates(Date.now());
+      this.posCache.recordLap(states, bounds, this.airportSvc.active().icao);
     }, 4_000);
 
     // ── Auto-start traffic (delay is mandatory and always enabled) ──────────
@@ -1932,20 +1939,28 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   /**
    * Draws the debug overlay shapes on every overlay loop tick (~200 ms).
    *
+   * ── SOURCE OF TRUTH ───────────────────────────────────────────────────────
+   * Both debug pointers are computed from the SMOOTHED TrackSeries (the same
+   * data source used by the animation loop).  This guarantees the marker,
+   * polyline, cyan pointer, and orange pointer are always consistent.
+   *
    * ── Delayed mode ──────────────────────────────────────────────────────────
-   *   • Cyan dot  @ targetLat/Lon (the current snapshot position = where the
-   *     aircraft is heading to, always one interpolation step ahead).
+   *   • Cyan dot  @ the next smoothed-track point after nowMs (= where the
+   *     aircraft is heading to on the smoothed trajectory).
+   *     Falls back to targetLat/Lon from the checkpoint chain if no series.
    *   • Cyan dashed line from current interpolated pos → cyan target.
-   *   • Orange dot @ dead-reckoned position 15 s ahead of current screen pos.
-   *   • Orange dotted line from current screen pos → +15s future.
+   *   • Orange dot @ smoothed-track position at (nowMs + 15 s).
+   *     Falls back to getFuturePositions(+15 s) dead-reckoning if no series.
+   *   • Orange dotted line from current screen pos → +15 s future.
    *
    * ── Live mode ─────────────────────────────────────────────────────────────
    *   (No cyan target — we are already dead-reckoning, no fixed waypoint.)
-   *   • Orange dot @ dead-reckoned position 15 s ahead.
-   *   • Orange dotted line from current screen pos → +15s future.
+   *   • Orange dot @ smoothed-track position at (nowMs + 15 s) or DR fallback.
+   *   • Orange dotted line from current screen pos → +15 s future.
    */
   private applyDebugOverlay(states: InterpolatedAircraft[]): void {
     const isDelayed = this.interpolation.isDelayedMode;
+    const nowMs     = this._monoNow();
 
     // In live mode, remove any leftover cyan target shapes from delayed mode
     if (!isDelayed) {
@@ -1955,6 +1970,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       this.debugLines   = {};
     }
 
+    // Fallback orange positions via dead-reckoning (used when no TrackSeries)
     const futurePositions = this.interpolation.getFuturePositions(states, 15_000);
     const futureByIcao    = new Map(futurePositions.map(f => [f.icao24, f]));
     const seen            = new Set<string>();
@@ -1965,11 +1981,18 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
       const currentLL: L.LatLngExpression = [a.lat, a.lon];
 
-      // ── DELAYED MODE: cyan "current snapshot target" dot + dashed line ───
+      // ── Retrieve the smoothed TrackSeries (shared with animation loop) ────
+      const series = this.interpolation.getBestTrackForDebug(a.icao24);
+
+      // ── DELAYED MODE: cyan "next smoothed-track point" dot + dashed line ──
       if (isDelayed) {
-        const targetLL: L.LatLngExpression = [a.targetLat, a.targetLon];
-        const dLat = a.targetLat - a.lat;
-        const dLon = a.targetLon - a.lon;
+        // Use smoothed series first; fall back to checkpoint-chain target
+        const nextSmoothed = nextPointInSeries(series, nowMs);
+        const targetLat = nextSmoothed?.lat ?? a.targetLat;
+        const targetLon = nextSmoothed?.lon ?? a.targetLon;
+        const targetLL: L.LatLngExpression = [targetLat, targetLon];
+        const dLat = targetLat - a.lat;
+        const dLon = targetLon - a.lon;
         const hasLine = (dLat * dLat + dLon * dLon) > (0.00005 * 0.00005);
 
         const existingDot = this.debugTargets[a.icao24];
@@ -1998,12 +2021,18 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         }
       }
 
-      // ── Future dot (+15 s) in orange ──────────────────────────────────────
-      const future = futureByIcao.get(a.icao24);
-      if (future) {
-        const futureLL: L.LatLngExpression = [future.lat, future.lon];
-        const dFLat = future.lat - a.lat;
-        const dFLon = future.lon - a.lon;
+      // ── Future dot (+15 s) in orange — from smoothed track or DR fallback ─
+      // Prefer smoothed series at nowMs + 15 000; fall back to dead-reckoning.
+      const smoothedFuture = sampleSmoothedTrackAt(series, nowMs + 15_000);
+      const drFuture       = futureByIcao.get(a.icao24);
+
+      const futureLat = smoothedFuture?.lat ?? drFuture?.lat;
+      const futureLon = smoothedFuture?.lon ?? drFuture?.lon;
+
+      if (futureLat !== undefined && futureLon !== undefined) {
+        const futureLL: L.LatLngExpression = [futureLat, futureLon];
+        const dFLat = futureLat - a.lat;
+        const dFLon = futureLon - a.lon;
         const hasFutureLine = (dFLat * dFLat + dFLon * dFLon) > (0.00005 * 0.00005);
 
         const existingFuture = this.debugFutureDots[a.icao24];
