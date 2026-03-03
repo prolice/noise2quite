@@ -356,6 +356,14 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   }
 
   /**
+   * Per-tick tier degradation summary — consumed by the right-hand column of
+   * the Animation Pipeline debug card ("Why not best tier?").
+   */
+  get animPipelineSummary(): import('../../../../core/models/tier-decision.models').TierDegradationSummary {
+    return this.interpolation.pipelineSummary();
+  }
+
+  /**
    * Live sync stats from TrackSyncService — revision, divergence counters, etc.
    * Bound via async pipe in the template.
    */
