@@ -777,7 +777,7 @@
 
               </div><!-- /.dstats-grid -->
 
-              <!-- ── Animation Pipeline card (full-width) ──────────────── -->
+              <!-- ── Animation Pipeline card (full-width, 2-column) ──────── -->
               <div class="dstats-pipeline-card" [class.dstats-pipeline-card--mismatch]="pipelinesMismatch">
                 <div class="dstats-card__head">
                   <span class="dstats-card__icon">🎯</span>
@@ -788,79 +788,159 @@
                     <span class="dstats-card__badge dstats-card__badge--ok">✔ Unified</span>
                   }
                 </div>
-                <div class="dstats-rows">
-                  <div class="dstats-row">
-                    <span class="dstats-lbl">✈ Visible aircraft</span>
-                    <span class="dstats-val">{{ animTickStats.stateCount }}</span>
-                  </div>
-                  <div class="dstats-row">
-                    <span class="dstats-lbl">🟣 Smoothed used</span>
-                    <span class="dstats-val"
-                          [class.dstats-val--ok]="animTickStats.smoothedUsedCount > 0"
-                          [class.dstats-val--warn]="animTickStats.smoothedUsedCount === 0 && animTickStats.tier3Count > 0">
-                      {{ animTickStats.smoothedUsedCount }}
-                      @if (animTickStats.tier3Count > 0 && animTickStats.smoothedUsedCount === 0) {
-                        <span class="dstats-val--warn"> ⚠ T3 aircraft visible but none smoothed</span>
+
+                <!-- 2-column body -->
+                <div class="dstats-pipeline-body">
+
+                  <!-- Left: existing counters -->
+                  <div class="dstats-pipeline-left">
+                    <div class="dstats-rows">
+                      <div class="dstats-row">
+                        <span class="dstats-lbl">✈ Visible aircraft</span>
+                        <span class="dstats-val">{{ animTickStats.stateCount }}</span>
+                      </div>
+                      <div class="dstats-row">
+                        <span class="dstats-lbl">🟣 Smoothed used</span>
+                        <span class="dstats-val"
+                              [class.dstats-val--ok]="animTickStats.smoothedUsedCount > 0"
+                              [class.dstats-val--warn]="animTickStats.smoothedUsedCount === 0 && animTickStats.tier3Count > 0">
+                          {{ animTickStats.smoothedUsedCount }}
+                          @if (animTickStats.tier3Count > 0 && animTickStats.smoothedUsedCount === 0) {
+                            <span class="dstats-val--warn"> ⚠ T3 visible but none smoothed</span>
+                          }
+                        </span>
+                      </div>
+                      <div class="dstats-row">
+                        <span class="dstats-lbl">🔵 Fallback used</span>
+                        <span class="dstats-val">{{ animTickStats.fallbackUsedCount }}</span>
+                      </div>
+                      <div class="dstats-row">
+                        <span class="dstats-lbl">Tier 3 (smooth)</span>
+                        <span class="dstats-val td-kv-val--t3">{{ animTickStats.tier3Count }}</span>
+                      </div>
+                      <div class="dstats-row">
+                        <span class="dstats-lbl">Tier 2 (interp)</span>
+                        <span class="dstats-val td-kv-val--t2">{{ animTickStats.tier2Count }}</span>
+                      </div>
+                      <div class="dstats-row">
+                        <span class="dstats-lbl">Dead-reckoned</span>
+                        <span class="dstats-val">{{ animTickStats.deadReckonedCount }}</span>
+                      </div>
+                      <div class="dstats-row">
+                        <span class="dstats-lbl">Snapshot age</span>
+                        <span class="dstats-val"
+                              [class.dstats-val--warn]="animTickStats.avgSnapshotAgeS > 20">
+                          {{ animTickStats.avgSnapshotAgeS | number:'1.1-1' }} s
+                        </span>
+                      </div>
+                      <div class="dstats-row">
+                        <span class="dstats-lbl">Extrapolated</span>
+                        <span class="dstats-val"
+                              [class.dstats-val--warn]="animTickStats.extrapolatedCount > 0">
+                          {{ animTickStats.extrapolatedCount }}
+                        </span>
+                      </div>
+                      @if (pipelinesMismatch) {
+                        <div class="dstats-row dstats-row--alert">
+                          <span class="dstats-lbl">⚠ Mismatch</span>
+                          <span class="dstats-val dstats-val--error">
+                            Smoothed vs checkpoint &gt;25m for {{ selectedIcao24() }}
+                          </span>
+                        </div>
                       }
-                    </span>
-                  </div>
-                  <div class="dstats-row">
-                    <span class="dstats-lbl">🔵 Fallback used</span>
-                    <span class="dstats-val">{{ animTickStats.fallbackUsedCount }}</span>
-                  </div>
-                  <div class="dstats-row">
-                    <span class="dstats-lbl">Tier 3 (smooth)</span>
-                    <span class="dstats-val td-kv-val--t3">{{ animTickStats.tier3Count }}</span>
-                  </div>
-                  <div class="dstats-row">
-                    <span class="dstats-lbl">Tier 2 (interp)</span>
-                    <span class="dstats-val td-kv-val--t2">{{ animTickStats.tier2Count }}</span>
-                  </div>
-                  <div class="dstats-row">
-                    <span class="dstats-lbl">Dead-reckoned</span>
-                    <span class="dstats-val">{{ animTickStats.deadReckonedCount }}</span>
-                  </div>
-                  <div class="dstats-row">
-                    <span class="dstats-lbl">Snapshot age</span>
-                    <span class="dstats-val"
-                          [class.dstats-val--warn]="animTickStats.avgSnapshotAgeS > 20">
-                      {{ animTickStats.avgSnapshotAgeS | number:'1.1-1' }} s
-                    </span>
-                  </div>
-                  <div class="dstats-row">
-                    <span class="dstats-lbl">Extrapolated</span>
-                    <span class="dstats-val"
-                          [class.dstats-val--warn]="animTickStats.extrapolatedCount > 0">
-                      {{ animTickStats.extrapolatedCount }}
-                    </span>
-                  </div>
-                  @if (pipelinesMismatch) {
-                    <div class="dstats-row dstats-row--alert">
-                      <span class="dstats-lbl">⚠ Mismatch</span>
-                      <span class="dstats-val dstats-val--error">
-                        Smoothed vs checkpoint &gt;25m for {{ selectedIcao24() }}
-                      </span>
                     </div>
-                  }
-                </div>
-                @if (selectedTrackSourceInfo(); as info) {
-                  <div class="dstats-rows dstats-rows--source">
-                    <div class="dstats-row">
-                      <span class="dstats-lbl">Selected: {{ info.icao24 }}</span>
-                      <span class="dstats-val"
-                            [class.dstats-val--ok]="info.source === 'smoothed'"
-                            [class.dstats-val--warn]="info.source !== 'smoothed'">
-                        animationSource={{ info.source }} tier={{ info.tier }}
-                      </span>
-                    </div>
-                    @for (r of info.reasons; track r) {
-                      <div class="dstats-row dstats-row--reason">
-                        <span class="dstats-lbl"></span>
-                        <span class="dstats-val dstats-val--dim">→ {{ r }}</span>
+                    @if (selectedTrackSourceInfo(); as info) {
+                      <div class="dstats-rows dstats-rows--source">
+                        <div class="dstats-row">
+                          <span class="dstats-lbl">Selected: {{ info.icao24 }}</span>
+                          <span class="dstats-val"
+                                [class.dstats-val--ok]="info.source === 'smoothed'"
+                                [class.dstats-val--warn]="info.source !== 'smoothed'">
+                            animationSource={{ info.source }} tier={{ info.tier }}
+                          </span>
+                        </div>
+                        @for (r of info.reasons; track r) {
+                          <div class="dstats-row dstats-row--reason">
+                            <span class="dstats-lbl"></span>
+                            <span class="dstats-val dstats-val--dim">→ {{ r }}</span>
+                          </div>
+                        }
                       </div>
                     }
-                  </div>
-                }
+                  </div><!-- /.dstats-pipeline-left -->
+
+                  <!-- Right: degradation reasons -->
+                  <div class="dstats-pipeline-right">
+                    @let summary = animPipelineSummary;
+
+                    <!-- Why not Tier 3? -->
+                    <div class="dstats-degrade-section">
+                      <div class="dstats-degrade-title">
+                        ❓ Why not Tier 3 (smooth)?
+                        @if (summary.tier3Count > 0) {
+                          <span class="dstats-degrade-ok">✔ {{ summary.tier3Count }} using T3</span>
+                        }
+                      </div>
+                      @if (summary.tier3Reasons.length === 0 && summary.tier3Count === summary.visibleCount) {
+                        <div class="dstats-degrade-all-ok">All {{ summary.visibleCount }} aircraft use Tier 3 ✔</div>
+                      } @else if (summary.tier3Reasons.length === 0 && summary.visibleCount === 0) {
+                        <div class="dstats-degrade-none">No aircraft visible this tick</div>
+                      } @else {
+                        @for (r of summary.tier3Reasons; track r.code) {
+                          <div class="dstats-degrade-row">
+                            <span class="dstats-degrade-count"
+                                  [class.dstats-degrade-count--high]="r.count > 3">{{ r.count }}</span>
+                            <span class="dstats-degrade-msg">{{ r.message }}</span>
+                            @if (r.examples.length > 0) {
+                              <span class="dstats-degrade-examples" [title]="r.examples.join(', ')">
+                                e.g. {{ r.examples[0] }}{{ r.examples.length > 1 ? ' +' + (r.examples.length - 1) : '' }}
+                              </span>
+                            }
+                          </div>
+                        }
+                      }
+                    </div>
+
+                    <!-- Why not Tier 2? (only relevant if aircraft skipped Tier 2) -->
+                    @if (summary.tier2Reasons.length > 0) {
+                      <div class="dstats-degrade-section">
+                        <div class="dstats-degrade-title">❓ Why not Tier 2 (interp)?</div>
+                        @for (r of summary.tier2Reasons; track r.code) {
+                          <div class="dstats-degrade-row">
+                            <span class="dstats-degrade-count"
+                                  [class.dstats-degrade-count--high]="r.count > 3">{{ r.count }}</span>
+                            <span class="dstats-degrade-msg">{{ r.message }}</span>
+                            @if (r.examples.length > 0) {
+                              <span class="dstats-degrade-examples" [title]="r.examples.join(', ')">
+                                e.g. {{ r.examples[0] }}{{ r.examples.length > 1 ? ' +' + (r.examples.length - 1) : '' }}
+                              </span>
+                            }
+                          </div>
+                        }
+                      </div>
+                    }
+
+                    <!-- Fallback/DR reasons -->
+                    @if (summary.fallbackReasons.length > 0) {
+                      <div class="dstats-degrade-section">
+                        <div class="dstats-degrade-title">⬇ Fallback / dead-reckoning</div>
+                        @for (r of summary.fallbackReasons; track r.code) {
+                          <div class="dstats-degrade-row">
+                            <span class="dstats-degrade-count"
+                                  [class.dstats-degrade-count--high]="r.count > 3">{{ r.count }}</span>
+                            <span class="dstats-degrade-msg">{{ r.message }}</span>
+                            @if (r.examples.length > 0) {
+                              <span class="dstats-degrade-examples" [title]="r.examples.join(', ')">
+                                e.g. {{ r.examples[0] }}{{ r.examples.length > 1 ? ' +' + (r.examples.length - 1) : '' }}
+                              </span>
+                            }
+                          </div>
+                        }
+                      </div>
+                    }
+                  </div><!-- /.dstats-pipeline-right -->
+
+                </div><!-- /.dstats-pipeline-body -->
               </div>
 
               <!-- ── Track Sync card (revision + conformity) ─────────────── -->
@@ -878,6 +958,7 @@
                       <span class="dstats-card__badge dstats-card__badge--ok">✔ Coherent</span>
                     }
                   </div>
+
                   <div class="dstats-rows">
                     <div class="dstats-row">
                       <span class="dstats-lbl">Backend revision</span>

@@ -2,6 +2,12 @@ import { Injectable, inject, signal } from '@angular/core';
 import { AircraftState } from '../../../core/models/traffic.models';
 import { InterpolatedTrajectoryPoint } from '../../../core/models/trajectory.models';
 import { DebugPanelService } from '../../../core/services/debug-panel.service';
+import {
+  TierDecisionTrace,
+  TierFailureReason,
+  TierDegradationSummary,
+} from '../../../core/models/tier-decision.models';
+import { aggregateTierDecisionTraces } from './tier-decision-aggregator';
 
 // ── Trail support ──────────────────────────────────────────────────────────────
 
@@ -244,6 +250,16 @@ export class AircraftInterpolationService {
     smoothedUsedCount: 0, fallbackUsedCount: 0,
   });
 
+  /**
+   * Per-tick aggregated tier degradation summary.
+   * Updated on every getBestVisibleStates() call.
+   * Consumed by the debug panel's right-hand "Why not best tier?" column.
+   */
+  readonly pipelineSummary = signal<TierDegradationSummary>({
+    visibleCount: 0, tier3Count: 0, tier2Count: 0, tier1Count: 0,
+    tier3Reasons: [], tier2Reasons: [], fallbackReasons: [],
+  });
+
   /** @deprecated Use tickStats signal. Kept for backward-compat with unit tests. */
   get lastTickStats(): TickStats { return this.tickStats(); }
 
@@ -455,6 +471,7 @@ export class AircraftInterpolationService {
 
     const curr    = this.snapshots[this.snapshots.length - 1];
     const result: InterpolatedAircraft[] = [];
+    const traces:  TierDecisionTrace[]   = [];
     const handled = new Set<string>();
     let drCount = 0, extrapCount = 0, t3Count = 0, t2Count = 0;
     let smoothedUsed = 0, fallbackUsed = 0;
@@ -472,10 +489,72 @@ export class AircraftInterpolationService {
       else if (bestTier === 'interpolated')  t2Count++;
       else                                   drCount++;
 
+      // ── Tier-decision instrumentation ─────────────────────────────────────
+      const tier3Failures:  TierFailureReason[] = [];
+      const tier2Failures:  TierFailureReason[] = [];
+      const fallbackReasons: TierFailureReason[] = [];
+
       // ── Path A: direct interpolation from smoothed TrackSeries ────────────
       //    Use when: backend track exists AND nowMs falls within the series range.
       const series = this._getAlignedSeries(id);
       let usedSmoothed = false;
+
+      if (!backendEntry) {
+        // No backend track at all → SmoothTrackMissing
+        tier3Failures.push({
+          code: 'SmoothTrackMissing',
+          message: 'No cached backend track — dead-reckoning only',
+        });
+      } else if (backendEntry.tier !== 'smoothInterpolated') {
+        // Cached track is Tier 2 only → SmoothTrackMissing (never fetched T3)
+        tier3Failures.push({
+          code: 'SmoothTrackMissing',
+          message: 'No Tier 3 (smooth) track cached; only Tier 2 available',
+        });
+      } else if (!series) {
+        // Entry exists but series alignment failed (empty points)
+        tier3Failures.push({
+          code: 'SmoothInvalidData',
+          message: 'Backend track cached but series alignment produced no points',
+        });
+      } else if (series.pointCount < 2) {
+        tier3Failures.push({
+          code: 'SmoothInsufficientHistory',
+          message: 'Smoothed track has fewer than 2 points',
+          details: { pointCount: series.pointCount, minRequired: 2 },
+        });
+      } else if (nowMs < series.firstWallMs) {
+        tier3Failures.push({
+          code: 'SmoothNotCoveringNow',
+          message: 'nowMs is before the smoothed series start',
+          details: {
+            nowMs,
+            firstWallMs: series.firstWallMs,
+            deltaMs: series.firstWallMs - nowMs,
+          },
+        });
+      } else if (nowMs > series.lastWallMs) {
+        // Series exists but does not cover now → stale or out of range
+        const ageMs = nowMs - series.lastWallMs;
+        const STALE_THRESHOLD_MS = AircraftInterpolationService.STALE_GRACE_MS;
+        if (ageMs > STALE_THRESHOLD_MS) {
+          tier3Failures.push({
+            code: 'SmoothTrackStale',
+            message: 'Smoothed track end is too far in the past',
+            details: {
+              ageMs,
+              thresholdMs: STALE_THRESHOLD_MS,
+              lastWallMs: series.lastWallMs,
+            },
+          });
+        } else {
+          tier3Failures.push({
+            code: 'SmoothNotCoveringNow',
+            message: 'nowMs is after the smoothed series end (series not yet refreshed)',
+            details: { nowMs, lastWallMs: series.lastWallMs, deltaMs: ageMs },
+          });
+        }
+      }
 
       if (series && nowMs >= series.firstWallMs && nowMs <= series.lastWallMs) {
         const pos = interpolateSeriesAt(series.points, nowMs);
@@ -503,6 +582,11 @@ export class AircraftInterpolationService {
           const nextPos = interpolateSeriesAt(series.points, nowMs + AircraftInterpolationService.CHECKPOINT_INTERVAL_MS);
           const heading = headingFromTangent(prevPos, pos, nextPos, cps, nowMs, id === selectedIcao24 ? 0 : -1);
 
+          traces.push({
+            icao24: id, chosenTier: 3, attemptedTiers: [3],
+            tier3Failures: [], tier2Failures: [], fallbackReasons: [],
+          });
+
           result.push({
             icao24: id, lat: pos.lat, lon: pos.lon, heading,
             baroAltitude: ac.baroAltitude, velocity: ac.velocity,
@@ -522,6 +606,56 @@ export class AircraftInterpolationService {
         // Clear any stale mismatch flag for this aircraft
         if (selectedIcao24 && id === selectedIcao24) this.pipelinesMismatch = false;
       }
+
+      // ── Tier 2 (interp) diagnostics ─────────────────────────────────────
+      if (bestTier !== 'interpolated' && bestTier !== 'smoothInterpolated') {
+        // Chain was built without any backend track (DR only)
+        if (!backendEntry) {
+          tier2Failures.push({
+            code: 'InterpTrackMissing',
+            message: 'No cached interpolated track — no backend data received yet',
+          });
+        } else if (backendEntry.points.length < 2) {
+          tier2Failures.push({
+            code: 'InterpInsufficientPoints',
+            message: 'Interpolated track has fewer than 2 points',
+            details: { pointCount: backendEntry.points.length, minRequired: 2 },
+          });
+        } else {
+          // Entry existed but checkpoint builder rejected it
+          tier2Failures.push({
+            code: 'InterpOutOfRange',
+            message: 'Interpolated track did not cover nowMs — checkpoint chain not built',
+          });
+        }
+      } else if (bestTier === 'interpolated' && cps.length < 2) {
+        tier2Failures.push({
+          code: 'InterpInsufficientPoints',
+          message: 'Interpolated checkpoint chain has fewer than 2 points',
+          details: { checkpointCount: cps.length },
+        });
+      }
+
+      // Determine effective chosen tier from chain
+      let chosenTier: 1 | 2 | 3;
+      if (bestTier === 'smoothInterpolated') chosenTier = 3;
+      else if (bestTier === 'interpolated')  chosenTier = 2;
+      else {
+        chosenTier = 1;
+        fallbackReasons.push({
+          code: 'FallbackUsedBecauseNoHigherTierAvailable',
+          message: 'Dead-reckoning used: no Tier 2 or Tier 3 track available',
+        });
+      }
+
+      traces.push({
+        icao24: id,
+        chosenTier,
+        attemptedTiers: chosenTier === 2 ? [3, 2] : [3, 2, 1],
+        tier3Failures,
+        tier2Failures,
+        fallbackReasons,
+      });
 
       if (cps.length < 2) {
         const cp = cps[0];
@@ -593,6 +727,12 @@ export class AircraftInterpolationService {
         if (prev.receivedAtMs < staleCutoff) return;
         if (prevAc.latitude == null || prevAc.longitude == null) return;
         drCount++; fallbackUsed++;
+        traces.push({
+          icao24: id, chosenTier: 1, attemptedTiers: [3, 2, 1],
+          tier3Failures: [{ code: 'SmoothTrackMissing', message: 'Stale-grace aircraft — no backend track' }],
+          tier2Failures: [{ code: 'InterpTrackMissing', message: 'Stale-grace aircraft — no backend track' }],
+          fallbackReasons: [{ code: 'DeadReckonLastSnapshotTooOld', message: 'Aircraft in stale-grace window' }],
+        });
         result.push({
           icao24: id, lat: prevAc.latitude!, lon: prevAc.longitude!,
           heading: prevAc.trueTrack ?? 0,
@@ -613,6 +753,7 @@ export class AircraftInterpolationService {
       tier3Count: t3Count, tier2Count: t2Count,
       smoothedUsedCount: smoothedUsed, fallbackUsedCount: fallbackUsed,
     });
+    this.pipelineSummary.set(aggregateTierDecisionTraces(traces));
 
     if (++this._tickCount % AircraftInterpolationService.DEBUG_TICK_EVERY === 0) {
       this.debug.tick(

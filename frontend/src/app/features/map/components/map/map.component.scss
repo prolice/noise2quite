@@ -2046,6 +2046,110 @@ $cfg-cyan:   #06b6d4;
   to   { border-color: #fca5a5; }
 }
 
+// ── 2-column body layout for the pipeline card ───────────────────────────────
+
+.dstats-pipeline-body {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+  align-items: start;
+}
+
+.dstats-pipeline-left {
+  min-width: 0; // prevent overflow
+}
+
+.dstats-pipeline-right {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  border-left: 1px solid rgba(255,255,255,0.06);
+  padding-left: 0.5rem;
+  max-height: 220px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #374151 transparent;
+  &::-webkit-scrollbar { width: 4px; }
+  &::-webkit-scrollbar-thumb { background: #374151; border-radius: 2px; }
+}
+
+// ── Degradation / reason breakdown sub-sections ───────────────────────────────
+
+.dstats-degrade-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.dstats-degrade-title {
+  font-size: 0.63rem;
+  font-weight: 700;
+  color: #93c5fd;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding-bottom: 0.1rem;
+  border-bottom: 1px solid rgba(255,255,255,0.06);
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.dstats-degrade-ok {
+  font-size: 0.62rem;
+  font-weight: 400;
+  color: #34d399;
+  text-transform: none;
+}
+
+.dstats-degrade-all-ok {
+  font-size: 0.64rem;
+  color: #34d399;
+  padding: 0.1rem 0;
+}
+
+.dstats-degrade-none {
+  font-size: 0.64rem;
+  color: #4b5563;
+  font-style: italic;
+  padding: 0.1rem 0;
+}
+
+.dstats-degrade-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  padding: 0.08rem 0;
+  border-top: 1px solid rgba(255,255,255,0.03);
+  &:first-child { border-top: none; }
+}
+
+.dstats-degrade-count {
+  font-family: 'Cascadia Code', 'Fira Code', 'Consolas', monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #fbbf24;
+  min-width: 1.6rem;
+  text-align: right;
+  flex-shrink: 0;
+
+  &--high { color: #f87171; }
+}
+
+.dstats-degrade-msg {
+  font-size: 0.63rem;
+  color: #d1d5db;
+  flex: 1;
+  min-width: 0;
+}
+
+.dstats-degrade-examples {
+  font-size: 0.60rem;
+  color: #4b5563;
+  white-space: nowrap;
+  cursor: help;
+  flex-shrink: 0;
+}
+
 .dstats-rows--source {
   border-top: 1px solid rgba(255,255,255,0.06);
   margin-top: 0.25rem;
