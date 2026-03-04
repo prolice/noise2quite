@@ -55,6 +55,7 @@ vi.mock('leaflet', () => {
 import { NoiseFootprintLayerService } from './noise-footprint-layer.service';
 import { ApiService } from '../../../core/services/api.service';
 import { FootprintProfileDto } from '../../../core/models/footprint.models';
+import { FootprintDebugService } from '../../../core/services/footprint-debug.service';
 import * as LMock from 'leaflet';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -96,6 +97,7 @@ describe('NoiseFootprintLayerService – footprint toggle', () => {
     injector = createEnvironmentInjector([
       { provide: ApiService, useValue: apiSpy },
       { provide: HttpClient, useValue: {} },
+      FootprintDebugService,
       NoiseFootprintLayerService,
     ]);
 
@@ -247,6 +249,58 @@ describe('NoiseFootprintLayerService – footprint toggle', () => {
     // Disable — should cancel the pending fetch
     svc.setFootprintEnabled(false);
     expect(sub.unsubscribe).toHaveBeenCalled();
+  });
+
+  // ── 13. FootprintDebugService integration ─────────────────────────────────
+
+  it('FootprintDebugService is injected and state defaults are correct', () => {
+    const dbg = injector.get(FootprintDebugService);
+    expect(dbg.state().footprintToggleEnabled).toBe(false);
+    expect(dbg.state().overlayVisible).toBe(false);
+    expect(dbg.state().requestState).toBe('idle');
+    expect(dbg.state().selectedIcao24).toBeNull();
+  });
+
+  it('select() updates FootprintDebugService selectedIcao24', () => {
+    const dbg = injector.get(FootprintDebugService);
+    svc.select('abc123', 50.0, 4.0, 90, 3000);
+    expect(dbg.state().selectedIcao24).toBe('abc123');
+  });
+
+  it('select() when enabled updates requestState to loading', () => {
+    const dbg = injector.get(FootprintDebugService);
+    svc.setFootprintEnabled(true);
+    svc.select('abc123', 50.0, 4.0, 90, 3000);
+    expect(dbg.state().requestState).toBe('loading');
+  });
+
+  it('select() when enabled sets lastRequestUrl with /api/traffic/ path', () => {
+    const dbg = injector.get(FootprintDebugService);
+    svc.setFootprintEnabled(true);
+    svc.select('abc123', 50.0, 4.0, 90, 3000);
+    expect(dbg.state().lastRequestUrl).toContain('/api/traffic/abc123/footprint-profile');
+  });
+
+  it('successful fetch updates requestState to success and cacheHitRatePct', () => {
+    const dto = makeProfileDto('key-success');
+    apiSpy.getFootprintProfile.mockReturnValueOnce(of(dto));
+
+    const dbg = injector.get(FootprintDebugService);
+    svc.setFootprintEnabled(true);
+    svc.select('abc123', 50.0, 4.0, 90, 3000);
+
+    expect(dbg.state().requestState).toBe('success');
+    expect(dbg.state().requestsSuccess).toBe(1);
+    expect(dbg.state().requestsTotal).toBe(1);
+    expect(dbg.state().cacheEntriesCount).toBeGreaterThanOrEqual(1);
+  });
+
+  it('deselect() clears selectedIcao24 in FootprintDebugService', () => {
+    const dbg = injector.get(FootprintDebugService);
+    svc.select('abc123', 50.0, 4.0, 90, 3000);
+    svc.deselect();
+    expect(dbg.state().selectedIcao24).toBeNull();
+    expect(dbg.state().footprintToggleEnabled).toBe(false);
   });
 });
 

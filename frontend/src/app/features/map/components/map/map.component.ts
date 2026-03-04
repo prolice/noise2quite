@@ -44,6 +44,7 @@ import { OverlayUploadApiService } from '../../../../core/services/overlay-uploa
 import { OverlayRenderService } from '../../services/overlay-render.service';
 import { TrackSyncService, SyncStats } from '../../services/track-sync.service';
 import { NoiseFootprintLayerService } from '../../services/noise-footprint-layer.service';
+import { FootprintDebugService } from '../../../../core/services/footprint-debug.service';
 import {
   OverlayUploadDto,
   OverlayLayerType,
@@ -247,6 +248,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   readonly overlayRender         = inject(OverlayRenderService);
   readonly trackSync             = inject(TrackSyncService);
   private readonly footprint     = inject(NoiseFootprintLayerService);
+  readonly footprintDbg          = inject(FootprintDebugService);
 
   private map!: L.Map;
   private markersLayer!:         L.LayerGroup;
@@ -335,8 +337,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   readonly aircraftCount  = signal(0);
   readonly debugEnabled   = signal(false);
   readonly debugEntries   = signal<LogEntry[]>([]);
-  /** Active tab inside the debug panel: 'log' | 'stats' | 'diagnostics' */
-  readonly activeDebugTab = signal<'log' | 'stats' | 'diagnostics'>('log');
+  /** Active tab inside the debug panel: 'log' | 'stats' | 'diagnostics' | 'footprint' */
+  readonly activeDebugTab = signal<'log' | 'stats' | 'diagnostics' | 'footprint'>('log');
   /** ICAO24 of the currently selected aircraft (popup open). Used to load track diagnostics. */
   readonly selectedIcao24 = signal<string | null>(null);
   /**
@@ -717,7 +719,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   clearDebug(): void { this.debugSvc.clear(); }
 
   /** Switches the debug panel to the given tab; loads diagnostics on first activation. */
-  switchDebugTab(tab: 'log' | 'stats' | 'diagnostics'): void {
+  switchDebugTab(tab: 'log' | 'stats' | 'diagnostics' | 'footprint'): void {
     this.activeDebugTab.set(tab);
 
     // Always refresh source info for the selected aircraft when switching tabs —
