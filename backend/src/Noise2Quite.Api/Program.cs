@@ -235,6 +235,12 @@ builder.Services.AddSingleton<SmoothedTrafficSamplerService>();
 // ── Trajectory interpolation (Catmull-Rom, 4-second steps) ───────────────────
 builder.Services.AddSingleton<TrajectoryInterpolationService>();
 
+// ── Tier 1 interpolated cache (4 s steps, refreshed after every 15 s poll) ───
+builder.Services.AddSingleton<Tier1InterpolatedCacheService>();
+
+// ── Tier 2 smooth cache (freeze-window cache, source of truth for viewport) ──
+builder.Services.AddSingleton<Tier2SmoothCacheService>();
+
 // OpenSky – credentials bound from appsettings.OpenSky.json
 builder.Services.Configure<OpenSkyOptions>(
     builder.Configuration.GetSection(OpenSkyOptions.Section));

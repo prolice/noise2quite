@@ -1,0 +1,325 @@
+using System.Collections.Concurrent;
+using Noise2Quite.Api.Models;
+
+namespace Noise2Quite.Api.Services;
+
+// ─── Snapshot entry for one aircraft in Tier 2 ───────────────────────────────
+
+/// <summary>
+/// A single aircraft entry in the Tier 2 smooth cache.
+/// Records the position chosen at Tdisplay plus its recent trail points.
+/// </summary>
+public sealed record Tier2Entry(
+    string                           Icao24,
+    InterpolatedPoint                Position,
+    IReadOnlyList<InterpolatedPoint> Trail,
+    /// <summary>Which data tier this position came from (Tier2/Tier1/Raw).</summary>
+    PositionDataTier                 TierUsed
+);
+
+/// <summary>Which fallback tier was used to resolve a Tier 2 entry.</summary>
+public enum PositionDataTier
+{
+    /// <summary>Came from the Tier 2 smooth cache itself.</summary>
+    Tier2Smooth,
+    /// <summary>Fell back to the Tier 1 interpolated cache.</summary>
+    Tier1Interpolated,
+    /// <summary>Fell back to raw ADS-B points in the trajectory store.</summary>
+    RawTrajectory,
+}
+
+// ─── Atomic cache snapshot ────────────────────────────────────────────────────
+
+/// <summary>
+/// Immutable snapshot of the entire Tier 2 smooth cache as computed by one
+/// POST /api/traffic/window/smooth-cache call.
+/// </summary>
+public sealed record Tier2Snapshot(
+    DateTimeOffset                        ComputedAtUtc,
+    DateTimeOffset                        DisplayTimeUtc,
+    int                                   DisplayLagSeconds,
+    IReadOnlyDictionary<string, Tier2Entry> Entries
+);
+
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// <summary>
+/// Tier 2 Smooth Cache — the single source of truth for the viewport.
+///
+/// <b>Freeze invariant</b><br/>
+/// At any moment, Tdisplay = nowUtc − displayLagSeconds (default 60 s).
+/// When <see cref="Compute"/> is called, the cache is atomically replaced
+/// with a new snapshot of entries whose position timestamp ≤ Tdisplay.
+/// Previous snapshots are discarded; the "frozen" guarantee is enforced by
+/// the fact that, once a point is "behind" Tdisplay at query time, the
+/// Tier 1 source from which it was derived can no longer generate a
+/// <i>different</i> value for that past instant.
+///
+/// <b>Fallback chain</b> (per aircraft, at Tdisplay):<br/>
+///   1. Tier 2 smooth cache — latest point with t ≤ Tdisplay.<br/>
+///   2. Tier 1 interpolated cache — latest point with t ≤ Tdisplay.<br/>
+///   3. Raw trajectory store — latest raw point with t ≤ Tdisplay.<br/>
+///   4. None found → aircraft is omitted from the snapshot.
+///
+/// <b>Thread-safety</b><br/>
+/// The current snapshot is a single volatile reference.
+/// <see cref="Compute"/> replaces it atomically; readers take a single
+/// volatile read and work on the immutable snapshot — no locks needed.
+///
+/// <b>Trail</b><br/>
+/// Each entry carries the trail points from the same tier covering
+/// [Tdisplay − TrailDuration .. Tdisplay].  Max trail points is configurable.
+/// </summary>
+public sealed class Tier2SmoothCacheService
+{
+    /// <summary>How far back to include in each aircraft's trail.</summary>
+    public static readonly TimeSpan TrailDuration = TimeSpan.FromSeconds(90);
+
+    /// <summary>Maximum number of trail points per aircraft (guards payload size).</summary>
+    public const int MaxTrailPoints = 30;
+
+    private readonly Tier1InterpolatedCacheService        _tier1;
+    private readonly TrajectoryStoreService               _rawStore;
+    private readonly ILogger<Tier2SmoothCacheService>     _log;
+
+    // Atomically replaced on every Compute call.
+    private volatile Tier2Snapshot? _current;
+
+    // Stats from the most recent Compute call.
+    private long   _lastComputeMs;
+    private int    _lastAircraftCount;
+    private int    _lastPointCount;
+
+    public Tier2SmoothCacheService(
+        Tier1InterpolatedCacheService    tier1,
+        TrajectoryStoreService           rawStore,
+        ILogger<Tier2SmoothCacheService> log)
+    {
+        _tier1    = tier1;
+        _rawStore = rawStore;
+        _log      = log;
+    }
+
+    // ─── Stats ────────────────────────────────────────────────────────────────
+
+    public long            LastComputeMs      => _lastComputeMs;
+    public int             LastAircraftCount  => _lastAircraftCount;
+    public int             LastPointCount     => _lastPointCount;
+    public Tier2Snapshot?  CurrentSnapshot    => _current;
+
+    // ─── Compute (POST call) ──────────────────────────────────────────────────
+
+    /// <summary>
+    /// Builds a new Tier 2 snapshot for the window
+    /// [nowUtc − <paramref name="displayLagSeconds"/>s .. nowUtc].
+    ///
+    /// For each aircraft that has a point at or before Tdisplay in Tier 1,
+    /// the closest-without-exceeding point is stored together with trail points.
+    /// Aircraft with no usable point are omitted.
+    ///
+    /// The resulting snapshot is stored atomically and replaces the previous one.
+    /// Returns the compute stats.
+    /// </summary>
+    public Tier2ComputeStats Compute(int displayLagSeconds = 60)
+    {
+        var sw          = System.Diagnostics.Stopwatch.StartNew();
+        var nowUtc      = DateTimeOffset.UtcNow;
+        var tdisplay    = nowUtc.AddSeconds(-displayLagSeconds);
+
+        // Merge icao24 sets from Tier1 and the raw store so we consider all aircraft.
+        var tier1Snapshot = _tier1.Snapshot();
+        var allTracks     = _rawStore.GetAll();
+        var allIcaos      = new HashSet<string>(tier1Snapshot.Keys, StringComparer.OrdinalIgnoreCase);
+        foreach (var key in allTracks.Keys) allIcaos.Add(key);
+
+        var entries = new Dictionary<string, Tier2Entry>(StringComparer.OrdinalIgnoreCase);
+        int totalPoints = 0;
+
+        foreach (var icao24 in allIcaos)
+        {
+            var entry = ResolveEntry(icao24, tdisplay, tier1Snapshot, allTracks);
+            if (entry is null) continue;
+
+            entries[icao24] = entry;
+            totalPoints    += 1 + entry.Trail.Count;
+        }
+
+        var snapshot = new Tier2Snapshot(
+            ComputedAtUtc:    nowUtc,
+            DisplayTimeUtc:   tdisplay,
+            DisplayLagSeconds: displayLagSeconds,
+            Entries:          entries);
+
+        _current = snapshot;
+
+        sw.Stop();
+        _lastComputeMs     = sw.ElapsedMilliseconds;
+        _lastAircraftCount = entries.Count;
+        _lastPointCount    = totalPoints;
+
+        var stats = new Tier2ComputeStats(
+            ComputedAtUtc:     nowUtc,
+            DisplayTimeUtc:    tdisplay,
+            DisplayLagSeconds: displayLagSeconds,
+            AircraftCount:     entries.Count,
+            TotalPointCount:   totalPoints,
+            ComputeMs:         sw.ElapsedMilliseconds,
+            Tier1CacheSize:    _tier1.LastTotalPoints,
+            Tier1AircraftCount: _tier1.LastAircraftCount);
+
+        _log.LogDebug(
+            "[Tier2Cache] Computed snapshot: {Aircraft} aircraft, {Points} pts, {Ms} ms. Tdisplay={Tdisplay:O}.",
+            entries.Count, totalPoints, sw.ElapsedMilliseconds, tdisplay);
+
+        return stats;
+    }
+
+    // ─── Read (GET call) ──────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Returns the current Tier 2 snapshot, or null when the cache is not yet warm.
+    /// </summary>
+    public Tier2Snapshot? GetCurrentSnapshot() => _current;
+
+    /// <summary>
+    /// Returns the Tier 2 entry for a single aircraft from the current snapshot,
+    /// or null when the aircraft is not in the snapshot.
+    /// </summary>
+    public Tier2Entry? GetEntry(string icao24)
+    {
+        var snap = _current;
+        if (snap is null) return null;
+        return snap.Entries.TryGetValue(icao24.Trim().ToLowerInvariant(), out var e) ? e : null;
+    }
+
+    // ─── Entry resolver ───────────────────────────────────────────────────────
+
+    private Tier2Entry? ResolveEntry(
+        string                                                        icao24,
+        DateTimeOffset                                                tdisplay,
+        IReadOnlyDictionary<string, IReadOnlyList<InterpolatedPoint>> tier1Snapshot,
+        IReadOnlyDictionary<string, AircraftTrajectory>               allTracks)
+    {
+        var key      = icao24.Trim().ToLowerInvariant();
+        var tDisplay = tdisplay.UtcDateTime;
+
+        // ── 1. Tier 1 interpolated cache ──────────────────────────────────────
+        if (tier1Snapshot.TryGetValue(key, out var tier1Pts) && tier1Pts.Count > 0)
+        {
+            var pos = ClosestWithoutExceeding(tier1Pts, tDisplay);
+            if (pos is not null)
+            {
+                var trail = BuildTrail(tier1Pts, tDisplay);
+                return new Tier2Entry(icao24, pos, trail, PositionDataTier.Tier1Interpolated);
+            }
+        }
+
+        // ── 2. Raw trajectory store ───────────────────────────────────────────
+        if (allTracks.TryGetValue(key, out var traj))
+        {
+            List<TrajectoryPoint> rawPts;
+            lock (traj)
+            {
+                rawPts = traj.Points
+                    .Where(p => !p.IsOutlier)
+                    .OrderBy(p => p.TimestampUtc)
+                    .ToList();
+            }
+
+            if (rawPts.Count > 0)
+            {
+                var rawPos = RawClosestWithoutExceeding(rawPts, tDisplay);
+                if (rawPos is not null)
+                {
+                    var fakeInterp = new InterpolatedPoint(
+                        TimestampUtc: rawPos.TimestampUtc,
+                        Lat:          rawPos.Lat,
+                        Lon:          rawPos.Lon,
+                        AltM:         rawPos.AltM,
+                        HeadingDeg:   rawPos.TrackDeg,
+                        Quality:      TrackQuality.Poor,
+                        Tier:         PositionTier.Raw);
+
+                    var rawTrail = rawPts
+                        .Where(p => p.TimestampUtc >= tDisplay - TrailDuration
+                                 && p.TimestampUtc <= tDisplay)
+                        .TakeLast(MaxTrailPoints)
+                        .Select(p => new InterpolatedPoint(
+                            p.TimestampUtc, p.Lat, p.Lon, p.AltM, p.TrackDeg,
+                            TrackQuality.Poor, PositionTier.Raw))
+                        .ToList();
+
+                    return new Tier2Entry(icao24, fakeInterp, rawTrail, PositionDataTier.RawTrajectory);
+                }
+            }
+        }
+
+        // ── 3. No usable data → omit aircraft ─────────────────────────────────
+        return null;
+    }
+
+    // ─── Helpers ──────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Returns the point with the maximum timestamp that does NOT exceed
+    /// <paramref name="displayTime"/> (i.e. max t such that t ≤ displayTime).
+    /// Returns null when no such point exists.
+    /// </summary>
+    public static InterpolatedPoint? ClosestWithoutExceeding(
+        IReadOnlyList<InterpolatedPoint> pts,
+        DateTime                         displayTime)
+    {
+        InterpolatedPoint? best = null;
+        foreach (var p in pts)
+        {
+            if (p.TimestampUtc <= displayTime)
+            {
+                if (best is null || p.TimestampUtc > best.TimestampUtc)
+                    best = p;
+            }
+        }
+        return best;
+    }
+
+    private static TrajectoryPoint? RawClosestWithoutExceeding(
+        IReadOnlyList<TrajectoryPoint> pts,
+        DateTime                       displayTime)
+    {
+        TrajectoryPoint? best = null;
+        foreach (var p in pts)
+        {
+            if (p.TimestampUtc <= displayTime)
+            {
+                if (best is null || p.TimestampUtc > best.TimestampUtc)
+                    best = p;
+            }
+        }
+        return best;
+    }
+
+    private static IReadOnlyList<InterpolatedPoint> BuildTrail(
+        IReadOnlyList<InterpolatedPoint> pts,
+        DateTime                         displayTime)
+    {
+        var trailStart = displayTime - TrailDuration;
+        return pts
+            .Where(p => p.TimestampUtc >= trailStart && p.TimestampUtc <= displayTime)
+            .TakeLast(MaxTrailPoints)
+            .ToList();
+    }
+}
+
+// ─── Stats DTO ────────────────────────────────────────────────────────────────
+
+/// <summary>Stats returned from the POST smooth-cache endpoint.</summary>
+public sealed record Tier2ComputeStats(
+    DateTimeOffset ComputedAtUtc,
+    DateTimeOffset DisplayTimeUtc,
+    int            DisplayLagSeconds,
+    int            AircraftCount,
+    int            TotalPointCount,
+    long           ComputeMs,
+    int            Tier1CacheSize,
+    int            Tier1AircraftCount
+);
+

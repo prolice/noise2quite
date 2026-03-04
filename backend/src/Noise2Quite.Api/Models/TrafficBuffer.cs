@@ -128,4 +128,50 @@ public sealed record SmoothedTrafficResponse(
     IReadOnlyList<TrafficSmoothItem> Aircraft
 );
 
+// ─── Window pipeline DTOs (new deterministic pipeline) ───────────────────────
+
+/// <summary>
+/// Request body for <c>POST /api/traffic/window/smooth-cache</c>.
+/// Tells the backend how far back from now to place the display freeze line.
+/// </summary>
+public sealed record WindowSmoothCacheRequest(
+    /// <summary>Seconds to subtract from UtcNow to get Tdisplay. Default = 60.</summary>
+    int DisplayLagSeconds = 60
+);
+
+/// <summary>
+/// A single aircraft entry returned by
+/// <c>GET /api/traffic/window/view</c>.
+/// </summary>
+public sealed record WindowViewItem(
+    string             Icao24,
+    string?            Callsign,
+    double             Lat,
+    double             Lon,
+    double?            Altitude,
+    double?            Heading,
+    DateTimeOffset     Timestamp,
+    string             TierUsed,
+    WindowTrailPoint[] Trail
+);
+
+/// <summary>A single trail point in a <see cref="WindowViewItem"/>.</summary>
+public sealed record WindowTrailPoint(
+    DateTimeOffset T,
+    double         Lat,
+    double         Lon,
+    double?        Alt
+);
+
+/// <summary>
+/// Response envelope for <c>GET /api/traffic/window/view</c>.
+/// </summary>
+public sealed record WindowViewResponse(
+    DateTimeOffset                DisplayTimeUtc,
+    int                           DisplayLagSeconds,
+    int                           AircraftCount,
+    IReadOnlyList<WindowViewItem> Aircraft,
+    DateTimeOffset?               CacheComputedAtUtc
+);
+
 

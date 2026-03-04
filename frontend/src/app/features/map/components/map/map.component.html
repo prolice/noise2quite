@@ -784,6 +784,62 @@
                   </div>
                 </div>
 
+                <!-- Card 4 – Window Pipeline (new deterministic pipeline) -->
+                @if (useNewPipeline) {
+                  <div class="dstats-card" [class.dstats-card--ok]="!!windowPipelineStats">
+                    <div class="dstats-card__head">
+                      <span class="dstats-card__icon">🔒</span>
+                      <span class="dstats-card__title">Window Pipeline</span>
+                      <span class="dstats-card__badge"
+                            [class.dstats-card__badge--ok]="!!windowPipelineStats"
+                            [class.dstats-card__badge--warn]="!windowPipelineStats">
+                        {{ windowPipelineStats ? 'ACTIVE' : 'WARMING UP' }}
+                      </span>
+                    </div>
+                    @if (windowPipelineStats; as w) {
+                      <div class="dstats-big">
+                        <span class="dstats-big__num">{{ w.aircraftCount }}</span>
+                        <span class="dstats-big__unit">aircraft<br>at Tdisplay</span>
+                      </div>
+                      <div class="dstats-rows">
+                        <div class="dstats-row">
+                          <span class="dstats-lbl">Tdisplay (lag)</span>
+                          <span class="dstats-val">−{{ w.displayLagSeconds }} s</span>
+                        </div>
+                        <div class="dstats-row">
+                          <span class="dstats-lbl">Last compute</span>
+                          <span class="dstats-val">{{ w.computeMs }} ms</span>
+                        </div>
+                        <div class="dstats-row">
+                          <span class="dstats-lbl">Tier1 aircraft</span>
+                          <span class="dstats-val">{{ w.tier1AircraftCount }}</span>
+                        </div>
+                        <div class="dstats-row">
+                          <span class="dstats-lbl">Tier1 pts total</span>
+                          <span class="dstats-val">{{ w.tier1CacheSize | number }}</span>
+                        </div>
+                        <div class="dstats-row">
+                          <span class="dstats-lbl">Total pts Tier2</span>
+                          <span class="dstats-val">{{ w.totalPointCount | number }}</span>
+                        </div>
+                        @if (windowView; as v) {
+                          <div class="dstats-row">
+                            <span class="dstats-lbl">Freeze boundary</span>
+                            <span class="dstats-val">{{ v.displayTimeUtc | date:'HH:mm:ss' : 'UTC' }}</span>
+                          </div>
+                        }
+                      </div>
+                    } @else {
+                      <div class="dstats-rows">
+                        <div class="dstats-row">
+                          <span class="dstats-lbl">Waiting for first POST…</span>
+                          <span class="dstats-val">⏳</span>
+                        </div>
+                      </div>
+                    }
+                  </div>
+                }
+
               </div><!-- /.dstats-grid -->
 
               <!-- ── Animation Pipeline card (full-width, 2-column) ──────── -->

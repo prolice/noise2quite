@@ -92,4 +92,53 @@ export interface SmoothedTrafficResponse {
   aircraft:       TrafficSmoothItem[];
 }
 
+// ── Window pipeline DTOs (new deterministic pipeline) ────────────────────────
+
+/** Request body for POST /api/traffic/window/smooth-cache */
+export interface WindowSmoothCacheRequest {
+  displayLagSeconds: number;
+}
+
+/** Stats returned from POST /api/traffic/window/smooth-cache */
+export interface WindowSmoothCacheStats {
+  computedAtUtc:       string;
+  displayTimeUtc:      string;
+  displayLagSeconds:   number;
+  aircraftCount:       number;
+  totalPointCount:     number;
+  computeMs:           number;
+  tier1AircraftCount:  number;
+  tier1CacheSize:      number;
+}
+
+/** A single trail point in a WindowViewItem */
+export interface WindowTrailPoint {
+  t:   string;          // ISO 8601 UTC
+  lat: number;
+  lon: number;
+  alt: number | null;
+}
+
+/** A single aircraft entry from GET /api/traffic/window/view */
+export interface WindowViewItem {
+  icao24:    string;
+  callsign:  string | null;
+  lat:       number;
+  lon:       number;
+  altitude:  number | null;
+  heading:   number | null;
+  timestamp: string;          // ISO 8601 UTC of the chosen position
+  tierUsed:  string;          // "Tier1Interpolated" | "RawTrajectory"
+  trail:     WindowTrailPoint[];
+}
+
+/** Response envelope from GET /api/traffic/window/view */
+export interface WindowViewResponse {
+  displayTimeUtc:     string;
+  displayLagSeconds:  number;
+  aircraftCount:      number;
+  aircraft:           WindowViewItem[];
+  cacheComputedAtUtc: string | null;
+}
+
 
