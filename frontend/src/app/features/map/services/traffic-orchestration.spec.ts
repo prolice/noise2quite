@@ -11,6 +11,9 @@
  *   5. disable() stops all timers and clears state.
  *   6. aircraft$ is populated from GET response.
  *   7. pollCompletedCount$ increments after each cycle.
+ *   8. pushBackendTrack() is called with trail data (root-cause fix for freeze).
+ *   9. errors in POST do not stop the interval (stream stays alive).
+ *  10. no duplicate HTTP calls from multiple subscribers.
  *
  * Runner: vitest (no Angular TestBed needed for these pure-RxJS tests).
  * HTTP is spied on via mock ApiService.
@@ -29,9 +32,15 @@ import { WindowSmoothCacheStats, WindowViewResponse } from '../../../core/models
 // ─── Minimal mock for AircraftInterpolationService ────────────────────────────
 
 const mockInterpolation = {
-  pushSnapshot: vi.fn(),
-  reset: vi.fn(),
-  tickStats: () => ({ stateCount: 0, avgSnapshotAgeS: 0, deadReckonedCount: 0, extrapolatedCount: 0, tier3Count: 0, tier2Count: 0, smoothedUsedCount: 0, fallbackUsedCount: 0 }),
+  pushSnapshot:     vi.fn(),
+  pushBackendTrack: vi.fn(),
+  reset:            vi.fn(),
+  tickStats: () => ({
+    stateCount: 0, avgSnapshotAgeS: 0,
+    deadReckonedCount: 0, extrapolatedCount: 0,
+    tier3Count: 0, tier2Count: 0,
+    smoothedUsedCount: 0, fallbackUsedCount: 0,
+  }),
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -45,49 +54,77 @@ describe('TrafficOrchestrationService', () => {
   let debugSvc:   DebugPanelService;
 
   const mockStats: WindowSmoothCacheStats = {
-    computedAtUtc:      new Date().toISOString(),
-    displayTimeUtc:     new Date(Date.now() - 60_000).toISOString(),
-    displayLagSeconds:  60,
-    aircraftCount:      2,
-    totalPointCount:    10,
-    computeMs:          5,
-    tier1AircraftCount: 2,
-    tier1CacheSize:     50,
+    computedAtUtc:        new Date().toISOString(),
+    displayTimeUtc:       new Date(Date.now() - 60_000).toISOString(),
+    displayLagSeconds:    60,
+    aircraftCount:        2,
+    totalPointCount:      10,
+    computeMs:            5,
+    tier1AircraftCount:   2,
+    tier1CacheSize:       50,
+    serverNowUtc:         new Date().toISOString(),
+    windowStartUtc:       new Date(Date.now() - 60_000).toISOString(),
+    windowEndUtc:         new Date().toISOString(),
+    rawLastFetchUtc:      new Date().toISOString(),
+    rawAircraftCount:     3,
+    interpCount:          2,
+    smoothCount:          2,
+    smoothLatestPointUtc: new Date(Date.now() - 58_000).toISOString(),
+    sampleAircraft:       [],
   };
 
+  const trailTimestamp = new Date(Date.now() - 68_000).toISOString();
+  const p0Timestamp    = new Date(Date.now() - 64_000).toISOString();
+
   const mockView: WindowViewResponse = {
-    displayTimeUtc:     new Date(Date.now() - 60_000).toISOString(),
-    displayLagSeconds:  60,
-    aircraftCount:      2,
+    displayTimeUtc:      new Date(Date.now() - 60_000).toISOString(),
+    displayLagSeconds:   60,
+    aircraftCount:       2,
     aircraft: [
       {
-        icao24:    'abc123',
-        callsign:  'TST001',
-        lat:       50.45,
-        lon:       4.43,
-        altitude:  2000,
-        heading:   90,
-        timestamp: new Date(Date.now() - 60_000).toISOString(),
-        tierUsed:  'Tier1Interpolated',
-        trail:     [],
+        icao24:           'abc123',
+        callsign:         'TST001',
+        lat:              50.45,
+        lon:              4.43,
+        altitude:         2000,
+        heading:          90,
+        timestamp:        p0Timestamp,
+        tierUsed:         'Tier1Interpolated',
+        trail: [
+          { t: trailTimestamp, lat: 50.44, lon: 4.42, alt: 1950 },
+        ],
+        selectedPointUtc: p0Timestamp,
+        nextPointUtc:     new Date(Date.now() - 60_000).toISOString(),
       },
       {
-        icao24:    'def456',
-        callsign:  'TST002',
-        lat:       50.50,
-        lon:       4.50,
-        altitude:  3000,
-        heading:   270,
-        timestamp: new Date(Date.now() - 60_000).toISOString(),
-        tierUsed:  'Tier1Interpolated',
-        trail:     [],
+        icao24:           'def456',
+        callsign:         'TST002',
+        lat:              50.50,
+        lon:              4.50,
+        altitude:         3000,
+        heading:          270,
+        timestamp:        p0Timestamp,
+        tierUsed:         'Tier1Interpolated',
+        trail: [
+          { t: trailTimestamp, lat: 50.49, lon: 4.49, alt: 2950 },
+        ],
+        selectedPointUtc: p0Timestamp,
+        nextPointUtc:     null,
       },
     ],
-    cacheComputedAtUtc: new Date().toISOString(),
+    cacheComputedAtUtc:  new Date().toISOString(),
+    serverNowUtc:        new Date().toISOString(),
+    smoothCount:         2,
+    smoothLatestPointUtc: new Date(Date.now() - 58_000).toISOString(),
+    interpCount:         2,
+    rawCount:            3,
   };
 
   beforeEach(() => {
     vi.useFakeTimers();
+    mockInterpolation.pushSnapshot.mockClear();
+    mockInterpolation.pushBackendTrack.mockClear();
+    mockInterpolation.reset.mockClear();
 
     TestBed.configureTestingModule({
       providers: [
@@ -241,6 +278,126 @@ describe('TrafficOrchestrationService', () => {
     http.expectOne(req => req.method === 'GET').flush(mockView);
 
     expect(service.pollCompletedCount$.value).toBe(2);
+  });
+
+  // ── 8. ROOT CAUSE FIX: pushBackendTrack called with trail data ────────────
+
+  it('pushBackendTrack() is called for each aircraft after GET (freeze fix)', () => {
+    service.enable();
+    vi.advanceTimersByTime(0);
+    http.expectOne(req => req.method === 'POST').flush(mockStats);
+    http.expectOne(req => req.method === 'GET').flush(mockView);
+
+    // pushBackendTrack must be called for BOTH aircraft
+    expect(mockInterpolation.pushBackendTrack).toHaveBeenCalledTimes(2);
+
+    // First aircraft: trail (1 point) + p0 = 2 points → qualifies for push
+    const [icao1, pts1, tier1] = mockInterpolation.pushBackendTrack.mock.calls[0];
+    expect(icao1).toBe('abc123');
+    // Points array must contain at least the trail point + p0
+    expect(pts1.length).toBeGreaterThanOrEqual(2);
+    // All Tier1Interpolated aircraft get 'smoothInterpolated' tier
+    expect(tier1).toBe('smoothInterpolated');
+  });
+
+  it('pushBackendTrack track points are sorted ascending by timestampUtc', () => {
+    service.enable();
+    vi.advanceTimersByTime(0);
+    http.expectOne(req => req.method === 'POST').flush(mockStats);
+    http.expectOne(req => req.method === 'GET').flush(mockView);
+
+    const [, pts] = mockInterpolation.pushBackendTrack.mock.calls[0];
+    for (let i = 1; i < pts.length; i++) {
+      const prev = new Date((pts[i - 1] as { timestampUtc: string }).timestampUtc).getTime();
+      const curr = new Date((pts[i]     as { timestampUtc: string }).timestampUtc).getTime();
+      expect(curr).toBeGreaterThanOrEqual(prev);
+    }
+  });
+
+  it('pushBackendTrack uses interpolated tier for RawTrajectory aircraft', () => {
+    const rawView: WindowViewResponse = {
+      ...mockView,
+      aircraft: [
+        {
+          ...mockView.aircraft[0],
+          tierUsed: 'RawTrajectory',
+        },
+      ],
+    };
+
+    service.enable();
+    vi.advanceTimersByTime(0);
+    http.expectOne(req => req.method === 'POST').flush(mockStats);
+    http.expectOne(req => req.method === 'GET').flush(rawView);
+
+    const [, , tier] = mockInterpolation.pushBackendTrack.mock.calls[0];
+    expect(tier).toBe('interpolated');
+  });
+
+  // ── 9. POST error does NOT stop the interval ─────────────────────────────
+
+  it('POST error is caught and does not stop the 4s interval', () => {
+    service.enable();
+
+    // First cycle: POST fails
+    vi.advanceTimersByTime(0);
+    http.expectOne(req => req.method === 'POST').flush(
+      { status: 503, statusText: 'Service Unavailable' },
+      { status: 503, statusText: 'Service Unavailable' }
+    );
+    http.expectOne(req => req.method === 'GET').flush(mockView);
+
+    // Second cycle still fires (interval survives error)
+    vi.advanceTimersByTime(4_000);
+    const postReq = http.expectOne(req => req.method === 'POST');
+    expect(postReq).toBeTruthy();
+    postReq.flush(mockStats);
+    http.expectOne(req => req.method === 'GET').flush(mockView);
+  });
+
+  it('GET error is caught and does not stop the 4s interval', () => {
+    service.enable();
+
+    // First cycle: GET fails
+    vi.advanceTimersByTime(0);
+    http.expectOne(req => req.method === 'POST').flush(mockStats);
+    http.expectOne(req => req.method === 'GET').flush(
+      { status: 503, statusText: 'Service Unavailable' },
+      { status: 503, statusText: 'Service Unavailable' }
+    );
+
+    // pollCompletedCount$ still increments even on GET error
+    expect(service.pollCompletedCount$.value).toBe(1);
+
+    // Second cycle fires
+    vi.advanceTimersByTime(4_000);
+    http.expectOne(req => req.method === 'POST').flush(mockStats);
+    http.expectOne(req => req.method === 'GET').flush(mockView);
+
+    expect(service.pollCompletedCount$.value).toBe(2);
+  });
+
+  // ── 10. No duplicate calls from multiple subscribers ─────────────────────
+
+  it('no duplicate HTTP calls from multiple subscribers to aircraft$', () => {
+    const postSpy = vi.spyOn(apiService, 'postWindowSmoothCache');
+    const getSpy  = vi.spyOn(apiService, 'getWindowView');
+
+    // Subscribe twice (simulates map + debug panel both subscribing)
+    const sub1 = service.aircraft$.subscribe();
+    const sub2 = service.aircraft$.subscribe();
+
+    service.enable();
+    vi.advanceTimersByTime(0);
+    http.expectOne(req => req.method === 'POST').flush(mockStats);
+    http.expectOne(req => req.method === 'GET').flush(mockView);
+
+    // Only ONE POST and ONE GET despite two subscribers
+    expect(postSpy).toHaveBeenCalledTimes(1);
+    expect(getSpy).toHaveBeenCalledTimes(1);
+
+    sub1.unsubscribe();
+    sub2.unsubscribe();
   });
 
   // ── Aircraft$ cleared on disable ─────────────────────────────────────────

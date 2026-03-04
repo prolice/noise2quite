@@ -14,7 +14,13 @@ public sealed record Tier2Entry(
     InterpolatedPoint                Position,
     IReadOnlyList<InterpolatedPoint> Trail,
     /// <summary>Which data tier this position came from (Tier2/Tier1/Raw).</summary>
-    PositionDataTier                 TierUsed
+    PositionDataTier                 TierUsed,
+    /// <summary>
+    /// The first point strictly after p0 (t &gt; p0.TimestampUtc).
+    /// Used to compute the heading bearing(p0 → p1).
+    /// Null when no such point exists in the tier's cache.
+    /// </summary>
+    InterpolatedPoint?               NextPoint = null
 );
 
 /// <summary>Which fallback tier was used to resolve a Tier 2 entry.</summary>
@@ -209,8 +215,14 @@ public sealed class Tier2SmoothCacheService
             var pos = ClosestWithoutExceeding(tier1Pts, tDisplay);
             if (pos is not null)
             {
-                var trail = BuildTrail(tier1Pts, tDisplay);
-                return new Tier2Entry(icao24, pos, trail, PositionDataTier.Tier1Interpolated);
+                var trail     = BuildTrail(tier1Pts, tDisplay);
+                var nextPoint = FirstAfter(tier1Pts, pos.TimestampUtc);
+                var heading   = nextPoint is not null
+                    ? ComputeBearing(pos.Lat, pos.Lon, nextPoint.Lat, nextPoint.Lon)
+                    : pos.HeadingDeg;
+                // Return position with computed heading
+                var posWithHeading = pos with { HeadingDeg = heading };
+                return new Tier2Entry(icao24, posWithHeading, trail, PositionDataTier.Tier1Interpolated, nextPoint);
             }
         }
 
@@ -231,14 +243,30 @@ public sealed class Tier2SmoothCacheService
                 var rawPos = RawClosestWithoutExceeding(rawPts, tDisplay);
                 if (rawPos is not null)
                 {
+                    // Find the first raw point after p0 for heading
+                    var rawNext = rawPts.FirstOrDefault(p => p.TimestampUtc > rawPos.TimestampUtc);
+                    var heading = rawNext is not null
+                        ? ComputeBearing(rawPos.Lat, rawPos.Lon, rawNext.Lat, rawNext.Lon)
+                        : rawPos.TrackDeg;
+
                     var fakeInterp = new InterpolatedPoint(
                         TimestampUtc: rawPos.TimestampUtc,
                         Lat:          rawPos.Lat,
                         Lon:          rawPos.Lon,
                         AltM:         rawPos.AltM,
-                        HeadingDeg:   rawPos.TrackDeg,
+                        HeadingDeg:   heading,
                         Quality:      TrackQuality.Poor,
                         Tier:         PositionTier.Raw);
+
+                    InterpolatedPoint? fakeNextInterp = rawNext is null ? null
+                        : new InterpolatedPoint(
+                            TimestampUtc: rawNext.TimestampUtc,
+                            Lat:          rawNext.Lat,
+                            Lon:          rawNext.Lon,
+                            AltM:         rawNext.AltM,
+                            HeadingDeg:   rawNext.TrackDeg,
+                            Quality:      TrackQuality.Poor,
+                            Tier:         PositionTier.Raw);
 
                     var rawTrail = rawPts
                         .Where(p => p.TimestampUtc >= tDisplay - TrailDuration
@@ -249,7 +277,7 @@ public sealed class Tier2SmoothCacheService
                             TrackQuality.Poor, PositionTier.Raw))
                         .ToList();
 
-                    return new Tier2Entry(icao24, fakeInterp, rawTrail, PositionDataTier.RawTrajectory);
+                    return new Tier2Entry(icao24, fakeInterp, rawTrail, PositionDataTier.RawTrajectory, fakeNextInterp);
                 }
             }
         }
@@ -281,6 +309,26 @@ public sealed class Tier2SmoothCacheService
         return best;
     }
 
+    /// <summary>
+    /// Returns the first point strictly after <paramref name="afterTime"/>
+    /// (i.e. min t such that t &gt; afterTime). Returns null when no such point.
+    /// </summary>
+    public static InterpolatedPoint? FirstAfter(
+        IReadOnlyList<InterpolatedPoint> pts,
+        DateTime                         afterTime)
+    {
+        InterpolatedPoint? best = null;
+        foreach (var p in pts)
+        {
+            if (p.TimestampUtc > afterTime)
+            {
+                if (best is null || p.TimestampUtc < best.TimestampUtc)
+                    best = p;
+            }
+        }
+        return best;
+    }
+
     private static TrajectoryPoint? RawClosestWithoutExceeding(
         IReadOnlyList<TrajectoryPoint> pts,
         DateTime                       displayTime)
@@ -306,6 +354,36 @@ public sealed class Tier2SmoothCacheService
             .Where(p => p.TimestampUtc >= trailStart && p.TimestampUtc <= displayTime)
             .TakeLast(MaxTrailPoints)
             .ToList();
+    }
+
+    /// <summary>
+    /// Computes the initial bearing (degrees, 0–360) from (lat1,lon1) to (lat2,lon2).
+    /// Uses the standard spherical-trigonometry formula.
+    /// </summary>
+    public static double ComputeBearing(double lat1, double lon1, double lat2, double lon2)
+    {
+        var φ1 = lat1 * Math.PI / 180;
+        var φ2 = lat2 * Math.PI / 180;
+        var Δλ = (lon2 - lon1) * Math.PI / 180;
+
+        var y = Math.Sin(Δλ) * Math.Cos(φ2);
+        var x = Math.Cos(φ1) * Math.Sin(φ2) - Math.Sin(φ1) * Math.Cos(φ2) * Math.Cos(Δλ);
+
+        var bearing = Math.Atan2(y, x) * 180 / Math.PI;
+        return (bearing + 360) % 360;
+    }
+
+    /// <summary>
+    /// Computes the UTC of the latest p0 across all entries in the current snapshot.
+    /// Returns null when the snapshot has no entries.
+    /// </summary>
+    public DateTimeOffset? GetLatestPositionUtc()
+    {
+        var snap = _current;
+        if (snap is null || snap.Entries.Count == 0) return null;
+        var latest = snap.Entries.Values
+            .Max(e => (DateTimeOffset?)new DateTimeOffset(e.Position.TimestampUtc, TimeSpan.Zero));
+        return latest;
     }
 }
 
