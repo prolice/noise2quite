@@ -1,4 +1,5 @@
 # Noise2Quite
+V2.0
 
 > A geo-enabled, full-stack web application for visualising noise measurement data on an interactive map.
 
