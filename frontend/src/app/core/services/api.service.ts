@@ -8,6 +8,7 @@ import { NoiseDataResponse } from '../models/noise.models';
 import { AircraftTypeResponse, FlightRouteInfo } from '../models/wikidata.models';
 import { AirportDto, ActiveAirportDto, SetActiveAirportRequest } from '../models/airport.models';
 import { RawTrackResponse, InterpolatedTrackResponse } from '../models/trajectory.models';
+import { FootprintProfileDto } from '../models/footprint.models';
 
 /** Shape stored in / returned from the JSON file. */
 export interface VirtualNoisePointRaw {
@@ -276,6 +277,26 @@ export class ApiService {
   deletePoint(id: string): Observable<void> {
     return this.http.delete<void>(
       `${this.base}/api/points/admin/${encodeURIComponent(id)}`);
+  }
+
+  // ── Footprint profile ────────────────────────────────────────────────────
+
+  /**
+   * GET /api/traffic/{icao24}/footprint-profile
+   *
+   * Returns the polar noise footprint profile for the selected aircraft.
+   * The profile is cached server-side by altitude bucket (±1000 ft) + weather.
+   *
+   * @param icao24   24-bit Mode-S address (upper-case hex).
+   * @param altFt    Optional: override the altitude used for the computation (feet).
+   *                 When absent the server derives it from the latest traffic snapshot.
+   */
+  getFootprintProfile(icao24: string, altFt?: number): Observable<FootprintProfileDto> {
+    let params = new HttpParams();
+    if (altFt !== undefined) params = params.set('altFt', altFt.toFixed(0));
+    return this.http.get<FootprintProfileDto>(
+      `${this.base}/api/traffic/${encodeURIComponent(icao24)}/footprint-profile`,
+      { params });
   }
 
   // ── Airport endpoints ────────────────────────────────────────────────────

@@ -3,7 +3,7 @@
 
   <!-- Leaflet host + all floating overlays live inside map-container -->
   <div #mapContainer class="map-container"
-       [style.--panel-h]="debugEnabled() ? (noiseDebugMode() && noiseDbg.result() ? '520px' : activeDebugTab() === 'stats' ? '420px' : activeDebugTab() === 'diagnostics' ? '500px' : '220px') : '0px'">
+       [style.--panel-h]="debugEnabled() ? (noiseDebugMode() && noiseDbg.result() ? '520px' : activeDebugTab() === 'stats' ? '420px' : activeDebugTab() === 'diagnostics' ? '500px' : activeDebugTab() === 'footprint' ? '480px' : '220px') : '0px'">
 
     <!-- ── Top bar ───────────────────────────────────────────────────────── -->
     <header class="topbar" role="banner">
@@ -395,6 +395,15 @@
           <button class="debug-panel__tab" [class.debug-panel__tab--active]="activeDebugTab() === 'log'"         (click)="switchDebugTab('log')">📋 Log</button>
           <button class="debug-panel__tab" [class.debug-panel__tab--active]="activeDebugTab() === 'stats'"       (click)="switchDebugTab('stats')" [class.debug-panel__tab--alert]="trafficStats.stats()?.isRateLimited">📡 Stats @if (trafficStats.stats()?.isRateLimited) { 🚫 }</button>
           <button class="debug-panel__tab" [class.debug-panel__tab--active]="activeDebugTab() === 'diagnostics'" (click)="switchDebugTab('diagnostics')">🔍 Track Diagnostics @if (selectedIcao24()) { · {{ selectedIcao24()!.toUpperCase() }} }</button>
+          <button class="debug-panel__tab"
+                  [class.debug-panel__tab--active]="activeDebugTab() === 'footprint'"
+                  [class.debug-panel__tab--alert]="footprintDbg.state().requestState === 'error'"
+                  (click)="switchDebugTab('footprint')">
+            🗺 Footprint
+            @if (footprintDbg.state().selectedIcao24) { · {{ footprintDbg.state().selectedIcao24!.toUpperCase() }} }
+            @if (footprintDbg.state().requestState === 'loading') { ⏳ }
+            @if (footprintDbg.state().requestState === 'error') { ⚠ }
+          </button>
           <span class="debug-panel__stats">{{ debugEntries().length }} entries</span>
           <button class="debug-panel__btn" (click)="clearDebug()" title="Clear log">⌫ Clear</button>
           <button class="debug-panel__btn debug-panel__btn--cache" (click)="downloadPositionCache()" title="Download flight position cache as JSON">⬇ Cache ({{ posCache.frameCount }} laps)</button>
@@ -1489,6 +1498,172 @@
 
           </div>
         }
+
+        <!-- ── Footprint tab ────────────────────────────────────────────── -->
+        @if (activeDebugTab() === 'footprint') {
+          @let fp = footprintDbg.state();
+          <div class="fp-debug">
+
+            <!-- ── Selection / state ──────────────────────────────────────── -->
+            <div class="fp-section">
+              <div class="fp-section__title">🎯 Selection &amp; State</div>
+              <div class="fp-grid">
+                <span class="fp-lbl">Selected ICAO24</span>
+                <span class="fp-val fp-val--mono">{{ fp.selectedIcao24 ?? '—' }}</span>
+
+                <span class="fp-lbl">Toggle enabled</span>
+                <span class="fp-val">
+                  <span class="fp-badge" [class.fp-badge--ok]="fp.footprintToggleEnabled" [class.fp-badge--off]="!fp.footprintToggleEnabled">
+                    {{ fp.footprintToggleEnabled ? 'ON' : 'OFF' }}
+                  </span>
+                </span>
+
+                <span class="fp-lbl">Overlay visible</span>
+                <span class="fp-val">
+                  <span class="fp-badge" [class.fp-badge--ok]="fp.overlayVisible" [class.fp-badge--off]="!fp.overlayVisible">
+                    {{ fp.overlayVisible ? 'YES' : 'NO' }}
+                  </span>
+                </span>
+
+                @if (!fp.overlayVisible && fp.reasonNotVisible) {
+                  <span class="fp-lbl">Reason</span>
+                  <span class="fp-val fp-val--warn">{{ fp.reasonNotVisible }}</span>
+                }
+
+                <span class="fp-lbl">Layers attached</span>
+                <span class="fp-val">
+                  <span class="fp-badge" [class.fp-badge--ok]="fp.layersAttached" [class.fp-badge--off]="!fp.layersAttached">
+                    {{ fp.layersAttached ? 'YES' : 'NO' }}
+                  </span>
+                </span>
+              </div>
+            </div>
+
+            <!-- ── Altitude / recompute ─────────────────────────────────── -->
+            <div class="fp-section">
+              <div class="fp-section__title">📏 Altitude &amp; Recompute</div>
+              <div class="fp-grid">
+                <span class="fp-lbl">Current alt</span>
+                <span class="fp-val fp-val--mono">
+                  {{ fp.currentAltitudeFt != null ? (fp.currentAltitudeFt | number:'1.0-0') + ' ft' : '—' }}
+                </span>
+
+                <span class="fp-lbl">Profile alt</span>
+                <span class="fp-val fp-val--mono">
+                  {{ fp.profileAltitudeFt != null ? (fp.profileAltitudeFt | number:'1.0-0') + ' ft' : '—' }}
+                </span>
+
+                <span class="fp-lbl">|Δ alt|</span>
+                <span class="fp-val fp-val--mono"
+                      [class.fp-val--warn]="fp.needsRecompute">
+                  {{ fp.absDeltaFt != null ? (fp.absDeltaFt | number:'1.0-0') + ' ft' : '—' }}
+                </span>
+
+                <span class="fp-lbl">Needs recompute</span>
+                <span class="fp-val">
+                  <span class="fp-badge" [class.fp-badge--warn]="fp.needsRecompute" [class.fp-badge--ok]="!fp.needsRecompute && fp.profileAltitudeFt != null">
+                    {{ fp.needsRecompute ? 'YES (≥ 1000 ft)' : (fp.profileAltitudeFt != null ? 'NO' : '—') }}
+                  </span>
+                </span>
+
+                <span class="fp-lbl">Threshold</span>
+                <span class="fp-val fp-val--mono">{{ fp.altitudeRecomputeThresholdFt }} ft</span>
+              </div>
+            </div>
+
+            <!-- ── API request stats ─────────────────────────────────────── -->
+            <div class="fp-section">
+              <div class="fp-section__title">🌐 API Requests</div>
+              <div class="fp-grid">
+                <span class="fp-lbl">State</span>
+                <span class="fp-val">
+                  <span class="fp-badge"
+                        [class.fp-badge--ok]="fp.requestState === 'success'"
+                        [class.fp-badge--loading]="fp.requestState === 'loading'"
+                        [class.fp-badge--error]="fp.requestState === 'error'"
+                        [class.fp-badge--off]="fp.requestState === 'idle'">
+                    {{ fp.requestState | uppercase }}
+                  </span>
+                </span>
+
+                <span class="fp-lbl">Last URL</span>
+                <span class="fp-val fp-val--mono fp-val--url">{{ fp.lastRequestUrl || '—' }}</span>
+
+                <span class="fp-lbl">Latency</span>
+                <span class="fp-val fp-val--mono">{{ fp.lastLatencyMs != null ? fp.lastLatencyMs + ' ms' : '—' }}</span>
+
+                <span class="fp-lbl">HTTP status</span>
+                <span class="fp-val fp-val--mono"
+                      [class.fp-val--ok]="fp.lastHttpStatus === 200"
+                      [class.fp-val--error]="fp.lastHttpStatus != null && fp.lastHttpStatus !== 200">
+                  {{ fp.lastHttpStatus ?? '—' }}
+                </span>
+
+                @if (fp.lastErrorMessage) {
+                  <span class="fp-lbl">Error</span>
+                  <span class="fp-val fp-val--error">{{ fp.lastErrorMessage }}</span>
+                }
+
+                <span class="fp-lbl">Started</span>
+                <span class="fp-val fp-val--mono fp-val--sm">{{ fp.lastRequestStartUtc ? (fp.lastRequestStartUtc | date:'HH:mm:ss.SSS') : '—' }}</span>
+
+                <span class="fp-lbl">Responded</span>
+                <span class="fp-val fp-val--mono fp-val--sm">{{ fp.lastResponseUtc ? (fp.lastResponseUtc | date:'HH:mm:ss.SSS') : '—' }}</span>
+
+                <span class="fp-lbl">Totals</span>
+                <span class="fp-val">
+                  <span class="fp-counter">{{ fp.requestsTotal }} total</span>
+                  <span class="fp-counter fp-counter--ok">{{ fp.requestsSuccess }} ✔</span>
+                  <span class="fp-counter fp-counter--err">{{ fp.requestsError }} ✘</span>
+                </span>
+              </div>
+            </div>
+
+            <!-- ── Cache stats ────────────────────────────────────────────── -->
+            <div class="fp-section">
+              <div class="fp-section__title">🗄 Cache</div>
+              <div class="fp-grid">
+                <span class="fp-lbl">Entries</span>
+                <span class="fp-val fp-val--mono">{{ fp.cacheEntriesCount }}</span>
+
+                <span class="fp-lbl">Hits / Misses</span>
+                <span class="fp-val">
+                  <span class="fp-counter fp-counter--ok">{{ fp.cacheHits }} hits</span>
+                  <span class="fp-counter fp-counter--err">{{ fp.cacheMisses }} misses</span>
+                  @if (fp.cacheHitRatePct != null) {
+                    <span class="fp-counter fp-counter--rate">{{ fp.cacheHitRatePct }}%</span>
+                  }
+                </span>
+
+                <span class="fp-lbl">Active key</span>
+                <span class="fp-val fp-val--mono fp-val--key">{{ fp.activeCacheKey || '—' }}</span>
+
+                <span class="fp-lbl">Profile age</span>
+                <span class="fp-val fp-val--mono"
+                      [class.fp-val--warn]="(fp.profileAgeSeconds ?? 0) > 300">
+                  {{ fp.profileAgeSeconds != null ? fp.profileAgeSeconds + ' s' : '—' }}
+                </span>
+              </div>
+            </div>
+
+            <!-- ── Render stats ───────────────────────────────────────────── -->
+            <div class="fp-section">
+              <div class="fp-section__title">🎨 Render</div>
+              <div class="fp-grid">
+                <span class="fp-lbl">Polygons</span>
+                <span class="fp-val fp-val--mono">{{ fp.polygonsCount }}</span>
+
+                <span class="fp-lbl">Vertices / poly</span>
+                <span class="fp-val fp-val--mono">{{ fp.verticesPerPolygon }}</span>
+
+                <span class="fp-lbl">Last update</span>
+                <span class="fp-val fp-val--mono">{{ fp.lastRenderUpdateMs != null ? fp.lastRenderUpdateMs + ' ms' : '—' }}</span>
+              </div>
+            </div>
+
+          </div>
+        }
+
       </div>
     }
 

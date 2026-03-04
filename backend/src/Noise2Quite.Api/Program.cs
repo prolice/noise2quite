@@ -287,6 +287,10 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<MetarService>());
 // Stores files in <ContentRoot>/Data/OverlaysUploads/ and an uploads.json index.
 builder.Services.AddSingleton<OverlayUploadService>();
 
+// ── Footprint profile service ──────────────────────────────────────────────────
+// Computes and caches polar noise footprint profiles (40/50/60/70 dB isolines).
+builder.Services.AddSingleton<FootprintProfileService>();
+
 
 var app = builder.Build();
 

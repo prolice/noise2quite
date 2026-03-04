@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
+using Noise2Quite.Acoustics;
 using Noise2Quite.Api.Models;
 using Noise2Quite.Api.Services;
 
@@ -50,6 +51,14 @@ public static class TrafficEndpoints
         group.MapGet("/stats", GetTrafficStats)
              .WithName("GetTrafficStats")
              .WithSummary("Returns OpenSky rate-limit state, poll counters, and trajectory cache size.");
+
+        // GET /api/traffic/{icao24}/footprint-profile
+        group.MapGet("/{icao24}/footprint-profile", GetFootprintProfile)
+             .WithName("GetFootprintProfile")
+             .WithSummary(
+                 "Returns the precomputed polar noise footprint profile for a selected aircraft. " +
+                 "The profile is cached by altitude bucket (±1000 ft) and weather snapshot. " +
+                 "The frontend translates/rotates the polar isolines on each animation tick.");
 
         // GET /api/traffic/revision
         group.MapGet("/revision", (
@@ -201,6 +210,105 @@ public static class TrafficEndpoints
         };
 
         return Results.Ok(stats);
+    }
+
+    /// <summary>
+    /// GET /api/traffic/{icao24}/footprint-profile
+    ///
+    /// Computes (or retrieves from cache) the polar noise footprint profile for
+    /// the given aircraft.  Uses the latest traffic snapshot to look up the
+    /// aircraft state, resolves its acoustic parameters, and runs a polar binary
+    /// search to find the SPL isolines at 40/50/60/70 dB.
+    ///
+    /// Optional query parameter:
+    ///   altFt — override the altitude used for the profile (feet).  When absent,
+    ///            the altitude from the latest buffered snapshot is used.
+    ///
+    /// Returns 404 when the aircraft is not in the current traffic snapshot.
+    /// Returns 422 when the aircraft is on the ground.
+    /// </summary>
+    private static async Task<IResult> GetFootprintProfile(
+        string                                         icao24,
+        [FromServices] TrafficBufferService            buffer,
+        [FromServices] VirtualNoiseComputerService     noiseComputer,
+        [FromServices] FootprintProfileService         footprint,
+        [FromServices] MetarService                    metar,
+        [FromServices] IOptions<TrafficPollerOptions>  opts,
+        double?                                        altFt             = null,
+        CancellationToken                              ct                = default)
+    {
+        // ── 1. Get the latest aircraft snapshot from the buffer ───────────────
+        var snapshot = buffer.GetLatestSnapshot();
+        if (snapshot is null)
+            return Results.Problem(
+                title:      "Buffer not warm",
+                detail:     "No traffic snapshot available yet.  Please retry in a few seconds.",
+                statusCode: 503);
+
+        var ac = snapshot.Aircraft.FirstOrDefault(
+            a => string.Equals(a.Icao24, icao24, StringComparison.OrdinalIgnoreCase));
+
+        if (ac is null)
+            return Results.NotFound(new
+            {
+                error    = $"Aircraft '{icao24}' not found in the latest traffic snapshot.",
+                snapshot = snapshot.CapturedAtUtc,
+            });
+
+        if (ac.OnGround)
+            return Results.UnprocessableEntity(new
+            {
+                error = $"Aircraft '{icao24}' is on the ground — footprint not applicable.",
+            });
+
+        if (ac.Latitude is null || ac.Longitude is null)
+            return Results.Problem(
+                title:      "No position",
+                detail:     $"Aircraft '{icao24}' has no position data in the current snapshot.",
+                statusCode: 503);
+
+        // ── 2. Determine altitude ─────────────────────────────────────────────
+        // Use caller-supplied altFt if provided; otherwise derive from snapshot.
+        double baroAlt_m = ac.BaroAltitude ?? 300.0;
+        var meteo        = metar.CurrentMeteo;
+        var geoAlt_m     = CorrectBaroToGeometric(baroAlt_m, meteo?.Qnh_hPa);
+
+        double effectiveAltFt = altFt ?? (geoAlt_m / 0.3048);
+
+        // ── 3. Resolve acoustic parameters ────────────────────────────────────
+        AircraftAcousticParameters acParams;
+        try
+        {
+            acParams = await noiseComputer.ResolveAcousticParamsPublicAsync(ac, geoAlt_m, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            return Results.Problem("Request cancelled.", statusCode: 499);
+        }
+
+        // ── 4. Compute / retrieve cached footprint profile ────────────────────
+        var profile = footprint.GetOrCompute(
+            acParams,
+            effectiveAltFt,
+            meteo,
+            trackDeg:       ac.TrueTrack      ?? 0.0,
+            groundSpeedMps: ac.Velocity        ?? 200.0);
+
+        return Results.Ok(profile);
+    }
+
+    /// <summary>
+    /// Barometric → geometric altitude correction (QNH).
+    /// Mirrors the same helper in <see cref="VirtualNoiseComputerService"/>.
+    /// </summary>
+    private static double CorrectBaroToGeometric(double baroAlt_m, double? qnh_hPa)
+    {
+        if (!qnh_hPa.HasValue) return baroAlt_m;
+        const double StdQnh         = 1013.25;
+        const double Scale_mPerHPa  = 8.32;
+        var delta = (qnh_hPa.Value - StdQnh) * Scale_mPerHPa;
+        delta = Math.Clamp(delta, -300.0, 300.0);
+        return baroAlt_m + delta;
     }
 }
 

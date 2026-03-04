@@ -10,6 +10,7 @@ import { NoiseDataResponse } from '../../../../core/models/noise.models';
 import { AircraftTypeResponse, WikidataAircraftType, OpenSkyAircraftMetadata } from '../../../../core/models/wikidata.models';
 import { countryFlag, getFlagImageUrl } from '../../../../core/utils/country-flag';
 import { environment } from '../../../../../environments/environment';
+import { NoiseFootprintLayerService } from '../../services/noise-footprint-layer.service';
 
 // ── DMS helper ─────────────────────────────────────────────────────────────────
 function toDMS(deg: number, posDir: string, negDir: string): string {
@@ -502,6 +503,36 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
       <!-- ══ TAB 3: Noise certification ══════════════════════════════════ -->
       @if (activeTab() === 'noise') {
         <div class="acp__noise-body">
+
+          <!-- ── Footprint toggle ───────────────────────────────────────────── -->
+          @if (!_aircraft().onGround) {
+            <div class="acp__fp-toggle-row">
+              <div class="acp__fp-toggle-label-group">
+                <span class="acp__fp-toggle-icon">🗺</span>
+                <div class="acp__fp-toggle-labels">
+                  <span class="acp__fp-toggle-label">Show footprint</span>
+                  <span class="acp__fp-toggle-hint">40–70+ dB ground noise overlay</span>
+                </div>
+              </div>
+              <button
+                class="acp__fp-toggle-btn"
+                [class.acp__fp-toggle-btn--on]="footprintSvc.footprintEnabled()"
+                role="switch"
+                [attr.aria-checked]="footprintSvc.footprintEnabled()"
+                aria-label="Show noise footprint overlay"
+                (click)="onFootprintToggle()"
+                (keydown.space)="$event.preventDefault(); onFootprintToggle()"
+                (keydown.enter)="onFootprintToggle()"
+              >
+                <span class="acp__fp-toggle-track">
+                  <span class="acp__fp-toggle-thumb"></span>
+                </span>
+                <span class="acp__fp-toggle-state-label">
+                  {{ footprintSvc.footprintEnabled() ? 'ON' : 'OFF' }}
+                </span>
+              </button>
+            </div>
+          }
 
           <!-- Loading skeleton -->
           @if (noiseLoading()) {
@@ -1269,6 +1300,94 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
       display: flex; flex-direction: column; gap: 0.1rem;
       li { font-family: 'Cascadia Code', 'Fira Code', monospace; font-size: 0.58rem; color: #94a3b8; }
     }
+
+    /* ── Footprint toggle ─────────────────────────────────────────────────── */
+    .acp__fp-toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      background: linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%);
+      border: 1px solid #bae6fd;
+      border-radius: 8px;
+      padding: 0.45rem 0.65rem;
+    }
+    .acp__fp-toggle-label-group {
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+      min-width: 0;
+    }
+    .acp__fp-toggle-icon { font-size: 1rem; flex-shrink: 0; }
+    .acp__fp-toggle-labels {
+      display: flex;
+      flex-direction: column;
+      gap: 0.05rem;
+      min-width: 0;
+    }
+    .acp__fp-toggle-label {
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: #0c4a6e;
+      white-space: nowrap;
+    }
+    .acp__fp-toggle-hint {
+      font-size: 0.6rem;
+      color: #64748b;
+      white-space: nowrap;
+    }
+    .acp__fp-toggle-btn {
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+      flex-shrink: 0;
+      background: none;
+      border: none;
+      cursor: pointer;
+      padding: 0.2rem 0;
+      outline: none;
+      border-radius: 4px;
+      &:focus-visible .acp__fp-toggle-track {
+        box-shadow: 0 0 0 2px #0ea5e9;
+      }
+    }
+    .acp__fp-toggle-track {
+      position: relative;
+      width: 36px;
+      height: 20px;
+      background: #cbd5e1;
+      border-radius: 9999px;
+      transition: background 0.2s;
+      flex-shrink: 0;
+    }
+    .acp__fp-toggle-btn--on .acp__fp-toggle-track {
+      background: #0ea5e9;
+    }
+    .acp__fp-toggle-thumb {
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #fff;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+      transition: transform 0.2s;
+    }
+    .acp__fp-toggle-btn--on .acp__fp-toggle-thumb {
+      transform: translateX(16px);
+    }
+    .acp__fp-toggle-state-label {
+      font-size: 0.6rem;
+      font-weight: 700;
+      font-family: 'Cascadia Code', 'Fira Code', monospace;
+      color: #94a3b8;
+      min-width: 1.8rem;
+      text-align: left;
+    }
+    .acp__fp-toggle-btn--on .acp__fp-toggle-state-label {
+      color: #0ea5e9;
+    }
   `],
 })
 export class AircraftPopupComponent implements OnInit {
@@ -1294,6 +1413,8 @@ export class AircraftPopupComponent implements OnInit {
 
   private readonly spotters  = inject(PlanespottersService);
   private readonly noiseSvc  = inject(AircraftNoiseService);
+  /** Exposed as `footprintSvc` so the template can read the `footprintEnabled` signal. */
+  readonly footprintSvc      = inject(NoiseFootprintLayerService);
 
   readonly activeTab       = signal<'info' | 'aircraft' | 'position' | 'noise'>('info');
   readonly compact         = signal(false);  // toggle between full and lite popup
@@ -1374,6 +1495,30 @@ export class AircraftPopupComponent implements OnInit {
       case 'smoothInterpolated': return '✦';
       case 'interpolated':       return '◆';
       default:                   return '⟳';
+    }
+  }
+
+  // ── Footprint toggle ───────────────────────────────────────────────────────
+
+  /**
+   * Called when the user clicks the "Show footprint" toggle in the Noise tab.
+   *
+   * Toggles footprintEnabled in the service.  When enabling:
+   *   – service.select() is called with the current aircraft state so the
+   *     profile fetch starts immediately without waiting for the next
+   *     animation tick.
+   * When disabling:
+   *   – all footprint map layers are removed immediately via
+   *     service.setFootprintEnabled(false).
+   */
+  onFootprintToggle(): void {
+    const a       = this._aircraft();
+    const enabled = !this.footprintSvc.footprintEnabled();
+    this.footprintSvc.setFootprintEnabled(enabled);
+
+    if (enabled && !a.onGround && a.baroAltitude !== null) {
+      const altFt = a.baroAltitude / 0.3048;
+      this.footprintSvc.select(a.icao24, a.lat, a.lon, a.heading, altFt);
     }
   }
 
