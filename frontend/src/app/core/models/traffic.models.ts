@@ -99,16 +99,43 @@ export interface WindowSmoothCacheRequest {
   displayLagSeconds: number;
 }
 
-/** Stats returned from POST /api/traffic/window/smooth-cache */
+/** Stats returned from POST /api/traffic/window/smooth-cache (extended) */
 export interface WindowSmoothCacheStats {
-  computedAtUtc:       string;
-  displayTimeUtc:      string;
-  displayLagSeconds:   number;
-  aircraftCount:       number;
-  totalPointCount:     number;
-  computeMs:           number;
-  tier1AircraftCount:  number;
-  tier1CacheSize:      number;
+  computedAtUtc:        string;
+  displayTimeUtc:       string;
+  displayLagSeconds:    number;
+  aircraftCount:        number;
+  totalPointCount:      number;
+  computeMs:            number;
+  tier1AircraftCount:   number;
+  tier1CacheSize:       number;
+  /** Server UTC now at the time of the POST call. */
+  serverNowUtc:         string;
+  /** Start of the active recompute window (now − lag). */
+  windowStartUtc:       string;
+  /** End of the active recompute window (= serverNowUtc). */
+  windowEndUtc:         string;
+  /** UTC of the last raw OpenSky fetch. */
+  rawLastFetchUtc:      string | null;
+  /** Number of raw aircraft in the last fetch. */
+  rawAircraftCount:     number;
+  /** Number of aircraft in Tier1 interpolated cache. */
+  interpCount:          number;
+  /** Number of aircraft in Tier2 smooth cache output. */
+  smoothCount:          number;
+  /** UTC of the newest point across all Tier2 smooth cache entries. */
+  smoothLatestPointUtc: string | null;
+  /** Sample diagnostics for 1–3 aircraft. */
+  sampleAircraft:       WindowSmoothCacheSampleDiag[];
+}
+
+/** Per-aircraft sample diagnostic entry in POST response. */
+export interface WindowSmoothCacheSampleDiag {
+  icao24:           string;
+  callsign:         string | null;
+  tierUsed:         string;
+  selectedPointUtc: string;
+  nextPointUtc:     string | null;
 }
 
 /** A single trail point in a WindowViewItem */
@@ -121,24 +148,40 @@ export interface WindowTrailPoint {
 
 /** A single aircraft entry from GET /api/traffic/window/view */
 export interface WindowViewItem {
-  icao24:    string;
-  callsign:  string | null;
-  lat:       number;
-  lon:       number;
-  altitude:  number | null;
-  heading:   number | null;
-  timestamp: string;          // ISO 8601 UTC of the chosen position
-  tierUsed:  string;          // "Tier1Interpolated" | "RawTrajectory"
-  trail:     WindowTrailPoint[];
+  icao24:           string;
+  callsign:         string | null;
+  lat:              number;
+  lon:              number;
+  altitude:         number | null;
+  /** Bearing p0→p1 (or stored heading when p1 unavailable). */
+  heading:          number | null;
+  /** UTC timestamp of p0 (the selected position ≤ Tdisplay). */
+  timestamp:        string;
+  tierUsed:         string;
+  trail:            WindowTrailPoint[];
+  /** Explicit alias for timestamp. */
+  selectedPointUtc: string | null;
+  /** UTC of p1 (first point after p0), null if unavailable. */
+  nextPointUtc:     string | null;
 }
 
 /** Response envelope from GET /api/traffic/window/view */
 export interface WindowViewResponse {
-  displayTimeUtc:     string;
-  displayLagSeconds:  number;
-  aircraftCount:      number;
-  aircraft:           WindowViewItem[];
-  cacheComputedAtUtc: string | null;
+  displayTimeUtc:      string;
+  displayLagSeconds:   number;
+  aircraftCount:       number;
+  aircraft:            WindowViewItem[];
+  cacheComputedAtUtc:  string | null;
+  /** Server UTC now at time of GET. */
+  serverNowUtc:        string;
+  /** Number of aircraft in Tier2 smooth cache. */
+  smoothCount:         number;
+  /** UTC of the newest smooth-cache point. */
+  smoothLatestPointUtc: string | null;
+  /** Number of aircraft in Tier1 interpolated cache. */
+  interpCount:         number;
+  /** Number of raw tracked aircraft. */
+  rawCount:            number;
 }
 
 

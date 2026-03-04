@@ -259,6 +259,166 @@ public class WindowPipelineTests
         stats.DisplayLagSeconds.Should().Be(60);
     }
 
+    // ─── 5. Bearing computation ───────────────────────────────────────────────
+
+    [Fact]
+    public void ComputeBearing_DueEast_Returns90()
+    {
+        // From equator on prime meridian, moving due east
+        var bearing = Tier2SmoothCacheService.ComputeBearing(0.0, 0.0, 0.0, 1.0);
+        bearing.Should().BeApproximately(90.0, precision: 0.5);
+    }
+
+    [Fact]
+    public void ComputeBearing_DueNorth_Returns0()
+    {
+        var bearing = Tier2SmoothCacheService.ComputeBearing(50.0, 4.0, 51.0, 4.0);
+        bearing.Should().BeApproximately(0.0, precision: 0.5);
+    }
+
+    [Fact]
+    public void ComputeBearing_DueSouth_Returns180()
+    {
+        var bearing = Tier2SmoothCacheService.ComputeBearing(51.0, 4.0, 50.0, 4.0);
+        bearing.Should().BeApproximately(180.0, precision: 0.5);
+    }
+
+    [Fact]
+    public void ComputeBearing_ResultIsAlwaysIn0To360()
+    {
+        var bearing = Tier2SmoothCacheService.ComputeBearing(50.0, 4.0, 49.0, 3.0);
+        bearing.Should().BeInRange(0.0, 360.0);
+    }
+
+    // ─── 6. FirstAfter (p1 selection) ────────────────────────────────────────
+
+    [Fact]
+    public void FirstAfter_ReturnsImmediatelyFollowingPoint()
+    {
+        var t = new DateTime(2024, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+        var pts = new[]
+        {
+            Pt(t.AddSeconds(-8)),
+            Pt(t.AddSeconds(-4)),   // p0
+            Pt(t.AddSeconds(4)),    // p1 — should be returned
+            Pt(t.AddSeconds(8)),
+        };
+
+        var result = Tier2SmoothCacheService.FirstAfter(pts, t.AddSeconds(-4));
+        result.Should().NotBeNull();
+        result!.TimestampUtc.Should().Be(t.AddSeconds(4));
+    }
+
+    [Fact]
+    public void FirstAfter_NoPointsAfter_ReturnsNull()
+    {
+        var t = new DateTime(2024, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+        var pts = new[]
+        {
+            Pt(t.AddSeconds(-8)),
+            Pt(t.AddSeconds(-4)),
+        };
+
+        var result = Tier2SmoothCacheService.FirstAfter(pts, t.AddSeconds(-4));
+        result.Should().BeNull("there are no points strictly after t-4s");
+    }
+
+    [Fact]
+    public void FirstAfter_EmptyList_ReturnsNull()
+    {
+        var result = Tier2SmoothCacheService.FirstAfter(
+            Array.Empty<InterpolatedPoint>(),
+            DateTime.UtcNow);
+        result.Should().BeNull();
+    }
+
+    // ─── 7. Compute stores p1 (NextPoint) per entry ───────────────────────────
+
+    [Fact]
+    public void Compute_Entry_HasNextPoint_WhenTier1HasPointAfterP0()
+    {
+        var rawStore = CreateMinimalRawStore();
+        var tier1    = CreateFakeTier1(rawStore);
+        var tier2    = new Tier2SmoothCacheService(tier1, rawStore,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<Tier2SmoothCacheService>.Instance);
+
+        tier2.Compute(displayLagSeconds: 60);
+        var snap = tier2.GetCurrentSnapshot()!;
+
+        // At least some entries should have a NextPoint (the Tier1 cache covers
+        // 180s so there are points both before and after Tdisplay=now-60s).
+        var entriesWithNext = snap.Entries.Values.Where(e => e.NextPoint is not null).ToList();
+        entriesWithNext.Should().NotBeEmpty(
+            "Tier1 cache covers 180 s, so there must be points after Tdisplay (now-60s)");
+    }
+
+    [Fact]
+    public void Compute_Entry_NextPoint_IsStrictlyAfterP0()
+    {
+        var rawStore = CreateMinimalRawStore();
+        var tier1    = CreateFakeTier1(rawStore);
+        var tier2    = new Tier2SmoothCacheService(tier1, rawStore,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<Tier2SmoothCacheService>.Instance);
+
+        tier2.Compute(displayLagSeconds: 60);
+        var snap = tier2.GetCurrentSnapshot()!;
+
+        foreach (var e in snap.Entries.Values.Where(e => e.NextPoint is not null))
+        {
+            e.NextPoint!.TimestampUtc.Should().BeAfter(e.Position.TimestampUtc,
+                "p1 must be strictly after p0");
+        }
+    }
+
+    // ─── 8. Heading is computed from p0→p1 bearing ───────────────────────────
+
+    [Fact]
+    public void Compute_Heading_IsComputedFromP0ToP1_WhenBothExist()
+    {
+        var rawStore = CreateMinimalRawStore();
+        var tier1    = CreateFakeTier1(rawStore);
+        var tier2    = new Tier2SmoothCacheService(tier1, rawStore,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<Tier2SmoothCacheService>.Instance);
+
+        tier2.Compute(displayLagSeconds: 60);
+        var snap = tier2.GetCurrentSnapshot()!;
+
+        // For entries with a NextPoint, the heading must be a valid bearing (0-360)
+        foreach (var e in snap.Entries.Values.Where(e => e.NextPoint is not null))
+        {
+            e.Position.HeadingDeg.Should().NotBeNull("heading must be set when p1 is available");
+            e.Position.HeadingDeg.Should().BeInRange(0.0, 360.0);
+        }
+    }
+
+    // ─── 9. GetLatestPositionUtc ──────────────────────────────────────────────
+
+    [Fact]
+    public void GetLatestPositionUtc_BeforeCompute_ReturnsNull()
+    {
+        var rawStore = CreateEmptyRawStore();
+        var tier1    = CreateEmptyFakeTier1(rawStore);
+        var tier2    = new Tier2SmoothCacheService(tier1, rawStore,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<Tier2SmoothCacheService>.Instance);
+
+        tier2.GetLatestPositionUtc().Should().BeNull();
+    }
+
+    [Fact]
+    public void GetLatestPositionUtc_AfterCompute_ReturnsNonNull()
+    {
+        var rawStore = CreateMinimalRawStore();
+        var tier1    = CreateFakeTier1(rawStore);
+        var tier2    = new Tier2SmoothCacheService(tier1, rawStore,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<Tier2SmoothCacheService>.Instance);
+
+        tier2.Compute(60);
+
+        var latest = tier2.GetLatestPositionUtc();
+        latest.Should().NotBeNull("there are aircraft with positions in the cache");
+        latest!.Value.Should().BeBefore(DateTimeOffset.UtcNow.AddSeconds(1));
+    }
+
     // ─── Fake factories ───────────────────────────────────────────────────────
 
     /// <summary>
