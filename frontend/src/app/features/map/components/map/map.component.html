@@ -794,6 +794,24 @@
 
                   <!-- Left: existing counters -->
                   <div class="dstats-pipeline-left">
+                    @let timeInfo = animPipelineTimeInfo;
+                    <!-- Eval-time row (show only when populated, i.e. after first tick) -->
+                    @if (timeInfo.renderNowMs > 0) {
+                      <div class="dstats-rows dstats-rows--timeinfo">
+                        <div class="dstats-row">
+                          <span class="dstats-lbl">🕐 RenderNow</span>
+                          <span class="dstats-val dstats-val--dim">{{ timeInfo.renderNowMs | date:'HH:mm:ss.SSS' : 'UTC' }}</span>
+                        </div>
+                        <div class="dstats-row">
+                          <span class="dstats-lbl">🟣 T3 eval (−60 s)</span>
+                          <span class="dstats-val dstats-val--ok">{{ timeInfo.smoothEvalNowMs | date:'HH:mm:ss.SSS' : 'UTC' }}</span>
+                        </div>
+                        <div class="dstats-row">
+                          <span class="dstats-lbl">📏 T2 tolerance</span>
+                          <span class="dstats-val dstats-val--dim">±{{ timeInfo.coverageToleranceMs / 1000 | number:'1.0-1' }} s</span>
+                        </div>
+                      </div>
+                    }
                     <div class="dstats-rows">
                       <div class="dstats-row">
                         <span class="dstats-lbl">✈ Visible aircraft</span>

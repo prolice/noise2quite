@@ -15,14 +15,24 @@
  *  k) Track tier is promoted (smoothInterpolated > interpolated) and never downgraded.
  *  l) getSmoothedSeriesForAircraft returns null before any data.
  *
- * Runner: Angular 21 + vitest (jsdom environment).
+ * Runner: vitest (no Angular TestBed / no initTestEnvironment needed).
+ * We use createEnvironmentInjector to get a real Angular DI context with
+ * mock providers, bypassing the Angular test platform entirely.
+ * '@angular/compiler' is imported first to satisfy the JIT requirement that
+ * @angular/common triggers when loaded outside a bootstrapped Angular app.
  * Mocking: vi.fn() — no jasmine spies.
  */
 
+// Must be the very first Angular import — satisfies JIT requirement triggered
+// by @angular/common/http loading PlatformLocation's static initializer.
+import '@angular/compiler';
+
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { TestBed } from '@angular/core/testing';
-import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { provideHttpClient } from '@angular/common/http';
+import {
+  createEnvironmentInjector,
+  EnvironmentInjector,
+} from '@angular/core';
+import { HttpClient } from '@angular/common/http';
 
 import {
   FlightPositionCacheService,
@@ -101,7 +111,8 @@ const AIRPORT = 'EBCI';
 // ── Test suite ─────────────────────────────────────────────────────────────────
 
 describe('FlightPositionCacheService', () => {
-  let service:    FlightPositionCacheService;
+  let service:         FlightPositionCacheService;
+  let injector:        EnvironmentInjector;
   let getBestTrackMock: ReturnType<typeof vi.fn>;
 
   // Fixed deterministic clock
@@ -110,32 +121,38 @@ describe('FlightPositionCacheService', () => {
   beforeEach(() => {
     getBestTrackMock = vi.fn().mockReturnValue(null);
 
-    TestBed.configureTestingModule({
-      providers: [
-        provideHttpClient(),
-        provideHttpClientTesting(),
-        FlightPositionCacheService,
-        {
-          provide: DebugPanelService,
-          useValue: {
-            info:  vi.fn(),
-            warn:  vi.fn(),
-            tick:  vi.fn(),
-            error: vi.fn(),
-          },
-        },
-        {
-          provide: AircraftInterpolationService,
-          useValue: {
-            getBestTrackForDebug:  getBestTrackMock,
-            getBestVisibleStates:  vi.fn().mockReturnValue([]),
-            getInterpolatedStates: vi.fn().mockReturnValue([]),
-          },
-        },
-      ],
-    });
+    const mockDebug = {
+      info:  vi.fn(),
+      warn:  vi.fn(),
+      tick:  vi.fn(),
+      error: vi.fn(),
+    };
 
-    service = TestBed.inject(FlightPositionCacheService);
+    const mockInterpolation = {
+      getBestTrackForDebug:  getBestTrackMock,
+      getBestVisibleStates:  vi.fn().mockReturnValue([]),
+      getInterpolatedStates: vi.fn().mockReturnValue([]),
+    };
+
+    // createEnvironmentInjector gives us a real Angular DI context without
+    // requiring TestBed.initTestEnvironment() (no Angular platform needed).
+    // HttpClient is mocked — persistToServer() calls are fire-and-forget and
+    // not exercised by any of these tests.
+    const mockHttp = {
+      post: vi.fn().mockReturnValue({ subscribe: vi.fn() }),
+      get:  vi.fn().mockReturnValue({ subscribe: vi.fn() }),
+    };
+
+    injector = createEnvironmentInjector(
+      [
+        FlightPositionCacheService,
+        { provide: HttpClient,                       useValue: mockHttp },
+        { provide: DebugPanelService,                useValue: mockDebug },
+        { provide: AircraftInterpolationService,     useValue: mockInterpolation },
+      ],
+    );
+
+    service = injector.get(FlightPositionCacheService);
 
     // Inject deterministic clock
     service.nowMs = () => fakeNowMs;
@@ -145,6 +162,7 @@ describe('FlightPositionCacheService', () => {
     service.clear();
     fakeNowMs = 1_700_000_000_000;
     vi.clearAllMocks();
+    injector.destroy();
   });
 
   // ── (a) Smoothed positions from TrackSeries ──────────────────────────────
@@ -527,7 +545,6 @@ describe('haversineM (pure helper)', () => {
     expect(d1).toBeCloseTo(d2, 1);
   });
 });
-
 
 
 
