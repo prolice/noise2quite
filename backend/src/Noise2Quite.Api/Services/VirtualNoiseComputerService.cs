@@ -619,6 +619,21 @@ public sealed class VirtualNoiseComputerService
         return meta?.InfluenceRadiusKm ?? _airport.BaseRadiusKm;
     }
 
+    // ─── Public parameter resolution (used by FootprintProfileService) ──────────
+
+    /// <summary>
+    /// Public wrapper around <see cref="ResolveAcousticParamsAsync"/> for external callers
+    /// (e.g. <see cref="FootprintProfileService"/>).
+    ///
+    /// Resolves <see cref="AircraftAcousticParameters"/> for an <see cref="AircraftState"/>
+    /// using the same pipeline as the noise-computation paths.
+    ///
+    /// <paramref name="geoAlt_m"/> must be the QNH-corrected geometric altitude (metres).
+    /// </summary>
+    public Task<AircraftAcousticParameters> ResolveAcousticParamsPublicAsync(
+        AircraftState ac, double geoAlt_m, CancellationToken ct = default)
+        => ResolveAcousticParamsAsync(ac, geoAlt_m, ct);
+
     // ─── Private ──────────────────────────────────────────────────────────────
 
     private async Task<NoiseObservation> ComputePointForAircraftAsync(

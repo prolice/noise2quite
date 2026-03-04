@@ -43,6 +43,7 @@ import { environment } from '../../../../../environments/environment';
 import { OverlayUploadApiService } from '../../../../core/services/overlay-upload.service';
 import { OverlayRenderService } from '../../services/overlay-render.service';
 import { TrackSyncService, SyncStats } from '../../services/track-sync.service';
+import { NoiseFootprintLayerService } from '../../services/noise-footprint-layer.service';
 import {
   OverlayUploadDto,
   OverlayLayerType,
@@ -245,6 +246,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   private readonly overlayApi    = inject(OverlayUploadApiService);
   readonly overlayRender         = inject(OverlayRenderService);
   readonly trackSync             = inject(TrackSyncService);
+  private readonly footprint     = inject(NoiseFootprintLayerService);
 
   private map!: L.Map;
   private markersLayer!:         L.LayerGroup;
@@ -659,6 +661,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     this.noiseTick.stop();
     this.metar.stop();
     this.traffic.disable();
+    this.footprint.detach();
     this.map?.remove();
   }
 
@@ -1562,6 +1565,14 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       this.mouseCoords.set(null);
     });
 
+    // ── Escape key: deselect aircraft (close popup → hide footprint) ─────────
+    this.map.getContainer().addEventListener('keydown', (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && this._openPopupIcao) {
+        const marker = this.aircraftMarkers[this._openPopupIcao];
+        if (marker) marker.closePopup();
+      }
+    });
+
     this.trailLayer   = L.layerGroup().addTo(this.map);   // below markers
     this.markersLayer = L.layerGroup().addTo(this.map);
     this.trafficLayer = L.layerGroup().addTo(this.map);
@@ -1659,6 +1670,20 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         this.debugEnabled() ? this.selectedIcao24() : null,
       );
       this.applyInterpolatedStates(states);
+
+      // ── Footprint: update position + heading for selected aircraft ────────
+      const selIcao = this.selectedIcao24();
+      if (selIcao) {
+        const selState = states.find(s => s.icao24 === selIcao);
+        if (selState && !selState.onGround && selState.baroAltitude !== null) {
+          this.footprint.update(
+            selState.lat,
+            selState.lon,
+            selState.heading,
+            selState.baroAltitude / 0.3048,
+          );
+        }
+      }
 
       // ── Trail recording: time OR distance threshold ───────────────────────
       const timeThresholdMet = nowMs - this._lastTrailRecordMs >= TRAIL_TIME_MS;
@@ -1771,6 +1796,12 @@ export class MapComponent implements AfterViewInit, OnDestroy {
             this.debugSvc.info(`[NoiseTrace] Aircraft selected: ${a.callsign ?? a.icao24} (${a.icao24})`);
           }
 
+          // ── Noise footprint: start rendering ─────────────────────────────
+          if (!a.onGround && a.baroAltitude !== null) {
+            const altFt = (a.baroAltitude / 0.3048);
+            this.footprint.select(a.icao24, a.lat, a.lon, a.heading, altFt);
+          }
+
           const host = document.createElement('div');
           const ref  = createComponent(AircraftPopupComponent, {
             environmentInjector: this.envInjector,
@@ -1816,6 +1847,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
           this.selectedIcao24.set(null);
           this.trackSync.setSelectedAircraft(null);
           this.destroyPopupRef(a.icao24);
+          // ── Hide noise footprint ──────────────────────────────────────────
+          this.footprint.deselect();
         });
 
         this.aircraftMarkers[a.icao24] = marker;
@@ -1830,6 +1863,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         this.destroyPopupRef(icao24);
         delete this.aircraftMarkers[icao24];
         delete this.lastHeading[icao24];
+        // ── Remove footprint for vanished aircraft ──────────────────────────
+        this.footprint.removeAircraft(icao24);
       }
     }
   }
@@ -2357,5 +2392,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       segs.forEach(seg => this.trailLayer.removeLayer(seg));
     }
     this.trailPolylines = {};
+
+    // Clear footprint for all aircraft
+    this.footprint.deselect();
   }
 }
