@@ -73,6 +73,24 @@ public static class TrafficEndpoints
         .WithName("GetTrafficRevision")
         .WithSummary("Returns the current traffic revision number and the UTC time of the last snapshot ingest.");
 
+        // ── NEW DETERMINISTIC PIPELINE ────────────────────────────────────────
+
+        // POST /api/traffic/window/smooth-cache
+        group.MapPost("/window/smooth-cache", PostWindowSmoothCache)
+             .WithName("PostWindowSmoothCache")
+             .WithSummary(
+                 "Computes Tier 2 smooth cache for the window [nowUtc−lag..nowUtc] from Tier 1 " +
+                 "interpolated points.  Call every 4 s, then immediately call GET /window/view.");
+
+        // GET /api/traffic/window/view
+        group.MapGet("/window/view", GetWindowView)
+             .WithName("GetWindowView")
+             .WithSummary(
+                 "Returns the viewport aircraft list from the Tier 2 smooth cache at " +
+                 "Tdisplay = nowUtc − displayLagSeconds (default 60 s). " +
+                 "Applies fallback chain: Tier2 → Tier1 → RAW. " +
+                 "Aircraft absent from all tiers at Tdisplay are omitted.");
+
         return app;
     }
 
@@ -309,6 +327,135 @@ public static class TrafficEndpoints
         var delta = (qnh_hPa.Value - StdQnh) * Scale_mPerHPa;
         delta = Math.Clamp(delta, -300.0, 300.0);
         return baroAlt_m + delta;
+    }
+
+    // ── NEW: window pipeline handlers ─────────────────────────────────────────
+
+    /// <summary>
+    /// POST /api/traffic/window/smooth-cache
+    ///
+    /// Computes Tier 2 smooth cache for the window [nowUtc − lag .. nowUtc].
+    /// Should be called every 4 s by the frontend orchestration timer.
+    /// The POST returns compute stats; the subsequent GET returns the aircraft list.
+    /// </summary>
+    private static IResult PostWindowSmoothCache(
+        [FromBody]     WindowSmoothCacheRequest?   req,
+        [FromServices] Tier2SmoothCacheService     tier2,
+        [FromServices] Tier1InterpolatedCacheService tier1,
+        [FromServices] TrajectoryStoreService       trajectoryStore,
+        [FromServices] OpenSkyService               openSky)
+    {
+        var displayLag = Math.Clamp(req?.DisplayLagSeconds ?? 60, 1, 300);
+        var stats      = tier2.Compute(displayLag);
+
+        var nowUtc       = DateTimeOffset.UtcNow;
+        var windowStart  = nowUtc.AddSeconds(-displayLag);
+
+        // Sample diagnostics: up to 3 aircraft with p0/p1/tierUsed
+        var snap    = tier2.GetCurrentSnapshot();
+        var samples = snap?.Entries.Values
+            .Take(3)
+            .Select(e => new WindowSmoothCacheSampleDiag(
+                Icao24:          e.Icao24,
+                Callsign:        null,
+                TierUsed:        e.TierUsed.ToString(),
+                SelectedPointUtc: new DateTimeOffset(e.Position.TimestampUtc, TimeSpan.Zero),
+                NextPointUtc:    e.NextPoint is null
+                    ? null
+                    : new DateTimeOffset(e.NextPoint.TimestampUtc, TimeSpan.Zero)))
+            .ToList() ?? [];
+
+        var extended = new WindowSmoothCacheStatsExtended(
+            ComputedAtUtc:       stats.ComputedAtUtc,
+            DisplayTimeUtc:      stats.DisplayTimeUtc,
+            DisplayLagSeconds:   stats.DisplayLagSeconds,
+            AircraftCount:       stats.AircraftCount,
+            TotalPointCount:     stats.TotalPointCount,
+            ComputeMs:           stats.ComputeMs,
+            Tier1AircraftCount:  stats.Tier1AircraftCount,
+            Tier1CacheSize:      stats.Tier1CacheSize,
+            ServerNowUtc:        nowUtc,
+            WindowStartUtc:      windowStart,
+            WindowEndUtc:        nowUtc,
+            RawLastFetchUtc:     openSky.LastPollUtc.HasValue
+                ? new DateTimeOffset(openSky.LastPollUtc.Value, TimeSpan.Zero)
+                : null,
+            RawAircraftCount:    openSky.LastAircraftCount,
+            InterpCount:         tier1.LastAircraftCount,
+            SmoothCount:         stats.AircraftCount,
+            SmoothLatestPointUtc: tier2.GetLatestPositionUtc(),
+            SampleAircraft:      samples
+        );
+
+        return Results.Ok(extended);
+    }
+
+    /// <summary>
+    /// GET /api/traffic/window/view?displayLagSeconds=60
+    ///
+    /// Reads the latest Tier 2 snapshot and returns each aircraft's position
+    /// closest to — but not exceeding — Tdisplay = nowUtc − displayLagSeconds.
+    /// Applies the three-tier fallback chain.  Aircraft absent from all tiers
+    /// at Tdisplay are omitted.
+    ///
+    /// Trail is included per aircraft (up to <see cref="Tier2SmoothCacheService.MaxTrailPoints"/> points).
+    /// </summary>
+    private static IResult GetWindowView(
+        [FromServices] Tier2SmoothCacheService        tier2,
+        [FromServices] Tier1InterpolatedCacheService  tier1,
+        [FromServices] TrajectoryStoreService         trajectoryStore,
+        [FromServices] IRawPresenceService            rawPresence,
+        int displayLagSeconds = 60)
+    {
+        var lag      = Math.Clamp(displayLagSeconds, 1, 300);
+        var snapshot = tier2.GetCurrentSnapshot();
+
+        if (snapshot is null)
+            return Results.NoContent();   // 204 — cache not yet warm
+
+        var nowUtc   = DateTimeOffset.UtcNow;
+        var tdisplay = nowUtc.AddSeconds(-lag);
+
+        var aircraft = snapshot.Entries.Values
+            .Select(e => new WindowViewItem(
+                Icao24:           e.Icao24,
+                Callsign:         rawPresence.GetCallsign(e.Icao24),
+                Lat:              e.Position.Lat,
+                Lon:              e.Position.Lon,
+                Altitude:         e.Position.AltM,
+                Heading:          e.Position.HeadingDeg,
+                Timestamp:        new DateTimeOffset(e.Position.TimestampUtc, TimeSpan.Zero),
+                TierUsed:         e.TierUsed.ToString(),
+                Trail:            e.Trail
+                    .Select(tp => new WindowTrailPoint(
+                        T:   new DateTimeOffset(tp.TimestampUtc, TimeSpan.Zero),
+                        Lat: tp.Lat,
+                        Lon: tp.Lon,
+                        Alt: tp.AltM))
+                    .ToArray(),
+                SelectedPointUtc: new DateTimeOffset(e.Position.TimestampUtc, TimeSpan.Zero),
+                NextPointUtc:     e.NextPoint is null
+                    ? null
+                    : new DateTimeOffset(e.NextPoint.TimestampUtc, TimeSpan.Zero)))
+            .ToList();
+
+        // Compute aggregate stats for the debug window
+        var smoothLatest = tier2.GetLatestPositionUtc();
+        var allRaw       = trajectoryStore.GetAll();
+
+        var response = new WindowViewResponse(
+            DisplayTimeUtc:      tdisplay,
+            DisplayLagSeconds:   lag,
+            AircraftCount:       aircraft.Count,
+            Aircraft:            aircraft,
+            CacheComputedAtUtc:  snapshot.ComputedAtUtc,
+            ServerNowUtc:        nowUtc,
+            SmoothCount:         aircraft.Count,
+            SmoothLatestPointUtc: smoothLatest,
+            InterpCount:         tier1.LastAircraftCount,
+            RawCount:            allRaw.Count);
+
+        return Results.Ok(response);
     }
 }
 

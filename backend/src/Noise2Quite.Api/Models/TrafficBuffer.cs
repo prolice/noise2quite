@@ -128,4 +128,114 @@ public sealed record SmoothedTrafficResponse(
     IReadOnlyList<TrafficSmoothItem> Aircraft
 );
 
+// ─── Window pipeline DTOs (new deterministic pipeline) ───────────────────────
+
+/// <summary>
+/// Request body for <c>POST /api/traffic/window/smooth-cache</c>.
+/// Tells the backend how far back from now to place the display freeze line.
+/// </summary>
+public sealed record WindowSmoothCacheRequest(
+    /// <summary>Seconds to subtract from UtcNow to get Tdisplay. Default = 60.</summary>
+    int DisplayLagSeconds = 60
+);
+
+/// <summary>
+/// A single aircraft entry returned by
+/// <c>GET /api/traffic/window/view</c>.
+/// </summary>
+public sealed record WindowViewItem(
+    string             Icao24,
+    string?            Callsign,
+    double             Lat,
+    double             Lon,
+    double?            Altitude,
+    /// <summary>
+    /// Bearing from p0 to p1 (the first point after Tdisplay, i.e. > p0.t).
+    /// Falls back to the raw heading stored on p0 when p1 is unavailable.
+    /// </summary>
+    double?            Heading,
+    /// <summary>UTC timestamp of p0 — the selected position (≤ Tdisplay).</summary>
+    DateTimeOffset     Timestamp,
+    string             TierUsed,
+    WindowTrailPoint[] Trail,
+    /// <summary>UTC timestamp of p0 (alias for Timestamp — explicit for clarity).</summary>
+    DateTimeOffset?    SelectedPointUtc,
+    /// <summary>UTC timestamp of p1 (first point after p0), or null if unavailable.</summary>
+    DateTimeOffset?    NextPointUtc
+);
+
+/// <summary>A single trail point in a <see cref="WindowViewItem"/>.</summary>
+public sealed record WindowTrailPoint(
+    DateTimeOffset T,
+    double         Lat,
+    double         Lon,
+    double?        Alt
+);
+
+/// <summary>
+/// Response envelope for <c>GET /api/traffic/window/view</c>.
+/// </summary>
+public sealed record WindowViewResponse(
+    DateTimeOffset                DisplayTimeUtc,
+    int                           DisplayLagSeconds,
+    int                           AircraftCount,
+    IReadOnlyList<WindowViewItem> Aircraft,
+    DateTimeOffset?               CacheComputedAtUtc,
+    /// <summary>Server UTC now at the time of the GET call.</summary>
+    DateTimeOffset                ServerNowUtc,
+    /// <summary>Number of aircraft in Tier2 smooth cache.</summary>
+    int                           SmoothCount,
+    /// <summary>UTC of the newest point across all cached aircraft, or null.</summary>
+    DateTimeOffset?               SmoothLatestPointUtc,
+    /// <summary>Number of aircraft in Tier1 interpolated cache.</summary>
+    int                           InterpCount,
+    /// <summary>Number of aircraft in raw trajectory store.</summary>
+    int                           RawCount
+);
+
+/// <summary>
+/// Extended stats returned from <c>POST /api/traffic/window/smooth-cache</c>.
+/// Includes all pipeline counters needed by the frontend debug window.
+/// </summary>
+public sealed record WindowSmoothCacheStatsExtended(
+    DateTimeOffset ComputedAtUtc,
+    DateTimeOffset DisplayTimeUtc,
+    int            DisplayLagSeconds,
+    int            AircraftCount,
+    int            TotalPointCount,
+    long           ComputeMs,
+    int            Tier1AircraftCount,
+    int            Tier1CacheSize,
+    /// <summary>Server UTC now at the time of the POST call.</summary>
+    DateTimeOffset ServerNowUtc,
+    /// <summary>Start of the active recompute window (now − lag).</summary>
+    DateTimeOffset WindowStartUtc,
+    /// <summary>End of the active recompute window (= ServerNowUtc).</summary>
+    DateTimeOffset WindowEndUtc,
+    /// <summary>UTC of the last raw OpenSky fetch.</summary>
+    DateTimeOffset? RawLastFetchUtc,
+    /// <summary>Number of raw aircraft in the last fetch.</summary>
+    int             RawAircraftCount,
+    /// <summary>Number of aircraft in Tier1 interpolated cache (alias for Tier1AircraftCount).</summary>
+    int             InterpCount,
+    /// <summary>Number of aircraft in Tier2 smooth cache output.</summary>
+    int             SmoothCount,
+    /// <summary>UTC of the newest point across all Tier2 smooth cache entries.</summary>
+    DateTimeOffset? SmoothLatestPointUtc,
+    /// <summary>
+    /// Sample diagnostics for 1–3 aircraft: p0/p1 timestamps and tier used.
+    /// Useful for confirming the pipeline is producing fresh data.
+    /// </summary>
+    IReadOnlyList<WindowSmoothCacheSampleDiag> SampleAircraft
+);
+
+/// <summary>Per-aircraft sample diagnostic entry inside <see cref="WindowSmoothCacheStatsExtended"/>.</summary>
+public sealed record WindowSmoothCacheSampleDiag(
+    string         Icao24,
+    string?        Callsign,
+    string         TierUsed,
+    DateTimeOffset SelectedPointUtc,
+    DateTimeOffset? NextPointUtc
+);
+
 

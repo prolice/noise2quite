@@ -7,6 +7,12 @@ export const environment = {
   /** Base URL used to build static image URLs served by the backend. */
   imageBaseUrl: 'https://noise2quite-api.azurewebsites.net',
 
+  /**
+   * Deterministic traffic pipeline feature flag.
+   * Set to true to enable POST+GET 4s cadence; false for legacy delayed/smooth.
+   */
+  useNewTrafficPipeline: true,
+
   auth: {
     tenantId:    '<REDACTED-TOKEN>',
     clientId:    '<REDACTED-TOKEN>',

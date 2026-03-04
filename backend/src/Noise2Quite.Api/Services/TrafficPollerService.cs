@@ -3,33 +3,36 @@ using Noise2Quite.Api.Models;
 namespace Noise2Quite.Api.Services;
 public sealed class TrafficPollerService : BackgroundService
 {
-    private readonly OpenSkyService                _openSky;
-    private readonly TrafficBufferService          _buffer;
-    private readonly AirportSwitchService          _airportSwitch;
-    private readonly TrajectoryStoreService        _trajectoryStore;
-    private readonly RawPresenceService            _rawPresence;
-    private readonly TrafficPollerOptions          _opts;
-    private readonly ILogger<TrafficPollerService> _log;
-    // Minimum 30 s to respect OpenSky quota (≈ 2 880 calls/day at 30 s)
+    private readonly OpenSkyService                   _openSky;
+    private readonly TrafficBufferService             _buffer;
+    private readonly AirportSwitchService             _airportSwitch;
+    private readonly TrajectoryStoreService           _trajectoryStore;
+    private readonly RawPresenceService               _rawPresence;
+    private readonly Tier1InterpolatedCacheService    _tier1Cache;
+    private readonly TrafficPollerOptions             _opts;
+    private readonly ILogger<TrafficPollerService>    _log;
+    // Minimum 15 s allowed (configurable); honours OpenSky quota when set ≥ 15 s
     private readonly TimeSpan _pollInterval;
     public TrafficPollerService(
-        OpenSkyService                 openSky,
-        TrafficBufferService           buffer,
-        AirportSwitchService           airportSwitch,
-        TrajectoryStoreService         trajectoryStore,
-        RawPresenceService             rawPresence,
-        IOptions<TrafficPollerOptions> opts,
-        ILogger<TrafficPollerService>  log)
+        OpenSkyService                    openSky,
+        TrafficBufferService              buffer,
+        AirportSwitchService              airportSwitch,
+        TrajectoryStoreService            trajectoryStore,
+        RawPresenceService                rawPresence,
+        Tier1InterpolatedCacheService     tier1Cache,
+        IOptions<TrafficPollerOptions>    opts,
+        ILogger<TrafficPollerService>     log)
     {
         _openSky         = openSky;
         _buffer          = buffer;
         _airportSwitch   = airportSwitch;
         _trajectoryStore = trajectoryStore;
         _rawPresence     = rawPresence;
+        _tier1Cache      = tier1Cache;
         _opts            = opts.Value;
         _log             = log;
-        // Enforce 30-second minimum to respect OpenSky quota
-        _pollInterval = TimeSpan.FromSeconds(Math.Max(30, _opts.PollIntervalSeconds));
+        // Enforce 15-second minimum to respect OpenSky quota
+        _pollInterval = TimeSpan.FromSeconds(Math.Max(15, _opts.PollIntervalSeconds));
     }
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -70,6 +73,11 @@ public sealed class TrafficPollerService : BackgroundService
                     //    are eligible for smoothed traffic responses.
                     //    Also caches callsigns for use in smoothed traffic items.
                     _rawPresence.UpdatePresence(response.Aircraft);
+
+                    // 4. Refresh Tier 1 interpolated cache from the updated trajectories.
+                    //    This runs AFTER the trajectory store has processed the new snapshot
+                    //    so the latest smoothed/valid points are available for interpolation.
+                    _tier1Cache.Refresh();
 
                     // NOTE: Noise computation is NOT done here.
                     // The NoiseTickerService (1 Hz) reads the DELAYED snapshot from the buffer

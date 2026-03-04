@@ -18,6 +18,7 @@ import { catchError, filter, first } from 'rxjs/operators';
 
 import { MapDataService }  from '../../services/map-data.service';
 import { TrafficService }  from '../../services/traffic.service';
+import { TrafficOrchestrationService } from '../../services/traffic-orchestration.service';
 import { sampleSmoothedTrackAt, nextPointInSeries } from '../../services/smooth-track-sampler';
 import { AircraftInterpolationService, InterpolatedAircraft, TrailPoint, FuturePosition, TrackSeries, TrackSourceInfo } from '../../services/aircraft-interpolation.service';
 import { FlightPositionCacheService } from '../../services/flight-position-cache.service';
@@ -227,6 +228,11 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
   private readonly mapData       = inject(MapDataService);
   private readonly traffic       = inject(TrafficService);
+  private readonly orchestration = inject(TrafficOrchestrationService);
+  /** Unified traffic interface: orchestration (new pipeline) or legacy service. */
+  private get trafficSvc() {
+    return environment.useNewTrafficPipeline ? this.orchestration : this.traffic;
+  }
   private readonly interpolation = inject(AircraftInterpolationService);
   private readonly noisePolling  = inject(NoisePointPollingService);  // used by popup (full detail)
   private readonly noiseTick     = inject(NoiseTickService);          // used by map icons (1 Hz)
@@ -387,6 +393,28 @@ export class MapComponent implements AfterViewInit, OnDestroy {
    * currently selected aircraft.  Displayed as a warning in the debug panel.
    */
   get pipelinesMismatch(): boolean { return this.interpolation.pipelinesMismatch; }
+
+  /**
+   * Whether the new deterministic window pipeline is active.
+   * Bound in the debug panel stats card.
+   */
+  readonly useNewPipeline = environment.useNewTrafficPipeline;
+
+  /**
+   * Latest stats from the window pipeline's POST smooth-cache call.
+   * Bound to the debug panel stats card (new pipeline only).
+   */
+  get windowPipelineStats() {
+    return this.orchestration.lastComputeStats$.value;
+  }
+
+  /**
+   * Latest window view response (tier breakdown, display time).
+   */
+  get windowView() {
+    return this.orchestration.windowView$.value;
+  }
+
   /** When true, the noise-trace sub-mode is active inside the debug panel. */
   readonly noiseDebugMode = signal(false);
   readonly bboxEnabled    = signal(false);
@@ -555,7 +583,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     }, 4_000);
 
     // ── Auto-start traffic (delay is mandatory and always enabled) ──────────
-    this.traffic.enable();
+    this.trafficSvc.enable();
     this.startAnimationLoop();
 
     // ── Airport: load active from backend, then react to changes ────────────
@@ -663,6 +691,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     this.noiseTick.stop();
     this.metar.stop();
     this.traffic.disable();
+    this.orchestration.disable();
     this.footprint.detach();
     this.map?.remove();
   }
@@ -672,11 +701,11 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   toggleTraffic(enabled: boolean): void {
     this.trafficEnabled.set(enabled);
     if (enabled) {
-      this.traffic.enable();
+      this.trafficSvc.enable();
       this.startAnimationLoop();
     } else {
       this.stopAnimationLoop();
-      this.traffic.disable();
+      this.trafficSvc.disable();
       this.clearAircraftMarkers();
       this.aircraftCount.set(0);
     }
@@ -1172,9 +1201,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
     // 6. Restart traffic polling so it picks up the new bbox immediately
     if (this.trafficEnabled()) {
-      this.traffic.disable();
-      this.traffic.enable();
-      if (this.delayedEnabled()) this.traffic.enableDelay();
+      this.trafficSvc.disable();
+      this.trafficSvc.enable();
     }
   }
 
@@ -1601,7 +1629,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     // aircraft$ is now used only to keep the count badge up to date.
     // When the FullTrack debug overlay is ON, also refresh its polylines
     // from the updated cache (no HTTP — reads from backendTracks store).
-    this.trafficSub = this.traffic.aircraft$.subscribe(list => {
+    this.trafficSub = this.trafficSvc.aircraft$.subscribe(list => {
       this.aircraftCount.set(list.length);
       if (this.showFullTrack()) {
         // Small delay (200 ms) to let pushBackendTrack settle for all aircraft
@@ -1616,7 +1644,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     // pollCompletedCount$ increments on every poll cycle (success OR error) so
     // the splash always disappears even when the backend is unreachable.
     // The 12-second safety timeout in index.html is a belt-and-suspenders guard.
-    this.traffic.pollCompletedCount$
+    this.trafficSvc.pollCompletedCount$
       .pipe(
         filter(count => count >= 2),
         first(),
