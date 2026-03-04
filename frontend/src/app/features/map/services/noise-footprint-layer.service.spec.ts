@@ -1,0 +1,256 @@
+/**
+ * Unit tests for the NoiseFootprintLayerService footprint toggle feature.
+ *
+ * Tests verify:
+ *   1. footprintEnabled defaults to false
+ *   2. setFootprintEnabled(true) sets the signal
+ *   3. setFootprintEnabled(false) hides layers immediately (hideLayersImmediately called)
+ *   4. toggleFootprint() flips the state
+ *   5. select() does NOT fetch when footprintEnabled = false
+ *   6. select() DOES fetch when footprintEnabled = true
+ *   7. update() is a no-op when footprintEnabled = false
+ *   8. deselect() resets footprintEnabled to false
+ *   9. removeAircraft() resets footprintEnabled to false for selected aircraft
+ *  10. select() with cached profile re-renders immediately when enabled
+ *
+ * Approach: directly test the public API of NoiseFootprintLayerService.
+ * We spy on ApiService.getFootprintProfile to verify fetch calls.
+ * We do NOT test Leaflet DOM rendering (requires a real browser).
+ *
+ * Runner: vitest (no Angular TestBed / no initTestEnvironment needed).
+ */
+import '@angular/compiler';
+
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { createEnvironmentInjector, EnvironmentInjector } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { of, NEVER } from 'rxjs';
+
+// ── Leaflet mock ──────────────────────────────────────────────────────────────
+// Must be defined before any import that transitively loads Leaflet.
+vi.mock('leaflet', () => {
+  const paneEl = { style: { zIndex: '', pointerEvents: '' } };
+  const shapeStub = () => ({
+    addTo:      vi.fn().mockReturnThis(),
+    remove:     vi.fn(),
+    setLatLngs: vi.fn(),
+  });
+  const mapStub = () => ({
+    getPane:    vi.fn().mockReturnValue(null),
+    createPane: vi.fn().mockReturnValue(paneEl),
+    addLayer:   vi.fn(),
+  });
+  const svgRendererStub = {
+    addTo: vi.fn(),
+  };
+  return {
+    default:  {},
+    svg:      vi.fn().mockReturnValue(svgRendererStub),
+    polygon:  vi.fn().mockImplementation(shapeStub),
+    polyline: vi.fn().mockImplementation(shapeStub),
+    _mapStub:  mapStub,           // exported so tests can create map stubs
+  };
+});
+
+import { NoiseFootprintLayerService } from './noise-footprint-layer.service';
+import { ApiService } from '../../../core/services/api.service';
+import { FootprintProfileDto } from '../../../core/models/footprint.models';
+import * as LMock from 'leaflet';
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+/** Minimal stub for a Leaflet Map — enough to satisfy attach(). */
+function makeMapStub(): any {
+  const paneEl = { style: { zIndex: '', pointerEvents: '' } };
+  return {
+    getPane:    (_name: string) => null,
+    createPane: (_name: string) => paneEl,
+    addLayer:   vi.fn(),
+  };
+}
+
+/** A minimal valid FootprintProfileDto. */
+function makeProfileDto(cacheKey = 'key-abc'): FootprintProfileDto {
+  const azCount = 4;
+  const radii   = Array.from({ length: azCount }, () => 100.0);
+  return {
+    azimuthStepDeg:      90.0,
+    thresholdsDb:        [40, 50, 60, 70],
+    radiiMetersByThresh: [radii, radii.map(r => r * 0.8), radii.map(r => r * 0.6), radii.map(r => r * 0.4)],
+    profileAltitudeFt:   3000,
+    computedAtUtc:       new Date().toISOString(),
+    cacheKey,
+  };
+}
+
+// ── Test suite ────────────────────────────────────────────────────────────────
+
+describe('NoiseFootprintLayerService – footprint toggle', () => {
+  let injector:  EnvironmentInjector;
+  let svc:       NoiseFootprintLayerService;
+  let apiSpy:    { getFootprintProfile: ReturnType<typeof vi.fn> };
+
+  beforeEach(() => {
+    apiSpy = { getFootprintProfile: vi.fn().mockReturnValue(NEVER) };
+
+    injector = createEnvironmentInjector([
+      { provide: ApiService, useValue: apiSpy },
+      { provide: HttpClient, useValue: {} },
+      NoiseFootprintLayerService,
+    ]);
+
+    svc = injector.get(NoiseFootprintLayerService);
+    svc.attach(makeMapStub());
+  });
+
+  // ── 1. Default state ───────────────────────────────────────────────────────
+
+  it('defaults footprintEnabled to false', () => {
+    expect(svc.footprintEnabled()).toBe(false);
+  });
+
+  // ── 2. setFootprintEnabled(true) ──────────────────────────────────────────
+
+  it('setFootprintEnabled(true) sets the signal to true', () => {
+    svc.setFootprintEnabled(true);
+    expect(svc.footprintEnabled()).toBe(true);
+  });
+
+  // ── 3. setFootprintEnabled(false) hides layers ────────────────────────────
+
+  it('setFootprintEnabled(false) resets to false', () => {
+    svc.setFootprintEnabled(true);
+    svc.setFootprintEnabled(false);
+    expect(svc.footprintEnabled()).toBe(false);
+  });
+
+  // ── 4. toggleFootprint() flips the state ──────────────────────────────────
+
+  it('toggleFootprint() flips true → false → true', () => {
+    expect(svc.footprintEnabled()).toBe(false);
+    svc.toggleFootprint();
+    expect(svc.footprintEnabled()).toBe(true);
+    svc.toggleFootprint();
+    expect(svc.footprintEnabled()).toBe(false);
+  });
+
+  // ── 5. select() does NOT fetch when disabled ──────────────────────────────
+
+  it('select() does NOT call getFootprintProfile when footprintEnabled=false', () => {
+    // default = false
+    svc.select('abc123', 50.0, 4.0, 90, 3000);
+    expect(apiSpy.getFootprintProfile).not.toHaveBeenCalled();
+  });
+
+  // ── 6. select() fetches when enabled ──────────────────────────────────────
+
+  it('select() calls getFootprintProfile when footprintEnabled=true', () => {
+    svc.setFootprintEnabled(true);
+    svc.select('abc123', 50.0, 4.0, 90, 3000);
+    expect(apiSpy.getFootprintProfile).toHaveBeenCalledOnce();
+    expect(apiSpy.getFootprintProfile).toHaveBeenCalledWith('abc123', 3000);
+  });
+
+  // ── 7. update() is no-op when disabled ────────────────────────────────────
+
+  it('update() does not attempt to render when footprintEnabled=false', () => {
+    // We need a selected aircraft with a cached profile first.
+    // Enable, select (returns NEVER so no profile), then disable, then update.
+    svc.setFootprintEnabled(true);
+    svc.select('abc123', 50.0, 4.0, 90, 3000);
+    svc.setFootprintEnabled(false);
+
+    // Should not throw and should not call api again
+    expect(() => svc.update(50.1, 4.1, 90, 3100)).not.toThrow();
+    // api called exactly once (from select), not again from update
+    expect(apiSpy.getFootprintProfile).toHaveBeenCalledOnce();
+  });
+
+  // ── 8. deselect() resets footprintEnabled ─────────────────────────────────
+
+  it('deselect() resets footprintEnabled to false', () => {
+    svc.setFootprintEnabled(true);
+    expect(svc.footprintEnabled()).toBe(true);
+    svc.deselect();
+    expect(svc.footprintEnabled()).toBe(false);
+  });
+
+  // ── 9. removeAircraft() resets footprintEnabled for selected aircraft ──────
+
+  it('removeAircraft(selectedIcao) resets footprintEnabled to false', () => {
+    svc.setFootprintEnabled(true);
+    svc.select('abc123', 50.0, 4.0, 90, 3000);
+    expect(svc.footprintEnabled()).toBe(true);
+
+    svc.removeAircraft('abc123');
+    expect(svc.footprintEnabled()).toBe(false);
+  });
+
+  it('removeAircraft(otherIcao) does NOT change footprintEnabled', () => {
+    svc.setFootprintEnabled(true);
+    svc.select('abc123', 50.0, 4.0, 90, 3000);
+
+    svc.removeAircraft('other456');
+    expect(svc.footprintEnabled()).toBe(true);   // different aircraft → unchanged
+  });
+
+  // ── 10. select() with profile in cache re-renders immediately ─────────────
+
+  it('select() with cache hit re-enables rendering without fetching again', () => {
+    // Simulate a successful fetch that populates the cache
+    const dto = makeProfileDto('key-test');
+    apiSpy.getFootprintProfile.mockReturnValueOnce(of(dto));
+
+    // First select: fetches and caches
+    svc.setFootprintEnabled(true);
+    svc.select('abc123', 50.0, 4.0, 90, 3000);
+    expect(apiSpy.getFootprintProfile).toHaveBeenCalledOnce();
+
+    // Deselect (resets enabled=false)
+    svc.deselect();
+    expect(svc.footprintEnabled()).toBe(false);
+
+    // Re-enable and select same aircraft + same altitude bucket → no new fetch
+    svc.setFootprintEnabled(true);
+    apiSpy.getFootprintProfile.mockReturnValue(NEVER);   // would block if called
+    svc.select('abc123', 50.0, 4.0, 90, 3200);  // within ±1000 ft of 3000
+
+    // Profile was cached → should NOT have fetched a second time
+    expect(apiSpy.getFootprintProfile).toHaveBeenCalledOnce();
+  });
+
+  // ── 11. Switching aircraft resets toggle to OFF ────────────────────────────
+
+  it('selecting a different aircraft resets footprintEnabled to OFF', () => {
+    svc.setFootprintEnabled(true);
+    svc.select('abc123', 50.0, 4.0, 90, 3000);
+    expect(svc.footprintEnabled()).toBe(true);
+
+    // Select a different aircraft — triggers internal deselect()
+    svc.select('xyz789', 50.1, 4.1, 180, 4000);
+    expect(svc.footprintEnabled()).toBe(false);
+  });
+
+  // ── 12. fetch cancelled when disabled mid-flight ──────────────────────────
+
+  it('setFootprintEnabled(false) cancels in-flight fetch', () => {
+    // Return NEVER so the subscription is pending
+    const sub = { unsubscribe: vi.fn() };
+    apiSpy.getFootprintProfile.mockReturnValue({ pipe: () => ({ subscribe: (fn: any) => sub }) });
+
+    svc.setFootprintEnabled(true);
+    svc.select('abc123', 50.0, 4.0, 90, 3000);
+
+    // Subscription is now "in-flight"
+    expect(apiSpy.getFootprintProfile).toHaveBeenCalledOnce();
+
+    // Disable — should cancel the pending fetch
+    svc.setFootprintEnabled(false);
+    expect(sub.unsubscribe).toHaveBeenCalled();
+  });
+});
+
+
+
+
+

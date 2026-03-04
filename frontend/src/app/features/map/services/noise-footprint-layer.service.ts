@@ -1,4 +1,4 @@
-import { Injectable, inject, OnDestroy } from '@angular/core';
+import { Injectable, inject, OnDestroy, signal } from '@angular/core';
 import * as L from 'leaflet';
 import { Subscription } from 'rxjs';
 import { catchError, of } from 'rxjs';
@@ -110,6 +110,18 @@ export class NoiseFootprintLayerService implements OnDestroy {
   /** icao24 of the currently selected aircraft (null = no selection). */
   private selectedIcao: string | null = null;
 
+  /**
+   * Whether the footprint overlay is currently enabled by the user.
+   *
+   * When false:
+   *   – no layers are drawn on the map
+   *   – no backend profile requests are made
+   *   – existing polygons are removed immediately
+   *
+   * Exposed as a readonly signal so popup components can bind to it.
+   */
+  readonly footprintEnabled = signal(false);
+
   /** Per-aircraft footprint state. */
   private readonly states = new Map<string, AircraftFootprintState>();
 
@@ -117,7 +129,6 @@ export class NoiseFootprintLayerService implements OnDestroy {
   private readonly profileCache = new Map<string, ProfileState>();
 
   // ── Reusable LatLng buffer arrays (one per polygon, reallocated only on profile change) ───
-  // Key = `${icao24}_band${b}_step${s}`, value = LatLngTuple[]
   private readonly latLngBuffers = new Map<string, L.LatLngTuple[]>();
 
   ngOnDestroy(): void {
@@ -160,16 +171,40 @@ export class NoiseFootprintLayerService implements OnDestroy {
     this.map = null;
   }
 
+  // ─── Enable/disable API ────────────────────────────────────────────────────
+
+  /**
+   * Set the footprint enabled/disabled state.
+   *
+   * When disabled:
+   *   – all current polygon layers are removed from the map immediately
+   *   – the cached profile state is preserved (re-enabling is instant)
+   *   – no new backend requests are issued
+   *
+   * When re-enabled (with an aircraft already selected):
+   *   – call `select()` again to trigger rendering
+   */
+  setFootprintEnabled(enabled: boolean): void {
+    this.footprintEnabled.set(enabled);
+    if (!enabled) {
+      // Remove visible polygons but keep the profileState cache intact
+      this.hideLayersImmediately();
+    }
+    // Rendering when enabled is triggered externally via select() / update()
+  }
+
+  /** Convenience toggle. */
+  toggleFootprint(): void {
+    this.setFootprintEnabled(!this.footprintEnabled());
+  }
+
   // ─── Selection API ──────────────────────────────────────────────────────────
 
   /**
-   * Select an aircraft: fetch its footprint profile and render on the map.
+   * Select an aircraft.
    *
-   * @param icao24   Aircraft 24-bit Mode-S address.
-   * @param lat      Current latitude (degrees).
-   * @param lon      Current longitude (degrees).
-   * @param headingDeg Current heading/track (degrees, 0 = North, clockwise).
-   * @param altFt    Current altitude (feet, barometric corrected).
+   * If footprintEnabled is false, only stores the selection — does NOT render
+   * and does NOT fetch from the backend.
    */
   select(
     icao24:     string,
@@ -182,9 +217,15 @@ export class NoiseFootprintLayerService implements OnDestroy {
 
     // Deselect previous (if different aircraft)
     if (this.selectedIcao && this.selectedIcao !== icao24) {
-      this.deselect();
+      // Full removal of the old aircraft layers + state (we are switching, not re-selecting)
+      this.removeAircraftLayers(this.selectedIcao);
+      // Reset enabled state — new aircraft starts with toggle OFF
+      this.footprintEnabled.set(false);
     }
     this.selectedIcao = icao24;
+
+    // Guard: do not fetch or render when disabled
+    if (!this.footprintEnabled()) return;
 
     // Get or create state
     let state = this.states.get(icao24);
@@ -199,33 +240,39 @@ export class NoiseFootprintLayerService implements OnDestroy {
       this.states.set(icao24, state);
     }
 
-    // Check if we need to (re-)fetch the profile
     const needsFetch = !state.profileState
       || Math.abs(altFt - state.lastProfileAltFt) >= ALT_RECOMPUTE_THRESHOLD_FT;
 
     if (needsFetch) {
       this.fetchProfile(state, icao24, lat, lon, headingDeg, altFt);
+    } else {
+      // Profile cached — just recreate layers and position them
+      this.recreateLayers(state);
+      this.applyTransform(state, lat, lon, headingDeg);
     }
   }
 
   /**
-   * Deselect the current aircraft: hide + remove its footprint layers.
+   * Deselect: removes all visible layers and clears selection.
+   * Also resets footprintEnabled to false so default is OFF for the next aircraft.
+   *
+   * NOTE: the AircraftFootprintState (incl. profileState) is PRESERVED in the
+   * states map so that re-selecting the same aircraft (or switching back) can
+   * reuse the cached profile without a round-trip.
    */
   deselect(): void {
     if (this.selectedIcao) {
-      this.removeAircraftLayers(this.selectedIcao);
+      // Only remove visual layers; keep the state entry for profile reuse.
+      this.hideLayersForAircraft(this.selectedIcao);
       this.selectedIcao = null;
     }
+    // Reset toggle to OFF for the next aircraft (default = disabled)
+    this.footprintEnabled.set(false);
   }
 
   /**
    * Called from the animation loop every tick.
-   * Translates + rotates the footprint to follow the selected aircraft.
-   *
-   * @param lat      Current latitude (degrees).
-   * @param lon      Current longitude (degrees).
-   * @param headingDeg Current heading/track (degrees, 0 = North, clockwise).
-   * @param altFt    Current altitude (feet, barometric corrected).
+   * Only renders when footprintEnabled is true.
    */
   update(
     lat:        number,
@@ -234,28 +281,54 @@ export class NoiseFootprintLayerService implements OnDestroy {
     altFt:      number,
   ): void {
     if (!this.selectedIcao || !this.map) return;
+    if (!this.footprintEnabled()) return;   // guard
 
     const state = this.states.get(this.selectedIcao);
     if (!state || !state.profileState) return;
 
-    // Check altitude drift — recompute if needed
     if (Math.abs(altFt - state.lastProfileAltFt) >= ALT_RECOMPUTE_THRESHOLD_FT) {
       this.fetchProfile(state, this.selectedIcao, lat, lon, headingDeg, altFt);
-      return;  // polygons will be updated after fetch completes
+      return;
     }
 
     this.applyTransform(state, lat, lon, headingDeg);
   }
 
-  /**
-   * Remove the footprint for an aircraft that has left the traffic feed.
-   * Cleans up layers and cached state.
-   */
   removeAircraft(icao24: string): void {
     this.removeAircraftLayers(icao24);
     if (this.selectedIcao === icao24) {
       this.selectedIcao = null;
+      this.footprintEnabled.set(false);
     }
+  }
+
+  // ─── Private: hide without clearing cache ──────────────────────────────────
+
+  /**
+   * Remove all visible polygon/polyline layers from the map but keep
+   * profileState intact in the states map so re-enabling is instant.
+   */
+  private hideLayersImmediately(): void {
+    for (const state of this.states.values()) {
+      this.hideLayersForAircraft(state.icao24);
+    }
+  }
+
+  /**
+   * Remove visual Leaflet layers for ONE aircraft without deleting its state entry.
+   * profileState and lastProfileAltFt are preserved for fast re-selection.
+   */
+  private hideLayersForAircraft(icao24: string): void {
+    const state = this.states.get(icao24);
+    if (!state) return;
+    for (const band of state.bandLayers) {
+      for (const poly of band.polygons) poly.remove();
+      band.stroke?.remove();
+    }
+    state.bandLayers = [];
+    // Cancel in-flight fetch
+    state.fetchSub?.unsubscribe();
+    state.fetchSub = null;
   }
 
   // ─── Private: fetch & render ───────────────────────────────────────────────
@@ -268,7 +341,9 @@ export class NoiseFootprintLayerService implements OnDestroy {
     headingDeg: number,
     altFt:      number,
   ): void {
-    // Cancel any pending fetch
+    // Guard: never fetch when disabled
+    if (!this.footprintEnabled()) return;
+
     state.fetchSub?.unsubscribe();
     state.fetchSub = null;
 
@@ -277,9 +352,9 @@ export class NoiseFootprintLayerService implements OnDestroy {
       .subscribe(dto => {
         state.fetchSub = null;
         if (!dto) return;
-        if (this.selectedIcao !== icao24) return;   // deselected while fetching
+        if (this.selectedIcao !== icao24) return;
+        if (!this.footprintEnabled()) return;  // disabled while request was in-flight
 
-        // Build or retrieve profile state from cache
         let ps = this.profileCache.get(dto.cacheKey);
         if (!ps) {
           ps = this.buildProfileState(dto);
@@ -289,7 +364,6 @@ export class NoiseFootprintLayerService implements OnDestroy {
         state.profileState     = ps;
         state.lastProfileAltFt = dto.profileAltitudeFt;
 
-        // (Re-)create the Leaflet polygon layers for this profile
         this.recreateLayers(state);
         this.applyTransform(state, lat, lon, headingDeg);
       });
