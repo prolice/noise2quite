@@ -23,6 +23,7 @@ import '@angular/compiler';
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { createEnvironmentInjector, EnvironmentInjector } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
 import { HttpClient } from '@angular/common/http';
 import { of, NEVER } from 'rxjs';
 
@@ -94,12 +95,15 @@ describe('NoiseFootprintLayerService – footprint toggle', () => {
   beforeEach(() => {
     apiSpy = { getFootprintProfile: vi.fn().mockReturnValue(NEVER) };
 
-    injector = createEnvironmentInjector([
-      { provide: ApiService, useValue: apiSpy },
-      { provide: HttpClient, useValue: {} },
-      FootprintDebugService,
-      NoiseFootprintLayerService,
-    ]);
+    injector = createEnvironmentInjector(
+      [
+        { provide: ApiService, useValue: apiSpy },
+        { provide: HttpClient, useValue: {} },
+        FootprintDebugService,
+        NoiseFootprintLayerService,
+      ],
+      TestBed.inject(EnvironmentInjector),
+    );
 
     svc = injector.get(NoiseFootprintLayerService);
     svc.attach(makeMapStub());

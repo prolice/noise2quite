@@ -32,6 +32,7 @@ import {
   createEnvironmentInjector,
   EnvironmentInjector,
 } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
 import { HttpClient } from '@angular/common/http';
 
 import {
@@ -150,6 +151,7 @@ describe('FlightPositionCacheService', () => {
         { provide: DebugPanelService,                useValue: mockDebug },
         { provide: AircraftInterpolationService,     useValue: mockInterpolation },
       ],
+      TestBed.inject(EnvironmentInjector),
     );
 
     service = injector.get(FlightPositionCacheService);
