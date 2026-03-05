@@ -1587,6 +1587,12 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     // Attach the overlay render service so it can create panes and render GeoJSON
     this.overlayRender.attach(this.map);
 
+    // Attach the noise footprint layer service so it can create the dedicated
+    // 'footprintPane' and SVG renderer.  Without this call, NoiseFootprintLayerService
+    // keeps this.map === null and every select()/update() call returns immediately,
+    // making the toggle appear completely non-functional.
+    this.footprint.attach(this.map);
+
     // ── Mouse coordinate tracker ─────────────────────────────────────────────
     this.map.on('mousemove', (e: L.LeafletMouseEvent) => {
       this.mouseCoords.set({ lat: e.latlng.lat, lon: e.latlng.lng });
