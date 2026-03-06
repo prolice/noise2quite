@@ -1,6 +1,6 @@
 using Noise2Quite.Acoustics;
-using Noise2Quite.Api.Models;
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -15,8 +15,10 @@ namespace Noise2Quite.Api.Services;
 /// which the SPL crosses each threshold.  This is the "heavy" part of the footprint
 /// computation and is cached by <see cref="FootprintProfileService"/>.
 ///
-/// On each animation tick the frontend translates + rotates the polar profile to match
-/// the current aircraft position + heading.
+/// <b>Coordinate frame (BODY FRAME — rear-biased):</b>
+/// Azimuth 0° = aircraft nose (forward); 180° = aircraft tail (rear).
+/// The frontend must rotate the polygon by the aircraft heading so that the
+/// rear lobe (strongest) appears behind the direction of travel.
 /// </summary>
 /// <param name="AzimuthStepDeg">Angular resolution (e.g. 2°).</param>
 /// <param name="ThresholdsDb">Threshold levels in ascending order, e.g. [40,50,60,70].</param>
@@ -29,13 +31,29 @@ namespace Noise2Quite.Api.Services;
 /// <param name="ProfileAltitudeFt">Altitude at compute time (rounded to nearest 1000 ft bucket).</param>
 /// <param name="ComputedAtUtc">UTC timestamp of the computation.</param>
 /// <param name="CacheKey">Opaque key that uniquely identifies this profile configuration.</param>
+/// <param name="OrientationMode">
+///   Debug: describes how azimuths are expressed.  Value: "body-frame rear-biased".
+///   Azimuth 0° = nose, 180° = tail.  Frontend must rotate by heading.
+/// </param>
+/// <param name="GroundAbsorptionModelName">Debug: name of ground-absorption model in use.</param>
+/// <param name="GroundAbsorptionD0_m">Debug: ramp distance d0 (metres).</param>
+/// <param name="GroundAbsorptionAmax0_dB">Debug: maximum ground attenuation at sea level (dB).</param>
+/// <param name="GroundAbsorptionP">Debug: altitude exponent p.</param>
+/// <param name="GroundAbsorptionSamples">Debug: attenuation samples at reference distances.</param>
 public sealed record FootprintProfileDto(
     double     AzimuthStepDeg,
     int[]      ThresholdsDb,
     double[][] RadiiMetersByThresh,
     int        ProfileAltitudeFt,
     DateTime   ComputedAtUtc,
-    string     CacheKey
+    string     CacheKey,
+    // ── Debug / orientation info ──────────────────────────────────────────────
+    string                   OrientationMode              = "body-frame rear-biased",
+    string                   GroundAbsorptionModelName    = "ramped",
+    double                   GroundAbsorptionD0_m         = GroundAbsorptionModel.Default_D0_m,
+    double                   GroundAbsorptionAmax0_dB     = GroundAbsorptionModel.Default_Amax0_dB,
+    double                   GroundAbsorptionP            = GroundAbsorptionModel.Default_P,
+    GroundAbsorptionSamples? GroundAbsorptionSamples      = null
 );
 
 // ─── Service ──────────────────────────────────────────────────────────────────
@@ -64,19 +82,39 @@ public sealed class FootprintProfileService
     /// <summary>Minimum search distance for binary search (metres).</summary>
     private const double RMin_m = 10.0;
 
-    /// <summary>Maximum search distance for binary search (metres).</summary>
-    private const double RMax_m = 80_000.0;
+    /// <summary>
+    /// Base maximum search distance for binary search (metres) at low altitude.
+    /// Scaled up dynamically for high-altitude cases — see <see cref="ComputeRMax"/>.
+    /// </summary>
+    private const double RMaxBase_m = 80_000.0;
+
+    /// <summary>
+    /// Scale factor applied to altitude (metres) to expand the binary-search
+    /// window at high altitudes: RMax = max(RMaxBase, alt_m × RMaxAltFactor).
+    /// Value of 20 means at 3 048 m (10 000 ft) max radius = ~61 km, still
+    /// comfortably below the base 80 km.  Ensures no clamp for any valid altitude.
+    /// </summary>
+    private const double RMaxAltFactor = 25.0;
 
     /// <summary>Binary search convergence tolerance (metres).</summary>
     private const double BinarySearchTol_m = 5.0;
 
-    /// <summary>Maximum binary search iterations.</summary>
-    private const int MaxBinarySearchIter = 30;
+    /// <summary>
+    /// Maximum binary search iterations (bounded for performance).
+    /// 15 iterations give ±(RMax / 2^15) ≈ ±2.4 m resolution at 80 km range.
+    /// </summary>
+    private const int MaxBinarySearchIter = 15;
+
+    /// <summary>
+    /// Maximum footprint altitude (feet).  Computation is stable up to and
+    /// including this value.  Clients supplying values above this are clamped.
+    /// </summary>
+    public const int MaxProfileAltitudeFt = 10_000;
 
     /// <summary>
     /// Altitude bucket size (feet). Profiles are re-computed when |alt - profileAlt| ≥ this.
     /// </summary>
-    public const int AltitudeBucketFt = 1000;
+    public const int AltitudeBucketFt = 1_000;
 
     /// <summary>
     /// Maximum number of entries retained in the LRU cache.
@@ -87,6 +125,12 @@ public sealed class FootprintProfileService
     // ── Receiver height for footprint computation (ground level) ──────────────
     /// <summary>Receiver height (metres) for footprint: standard 1.5 m microphone.</summary>
     private const double ReceiverHeight_m = 1.5;
+
+    // ── Ground absorption configuration ───────────────────────────────────────
+    /// <summary>
+    /// Ground absorption model configuration (defaults applied; can be injected/overridden).
+    /// </summary>
+    private static readonly GroundAbsorptionConfig DefaultGroundAbsCfg = new();
 
     // ── Dependencies ──────────────────────────────────────────────────────────
 
@@ -131,6 +175,9 @@ public sealed class FootprintProfileService
         double                     trackDeg         = 0.0,
         double                     groundSpeedMps   = 200.0)
     {
+        // Clamp altitude to supported maximum (10 000 ft)
+        altitudeFt = Math.Clamp(altitudeFt, 0.0, MaxProfileAltitudeFt);
+
         var altBucketFt = (int)Math.Round(altitudeFt / AltitudeBucketFt) * AltitudeBucketFt;
         var weatherKey  = BuildWeatherKey(meteo);
         var cacheKey    = BuildCacheKey(acParams, altBucketFt, weatherKey);
@@ -170,11 +217,16 @@ public sealed class FootprintProfileService
     /// Heavy computation: for each azimuth 0..360° and each threshold, find the
     /// ground distance r at which SPL equals the threshold using binary search.
     ///
-    /// Coordinate system:
+    /// Coordinate system (BODY FRAME — rear-biased):
+    ///   • Azimuth 0°   = aircraft nose (forward axis, +Y).
+    ///   • Azimuth 180° = aircraft tail (rear axis, −Y) — strongest noise lobe.
     ///   • Aircraft is at (0, 0, alt_m) in a flat-earth local frame.
-    ///   • Receiver is placed at ground level (r·cos(az), r·sin(az), ReceiverHeight_m).
-    ///   • Aircraft velocity vector points along track (North=0, East=90).
-    ///   • Meteo wind from current METAR snapshot.
+    ///   • Receiver is placed at ground level at body-frame coordinates
+    ///     (r·sin(azBody), r·cos(azBody), ReceiverHeight_m) where X=right, Y=forward.
+    ///   • Aircraft velocity always points along +Y (forward) in body frame.
+    ///   • Wind from METAR is rotated into body frame.
+    ///   • The frontend rotates the profile polygon by the aircraft heading so the
+    ///     rear lobe appears behind the direction of travel.
     /// </summary>
     private static FootprintProfileDto Compute(
         AircraftAcousticParameters acParams,
@@ -188,44 +240,56 @@ public sealed class FootprintProfileService
         var aziStep = AzimuthStepDeg;
         var count   = (int)Math.Round(360.0 / aziStep);
 
-        // Aircraft position (flat-earth origin)
+        // Aircraft position in body-frame flat-earth local frame
         var aircraftPos = new Vec3(0.0, 0.0, altM);
 
-        // Aircraft velocity vector (used for directivity)
+        // ── Body-frame aircraft velocity ──────────────────────────────────────
+        // In body frame: forward = +Y, right = +X, up = +Z.
+        // The aircraft always flies along +Y at the given speed.
+        var aircraftVelBodyFrame = new Vec3(0.0, groundSpeedMps, 0.0);
+
+        // ── Wind: rotate world wind into body frame ───────────────────────────
+        // World wind vector (East = +X, North = +Y).
+        // Body forward axis in world = (sin(track), cos(track)).
+        // To convert (wx, wy) to body (x_b = rightward, y_b = forward):
+        //   y_b (fwd)   = wx * sin(track) + wy * cos(track)
+        //   x_b (right) = wx * cos(track) - wy * sin(track)
         var trackRad    = trackDeg * Math.PI / 180.0;
-        var aircraftVel = new Vec3(
-            groundSpeedMps * Math.Sin(trackRad),
-            groundSpeedMps * Math.Cos(trackRad),
-            0.0);
+        var cosTr       = Math.Cos(trackRad);
+        var sinTr       = Math.Sin(trackRad);
+        var windVecWorld = BuildWindVec(meteo);
+        var windBodyY   = windVecWorld.X * sinTr + windVecWorld.Y * cosTr;
+        var windBodyX   = windVecWorld.X * cosTr - windVecWorld.Y * sinTr;
+        var windVecBody = new Vec3(windBodyX, windBodyY, 0.0);
 
-        // Wind vector from meteo
-        var windVec = BuildWindVec(meteo);
+        // ── Dynamic RMax based on altitude ────────────────────────────────────
+        var rMax = ComputeRMax(altM);
 
-        // radiiMetersByThresh[tIdx][azIdx]
+        // ── Radii computation ─────────────────────────────────────────────────
         var radii = new double[ThresholdsDb.Length][];
         for (var t = 0; t < ThresholdsDb.Length; t++)
             radii[t] = new double[count];
 
         for (var azIdx = 0; azIdx < count; azIdx++)
         {
-            var azDeg = azIdx * aziStep;
-            var azRad = azDeg * Math.PI / 180.0;
+            // azBodyDeg in body frame: 0 = nose (+Y), 90 = right (+X), 180 = tail (−Y)
+            var azBodyDeg = azIdx * aziStep;
+            var azBodyRad = azBodyDeg * Math.PI / 180.0;
 
-            // Unit direction from aircraft projected down to ground
-            var dx = Math.Sin(azRad);  // East component
-            var dy = Math.Cos(azRad);  // North component
+            // Unit direction in body frame (X = right, Y = forward)
+            var dx = Math.Sin(azBodyRad);   // rightward component
+            var dy = Math.Cos(azBodyRad);   // forward component
 
             // For each threshold (outermost first = lowest dB = largest radius)
-            double prevMaxR = RMax_m;
+            double prevMaxR = rMax;
             for (var tIdx = 0; tIdx < ThresholdsDb.Length; tIdx++)
             {
                 var targetDb = (double)ThresholdsDb[tIdx];
 
-                // Binary search for r such that SPL(r) ≈ targetDb
                 var r = BinarySearchRadius(
-                    aircraftPos, aircraftVel, dx, dy,
-                    acParams, windVec, targetDb,
-                    RMin_m, prevMaxR);
+                    aircraftPos, aircraftVelBodyFrame, dx, dy,
+                    acParams, windVecBody, targetDb,
+                    RMin_m, prevMaxR, altM);
 
                 // Monotonicity repair: r_70 ≤ r_60 ≤ r_50 ≤ r_40
                 r = Math.Min(r, prevMaxR);
@@ -235,25 +299,45 @@ public sealed class FootprintProfileService
             }
         }
 
+        // ── Ground absorption debug samples ───────────────────────────────────
+        var gaSamples = GroundAbsorptionModel.SampleAtDistances(altM, DefaultGroundAbsCfg);
+
         return new FootprintProfileDto(
-            AzimuthStepDeg:      aziStep,
-            ThresholdsDb:        ThresholdsDb,
-            RadiiMetersByThresh: radii,
-            ProfileAltitudeFt:   altBucketFt,
-            ComputedAtUtc:       DateTime.UtcNow,
-            CacheKey:            cacheKey
+            AzimuthStepDeg:            aziStep,
+            ThresholdsDb:              ThresholdsDb,
+            RadiiMetersByThresh:       radii,
+            ProfileAltitudeFt:         altBucketFt,
+            ComputedAtUtc:             DateTime.UtcNow,
+            CacheKey:                  cacheKey,
+            OrientationMode:           "body-frame rear-biased",
+            GroundAbsorptionModelName: "ramped",
+            GroundAbsorptionD0_m:      DefaultGroundAbsCfg.D0_m,
+            GroundAbsorptionAmax0_dB:  DefaultGroundAbsCfg.Amax0_dB,
+            GroundAbsorptionP:         DefaultGroundAbsCfg.P,
+            GroundAbsorptionSamples:   gaSamples
         );
     }
+
+    /// <summary>
+    /// Computes the dynamic binary-search upper bound (RMax) for a given altitude.
+    /// At low altitude returns the base 80 km; at high altitude scales proportionally
+    /// to ensure the footprint boundary can be found for aircraft up to 10 000 ft.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static double ComputeRMax(double altM)
+        => Math.Max(RMaxBase_m, altM * RMaxAltFactor);
 
     /// <summary>
     /// Binary search: finds the ground distance r such that
     /// SPL(aircraft at (0,0,alt), receiver at (r·dx, r·dy, ReceiverHeight_m)) ≈ targetDb.
     ///
     /// SPL decreases with distance, so we search for the crossing point.
-    /// Returns RMin_m when the SPL never drops to targetDb within [rMin, rMax]
-    /// (i.e. the entire area is louder than targetDb — footprint extends beyond rMax).
-    /// Returns rMax when SPL at rMin is already below targetDb
-    /// (i.e. the aircraft is too quiet — no footprint).
+    ///
+    /// Early-out:
+    ///   • If SPL at rMax ≥ targetDb → footprint wider than search range → return rMax.
+    ///   • If SPL at rMin ≤ targetDb → aircraft too quiet → return rMin (radius 0-equivalent).
+    ///
+    /// Performance: bounded at <see cref="MaxBinarySearchIter"/> iterations.
     /// </summary>
     private static double BinarySearchRadius(
         Vec3                       aircraftPos,
@@ -264,18 +348,17 @@ public sealed class FootprintProfileService
         Vec3                       windVec,
         double                     targetDb,
         double                     rMin,
-        double                     rMax)
+        double                     rMax,
+        double                     altM)
     {
-        // Evaluate SPL at rMin and rMax to bracket correctly.
-        var splAtMin = EvalSpl(aircraftPos, aircraftVel, dx, dy, rMin, acParams, windVec);
-        var splAtMax = EvalSpl(aircraftPos, aircraftVel, dx, dy, rMax, acParams, windVec);
+        var splAtMin = EvalSpl(aircraftPos, aircraftVel, dx, dy, rMin, acParams, windVec, altM);
+        var splAtMax = EvalSpl(aircraftPos, aircraftVel, dx, dy, rMax, acParams, windVec, altM);
 
-        // If the entire range is above threshold: return rMax (footprint wider than rMax)
+        // Early-out: footprint wider than search range
         if (splAtMax >= targetDb) return rMax;
-        // If even at minimum distance SPL is already below threshold: no footprint zone
+        // Early-out: aircraft too quiet in this direction (no footprint zone)
         if (splAtMin <= targetDb) return rMin;
 
-        // Standard binary search for crossing (SPL = targetDb)
         var lo = rMin;
         var hi = rMax;
 
@@ -283,8 +366,8 @@ public sealed class FootprintProfileService
         {
             if (hi - lo < BinarySearchTol_m) break;
 
-            var mid     = 0.5 * (lo + hi);
-            var splMid  = EvalSpl(aircraftPos, aircraftVel, dx, dy, mid, acParams, windVec);
+            var mid    = 0.5 * (lo + hi);
+            var splMid = EvalSpl(aircraftPos, aircraftVel, dx, dy, mid, acParams, windVec, altM);
 
             if (splMid >= targetDb)
                 lo = mid;   // too close — SPL still above threshold
@@ -296,7 +379,9 @@ public sealed class FootprintProfileService
     }
 
     /// <summary>
-    /// Evaluate SPL at a receiver placed at ground distance r in direction (dx, dy).
+    /// Evaluates SPL at a receiver placed at ground distance r in direction (dx, dy).
+    /// Uses the new ramped <see cref="GroundAbsorptionModel"/> instead of the legacy
+    /// <see cref="AircraftNoiseModel.GroundEffect_dB"/>.
     /// </summary>
     private static double EvalSpl(
         Vec3                       aircraftPos,
@@ -305,19 +390,40 @@ public sealed class FootprintProfileService
         double                     dy,
         double                     r,
         AircraftAcousticParameters acParams,
-        Vec3                       windVec)
+        Vec3                       windVec,
+        double                     altM)
     {
         var receiverPos = new Vec3(r * dx, r * dy, ReceiverHeight_m);
 
-        return AircraftNoiseModel.ComputeAircraftNoiseAtReceiver(
-            aircraftPos, aircraftVel, receiverPos,
-            acParams.Lw_dB,
-            acParams.Alpha_dB_per_m,
-            acParams.GroundAbsCoeff,
-            windVec,
-            acParams.DirectivityMax_dB,
-            acParams.ComputationMode,
-            acParams.ReferenceDistance_m ?? 1.0);
+        // ── Propagation detail (without ground absorption — computed separately) ──
+        var propagation = Vec3.Sub(receiverPos, aircraftPos);
+        var distance    = Math.Max(Vec3.Norm(propagation), 1.0);
+        var propDir     = Vec3.Normalize(propagation);
+
+        // Directivity (rear-biased: backAxis = −vel direction)
+        double d_dB  = 0.0;
+        var speed = Vec3.Norm(aircraftVel);
+        if (speed > 0.1)
+        {
+            var backAxis = Vec3.Scale(Vec3.Normalize(aircraftVel), -1.0);
+            var cosPsi   = Math.Clamp(Vec3.Dot(backAxis, propDir), -1.0, 1.0);
+            var psi      = Math.Acos(cosPsi);
+            d_dB         = AircraftNoiseModel.AircraftDirectivity_dB(psi, acParams.DirectivityMax_dB);
+        }
+
+        var aDiv   = AircraftNoiseModel.GeometricSpreading_dB(distance, acParams.ComputationMode,
+                         acParams.ReferenceDistance_m ?? 1.0);
+        var aAtm   = AircraftNoiseModel.AtmosphericAbsorption_dB(distance, acParams.Alpha_dB_per_m);
+
+        // ── New ramped ground absorption ──────────────────────────────────────
+        // Horizontal ground distance from aircraft nadir to receiver
+        var dHoriz    = Math.Sqrt(r * r);   // r already is horizontal range
+        var aGround   = GroundAbsorptionModel.ComputeAttenuationDb(dHoriz, altM, DefaultGroundAbsCfg);
+
+        var aMeteo = AircraftNoiseModel.MeteoEffect_dB(windVec, propDir, distance);
+        var att    = aDiv + aAtm + aGround + aMeteo;
+
+        return acParams.Lw_dB + d_dB - att;
     }
 
     // ─── Cache helpers ────────────────────────────────────────────────────────

@@ -450,6 +450,15 @@ export class NoiseFootprintLayerService implements OnDestroy {
           profileAltitudeFt:  dto.profileAltitudeFt,
           absDeltaFt:         Math.abs(altFt - dto.profileAltitudeFt),
           needsRecompute:     false,
+          // ── Orientation / physics model info ────────────────────────────
+          orientationMode:       dto.orientationMode       ?? 'body-frame rear-biased',
+          groundAbsorptionModel: dto.groundAbsorptionModelName ?? 'ramped',
+          groundAbsorptionD0M:   dto.groundAbsorptionD0M  ?? null,
+          groundAbsorptionAmax0: dto.groundAbsorptionAmax0DB ?? null,
+          groundAbsorptionP:     dto.groundAbsorptionP    ?? null,
+          gaSampleAt100m:        dto.groundAbsorptionSamples?.at100M  ?? null,
+          gaSampleAt1000m:       dto.groundAbsorptionSamples?.at1000M ?? null,
+          gaSampleAt8000m:       dto.groundAbsorptionSamples?.at8000M ?? null,
         });
 
         this.recreateLayers(state);
@@ -562,6 +571,13 @@ export class NoiseFootprintLayerService implements OnDestroy {
    * Apply a translate + rotate transform: moves all polygons to match
    * the current aircraft position (lat, lon) and heading.
    *
+   * The profile is stored in BODY FRAME (azimuth 0° = nose, 180° = tail).
+   * We rotate the body-frame unit vectors by headingDeg to obtain world-frame
+   * (East/North) displacement vectors:
+   *   dxWorld = sin(az) * cos(H) + cos(az) * sin(H)   [East component]
+   *   dyWorld = cos(az) * cos(H) − sin(az) * sin(H)   [North component]
+   * This places the rear lobe (az=180°) behind the direction of travel.
+   *
    * Does NOT create new LatLng objects — reuses pre-allocated arrays.
    */
   private applyTransform(
@@ -597,8 +613,9 @@ export class NoiseFootprintLayerService implements OnDestroy {
 
         for (let az = 0; az < azCount; az++) {
           const { sinA, cosA } = sinCos[az];
-          const dxUnit = sinA * cosH + cosA * sinH;
-          const dyUnit = cosA * cosH - sinA * sinH;
+          // Rotate body-frame unit vector to world frame (East/North)
+          const dxUnit = sinA * cosH + cosA * sinH;   // East
+          const dyUnit = cosA * cosH - sinA * sinH;   // North
 
           const outerR = outerRadii[az];
           const innerR = innerRadii
@@ -623,6 +640,7 @@ export class NoiseFootprintLayerService implements OnDestroy {
         for (let az = 0; az <= azCount; az++) {
           const azIdx = az % azCount;
           const { sinA, cosA } = sinCos[azIdx];
+          // Rotate body-frame unit vector to world frame
           const dxUnit = sinA * cosH + cosA * sinH;
           const dyUnit = cosA * cosH - sinA * sinH;
           const r      = outerRadii[azIdx];
@@ -632,6 +650,9 @@ export class NoiseFootprintLayerService implements OnDestroy {
         bandLayer.stroke.setLatLngs(strokeLatLngs);
       }
     }
+
+    // Report rotation applied in debug panel
+    this.debugSvc.patch({ rotationDegApplied: headingDeg });
   }
 
   /**

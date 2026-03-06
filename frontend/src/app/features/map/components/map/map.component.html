@@ -1,4 +1,4 @@
-<!-- Full-screen map wrapper -->
+﻿<!-- Full-screen map wrapper -->
 <div class="map-wrapper">
 
   <!-- Leaflet host + all floating overlays live inside map-container -->
@@ -1754,9 +1754,34 @@
 
                 <span class="fp-lbl">Last update</span>
                 <span class="fp-val fp-val--mono">{{ fp.lastRenderUpdateMs != null ? fp.lastRenderUpdateMs + ' ms' : '—' }}</span>
+                <span class="fp-lbl">Heading applied</span>
+                <span class="fp-val fp-val--mono">{{ fp.rotationDegApplied != null ? (fp.rotationDegApplied | number:'1.0-1') + '&#xB0;' : '&#x2014;' }}</span>
               </div>
             </div>
-
+            <!-- &#x2500;&#x2500; Orientation &amp; Physics model &#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500; -->
+            <div class="fp-section">
+              <div class="fp-section__title">&#x1F9ED; Orientation &amp; Ground Absorption</div>
+              <div class="fp-grid">
+                <span class="fp-lbl">Orientation mode</span>
+                <span class="fp-val fp-val--mono">{{ fp.orientationMode ?? '&#x2014;' }}</span>
+                <span class="fp-lbl">Ground model</span>
+                <span class="fp-val fp-val--mono">{{ fp.groundAbsorptionModel ?? '&#x2014;' }}</span>
+                <span class="fp-lbl">d&#x2080; (ramp dist)</span>
+                <span class="fp-val fp-val--mono">{{ fp.groundAbsorptionD0M != null ? fp.groundAbsorptionD0M + ' m' : '&#x2014;' }}</span>
+                <span class="fp-lbl">Amax&#x2080; (max att)</span>
+                <span class="fp-val fp-val--mono">{{ fp.groundAbsorptionAmax0 != null ? fp.groundAbsorptionAmax0 + ' dB' : '&#x2014;' }}</span>
+                <span class="fp-lbl">p (alt exponent)</span>
+                <span class="fp-val fp-val--mono">{{ fp.groundAbsorptionP != null ? fp.groundAbsorptionP : '&#x2014;' }}</span>
+                @if (fp.gaSampleAt100m != null) {
+                  <span class="fp-lbl">A@100 m</span>
+                  <span class="fp-val fp-val--mono">{{ fp.gaSampleAt100m | number:'1.2-2' }} dB</span>
+                  <span class="fp-lbl">A@1 000 m</span>
+                  <span class="fp-val fp-val--mono">{{ fp.gaSampleAt1000m | number:'1.2-2' }} dB</span>
+                  <span class="fp-lbl">A@8 000 m</span>
+                  <span class="fp-val fp-val--mono">{{ fp.gaSampleAt8000m | number:'1.2-2' }} dB</span>
+                }
+              </div>
+            </div>
           </div>
         }
 

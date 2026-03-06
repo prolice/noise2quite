@@ -48,6 +48,29 @@ export interface FootprintDebugState {
   verticesPerPolygon:   number;
   lastRenderUpdateMs:   number | null;
   layersAttached:       boolean;
+
+  // ── Orientation / physics model info ──────────────────────────────────────
+  /**
+   * Coordinate frame used for the profile: "body-frame rear-biased".
+   * Azimuth 0° = nose, 180° = tail. Frontend rotates by heading.
+   */
+  orientationMode:        string | null;
+  /** Heading (degrees) applied by the frontend at the last render tick. */
+  rotationDegApplied:     number | null;
+  /** Ground absorption model name (e.g. "ramped"). */
+  groundAbsorptionModel:  string | null;
+  /** Ramp transition distance d0 (metres). */
+  groundAbsorptionD0M:    number | null;
+  /** Maximum broadband ground attenuation at sea level (dB). */
+  groundAbsorptionAmax0:  number | null;
+  /** Altitude exponent p. */
+  groundAbsorptionP:      number | null;
+  /** Ground absorption sample at 100 m (dB). */
+  gaSampleAt100m:         number | null;
+  /** Ground absorption sample at 1 000 m (dB). */
+  gaSampleAt1000m:        number | null;
+  /** Ground absorption sample at 8 000 m (dB). */
+  gaSampleAt8000m:        number | null;
 }
 
 /** Factory for a blank / initial state. */
@@ -86,6 +109,18 @@ export function makeInitialFootprintDebugState(): FootprintDebugState {
     verticesPerPolygon:  0,
     lastRenderUpdateMs:  null,
     layersAttached:      false,
+
+    orientationMode:       null,
+    rotationDegApplied:    null,
+    groundAbsorptionModel: null,
+    groundAbsorptionD0M:   null,
+    groundAbsorptionAmax0: null,
+    groundAbsorptionP:     null,
+    gaSampleAt100m:        null,
+    gaSampleAt1000m:       null,
+    gaSampleAt8000m:       null,
   };
 }
+
+
 

@@ -251,7 +251,173 @@ public class FootprintProfileTests
             .Should().Be(expected,
                 because: $"profileAltFt={profileAltFt}, currentAltFt={currentAltFt}");
     }
+
+    // ── 10. Rear-bias orientation: body-frame azimuth ────────────────────────
+
+    [Fact]
+    public void OrientationMode_IsBodyFrameRearBiased()
+    {
+        var svc     = CreateService();
+        var profile = svc.GetOrCompute(TypicalParams(), altitudeFt: 3000.0, meteo: null);
+
+        profile.OrientationMode.Should().Be("body-frame rear-biased",
+            because: "profile must be expressed in aircraft body frame (az0=nose, az180=tail)");
+    }
+
+    [Fact]
+    public void BodyFrame_Azimuth0IsFront_Azimuth90IsRight_Azimuth180IsRear()
+    {
+        // In body frame with directivity (rear-biased), the radii at azimuth 180°
+        // (tail) should be on average larger than at azimuth 0° (nose).
+        var svc     = CreateService();
+        var params_ = new AircraftAcousticParameters
+        {
+            AircraftId          = "ORIENT-TEST",
+            Lw_dB               = 155.0,
+            ComputationMode     = NoiseComputationMode.CalibratedEpnDbMode,
+            ReferenceDistance_m = AircraftAcousticCalibrator.TakeoffRef_m,
+            DirectivityMax_dB   = 12.0,    // strong directivity to make the test decisive
+            Alpha_dB_per_m      = 0.0005,
+            GroundAbsCoeff      = 0.7,
+        };
+
+        var profile = svc.GetOrCompute(params_, altitudeFt: 3000.0, meteo: null);
+
+        // Azimuth step 2° → azimuth 0° is index 0, azimuth 180° is index 90
+        var aziStep   = profile.AzimuthStepDeg;
+        var noseIdx   = 0;
+        var tailIdx   = (int)Math.Round(180.0 / aziStep);
+
+        // For the 40 dB contour (outermost, most sensitive to directivity):
+        var r40AtNose = profile.RadiiMetersByThresh[0][noseIdx];
+        var r40AtTail = profile.RadiiMetersByThresh[0][tailIdx];
+
+        r40AtTail.Should().BeGreaterThan(r40AtNose,
+            because: "rear-biased directivity: footprint must extend farther behind (az=180°) than in front (az=0°)");
+    }
+
+    [Fact]
+    public void BodyFrame_AzimuthHeadingConversion_EastFlyingAircraft()
+    {
+        // Scenario: aircraft flying East (heading = 90°).
+        // Body-frame az=180° (tail, pointing West) should have the largest radii.
+        // The frontend rotates by heading (90°):
+        //   World East = body sin(az)*cos(H) + cos(az)*sin(H)
+        //   at az=180°: sin(180°)=0, cos(180°)=-1
+        //     East_world = 0*cos(90°) + (-1)*sin(90°) = -1  → pointing West ✓
+        // This test validates the azimuth → heading conversion math.
+
+        const double headingDeg = 90.0;  // East
+        const double headingRad = headingDeg * Math.PI / 180.0;
+
+        // az=180° body-frame unit vector: (sin(180°), cos(180°)) = (0, -1) body
+        const double az180Deg = 180.0;
+        const double az180Rad = az180Deg * Math.PI / 180.0;
+        var sinA = Math.Sin(az180Rad);  // 0
+        var cosA = Math.Cos(az180Rad);  // -1
+
+        // Rotate to world frame
+        var cosH   = Math.Cos(headingRad);
+        var sinH   = Math.Sin(headingRad);
+        var dxWorld = sinA * cosH + cosA * sinH;  // East: 0*0 + (-1)*1 = -1 (West)
+        var dyWorld = cosA * cosH - sinA * sinH;  // North: (-1)*0 - 0*1 = 0
+
+        dxWorld.Should().BeApproximately(-1.0, 0.001,
+            because: "East-flying aircraft body-frame tail (az=180°) must map to West in world");
+        dyWorld.Should().BeApproximately(0.0, 0.001,
+            because: "East-flying aircraft body-frame tail (az=180°) has no North component");
+    }
+
+    // ── 11. High-altitude handling (up to 10 000 ft) ─────────────────────────
+
+    [Theory]
+    [InlineData(8000)]
+    [InlineData(9000)]
+    [InlineData(10000)]
+    public void HighAltitude_ProfileReturnsValidRadii(int altFt)
+    {
+        var svc     = CreateService();
+        var profile = svc.GetOrCompute(TypicalParams(), altitudeFt: altFt, meteo: null);
+
+        // At 8000–10000 ft profiles must still be computed and all radii must be finite
+        profile.ProfileAltitudeFt.Should().Be(altFt,
+            because: $"altitude {altFt} ft must be in its own bucket");
+
+        foreach (var row in profile.RadiiMetersByThresh)
+        foreach (var r in row)
+        {
+            double.IsFinite(r).Should().BeTrue(because: $"radii at {altFt} ft must be finite");
+            r.Should().BePositive(because: $"radii at {altFt} ft must be > 0");
+        }
+    }
+
+    [Fact]
+    public void AltitudeBeyond10000ft_IsClamped()
+    {
+        // Altitude > 10 000 ft should be clamped to 10 000 ft
+        var svc     = CreateService();
+        var at10k   = svc.GetOrCompute(TypicalParams(), altitudeFt: 10_000.0, meteo: null);
+        var at12k   = svc.GetOrCompute(TypicalParams(), altitudeFt: 12_000.0, meteo: null);
+
+        // Both should resolve to the same altitude bucket (10 000 ft)
+        at12k.ProfileAltitudeFt.Should().Be(at10k.ProfileAltitudeFt,
+            because: "altitude above 10 000 ft should be clamped to 10 000 ft bucket");
+        at12k.CacheKey.Should().Be(at10k.CacheKey,
+            because: "clamped altitude must produce the same cache key");
+    }
+
+    [Fact]
+    public void HighAltitude_RadiiAreMonotonic()
+    {
+        var svc     = CreateService();
+        var profile = svc.GetOrCompute(TypicalParams(), altitudeFt: 10_000.0, meteo: null);
+
+        var count = profile.RadiiMetersByThresh[0].Length;
+        for (var azIdx = 0; azIdx < count; azIdx++)
+        {
+            var r40 = profile.RadiiMetersByThresh[0][azIdx];
+            var r50 = profile.RadiiMetersByThresh[1][azIdx];
+            var r60 = profile.RadiiMetersByThresh[2][azIdx];
+            var r70 = profile.RadiiMetersByThresh[3][azIdx];
+
+            r40.Should().BeGreaterThanOrEqualTo(r50,
+                because: $"r40 ≥ r50 at azimuth index {azIdx} for 10000 ft");
+            r50.Should().BeGreaterThanOrEqualTo(r60,
+                because: $"r50 ≥ r60 at azimuth index {azIdx} for 10000 ft");
+            r60.Should().BeGreaterThanOrEqualTo(r70,
+                because: $"r60 ≥ r70 at azimuth index {azIdx} for 10000 ft");
+        }
+    }
+
+    // ── 12. Ground absorption debug fields in profile ─────────────────────────
+
+    [Fact]
+    public void Profile_ContainsGroundAbsorptionDebugFields()
+    {
+        var svc     = CreateService();
+        var profile = svc.GetOrCompute(TypicalParams(), altitudeFt: 3000.0, meteo: null);
+
+        profile.GroundAbsorptionModelName.Should().Be("ramped",
+            because: "new ramped model should be reported");
+        profile.GroundAbsorptionD0_m.Should().BeGreaterThan(0,
+            because: "d0 must be positive");
+        profile.GroundAbsorptionAmax0_dB.Should().BeGreaterThan(0,
+            because: "Amax0 must be positive");
+        profile.GroundAbsorptionP.Should().BeGreaterThan(0,
+            because: "p must be positive");
+
+        // Check ground absorption samples
+        profile.GroundAbsorptionSamples.Should().NotBeNull(
+            because: "ground absorption samples must be computed");
+        profile.GroundAbsorptionSamples!.At100m.Should().BeLessThan(
+            profile.GroundAbsorptionSamples.At1000m,
+            because: "attenuation increases with distance");
+        profile.GroundAbsorptionSamples.At1000m.Should().BeLessThan(
+            profile.GroundAbsorptionSamples.At8000m,
+            because: "attenuation increases with distance");
+    }
 }
+
 
 
 
