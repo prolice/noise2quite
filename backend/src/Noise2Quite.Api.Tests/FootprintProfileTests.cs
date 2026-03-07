@@ -9,11 +9,15 @@ namespace Noise2Quite.Api.Tests;
 //  FootprintProfileService — unit tests
 //
 //  Covers:
-//    1. Cache hit / miss for altitude shifts < 1000 ft vs ≥ 1000 ft
+//    1. Cache hit / miss for altitude shifts < AltitudeBucketFt vs ≥ AltitudeBucketFt
 //    2. Monotonic radii ordering (r70 ≤ r60 ≤ r50 ≤ r40)
 //    3. Stable deterministic output for same seed inputs
 //    4. Outer radii larger than inner radii
-//    5. Profile altitude bucket quantisation
+//    5. Profile altitude bucket quantisation (300 ft bucket, AwayFromZero rounding)
+//    6. Explicit boundary cases for 300 ft step
+//    7. IsProfileStillValid threshold
+//    8. High-altitude handling (up to 10 000 ft)
+//    9. Ground absorption debug fields
 // ─────────────────────────────────────────────────────────────────────────────
 
 public class FootprintProfileTests
@@ -40,6 +44,25 @@ public class FootprintProfileTests
             GroundAbsCoeff      = 0.7,
         };
 
+    /// <summary>
+    /// Mirrors the production bucketing logic: rounds to the nearest
+    /// <see cref="FootprintProfileService.AltitudeBucketFt"/> step using
+    /// <see cref="MidpointRounding.AwayFromZero"/>, then clamps to
+    /// <see cref="FootprintProfileService.MaxProfileAltitudeFt"/>.
+    ///
+    /// Use this helper in every test instead of magic numbers so that
+    /// a future constant change keeps the tests consistent automatically.
+    /// </summary>
+    private static int Bucketize(double altFt)
+    {
+        var step = FootprintProfileService.AltitudeBucketFt;
+        var max  = FootprintProfileService.MaxProfileAltitudeFt;
+        // Clamp input first (matches production)
+        altFt = Math.Clamp(altFt, 0.0, max);
+        var raw = (int)Math.Round(altFt / step, MidpointRounding.AwayFromZero) * step;
+        return Math.Min(raw, max);
+    }
+
     // ── 1. Cache — hit and miss ────────────────────────────────────────────────
 
     [Fact]
@@ -56,10 +79,13 @@ public class FootprintProfileTests
     }
 
     [Theory]
-    // alt bucket = round(alt/1000)*1000
-    // 3000 → bucket 3000; 3499 → bucket 3000 (both in bucket 3000)
-    [InlineData(3000.0, 3499.0)]   // +499 ft — same bucket (3000), cache hit
-    [InlineData(3000.0, 2501.0)]   // −499 ft — same bucket (3000), cache hit
+    // alt1 = 3000 ft → bucket 3000 (covers 2851–3150 with AwayFromZero rounding).
+    // alt2 must also map to bucket 3000.
+    // 2851 rounds to 3000 (2851/300 = 9.503 → 10 × 300 = 3000).
+    // 3149 rounds to 3000 (3149/300 = 10.497 → 10 × 300 = 3000).
+    // 3150 rounds to 3300 (midpoint, AwayFromZero) — do NOT use.
+    [InlineData(3000.0, 3149.0)]   // upper edge of bucket 3000
+    [InlineData(3000.0, 2851.0)]   // lower edge of bucket 3000
     public void GetOrCompute_ReturnsCached_ForSmallAltitudeShift(double alt1Ft, double alt2Ft)
     {
         var svc = CreateService();
@@ -70,13 +96,15 @@ public class FootprintProfileTests
 
         // Both should use the same altitude bucket → same cache key → same object
         second.CacheKey.Should().Be(first.CacheKey,
-            because: $"altitude shift {alt2Ft - alt1Ft:F1} ft < 1000 ft stays in the same bucket");
+            because: $"alt1={alt1Ft} and alt2={alt2Ft} must share bucket " +
+                     $"{Bucketize(alt1Ft)} (step={FootprintProfileService.AltitudeBucketFt} ft)");
     }
 
     [Theory]
-    [InlineData(3000.0, 4000.0)]    // exactly +1000 ft → different bucket
-    [InlineData(3000.0, 2000.0)]    // exactly −1000 ft → different bucket
-    [InlineData(3500.0, 4501.0)]    // +1001 ft → different bucket
+    // Altitudes that cross a bucket boundary → different cache keys.
+    [InlineData(3000.0, 3000.0 + FootprintProfileService.AltitudeBucketFt)]   // exactly +1 bucket
+    [InlineData(3000.0, 3000.0 - FootprintProfileService.AltitudeBucketFt)]   // exactly −1 bucket
+    [InlineData(3150.0, 3150.0 + FootprintProfileService.AltitudeBucketFt + 1)] // crosses boundary
     public void GetOrCompute_ReturnsNewProfile_ForLargeAltitudeShift(double alt1Ft, double alt2Ft)
     {
         var svc = CreateService();
@@ -86,27 +114,96 @@ public class FootprintProfileTests
         var second = svc.GetOrCompute(p, alt2Ft, meteo: null);
 
         second.CacheKey.Should().NotBe(first.CacheKey,
-            because: $"altitude shift {alt2Ft - alt1Ft:F1} ft ≥ 1000 ft must use a different bucket");
+            because: $"altitude shift {alt2Ft - alt1Ft:F1} ft crosses a {FootprintProfileService.AltitudeBucketFt} ft bucket boundary");
     }
 
     // ── 2. Altitude bucket quantisation ──────────────────────────────────────
 
+    /// <summary>
+    /// Parameterised test verifying that the produced ProfileAltitudeFt matches
+    /// the expected bucket for a range of inputs around the 300 ft step.
+    ///
+    /// Expected values are computed by the shared <see cref="Bucketize"/> helper
+    /// so they automatically track the production constant.
+    /// </summary>
     [Theory]
+    // boundary pairs: (input, expected bucket via Bucketize)
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(149)]
+    [InlineData(150)]
+    [InlineData(151)]
+    [InlineData(299)]
+    [InlineData(300)]
+    [InlineData(301)]
+    [InlineData(449)]
+    [InlineData(450)]
     [InlineData(3000)]
-    [InlineData(3499)]
-    [InlineData(3500)]
-    [InlineData(3999)]
-    public void ProfileAltitudeFt_IsQuantisedTo1000FtBucket(int altFt)
+    [InlineData(3149)]
+    [InlineData(3150)]
+    [InlineData(3299)]
+    [InlineData(3300)]
+    [InlineData(9750)]
+    [InlineData(9850)]
+    [InlineData(9900)]
+    [InlineData(9950)]
+    [InlineData(9999)]
+    [InlineData(10000)]
+    public void ProfileAltitudeFt_IsQuantisedCorrectly(int altFt)
     {
-        var svc     = CreateService();
-        var profile = svc.GetOrCompute(TypicalParams(), altFt, meteo: null);
+        var svc            = CreateService();
+        var profile        = svc.GetOrCompute(TypicalParams(), altFt, meteo: null);
+        var expectedBucket = Bucketize(altFt);
 
-        var expectedBucket = (int)Math.Round(altFt / 1000.0) * 1000;
         profile.ProfileAltitudeFt.Should().Be(expectedBucket,
-            because: $"altitude {altFt} ft must be bucketed to nearest 1000 ft = {expectedBucket}");
+            because: $"altitude {altFt} ft must be bucketed to {expectedBucket} ft " +
+                     $"(step={FootprintProfileService.AltitudeBucketFt} ft, AwayFromZero)");
     }
 
-    // ── 3. Monotonic radii ordering ───────────────────────────────────────────
+    // ── 3. Explicit 300 ft boundary cases ────────────────────────────────────
+
+    // These hard-coded expectations serve as a pinning safety net in addition
+    // to the data-driven test above.  If the constant changes, update ONLY the
+    // right-hand column here (or better: delete and rely solely on the theory above).
+    [Theory]
+    [InlineData(0,     0)]      // zero → bucket 0
+    [InlineData(149,   0)]      // below midpoint 150 → rounds down to 0
+    [InlineData(150,   300)]    // exact midpoint → AwayFromZero rounds UP to 300
+    [InlineData(151,   300)]    // just above midpoint → 300
+    [InlineData(299,   300)]    // just below next bucket → still 300
+    [InlineData(300,   300)]    // exact bucket boundary → 300
+    [InlineData(449,   300)]    // below midpoint 450 → stays at 300
+    [InlineData(450,   600)]    // exact midpoint → AwayFromZero rounds UP to 600
+    [InlineData(451,   600)]    // just above midpoint → 600
+    [InlineData(9750,  9900)]   // 9750 = midpoint between 9600 and 9900 → rounds UP to 9900
+    [InlineData(9849,  9900)]   // 9849/300 = 32.83 → rounds to 33 × 300 = 9900
+    [InlineData(9850,  9900)]   // 9850/300 = 32.83 → rounds to 33 × 300 = 9900
+    [InlineData(9900,  9900)]   // 9900/300 = 33 exactly → 9900
+    [InlineData(9999,  9900)]   // 9999/300 = 33.33 → rounds to 33 × 300 = 9900
+    [InlineData(10000, 9900)]   // clamped to 10000; 10000/300 = 33.33 → 33 × 300 = 9900
+    public void ProfileAltitudeFt_ExplicitBoundaries(int inputFt, int expectedBucketFt)
+    {
+        // NOTE: 10 000 ft is not divisible by 300.
+        // 300 × 33 = 9 900 ft is the highest bucket ≤ 10 000 ft.
+        // Inputs of 9 751 ft and above all round to 9 900 (never to 10 200)
+        // because 9 750 is the midpoint between 9 600 and 9 900 (rounds up to 9 900),
+        // and inputs above 9 750 are even closer to 9 900.
+        // The Math.Min(..., MaxProfileAltitudeFt) clamp is a safety net that is
+        // never actually triggered for any input ≤ 10 000 ft with a 300 ft step.
+        var svc            = CreateService();
+        var profile        = svc.GetOrCompute(TypicalParams(), inputFt, meteo: null);
+        var verifiedExpect = Bucketize(inputFt);
+
+        // The explicit expectedBucketFt must match our helper — if not, the
+        // test data itself is wrong, not the production code.
+        verifiedExpect.Should().Be(expectedBucketFt,
+            because: $"test data self-check: Bucketize({inputFt}) should be {expectedBucketFt}");
+
+        profile.ProfileAltitudeFt.Should().Be(expectedBucketFt,
+            because: $"altitude {inputFt} ft must be bucketed to {expectedBucketFt} ft");
+    }
+
+    // ── 4. Monotonic radii ordering ───────────────────────────────────────────
 
     [Fact]
     public void Radii_AreMonotonic_PerAzimuth()
@@ -131,7 +228,7 @@ public class FootprintProfileTests
         }
     }
 
-    // ── 4. Outer radii larger than inner radii ────────────────────────────────
+    // ── 5. Outer radii larger than inner radii ────────────────────────────────
 
     [Fact]
     public void OuterRadius_IsLargerThan_InnerRadius_OnAverage()
@@ -146,7 +243,7 @@ public class FootprintProfileTests
             because: "the 40 dB contour must be at least as wide as the 70 dB contour on average");
     }
 
-    // ── 5. Deterministic output ───────────────────────────────────────────────
+    // ── 6. Deterministic output ───────────────────────────────────────────────
 
     [Fact]
     public void TwoComputations_ProduceIdenticalProfiles_ForSameInputs()
@@ -174,7 +271,7 @@ public class FootprintProfileTests
         }
     }
 
-    // ── 6. Positive radii ─────────────────────────────────────────────────────
+    // ── 7. Positive radii ─────────────────────────────────────────────────────
 
     [Fact]
     public void AllRadii_ArePositive()
@@ -192,7 +289,7 @@ public class FootprintProfileTests
         }
     }
 
-    // ── 7. Azimuth step consistency ───────────────────────────────────────────
+    // ── 8. Azimuth step consistency ───────────────────────────────────────────
 
     [Fact]
     public void RadiiArrayLength_MatchesAzimuthStep()
@@ -208,7 +305,7 @@ public class FootprintProfileTests
         }
     }
 
-    // ── 8. Cache.Clear() works ────────────────────────────────────────────────
+    // ── 9. Cache.Clear() works ────────────────────────────────────────────────
 
     [Fact]
     public void ClearCache_ForcesRecomputation()
@@ -227,14 +324,19 @@ public class FootprintProfileTests
             because: "the cache key algorithm must be deterministic");
     }
 
-    // ── 9. IsProfileStillValid helper ────────────────────────────────────────
+    // ── 10. IsProfileStillValid helper ────────────────────────────────────────
+
+    // The threshold for re-validation is < AltitudeBucketFt (exclusive).
+    // We reference the constant rather than hard-coding 300 so the test
+    // stays correct if the constant changes again.
+    private const int _B = FootprintProfileService.AltitudeBucketFt;
 
     [Theory]
-    [InlineData(3000, 3000, true)]    // exact match → valid
-    [InlineData(3000, 3900, true)]    // +900 ft → still valid
-    [InlineData(3000, 4000, false)]   // +1000 ft → invalid
-    [InlineData(3000, 2100, true)]    // −900 ft → still valid
-    [InlineData(3000, 2000, false)]   // −1000 ft → invalid
+    [InlineData(3000, 3000,      true)]    // exact match → valid
+    [InlineData(3000, 3000 + _B - 1, true)]    // +299 ft → still valid (< threshold)
+    [InlineData(3000, 3000 + _B, false)]   // +300 ft → invalid (= threshold, exclusive <)
+    [InlineData(3000, 3000 - _B + 1, true)]    // −299 ft → still valid
+    [InlineData(3000, 3000 - _B, false)]   // −300 ft → invalid
     public void IsProfileStillValid_RespectsThreshold(
         int profileAltFt, double currentAltFt, bool expected)
     {
@@ -249,10 +351,11 @@ public class FootprintProfileTests
 
         FootprintProfileService.IsProfileStillValid(dummy, currentAltFt)
             .Should().Be(expected,
-                because: $"profileAltFt={profileAltFt}, currentAltFt={currentAltFt}");
+                because: $"profileAltFt={profileAltFt}, currentAltFt={currentAltFt}, " +
+                         $"threshold=AltitudeBucketFt={_B}");
     }
 
-    // ── 10. Rear-bias orientation: body-frame azimuth ────────────────────────
+    // ── 11. Rear-bias orientation: body-frame azimuth ────────────────────────
 
     [Fact]
     public void OrientationMode_IsBodyFrameRearBiased()
@@ -299,28 +402,17 @@ public class FootprintProfileTests
     [Fact]
     public void BodyFrame_AzimuthHeadingConversion_EastFlyingAircraft()
     {
-        // Scenario: aircraft flying East (heading = 90°).
-        // Body-frame az=180° (tail, pointing West) should have the largest radii.
-        // The frontend rotates by heading (90°):
-        //   World East = body sin(az)*cos(H) + cos(az)*sin(H)
-        //   at az=180°: sin(180°)=0, cos(180°)=-1
-        //     East_world = 0*cos(90°) + (-1)*sin(90°) = -1  → pointing West ✓
-        // This test validates the azimuth → heading conversion math.
-
         const double headingDeg = 90.0;  // East
         const double headingRad = headingDeg * Math.PI / 180.0;
 
-        // az=180° body-frame unit vector: (sin(180°), cos(180°)) = (0, -1) body
-        const double az180Deg = 180.0;
-        const double az180Rad = az180Deg * Math.PI / 180.0;
+        const double az180Rad = 180.0 * Math.PI / 180.0;
         var sinA = Math.Sin(az180Rad);  // 0
         var cosA = Math.Cos(az180Rad);  // -1
 
-        // Rotate to world frame
-        var cosH   = Math.Cos(headingRad);
-        var sinH   = Math.Sin(headingRad);
-        var dxWorld = sinA * cosH + cosA * sinH;  // East: 0*0 + (-1)*1 = -1 (West)
-        var dyWorld = cosA * cosH - sinA * sinH;  // North: (-1)*0 - 0*1 = 0
+        var cosH    = Math.Cos(headingRad);
+        var sinH    = Math.Sin(headingRad);
+        var dxWorld = sinA * cosH + cosA * sinH;
+        var dyWorld = cosA * cosH - sinA * sinH;
 
         dxWorld.Should().BeApproximately(-1.0, 0.001,
             because: "East-flying aircraft body-frame tail (az=180°) must map to West in world");
@@ -328,20 +420,20 @@ public class FootprintProfileTests
             because: "East-flying aircraft body-frame tail (az=180°) has no North component");
     }
 
-    // ── 11. High-altitude handling (up to 10 000 ft) ─────────────────────────
+    // ── 12. High-altitude handling (up to 10 000 ft) ─────────────────────────
 
     [Theory]
-    [InlineData(8000)]
+    [InlineData(8100)]
     [InlineData(9000)]
-    [InlineData(10000)]
+    [InlineData(9300)]
     public void HighAltitude_ProfileReturnsValidRadii(int altFt)
     {
-        var svc     = CreateService();
-        var profile = svc.GetOrCompute(TypicalParams(), altitudeFt: altFt, meteo: null);
+        var svc            = CreateService();
+        var profile        = svc.GetOrCompute(TypicalParams(), altitudeFt: altFt, meteo: null);
+        var expectedBucket = Bucketize(altFt);
 
-        // At 8000–10000 ft profiles must still be computed and all radii must be finite
-        profile.ProfileAltitudeFt.Should().Be(altFt,
-            because: $"altitude {altFt} ft must be in its own bucket");
+        profile.ProfileAltitudeFt.Should().Be(expectedBucket,
+            because: $"altitude {altFt} ft must bucket to {expectedBucket} ft");
 
         foreach (var row in profile.RadiiMetersByThresh)
         foreach (var r in row)
@@ -354,23 +446,35 @@ public class FootprintProfileTests
     [Fact]
     public void AltitudeBeyond10000ft_IsClamped()
     {
-        // Altitude > 10 000 ft should be clamped to 10 000 ft
-        var svc     = CreateService();
-        var at10k   = svc.GetOrCompute(TypicalParams(), altitudeFt: 10_000.0, meteo: null);
-        var at12k   = svc.GetOrCompute(TypicalParams(), altitudeFt: 12_000.0, meteo: null);
+        var svc    = CreateService();
+        var at10k  = svc.GetOrCompute(TypicalParams(), altitudeFt: 10_000.0, meteo: null);
+        var at12k  = svc.GetOrCompute(TypicalParams(), altitudeFt: 12_000.0, meteo: null);
 
-        // Both should resolve to the same altitude bucket (10 000 ft)
+        // Both should resolve to the same altitude bucket
         at12k.ProfileAltitudeFt.Should().Be(at10k.ProfileAltitudeFt,
-            because: "altitude above 10 000 ft should be clamped to 10 000 ft bucket");
+            because: "altitude above 10 000 ft should be clamped to the 10 000 ft ceiling");
         at12k.CacheKey.Should().Be(at10k.CacheKey,
             because: "clamped altitude must produce the same cache key");
+    }
+
+    [Fact]
+    public void MaxAltitudeBucket_NeverExceedsMaxProfileAltitudeFt()
+    {
+        // 10 000 ft is not divisible by 300; raw bucket would be 10 200 ft.
+        // Production clamps it to MaxProfileAltitudeFt.
+        var svc     = CreateService();
+        var profile = svc.GetOrCompute(TypicalParams(), altitudeFt: 10_000.0, meteo: null);
+
+        profile.ProfileAltitudeFt.Should().BeLessThanOrEqualTo(
+            FootprintProfileService.MaxProfileAltitudeFt,
+            because: "ProfileAltitudeFt must never exceed MaxProfileAltitudeFt");
     }
 
     [Fact]
     public void HighAltitude_RadiiAreMonotonic()
     {
         var svc     = CreateService();
-        var profile = svc.GetOrCompute(TypicalParams(), altitudeFt: 10_000.0, meteo: null);
+        var profile = svc.GetOrCompute(TypicalParams(), altitudeFt: 9_900.0, meteo: null);
 
         var count = profile.RadiiMetersByThresh[0].Length;
         for (var azIdx = 0; azIdx < count; azIdx++)
@@ -381,15 +485,15 @@ public class FootprintProfileTests
             var r70 = profile.RadiiMetersByThresh[3][azIdx];
 
             r40.Should().BeGreaterThanOrEqualTo(r50,
-                because: $"r40 ≥ r50 at azimuth index {azIdx} for 10000 ft");
+                because: $"r40 ≥ r50 at azimuth index {azIdx} for ~9900 ft");
             r50.Should().BeGreaterThanOrEqualTo(r60,
-                because: $"r50 ≥ r60 at azimuth index {azIdx} for 10000 ft");
+                because: $"r50 ≥ r60 at azimuth index {azIdx} for ~9900 ft");
             r60.Should().BeGreaterThanOrEqualTo(r70,
-                because: $"r60 ≥ r70 at azimuth index {azIdx} for 10000 ft");
+                because: $"r60 ≥ r70 at azimuth index {azIdx} for ~9900 ft");
         }
     }
 
-    // ── 12. Ground absorption debug fields in profile ─────────────────────────
+    // ── 13. Ground absorption debug fields in profile ─────────────────────────
 
     [Fact]
     public void Profile_ContainsGroundAbsorptionDebugFields()
@@ -406,7 +510,6 @@ public class FootprintProfileTests
         profile.GroundAbsorptionP.Should().BeGreaterThan(0,
             because: "p must be positive");
 
-        // Check ground absorption samples
         profile.GroundAbsorptionSamples.Should().NotBeNull(
             because: "ground absorption samples must be computed");
         profile.GroundAbsorptionSamples!.At100m.Should().BeLessThan(
@@ -417,9 +520,6 @@ public class FootprintProfileTests
             because: "attenuation increases with distance");
     }
 }
-
-
-
 
 
 

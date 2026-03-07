@@ -747,6 +747,50 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
   clearDebug(): void { this.debugSvc.clear(); }
 
+  // ── Footprint debug panel actions ──────────────────────────────────────────
+
+  /** Copies the active footprint cache key to clipboard. */
+  fpCopyCacheKey(): void {
+    const key = this.footprintDbg.state().activeCacheKey;
+    if (!key) return;
+    navigator.clipboard.writeText(key)
+      .then(() => this.debugSvc.info(`[Footprint] Cache key copied: ${key}`))
+      .catch(() => this.debugSvc.warn('[Footprint] Clipboard write failed.'));
+  }
+
+  /** Copies a JSON summary of the last footprint request context to clipboard. */
+  fpCopyRequestJson(): void {
+    const fp = this.footprintDbg.state();
+    const payload = {
+      icao24:          fp.selectedIcao24,
+      currentAltFt:    fp.currentAltitudeFt,
+      profileAltFt:    fp.profileAltitudeFt,
+      cacheKey:        fp.activeCacheKey,
+      lastRequestUrl:  fp.lastRequestUrl,
+      lastLatencyMs:   fp.lastLatencyMs,
+      requestState:    fp.requestState,
+      lastHttpStatus:  fp.lastHttpStatus,
+      requestsTotal:   fp.requestsTotal,
+      requestsSuccess: fp.requestsSuccess,
+      requestsError:   fp.requestsError,
+      cacheHits:       fp.cacheHits,
+      cacheMisses:     fp.cacheMisses,
+    };
+    navigator.clipboard.writeText(JSON.stringify(payload, null, 2))
+      .then(() => this.debugSvc.info('[Footprint] Request JSON copied.'))
+      .catch(() => this.debugSvc.warn('[Footprint] Clipboard write failed.'));
+  }
+
+  /**
+   * Force recompute: clears the frontend profile cache so the next tick
+   * triggers a fresh backend request (bypasses in-memory cache).
+   * Does NOT clear the backend server-side cache.
+   */
+  fpForceRecompute(): void {
+    this.footprint.clearProfileCache();
+    this.debugSvc.info('[Footprint] Profile cache cleared — next tick will re-fetch.');
+  }
+
   /** Switches the debug panel to the given tab; loads diagnostics on first activation. */
   switchDebugTab(tab: 'log' | 'stats' | 'diagnostics' | 'footprint'): void {
     this.activeDebugTab.set(tab);

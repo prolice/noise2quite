@@ -18,7 +18,7 @@ export interface FootprintDebugState {
   profileAltitudeFt:             number | null;
   absDeltaFt:                    number | null;
   needsRecompute:                boolean;
-  altitudeRecomputeThresholdFt:  number;   // always 1000
+  altitudeRecomputeThresholdFt:  number;   // always 300
 
   // ── API call stats ─────────────────────────────────────────────────────────
   lastRequestUrl:      string;
@@ -85,7 +85,7 @@ export function makeInitialFootprintDebugState(): FootprintDebugState {
     profileAltitudeFt:             null,
     absDeltaFt:                    null,
     needsRecompute:                false,
-    altitudeRecomputeThresholdFt:  1000,
+    altitudeRecomputeThresholdFt:  300,
 
     lastRequestUrl:      '',
     requestState:        'idle',

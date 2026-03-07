@@ -285,7 +285,7 @@ export class ApiService {
    * GET /api/traffic/{icao24}/footprint-profile
    *
    * Returns the polar noise footprint profile for the selected aircraft.
-   * The profile is cached server-side by altitude bucket (±1000 ft) + weather.
+   * The profile is cached server-side by altitude bucket (300 ft) + weather.
    *
    * @param icao24   24-bit Mode-S address (upper-case hex).
    * @param altFt    Optional: override the altitude used for the computation (feet).

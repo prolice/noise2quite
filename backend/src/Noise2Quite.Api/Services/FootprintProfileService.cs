@@ -73,6 +73,8 @@ public sealed class FootprintProfileService
 {
     // ── Computation constants ──────────────────────────────────────────────────
 
+    private const double StandardPressureHpa = 1013.25;
+    private const double FeetPerHpa = 27.0;
     /// <summary>Angular step (degrees). 2° → 180 samples per threshold.</summary>
     private const double AzimuthStepDeg = 2.0;
 
@@ -114,7 +116,7 @@ public sealed class FootprintProfileService
     /// <summary>
     /// Altitude bucket size (feet). Profiles are re-computed when |alt - profileAlt| ≥ this.
     /// </summary>
-    public const int AltitudeBucketFt = 1_000;
+    public const int AltitudeBucketFt = 300;
 
     /// <summary>
     /// Maximum number of entries retained in the LRU cache.
@@ -168,17 +170,32 @@ public sealed class FootprintProfileService
     /// <param name="trackDeg">Aircraft true track (used for directivity in the profile).</param>
     /// <param name="groundSpeedMps">Aircraft ground speed (m/s, used for directivity).</param>
     /// <returns>Cached or freshly-computed <see cref="FootprintProfileDto"/>.</returns>
+
+
     public FootprintProfileDto GetOrCompute(
         AircraftAcousticParameters acParams,
         double                     altitudeFt,
         Meteo?                     meteo,
-        double                     trackDeg         = 0.0,
-        double                     groundSpeedMps   = 200.0)
+        double                     trackDeg       = 0.0,
+        double                     groundSpeedMps = 200.0)
     {
-        // Clamp altitude to supported maximum (10 000 ft)
+        // Clamp raw altitude to supported maximum (10 000 ft)
         altitudeFt = Math.Clamp(altitudeFt, 0.0, MaxProfileAltitudeFt);
 
-        var altBucketFt = (int)Math.Round(altitudeFt / AltitudeBucketFt) * AltitudeBucketFt;
+        // Apply QNH correction if available
+        var correctedAltitudeFt = ApplyQnhCorrection(altitudeFt, meteo);
+
+        // Clamp corrected altitude as well
+        correctedAltitudeFt = Math.Clamp(correctedAltitudeFt, 0.0, MaxProfileAltitudeFt);
+
+        // Bucket: round to nearest AltitudeBucketFt using AwayFromZero to avoid
+        // .NET default banker's rounding surprises at exact midpoints.
+        // Also clamp the bucket itself so it never exceeds MaxProfileAltitudeFt
+        // (e.g. 10 000 ft is not divisible by 300; the highest valid bucket is 9 900 ft).
+        var rawBucketFt = (int)Math.Round(
+            correctedAltitudeFt / AltitudeBucketFt,
+            MidpointRounding.AwayFromZero) * AltitudeBucketFt;
+        var altBucketFt = Math.Min(rawBucketFt, MaxProfileAltitudeFt);
         var weatherKey  = BuildWeatherKey(meteo);
         var cacheKey    = BuildCacheKey(acParams, altBucketFt, weatherKey);
 
@@ -192,10 +209,30 @@ public sealed class FootprintProfileService
         AddToCache(cacheKey, profile);
 
         _log.LogInformation(
-            "[Footprint] Computed profile altBucket={AltFt} ft key={Key}",
-            altBucketFt, cacheKey);
+            "[Footprint] Computed profile rawAlt={RawAltFt} ft correctedAlt={CorrectedAltFt} ft altBucket={AltFt} ft qnh={QnhHpa} hPa key={Key}",
+            altitudeFt,
+            correctedAltitudeFt,
+            altBucketFt,
+            meteo?.Qnh_hPa,
+            cacheKey);
 
         return profile;
+    }
+
+    private static double ApplyQnhCorrection(double altitudeFt, Meteo? meteo)
+    {
+        var qnhHpa = meteo?.Qnh_hPa;
+
+        if (qnhHpa is null || qnhHpa <= 0)
+        {
+            return altitudeFt;
+        }
+
+        // Pressure altitude approximation:
+        // +27 ft per hPa below standard pressure, -27 ft per hPa above
+        var pressureDeltaFt = (StandardPressureHpa - qnhHpa.Value) * FeetPerHpa;
+
+        return altitudeFt + pressureDeltaFt;
     }
 
     /// <summary>

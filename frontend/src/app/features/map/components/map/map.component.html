@@ -1,9 +1,9 @@
-﻿<!-- Full-screen map wrapper -->
+﻿﻿﻿<!-- Full-screen map wrapper -->
 <div class="map-wrapper">
 
   <!-- Leaflet host + all floating overlays live inside map-container -->
   <div #mapContainer class="map-container"
-       [style.--panel-h]="debugEnabled() ? (noiseDebugMode() && noiseDbg.result() ? '520px' : activeDebugTab() === 'stats' ? '420px' : activeDebugTab() === 'diagnostics' ? '500px' : activeDebugTab() === 'footprint' ? '480px' : '220px') : '0px'">
+       [style.--panel-h]="debugEnabled() ? (noiseDebugMode() && noiseDbg.result() ? '520px' : activeDebugTab() === 'stats' ? '420px' : activeDebugTab() === 'diagnostics' ? '500px' : activeDebugTab() === 'footprint' ? '540px' : '220px') : '0px'">
 
     <!-- ── Top bar ───────────────────────────────────────────────────────── -->
     <header class="topbar" role="banner">
@@ -1598,191 +1598,414 @@
         <!-- ── Footprint tab ────────────────────────────────────────────── -->
         @if (activeDebugTab() === 'footprint') {
           @let fp = footprintDbg.state();
-          <div class="fp-debug">
+          @let m  = metar.current();
 
-            <!-- ── Selection / state ──────────────────────────────────────── -->
-            <div class="fp-section">
-              <div class="fp-section__title">🎯 Selection &amp; State</div>
-              <div class="fp-grid">
-                <span class="fp-lbl">Selected ICAO24</span>
-                <span class="fp-val fp-val--mono">{{ fp.selectedIcao24 ?? '—' }}</span>
+          <!-- ══════════════════════════════════════════════════════════════
+               FP LAYOUT WRAPPER: sticky header + 3-column body
+               ══════════════════════════════════════════════════════════ -->
+          <div class="fp-layout">
 
-                <span class="fp-lbl">Toggle enabled</span>
-                <span class="fp-val">
-                  <span class="fp-badge" [class.fp-badge--ok]="fp.footprintToggleEnabled" [class.fp-badge--off]="!fp.footprintToggleEnabled">
-                    {{ fp.footprintToggleEnabled ? 'ON' : 'OFF' }}
-                  </span>
-                </span>
+            <!-- ── STICKY HEADER ─────────────────────────────────────────── -->
+            <div class="fp-hdr">
 
-                <span class="fp-lbl">Overlay visible</span>
-                <span class="fp-val">
-                  <span class="fp-badge" [class.fp-badge--ok]="fp.overlayVisible" [class.fp-badge--off]="!fp.overlayVisible">
-                    {{ fp.overlayVisible ? 'YES' : 'NO' }}
-                  </span>
-                </span>
+              <!-- Left: quick-glance chips -->
+              <div class="fp-hdr__chips">
 
-                @if (!fp.overlayVisible && fp.reasonNotVisible) {
-                  <span class="fp-lbl">Reason</span>
-                  <span class="fp-val fp-val--warn">{{ fp.reasonNotVisible }}</span>
-                }
-
-                <span class="fp-lbl">Layers attached</span>
-                <span class="fp-val">
-                  <span class="fp-badge" [class.fp-badge--ok]="fp.layersAttached" [class.fp-badge--off]="!fp.layersAttached">
-                    {{ fp.layersAttached ? 'YES' : 'NO' }}
-                  </span>
-                </span>
-              </div>
-            </div>
-
-            <!-- ── Altitude / recompute ─────────────────────────────────── -->
-            <div class="fp-section">
-              <div class="fp-section__title">📏 Altitude &amp; Recompute</div>
-              <div class="fp-grid">
-                <span class="fp-lbl">Current alt</span>
-                <span class="fp-val fp-val--mono">
-                  {{ fp.currentAltitudeFt != null ? (fp.currentAltitudeFt | number:'1.0-0') + ' ft' : '—' }}
-                </span>
-
-                <span class="fp-lbl">Profile alt</span>
-                <span class="fp-val fp-val--mono">
-                  {{ fp.profileAltitudeFt != null ? (fp.profileAltitudeFt | number:'1.0-0') + ' ft' : '—' }}
-                </span>
-
-                <span class="fp-lbl">|Δ alt|</span>
-                <span class="fp-val fp-val--mono"
-                      [class.fp-val--warn]="fp.needsRecompute">
-                  {{ fp.absDeltaFt != null ? (fp.absDeltaFt | number:'1.0-0') + ' ft' : '—' }}
-                </span>
-
-                <span class="fp-lbl">Needs recompute</span>
-                <span class="fp-val">
-                  <span class="fp-badge" [class.fp-badge--warn]="fp.needsRecompute" [class.fp-badge--ok]="!fp.needsRecompute && fp.profileAltitudeFt != null">
-                    {{ fp.needsRecompute ? 'YES (≥ 1000 ft)' : (fp.profileAltitudeFt != null ? 'NO' : '—') }}
-                  </span>
-                </span>
-
-                <span class="fp-lbl">Threshold</span>
-                <span class="fp-val fp-val--mono">{{ fp.altitudeRecomputeThresholdFt }} ft</span>
-              </div>
-            </div>
-
-            <!-- ── API request stats ─────────────────────────────────────── -->
-            <div class="fp-section">
-              <div class="fp-section__title">🌐 API Requests</div>
-              <div class="fp-grid">
-                <span class="fp-lbl">State</span>
-                <span class="fp-val">
-                  <span class="fp-badge"
-                        [class.fp-badge--ok]="fp.requestState === 'success'"
-                        [class.fp-badge--loading]="fp.requestState === 'loading'"
-                        [class.fp-badge--error]="fp.requestState === 'error'"
-                        [class.fp-badge--off]="fp.requestState === 'idle'">
-                    {{ fp.requestState | uppercase }}
-                  </span>
-                </span>
-
-                <span class="fp-lbl">Last URL</span>
-                <span class="fp-val fp-val--mono fp-val--url">{{ fp.lastRequestUrl || '—' }}</span>
-
-                <span class="fp-lbl">Latency</span>
-                <span class="fp-val fp-val--mono">{{ fp.lastLatencyMs != null ? fp.lastLatencyMs + ' ms' : '—' }}</span>
-
-                <span class="fp-lbl">HTTP status</span>
-                <span class="fp-val fp-val--mono"
-                      [class.fp-val--ok]="fp.lastHttpStatus === 200"
-                      [class.fp-val--error]="fp.lastHttpStatus != null && fp.lastHttpStatus !== 200">
-                  {{ fp.lastHttpStatus ?? '—' }}
-                </span>
-
-                @if (fp.lastErrorMessage) {
-                  <span class="fp-lbl">Error</span>
-                  <span class="fp-val fp-val--error">{{ fp.lastErrorMessage }}</span>
-                }
-
-                <span class="fp-lbl">Started</span>
-                <span class="fp-val fp-val--mono fp-val--sm">{{ fp.lastRequestStartUtc ? (fp.lastRequestStartUtc | date:'HH:mm:ss.SSS') : '—' }}</span>
-
-                <span class="fp-lbl">Responded</span>
-                <span class="fp-val fp-val--mono fp-val--sm">{{ fp.lastResponseUtc ? (fp.lastResponseUtc | date:'HH:mm:ss.SSS') : '—' }}</span>
-
-                <span class="fp-lbl">Totals</span>
-                <span class="fp-val">
-                  <span class="fp-counter">{{ fp.requestsTotal }} total</span>
-                  <span class="fp-counter fp-counter--ok">{{ fp.requestsSuccess }} ✔</span>
-                  <span class="fp-counter fp-counter--err">{{ fp.requestsError }} ✘</span>
-                </span>
-              </div>
-            </div>
-
-            <!-- ── Cache stats ────────────────────────────────────────────── -->
-            <div class="fp-section">
-              <div class="fp-section__title">🗄 Cache</div>
-              <div class="fp-grid">
-                <span class="fp-lbl">Entries</span>
-                <span class="fp-val fp-val--mono">{{ fp.cacheEntriesCount }}</span>
-
-                <span class="fp-lbl">Hits / Misses</span>
-                <span class="fp-val">
-                  <span class="fp-counter fp-counter--ok">{{ fp.cacheHits }} hits</span>
-                  <span class="fp-counter fp-counter--err">{{ fp.cacheMisses }} misses</span>
-                  @if (fp.cacheHitRatePct != null) {
-                    <span class="fp-counter fp-counter--rate">{{ fp.cacheHitRatePct }}%</span>
+                <!-- Cache HIT / MISS chip -->
+                <span class="fp-chip"
+                      [class.fp-chip--ok]="fp.requestState === 'success' && fp.cacheHits > fp.cacheMisses"
+                      [class.fp-chip--warn]="fp.requestState === 'success' && fp.cacheHits <= fp.cacheMisses"
+                      [class.fp-chip--loading]="fp.requestState === 'loading'"
+                      [class.fp-chip--off]="fp.requestState === 'idle'"
+                      [class.fp-chip--err]="fp.requestState === 'error'"
+                      title="Cache hit rate">
+                  🗄
+                  @if (fp.requestState === 'loading') { ⏳ FETCH }
+                  @else if (fp.requestState === 'error') { ✘ ERR }
+                  @else if (fp.requestState === 'idle') { IDLE }
+                  @else if (fp.cacheHits > 0 && fp.cacheMisses === 0) { HIT }
+                  @else if (fp.cacheMisses > 0 && fp.cacheHits === 0) { MISS }
+                  @else { {{ fp.cacheHitRatePct ?? 0 }}% }
+                  @if (fp.profileAgeSeconds != null) {
+                    <span class="fp-chip__sub">age&nbsp;{{ fp.profileAgeSeconds }}s</span>
                   }
                 </span>
 
-                <span class="fp-lbl">Active key</span>
-                <span class="fp-val fp-val--mono fp-val--key">{{ fp.activeCacheKey || '—' }}</span>
-
-                <span class="fp-lbl">Profile age</span>
-                <span class="fp-val fp-val--mono"
-                      [class.fp-val--warn]="(fp.profileAgeSeconds ?? 0) > 300">
-                  {{ fp.profileAgeSeconds != null ? fp.profileAgeSeconds + ' s' : '—' }}
+                <!-- Alt bucket chip -->
+                <span class="fp-chip fp-chip--mono"
+                      [class.fp-chip--warn]="fp.needsRecompute"
+                      title="Profile altitude bucket">
+                  📏 {{ fp.profileAltitudeFt != null ? (fp.profileAltitudeFt | number:'1.0-0') + ' ft' : '—' }}
+                  @if (fp.absDeltaFt != null) {
+                    <span class="fp-chip__sub" [class.fp-chip__sub--warn]="fp.needsRecompute">
+                      Δ{{ fp.absDeltaFt | number:'1.0-0' }}
+                    </span>
+                  }
                 </span>
-              </div>
-            </div>
 
-            <!-- ── Render stats ───────────────────────────────────────────── -->
-            <div class="fp-section">
-              <div class="fp-section__title">🎨 Render</div>
-              <div class="fp-grid">
-                <span class="fp-lbl">Polygons</span>
-                <span class="fp-val fp-val--mono">{{ fp.polygonsCount }}</span>
+                <!-- Heading applied -->
+                <span class="fp-chip fp-chip--mono" title="Heading applied by frontend">
+                  🧭 {{ fp.rotationDegApplied != null ? (fp.rotationDegApplied | number:'1.0-0') + '°' : '—' }}
+                </span>
 
-                <span class="fp-lbl">Vertices / poly</span>
-                <span class="fp-val fp-val--mono">{{ fp.verticesPerPolygon }}</span>
+                <!-- Latency chip -->
+                <span class="fp-chip fp-chip--mono"
+                      [class.fp-chip--ok]="(fp.lastLatencyMs ?? 9999) < 300"
+                      [class.fp-chip--warn]="(fp.lastLatencyMs ?? 0) >= 300"
+                      title="Last request latency">
+                  ⚡ {{ fp.lastLatencyMs != null ? fp.lastLatencyMs + ' ms' : '—' }}
+                </span>
 
-                <span class="fp-lbl">Last update</span>
-                <span class="fp-val fp-val--mono">{{ fp.lastRenderUpdateMs != null ? fp.lastRenderUpdateMs + ' ms' : '—' }}</span>
-                <span class="fp-lbl">Heading applied</span>
-                <span class="fp-val fp-val--mono">{{ fp.rotationDegApplied != null ? (fp.rotationDegApplied | number:'1.0-1') + '&#xB0;' : '&#x2014;' }}</span>
-              </div>
-            </div>
-            <!-- &#x2500;&#x2500; Orientation &amp; Physics model &#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500;&#x2500; -->
-            <div class="fp-section">
-              <div class="fp-section__title">&#x1F9ED; Orientation &amp; Ground Absorption</div>
-              <div class="fp-grid">
-                <span class="fp-lbl">Orientation mode</span>
-                <span class="fp-val fp-val--mono">{{ fp.orientationMode ?? '&#x2014;' }}</span>
-                <span class="fp-lbl">Ground model</span>
-                <span class="fp-val fp-val--mono">{{ fp.groundAbsorptionModel ?? '&#x2014;' }}</span>
-                <span class="fp-lbl">d&#x2080; (ramp dist)</span>
-                <span class="fp-val fp-val--mono">{{ fp.groundAbsorptionD0M != null ? fp.groundAbsorptionD0M + ' m' : '&#x2014;' }}</span>
-                <span class="fp-lbl">Amax&#x2080; (max att)</span>
-                <span class="fp-val fp-val--mono">{{ fp.groundAbsorptionAmax0 != null ? fp.groundAbsorptionAmax0 + ' dB' : '&#x2014;' }}</span>
-                <span class="fp-lbl">p (alt exponent)</span>
-                <span class="fp-val fp-val--mono">{{ fp.groundAbsorptionP != null ? fp.groundAbsorptionP : '&#x2014;' }}</span>
-                @if (fp.gaSampleAt100m != null) {
-                  <span class="fp-lbl">A@100 m</span>
-                  <span class="fp-val fp-val--mono">{{ fp.gaSampleAt100m | number:'1.2-2' }} dB</span>
-                  <span class="fp-lbl">A@1 000 m</span>
-                  <span class="fp-val fp-val--mono">{{ fp.gaSampleAt1000m | number:'1.2-2' }} dB</span>
-                  <span class="fp-lbl">A@8 000 m</span>
-                  <span class="fp-val fp-val--mono">{{ fp.gaSampleAt8000m | number:'1.2-2' }} dB</span>
+                <!-- HTTP status chip -->
+                @if (fp.lastHttpStatus != null) {
+                  <span class="fp-chip fp-chip--mono"
+                        [class.fp-chip--ok]="fp.lastHttpStatus === 200"
+                        [class.fp-chip--err]="fp.lastHttpStatus !== 200"
+                        title="HTTP status">
+                    HTTP {{ fp.lastHttpStatus }}
+                  </span>
                 }
+
+                <!-- Render polygons chip -->
+                <span class="fp-chip fp-chip--mono" title="Rendered polygon count">
+                  🎨 {{ fp.polygonsCount }} poly
+                </span>
+
+                <!-- METAR QNH chip -->
+                @if (m?.altim != null) {
+                  <span class="fp-chip fp-chip--mono" title="QNH from METAR">
+                    ⬆ {{ m!.altim | number:'1.0-0' }}&thinsp;hPa
+                  </span>
+                }
+
+                <!-- METAR wind chip -->
+                @if (m?.wspd != null) {
+                  <span class="fp-chip fp-chip--mono" title="Wind from METAR">
+                    💨 {{ m!.wdirVariable ? 'VRB' : (m!.wdir != null ? m!.wdir + '°' : '') }} {{ m!.wspd }}&thinsp;kt
+                  </span>
+                }
+
+              </div><!-- /fp-hdr__chips -->
+
+              <!-- Right: action buttons -->
+              <div class="fp-hdr__actions">
+                <button class="fp-btn"
+                        (click)="fpCopyCacheKey()"
+                        [disabled]="!fp.activeCacheKey"
+                        title="Copy active cache key to clipboard"
+                        aria-label="Copy cache key">
+                  📋 Key
+                </button>
+                <button class="fp-btn"
+                        (click)="fpCopyRequestJson()"
+                        title="Copy request context JSON to clipboard"
+                        aria-label="Copy request JSON">
+                  📋 JSON
+                </button>
+                <button class="fp-btn fp-btn--warn"
+                        (click)="fpForceRecompute()"
+                        title="Clear frontend profile cache — forces a fresh backend request on next render tick"
+                        aria-label="Force recompute">
+                  ♻ Recompute
+                </button>
               </div>
-            </div>
-          </div>
+
+            </div><!-- /fp-hdr -->
+
+            <!-- ── THREE-COLUMN BODY ───────────────────────────────────────── -->
+            <div class="fp-body">
+
+              <!-- ━━━━━━━━ LEFT PANEL: Inputs & Context ━━━━━━━━━━━━━━━━━━━━ -->
+              <div class="fp-panel fp-panel--left">
+
+                <!-- Selection & state -->
+                <h5 class="fp-panel__title">🎯 Selection &amp; State</h5>
+                <div class="fp-grid">
+                  <span class="fp-lbl">ICAO24</span>
+                  <span class="fp-val fp-val--mono">{{ fp.selectedIcao24 ?? '—' }}</span>
+
+                  <span class="fp-lbl">Toggle</span>
+                  <span class="fp-val">
+                    <span class="fp-badge"
+                          [class.fp-badge--ok]="fp.footprintToggleEnabled"
+                          [class.fp-badge--off]="!fp.footprintToggleEnabled">
+                      {{ fp.footprintToggleEnabled ? 'ON' : 'OFF' }}
+                    </span>
+                  </span>
+
+                  <span class="fp-lbl">Overlay</span>
+                  <span class="fp-val">
+                    <span class="fp-badge"
+                          [class.fp-badge--ok]="fp.overlayVisible"
+                          [class.fp-badge--off]="!fp.overlayVisible">
+                      {{ fp.overlayVisible ? 'VISIBLE' : 'HIDDEN' }}
+                    </span>
+                  </span>
+
+                  @if (!fp.overlayVisible && fp.reasonNotVisible) {
+                    <span class="fp-lbl">Reason</span>
+                    <span class="fp-val fp-val--warn">{{ fp.reasonNotVisible }}</span>
+                  }
+
+                  <span class="fp-lbl">Layers</span>
+                  <span class="fp-val">
+                    <span class="fp-badge"
+                          [class.fp-badge--ok]="fp.layersAttached"
+                          [class.fp-badge--off]="!fp.layersAttached">
+                      {{ fp.layersAttached ? 'ATTACHED' : 'DETACHED' }}
+                    </span>
+                  </span>
+                </div>
+
+                <!-- Altitude / recompute -->
+                <h5 class="fp-panel__title">📏 Altitude &amp; Recompute</h5>
+                <div class="fp-grid">
+                  <span class="fp-lbl">Current alt</span>
+                  <span class="fp-val fp-val--mono">
+                    {{ fp.currentAltitudeFt != null ? (fp.currentAltitudeFt | number:'1.0-0') + ' ft' : '—' }}
+                  </span>
+
+                  <span class="fp-lbl">Profile alt</span>
+                  <span class="fp-val fp-val--mono">
+                    {{ fp.profileAltitudeFt != null ? (fp.profileAltitudeFt | number:'1.0-0') + ' ft' : '—' }}
+                  </span>
+
+                  <span class="fp-lbl">|Δ alt|</span>
+                  <span class="fp-val fp-val--mono" [class.fp-val--warn]="fp.needsRecompute">
+                    {{ fp.absDeltaFt != null ? (fp.absDeltaFt | number:'1.0-0') + ' ft' : '—' }}
+                  </span>
+
+                  <span class="fp-lbl">Threshold</span>
+                  <span class="fp-val fp-val--mono">{{ fp.altitudeRecomputeThresholdFt }} ft</span>
+
+                  <span class="fp-lbl">Recompute?</span>
+                  <span class="fp-val">
+                    <span class="fp-badge"
+                          [class.fp-badge--warn]="fp.needsRecompute"
+                          [class.fp-badge--ok]="!fp.needsRecompute && fp.profileAltitudeFt != null">
+                      {{ fp.needsRecompute ? 'YES (≥ ' + fp.altitudeRecomputeThresholdFt + ' ft)' : (fp.profileAltitudeFt != null ? 'NO' : '—') }}
+                    </span>
+                  </span>
+                </div>
+
+                <!-- Meteo breakdown -->
+                <h5 class="fp-panel__title">🌤 Meteo Input</h5>
+                <div class="fp-grid">
+                  @if (m) {
+                    <span class="fp-lbl">Station</span>
+                    <span class="fp-val fp-val--mono">{{ m.icaoId ?? '—' }}</span>
+
+                    <span class="fp-lbl">QNH</span>
+                    <span class="fp-val fp-val--mono">{{ m.altim != null ? (m.altim | number:'1.0-0') + ' hPa' : '—' }}</span>
+
+                    <span class="fp-lbl">Temp / Dew</span>
+                    <span class="fp-val fp-val--mono">
+                      {{ m.temp != null ? m.temp + ' °C' : '—' }}
+                      @if (m.dewp != null) { / {{ m.dewp }} °C }
+                    </span>
+
+                    <span class="fp-lbl">Wind dir</span>
+                    <span class="fp-val fp-val--mono">
+                      {{ m.wdirVariable ? 'VRB' : (m.wdir != null ? m.wdir + '°' : '—') }}
+                    </span>
+
+                    <span class="fp-lbl">Wind spd</span>
+                    <span class="fp-val fp-val--mono">
+                      {{ m.wspd != null ? m.wspd + ' kt' : '—' }}
+                      @if (m.wgst != null) { G{{ m.wgst }} kt }
+                      @if (m.windSpeedMs != null) { ({{ m.windSpeedMs | number:'1.1-1' }} m/s) }
+                    </span>
+
+                    <span class="fp-lbl">Category</span>
+                    <span class="fp-val fp-val--mono">{{ m.flightCategory ?? '—' }}</span>
+                  } @else {
+                    <span class="fp-lbl">Status</span>
+                    <span class="fp-val fp-val--warn">No METAR</span>
+                  }
+                </div>
+
+              </div><!-- /fp-panel--left -->
+
+              <!-- ━━━━━━━━ CENTER PANEL: Footprint Stats & Render ━━━━━━━━━━ -->
+              <div class="fp-panel fp-panel--center">
+
+                <!-- API request stats -->
+                <h5 class="fp-panel__title">🌐 API Requests</h5>
+                <div class="fp-grid">
+                  <span class="fp-lbl">State</span>
+                  <span class="fp-val">
+                    <span class="fp-badge"
+                          [class.fp-badge--ok]="fp.requestState === 'success'"
+                          [class.fp-badge--loading]="fp.requestState === 'loading'"
+                          [class.fp-badge--error]="fp.requestState === 'error'"
+                          [class.fp-badge--off]="fp.requestState === 'idle'">
+                      {{ fp.requestState | uppercase }}
+                    </span>
+                  </span>
+
+                  <span class="fp-lbl">Last URL</span>
+                  <span class="fp-val fp-val--mono fp-val--url">{{ fp.lastRequestUrl || '—' }}</span>
+
+                  <span class="fp-lbl">Latency</span>
+                  <span class="fp-val fp-val--mono">{{ fp.lastLatencyMs != null ? fp.lastLatencyMs + ' ms' : '—' }}</span>
+
+                  <span class="fp-lbl">HTTP</span>
+                  <span class="fp-val fp-val--mono"
+                        [class.fp-val--ok]="fp.lastHttpStatus === 200"
+                        [class.fp-val--error]="fp.lastHttpStatus != null && fp.lastHttpStatus !== 200">
+                    {{ fp.lastHttpStatus ?? '—' }}
+                  </span>
+
+                  @if (fp.lastErrorMessage) {
+                    <span class="fp-lbl">Error</span>
+                    <span class="fp-val fp-val--error">{{ fp.lastErrorMessage }}</span>
+                  }
+
+                  <span class="fp-lbl">Started</span>
+                  <span class="fp-val fp-val--mono fp-val--sm">
+                    {{ fp.lastRequestStartUtc ? (fp.lastRequestStartUtc | date:'HH:mm:ss.SSS') : '—' }}
+                  </span>
+
+                  <span class="fp-lbl">Responded</span>
+                  <span class="fp-val fp-val--mono fp-val--sm">
+                    {{ fp.lastResponseUtc ? (fp.lastResponseUtc | date:'HH:mm:ss.SSS') : '—' }}
+                  </span>
+
+                  <span class="fp-lbl">Totals</span>
+                  <span class="fp-val">
+                    <span class="fp-counter">{{ fp.requestsTotal }} total</span>
+                    <span class="fp-counter fp-counter--ok">{{ fp.requestsSuccess }} ✔</span>
+                    <span class="fp-counter fp-counter--err">{{ fp.requestsError }} ✘</span>
+                  </span>
+                </div>
+
+                <!-- Render stats -->
+                <h5 class="fp-panel__title">🎨 Render</h5>
+                <div class="fp-grid">
+                  <span class="fp-lbl">Polygons</span>
+                  <span class="fp-val fp-val--mono">{{ fp.polygonsCount }}</span>
+
+                  <span class="fp-lbl">Vertices / poly</span>
+                  <span class="fp-val fp-val--mono">{{ fp.verticesPerPolygon }}</span>
+
+                  <span class="fp-lbl">Last update</span>
+                  <span class="fp-val fp-val--mono">
+                    {{ fp.lastRenderUpdateMs != null ? fp.lastRenderUpdateMs + ' ms' : '—' }}
+                  </span>
+
+                  <span class="fp-lbl">Heading</span>
+                  <span class="fp-val fp-val--mono">
+                    {{ fp.rotationDegApplied != null ? (fp.rotationDegApplied | number:'1.0-1') + '°' : '—' }}
+                  </span>
+                </div>
+
+              </div><!-- /fp-panel--center -->
+
+              <!-- ━━━━━━━━ RIGHT PANEL: Stats & Diagnostics ━━━━━━━━━━━━━━━━ -->
+              <div class="fp-panel fp-panel--right">
+
+                <!-- Cache stats -->
+                <h5 class="fp-panel__title">🗄 Cache</h5>
+                <div class="fp-grid">
+                  <span class="fp-lbl">Entries</span>
+                  <span class="fp-val fp-val--mono">{{ fp.cacheEntriesCount }}</span>
+
+                  <span class="fp-lbl">Hits / Misses</span>
+                  <span class="fp-val">
+                    <span class="fp-counter fp-counter--ok">{{ fp.cacheHits }} ✔</span>
+                    <span class="fp-counter fp-counter--err">{{ fp.cacheMisses }} ✘</span>
+                    @if (fp.cacheHitRatePct != null) {
+                      <span class="fp-counter fp-counter--rate">{{ fp.cacheHitRatePct }}%</span>
+                    }
+                  </span>
+
+                  <span class="fp-lbl">Profile age</span>
+                  <span class="fp-val fp-val--mono"
+                        [class.fp-val--warn]="(fp.profileAgeSeconds ?? 0) > 300">
+                    {{ fp.profileAgeSeconds != null ? fp.profileAgeSeconds + ' s' : '—' }}
+                  </span>
+
+                  <span class="fp-lbl">Active key</span>
+                  <span class="fp-val fp-val--key">{{ fp.activeCacheKey || '—' }}</span>
+                </div>
+
+                <!-- Quality flags -->
+                <h5 class="fp-panel__title">✅ Quality Flags</h5>
+                <div class="fp-flags">
+                  <div class="fp-flag">
+                    <span>{{ fp.layersAttached ? '✅' : '❌' }}</span>
+                    <span>Layers attached</span>
+                  </div>
+                  <div class="fp-flag">
+                    <span>{{ fp.footprintToggleEnabled ? '✅' : '⬜' }}</span>
+                    <span>Overlay enabled</span>
+                  </div>
+                  <div class="fp-flag">
+                    <span>{{ fp.overlayVisible ? '✅' : (fp.footprintToggleEnabled ? '⚠️' : '⬜') }}</span>
+                    <span>Overlay visible</span>
+                  </div>
+                  <div class="fp-flag">
+                    <span>{{ fp.requestState === 'success' ? '✅' : (fp.requestState === 'error' ? '❌' : (fp.requestState === 'loading' ? '⏳' : '⬜')) }}</span>
+                    <span>Last request</span>
+                  </div>
+                  <div class="fp-flag">
+                    <span>{{ fp.needsRecompute ? '⚠️' : (fp.profileAltitudeFt != null ? '✅' : '⬜') }}</span>
+                    <span>Profile current</span>
+                  </div>
+                  <div class="fp-flag">
+                    <span>{{ fp.lastHttpStatus === 200 ? '✅' : (fp.lastHttpStatus != null ? '❌' : '⬜') }}</span>
+                    <span>HTTP 200</span>
+                  </div>
+                  <div class="fp-flag">
+                    <span>{{ (fp.profileAgeSeconds ?? 999) < 300 ? '✅' : '⚠️' }}</span>
+                    <span>Profile age &lt; 5 min</span>
+                  </div>
+                  <div class="fp-flag">
+                    <span>{{ m != null ? '✅' : '⚠️' }}</span>
+                    <span>METAR available</span>
+                  </div>
+                </div>
+
+                <!-- Orientation & Ground Absorption -->
+                <h5 class="fp-panel__title">🧭 Orientation &amp; Physics</h5>
+                <div class="fp-grid">
+                  <span class="fp-lbl">Frame</span>
+                  <span class="fp-val fp-val--mono">{{ fp.orientationMode ?? '—' }}</span>
+
+                  <span class="fp-lbl">Ground model</span>
+                  <span class="fp-val fp-val--mono">{{ fp.groundAbsorptionModel ?? '—' }}</span>
+
+                  <span class="fp-lbl">d₀ (ramp)</span>
+                  <span class="fp-val fp-val--mono">
+                    {{ fp.groundAbsorptionD0M != null ? fp.groundAbsorptionD0M + ' m' : '—' }}
+                  </span>
+
+                  <span class="fp-lbl">Amax₀</span>
+                  <span class="fp-val fp-val--mono">
+                    {{ fp.groundAbsorptionAmax0 != null ? fp.groundAbsorptionAmax0 + ' dB' : '—' }}
+                  </span>
+
+                  <span class="fp-lbl">p (exponent)</span>
+                  <span class="fp-val fp-val--mono">
+                    {{ fp.groundAbsorptionP != null ? fp.groundAbsorptionP : '—' }}
+                  </span>
+
+                  @if (fp.gaSampleAt100m != null) {
+                    <span class="fp-lbl">A&#64;100 m</span>
+                    <span class="fp-val fp-val--mono">{{ fp.gaSampleAt100m | number:'1.2-2' }} dB</span>
+
+                    <span class="fp-lbl">A&#64;1 000 m</span>
+                    <span class="fp-val fp-val--mono">{{ fp.gaSampleAt1000m | number:'1.2-2' }} dB</span>
+
+                    <span class="fp-lbl">A&#64;8 000 m</span>
+                    <span class="fp-val fp-val--mono">{{ fp.gaSampleAt8000m | number:'1.2-2' }} dB</span>
+                  }
+                </div>
+
+              </div><!-- /fp-panel--right -->
+
+            </div><!-- /fp-body -->
+          </div><!-- /fp-layout -->
         }
 
       </div>

@@ -16,7 +16,7 @@ const FOOTPRINT_GRADIENT_STEPS_PER_BAND = 6;
 const EARTH_RADIUS_M = 6_371_000.0;
 
 /** Altitude recompute threshold (feet): recompute when |currentAlt - profileAlt| ≥ this. */
-const ALT_RECOMPUTE_THRESHOLD_FT = 1000;
+const ALT_RECOMPUTE_THRESHOLD_FT = 300;
 
 // ─── Band definitions ─────────────────────────────────────────────────────────
 
@@ -321,6 +321,31 @@ export class NoiseFootprintLayerService implements OnDestroy {
         polygonsCount:          0,
       });
     }
+  }
+
+  /**
+   * Clears the in-memory profile cache and resets cache counters.
+   * Forces the next render tick to re-fetch the profile from the backend.
+   * UI-only helper: called by the "Force recompute" button in the debug panel.
+   */
+  clearProfileCache(): void {
+    this.profileCache.clear();
+    this._cacheHits   = 0;
+    this._cacheMisses = 0;
+    // Also invalidate each aircraft's profileState so the next update triggers a fetch
+    for (const st of this.states.values()) {
+      st.profileState     = null;
+      st.lastProfileAltFt = NaN;
+    }
+    this.debugSvc.patch({
+      cacheEntriesCount: 0,
+      cacheHits:         0,
+      cacheMisses:       0,
+      cacheHitRatePct:   null,
+      activeCacheKey:    null,
+      profileAgeSeconds: null,
+      needsRecompute:    true,
+    });
   }
 
   // ─── Private: hide without clearing profile cache ──────────────────────────

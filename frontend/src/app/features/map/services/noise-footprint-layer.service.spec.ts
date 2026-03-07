@@ -219,7 +219,7 @@ describe('NoiseFootprintLayerService – footprint toggle', () => {
     // Re-enable and select same aircraft + same altitude bucket → no new fetch
     svc.setFootprintEnabled(true);
     apiSpy.getFootprintProfile.mockReturnValue(NEVER);   // would block if called
-    svc.select('abc123', 50.0, 4.0, 90, 3200);  // within ±1000 ft of 3000
+    svc.select('abc123', 50.0, 4.0, 90, 3200);  // within 300 ft of 3000 (same bucket)
 
     // Profile was cached → should NOT have fetched a second time
     expect(apiSpy.getFootprintProfile).toHaveBeenCalledOnce();

@@ -57,7 +57,7 @@ public static class TrafficEndpoints
              .WithName("GetFootprintProfile")
              .WithSummary(
                  "Returns the precomputed polar noise footprint profile for a selected aircraft. " +
-                 "The profile is cached by altitude bucket (±1000 ft) and weather snapshot. " +
+                 "The profile is cached by altitude bucket (±300 ft) and weather snapshot. " +
                  "The frontend translates/rotates the polar isolines on each animation tick.");
 
         // GET /api/traffic/revision

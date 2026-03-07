@@ -22,7 +22,7 @@ export interface FootprintProfileDto {
    * Azimuth is in BODY FRAME: index 0 = nose (0°), index 90 = right (180°/step), etc.
    */
   radiiMetersByThresh: number[][];
-  /** Altitude at compute time (rounded to nearest 1000 ft bucket). */
+  /** Altitude at compute time (rounded to nearest 300 ft bucket). */
   profileAltitudeFt: number;
   /** UTC timestamp of the computation. */
   computedAtUtc: string;
