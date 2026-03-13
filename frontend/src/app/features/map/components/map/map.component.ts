@@ -28,7 +28,8 @@ import { AircraftPopupComponent } from '../aircraft-popup/aircraft-popup.compone
 import { NoisePointPopupComponent } from '../noise-point-popup/noise-point-popup.component';
 import { NoisePointPollingService } from '../../services/noise-point-polling.service';
 import { NoiseTickService } from '../../services/noise-tick.service';
-import { AuthService, AuthUser } from '../../../../core/auth/auth.service';
+import { AuthService } from '../../../../core/auth/auth.service';
+import { AuthUser } from '../../../../core/auth/auth.models';
 import { ApiService, VirtualNoisePointRaw } from '../../../../core/services/api.service';
 import { AirportService } from '../../../../core/services/airport.service';
 import { MetarService } from '../../../../core/services/metar.service';
@@ -1000,7 +1001,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     }
   }
 
-  login():       void { this.authSvc.login(); }
+  login():       void { this.router.navigate(['/login']); }
   logout():      void { this.authSvc.logout(); }
   goToAccount(): void { this.router.navigate(['/account']); }
 
@@ -1713,10 +1714,9 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     });
 
     // Sync auth state into local signals so the template can use them
-    this.authSub = this.authSvc.currentUser$.subscribe(user => {
-      this.currentUser.set(user);
-      this.isLoggedIn.set(user !== null);
-    });
+    // (AuthService now uses signals directly — read them in the template or use effect)
+    this.isLoggedIn.set(this.authSvc.isLoggedIn());
+    this.currentUser.set(this.authSvc.currentUser());
   }
 
   // ─── Animation loop ────────────────────────────────────────────────────────

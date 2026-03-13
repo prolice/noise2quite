@@ -178,7 +178,7 @@
           <div class="tb-user">
             <span class="tb-user__avatar">👤</span>
             <span class="tb-user__name" [title]="currentUser()?.email ?? ''">
-              {{ currentUser()?.name ?? currentUser()?.username ?? 'User' }}
+              {{ currentUser()?.displayName ?? currentUser()?.username ?? 'User' }}
             </span>
             <button class="tb-btn tb-btn--ghost" (click)="goToAccount()">Account</button>
             <button class="tb-btn tb-btn--danger" (click)="logout()">Sign out</button>

@@ -1,9 +1,16 @@
 using System.Security.Claims;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Noise2Quite.Api.Data;
+using Noise2Quite.Api.Data.Entities;
+using Noise2Quite.Api.Models.Auth;
+using Noise2Quite.Api.Services.Identity;
 
 namespace Noise2Quite.Api.Endpoints;
 
 /// <summary>
-/// User endpoints – all require a valid Entra External ID Bearer token.
+/// User endpoints – profile management, preferences, saved VNPs.
+/// All require a valid JWT Bearer token.
 /// </summary>
 public static class UserEndpoints
 {
@@ -12,59 +19,274 @@ public static class UserEndpoints
         var group = app.MapGroup("/api/user")
                        .WithTags("User")
                        .WithOpenApi()
-                       .RequireAuthorization("AuthenticatedUser");   // applies to ALL routes in the group
+                       .RequireAuthorization("AuthenticatedUser");
 
-        // GET /api/user/profile
-        group.MapGet("profile", GetProfile)
-             .WithName("GetUserProfile")
-             .WithSummary("Returns the authenticated user's basic profile claims.")
-             .WithDescription(
-                 "Requires a valid JWT Bearer token issued by Microsoft Entra External ID. " +
-                 "Returns the sub, name, and email claims from the token. " +
-                 "Use this endpoint to verify end-to-end authentication is working.")
-             .Produces<UserProfileResponse>(200)
-             .Produces(401);
+        // Profile
+        group.MapGet("profile",      GetProfile).WithName("GetUserProfile");
+        group.MapPut("profile",      UpdateProfile).WithName("UpdateUserProfile");
+        group.MapPut("password",     ChangePassword).WithName("ChangePassword");
+        group.MapGet("permissions",  GetPermissions).WithName("GetUserPermissions");
+
+        // Preferences
+        group.MapGet("preferences",  GetPreferences).WithName("GetUserPreferences");
+        group.MapPut("preferences",  SavePreferences).WithName("SaveUserPreferences");
+
+        // Saved VNPs
+        group.MapGet("vnps",         GetSavedVnps).WithName("GetSavedVnps");
+        group.MapPost("vnps",        SaveVnp).WithName("SaveVnp");
+        group.MapDelete("vnps/{id}", DeleteVnp).WithName("DeleteSavedVnp");
+
+        // External providers
+        group.MapGet("providers",    GetProviders).WithName("GetLinkedProviders");
 
         return app;
     }
 
-    // ─── Handler ──────────────────────────────────────────────────────────────
+    // ── Helpers ───────────────────────────────────────────────────────────────
 
-    private static IResult GetProfile(ClaimsPrincipal user)
+    private static string? GetUserId(ClaimsPrincipal principal) =>
+        principal.FindFirstValue(ClaimTypes.NameIdentifier)
+        ?? principal.FindFirstValue("sub");
+
+    // ── Profile ───────────────────────────────────────────────────────────────
+
+    private static async Task<IResult> GetProfile(
+        ClaimsPrincipal principal,
+        UserManager<AppUser> userManager,
+        PermissionService permissionService,
+        AppDbContext db)
     {
-        // Standard OIDC claims present in Entra External ID tokens
-        var sub   = user.FindFirstValue(ClaimTypes.NameIdentifier)
-                 ?? user.FindFirstValue("sub")
-                 ?? "unknown";
+        var userId = GetUserId(principal);
+        if (userId is null) return Results.Unauthorized();
 
-        var name  = user.FindFirstValue(ClaimTypes.Name)
-                 ?? user.FindFirstValue("name");
+        var user = await db.Users
+            .Include(u => u.AccessLevel)
+            .FirstOrDefaultAsync(u => u.Id == userId);
 
-        var email = user.FindFirstValue(ClaimTypes.Email)
-                 ?? user.FindFirstValue("email")
-                 ?? user.FindFirstValue("preferred_username");
+        if (user is null) return Results.NotFound();
 
-        return Results.Ok(new UserProfileResponse(
-            Sub:       sub,
-            Name:      name,
-            Email:     email,
-            IssuedAt:  DateTimeOffset.UtcNow
+        var permissions = await permissionService.GetEffectivePermissionsAsync(userId);
+        var logins = await userManager.GetLoginsAsync(user);
+        var providers = logins.Select(l => new ExternalProviderDto(l.LoginProvider, l.ProviderKey)).ToList();
+
+        return Results.Ok(new UserProfileDto(
+            Id:                user.Id,
+            Username:          user.UserName ?? string.Empty,
+            Email:             user.Email ?? string.Empty,
+            FirstName:         user.FirstName,
+            LastName:          user.LastName,
+            DisplayName:       user.DisplayName,
+            Phone:             user.PhoneNumber,
+            AvatarUrl:         user.AvatarUrl,
+            PreferredLanguage: user.PreferredLanguage,
+            TimeZone:          user.TimeZone,
+            Theme:             user.Theme,
+            AccountStatus:     user.AccountStatus.ToString(),
+            AccessLevel:       user.AccessLevel.Name,
+            AccessLevelId:     user.AccessLevelId,
+            CreatedAt:         user.CreatedAt,
+            UpdatedAt:         user.UpdatedAt,
+            LastLoginAt:       user.LastLoginAt,
+            Permissions:       permissions,
+            ExternalProviders: providers
         ));
     }
+
+    private static async Task<IResult> UpdateProfile(
+        UpdateProfileRequest req,
+        ClaimsPrincipal principal,
+        UserManager<AppUser> userManager)
+    {
+        var userId = GetUserId(principal);
+        if (userId is null) return Results.Unauthorized();
+
+        var user = await userManager.FindByIdAsync(userId);
+        if (user is null) return Results.NotFound();
+
+        if (req.FirstName is not null)         user.FirstName         = req.FirstName;
+        if (req.LastName is not null)          user.LastName          = req.LastName;
+        if (req.DisplayName is not null)      user.DisplayName       = req.DisplayName;
+        if (req.Phone is not null)            user.PhoneNumber       = req.Phone;
+        if (req.AvatarUrl is not null)        user.AvatarUrl         = req.AvatarUrl;
+        if (req.PreferredLanguage is not null) user.PreferredLanguage = req.PreferredLanguage;
+        if (req.TimeZone is not null)         user.TimeZone          = req.TimeZone;
+        if (req.Theme is not null)            user.Theme             = req.Theme;
+
+        user.UpdatedAt = DateTimeOffset.UtcNow;
+        await userManager.UpdateAsync(user);
+
+        return Results.NoContent();
+    }
+
+    // ── Change password ───────────────────────────────────────────────────────
+
+    private static async Task<IResult> ChangePassword(
+        ChangePasswordRequest req,
+        ClaimsPrincipal principal,
+        UserManager<AppUser> userManager)
+    {
+        var userId = GetUserId(principal);
+        if (userId is null) return Results.Unauthorized();
+
+        var user = await userManager.FindByIdAsync(userId);
+        if (user is null) return Results.NotFound();
+
+        var result = await userManager.ChangePasswordAsync(user, req.CurrentPassword, req.NewPassword);
+        if (!result.Succeeded)
+        {
+            var errors = result.Errors.Select(e => e.Description).ToArray();
+            return Results.ValidationProblem(
+                new Dictionary<string, string[]> { ["errors"] = errors });
+        }
+
+        return Results.NoContent();
+    }
+
+    // ── Permissions ───────────────────────────────────────────────────────────
+
+    private static async Task<IResult> GetPermissions(
+        ClaimsPrincipal principal,
+        PermissionService permissionService)
+    {
+        var userId = GetUserId(principal);
+        if (userId is null) return Results.Unauthorized();
+
+        var perms = await permissionService.GetEffectivePermissionsAsync(userId);
+        return Results.Ok(perms);
+    }
+
+    // ── Preferences ───────────────────────────────────────────────────────────
+
+    private static async Task<IResult> GetPreferences(
+        ClaimsPrincipal principal,
+        AppDbContext db)
+    {
+        var userId = GetUserId(principal);
+        if (userId is null) return Results.Unauthorized();
+
+        var prefs = await db.UserPreferences
+            .Where(p => p.UserId == userId)
+            .Select(p => new PreferenceDto(p.Key, p.JsonValue))
+            .ToListAsync();
+
+        return Results.Ok(prefs);
+    }
+
+    private static async Task<IResult> SavePreferences(
+        SavePreferencesRequest req,
+        ClaimsPrincipal principal,
+        AppDbContext db)
+    {
+        var userId = GetUserId(principal);
+        if (userId is null) return Results.Unauthorized();
+
+        foreach (var pref in req.Preferences)
+        {
+            var existing = await db.UserPreferences
+                .FirstOrDefaultAsync(p => p.UserId == userId && p.Key == pref.Key);
+
+            if (existing is not null)
+            {
+                existing.JsonValue = pref.JsonValue;
+                existing.UpdatedAt = DateTimeOffset.UtcNow;
+            }
+            else
+            {
+                db.UserPreferences.Add(new UserPreference
+                {
+                    UserId    = userId,
+                    Key       = pref.Key,
+                    JsonValue = pref.JsonValue,
+                });
+            }
+        }
+
+        await db.SaveChangesAsync();
+        return Results.NoContent();
+    }
+
+    // ── Saved VNPs ────────────────────────────────────────────────────────────
+
+    private static async Task<IResult> GetSavedVnps(
+        ClaimsPrincipal principal,
+        AppDbContext db)
+    {
+        var userId = GetUserId(principal);
+        if (userId is null) return Results.Unauthorized();
+
+        var vnps = await db.UserSavedVnps
+            .Where(v => v.UserId == userId)
+            .OrderByDescending(v => v.CreatedAt)
+            .Select(v => new SavedVnpDto(v.Id, v.VnpId, v.Name, v.DataJson, v.CreatedAt))
+            .ToListAsync();
+
+        return Results.Ok(vnps);
+    }
+
+    private static async Task<IResult> SaveVnp(
+        SaveVnpRequest req,
+        ClaimsPrincipal principal,
+        AppDbContext db)
+    {
+        var userId = GetUserId(principal);
+        if (userId is null) return Results.Unauthorized();
+
+        var existing = await db.UserSavedVnps
+            .FirstOrDefaultAsync(v => v.UserId == userId && v.VnpId == req.VnpId);
+
+        if (existing is not null)
+        {
+            existing.Name     = req.Name;
+            existing.DataJson = req.DataJson;
+            existing.UpdatedAt = DateTimeOffset.UtcNow;
+        }
+        else
+        {
+            db.UserSavedVnps.Add(new UserSavedVnp
+            {
+                UserId   = userId,
+                VnpId    = req.VnpId,
+                Name     = req.Name,
+                DataJson = req.DataJson,
+            });
+        }
+
+        await db.SaveChangesAsync();
+        return Results.Created();
+    }
+
+    private static async Task<IResult> DeleteVnp(
+        int id,
+        ClaimsPrincipal principal,
+        AppDbContext db)
+    {
+        var userId = GetUserId(principal);
+        if (userId is null) return Results.Unauthorized();
+
+        var vnp = await db.UserSavedVnps
+            .FirstOrDefaultAsync(v => v.Id == id && v.UserId == userId);
+
+        if (vnp is null) return Results.NotFound();
+
+        db.UserSavedVnps.Remove(vnp);
+        await db.SaveChangesAsync();
+        return Results.NoContent();
+    }
+
+    // ── External providers ────────────────────────────────────────────────────
+
+    private static async Task<IResult> GetProviders(
+        ClaimsPrincipal principal,
+        UserManager<AppUser> userManager)
+    {
+        var userId = GetUserId(principal);
+        if (userId is null) return Results.Unauthorized();
+
+        var user = await userManager.FindByIdAsync(userId);
+        if (user is null) return Results.NotFound();
+
+        var logins = await userManager.GetLoginsAsync(user);
+        var result = logins.Select(l => new ExternalProviderDto(l.LoginProvider, l.ProviderKey)).ToList();
+        return Results.Ok(result);
+    }
 }
-
-/// <summary>Response body for GET /api/user/profile.</summary>
-public sealed record UserProfileResponse(
-    /// <summary>Subject identifier (unique user ID in Entra).</summary>
-    string Sub,
-
-    /// <summary>Display name from the token, if present.</summary>
-    string? Name,
-
-    /// <summary>Email address from the token, if present.</summary>
-    string? Email,
-
-    /// <summary>UTC timestamp of when this response was generated.</summary>
-    DateTimeOffset IssuedAt
-);
-

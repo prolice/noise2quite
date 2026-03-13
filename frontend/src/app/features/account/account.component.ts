@@ -1,68 +1,123 @@
 import { Component, inject, OnInit, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { HttpClient } from '@angular/common/http';
 import { AuthService } from '../../core/auth/auth.service';
+import { UserProfile, ChangePasswordRequest, UpdateProfileRequest } from '../../core/auth/auth.models';
+import { HasPermissionDirective } from '../../shared/directives/has-permission.directive';
 import { environment } from '../../../environments/environment';
 
-interface UserProfile {
-  sub:   string;
-  name:  string | null;
-  email: string | null;
-}
-
-/**
- * AccountComponent – protected page, requires authentication.
- * Demonstrates calling a protected API endpoint with a Bearer token.
- */
 @Component({
   selector: 'app-account',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, FormsModule, HasPermissionDirective],
   template: `
     <div class="account-page">
       <div class="account-card">
 
         <div class="account-card__header">
-          <span class="account-card__avatar">👤</span>
+          <span class="account-card__avatar">
+            @if (profile()?.avatarUrl) {
+              <img [src]="profile()!.avatarUrl!" alt="Avatar" class="account-card__avatar-img" />
+            } @else {
+              👤
+            }
+          </span>
           <div>
             <h1 class="account-card__title">My Account</h1>
-            <p class="account-card__sub">Authenticated via Microsoft Entra External ID</p>
+            <p class="account-card__sub">{{ profile()?.accessLevel ?? 'Loading…' }}</p>
           </div>
         </div>
 
-        <!-- Local MSAL claims -->
-        @if (auth.currentUser; as user) {
-          <dl class="account-card__dl">
-            <dt>Name</dt>    <dd>{{ user.name ?? '—' }}</dd>
-            <dt>Email</dt>   <dd>{{ user.email ?? '—' }}</dd>
-            <dt>Username</dt><dd>{{ user.username }}</dd>
-          </dl>
-        }
-
-        <hr class="account-card__divider"/>
-
-        <!-- Server-side profile from GET /api/user/profile -->
-        <h2 class="account-card__section">API Profile</h2>
+        <!-- Profile info -->
         @if (loadingProfile()) {
           <p class="account-card__loading">Loading…</p>
         } @else if (profile()) {
           <dl class="account-card__dl">
-            <dt>Sub</dt>   <dd class="account-card__mono">{{ profile()!.sub }}</dd>
-            <dt>Name</dt>  <dd>{{ profile()!.name ?? '—' }}</dd>
-            <dt>Email</dt> <dd>{{ profile()!.email ?? '—' }}</dd>
+            <dt>Username</dt>    <dd>{{ profile()!.username }}</dd>
+            <dt>Email</dt>       <dd>{{ profile()!.email }}</dd>
+            <dt>Display Name</dt><dd>{{ profile()!.displayName ?? '—' }}</dd>
+            <dt>First Name</dt>  <dd>{{ profile()!.firstName ?? '—' }}</dd>
+            <dt>Last Name</dt>   <dd>{{ profile()!.lastName ?? '—' }}</dd>
+            <dt>Phone</dt>       <dd>{{ profile()!.phone ?? '—' }}</dd>
+            <dt>Language</dt>    <dd>{{ profile()!.preferredLanguage ?? '—' }}</dd>
+            <dt>Time Zone</dt>   <dd>{{ profile()!.timeZone ?? '—' }}</dd>
+            <dt>Theme</dt>       <dd>{{ profile()!.theme ?? '—' }}</dd>
+            <dt>Member Since</dt><dd>{{ profile()!.createdAt | date:'medium' }}</dd>
+            <dt>Last Login</dt>  <dd>{{ profile()!.lastLoginAt ? (profile()!.lastLoginAt | date:'medium') : '—' }}</dd>
           </dl>
+
+          <!-- External providers -->
+          @if (profile()!.externalProviders.length) {
+            <h2 class="account-card__section">Linked Accounts</h2>
+            <ul class="account-card__providers">
+              @for (p of profile()!.externalProviders; track p.providerKey) {
+                <li>{{ p.provider }}</li>
+              }
+            </ul>
+          }
+
+          <hr class="account-card__divider"/>
+
+          <!-- Edit profile -->
+          @if (editMode()) {
+            <h2 class="account-card__section">Edit Profile</h2>
+            <form (ngSubmit)="onSaveProfile()" class="account-card__edit-form">
+              <label>Display Name
+                <input [(ngModel)]="editProfile.displayName" name="displayName" />
+              </label>
+              <label>First Name
+                <input [(ngModel)]="editProfile.firstName" name="firstName" />
+              </label>
+              <label>Last Name
+                <input [(ngModel)]="editProfile.lastName" name="lastName" />
+              </label>
+              <label>Phone
+                <input [(ngModel)]="editProfile.phone" name="phone" />
+              </label>
+              <label>Language
+                <input [(ngModel)]="editProfile.preferredLanguage" name="preferredLanguage" placeholder="en" />
+              </label>
+              <label>Theme
+                <input [(ngModel)]="editProfile.theme" name="theme" placeholder="light / dark" />
+              </label>
+              <div class="account-card__edit-actions">
+                <button type="submit" class="account-card__btn account-card__btn--save">Save</button>
+                <button type="button" class="account-card__btn account-card__btn--cancel" (click)="editMode.set(false)">Cancel</button>
+              </div>
+            </form>
+          } @else {
+            <button class="account-card__btn account-card__btn--edit" (click)="startEdit()">Edit Profile</button>
+          }
+
+          <hr class="account-card__divider"/>
+
+          <!-- Change password -->
+          <h2 class="account-card__section">Change Password</h2>
+          @if (pwMsg()) {
+            <p class="account-card__{{ pwMsg()!.startsWith('Error') ? 'error' : 'success' }}">{{ pwMsg() }}</p>
+          }
+          <form (ngSubmit)="onChangePassword()" class="account-card__edit-form">
+            <label>Current Password
+              <input type="password" [(ngModel)]="currentPassword" name="currentPassword" required autocomplete="current-password" />
+            </label>
+            <label>New Password
+              <input type="password" [(ngModel)]="newPassword" name="newPassword" required minlength="8" autocomplete="new-password" />
+            </label>
+            <button type="submit" class="account-card__btn account-card__btn--save">Change Password</button>
+          </form>
         } @else if (profileError()) {
           <p class="account-card__error">⚠ {{ profileError() }}</p>
         }
 
         <div class="account-card__actions">
-          <button class="account-card__btn account-card__btn--back"
-                  (click)="goToMap()">← Back to map</button>
-          <button class="account-card__btn account-card__btn--logout"
-                  (click)="auth.logout()">Sign out</button>
+          <button class="account-card__btn account-card__btn--back" (click)="goToMap()">← Back to map</button>
+          <button *appHasPermission="'Feature.ViewAdminPanel'"
+                  class="account-card__btn account-card__btn--admin"
+                  (click)="goToAdmin()">Admin Panel</button>
+          <button class="account-card__btn account-card__btn--logout" (click)="auth.logout()">Sign out</button>
         </div>
-
       </div>
     </div>
   `,
@@ -71,9 +126,9 @@ interface UserProfile {
       min-height: 100vh;
       background: #f1f5f9;
       display: flex;
-      align-items: center;
+      align-items: flex-start;
       justify-content: center;
-      padding: 1.5rem;
+      padding: 2rem 1.5rem;
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     }
     .account-card {
@@ -82,73 +137,43 @@ interface UserProfile {
       box-shadow: 0 4px 24px rgba(0,0,0,0.10);
       padding: 2rem;
       width: 100%;
-      max-width: 440px;
+      max-width: 520px;
 
-      &__header {
-        display: flex;
-        align-items: center;
-        gap: 1rem;
-        margin-bottom: 1.25rem;
-      }
-      &__avatar {
-        font-size: 2.5rem;
-        width: 56px;
-        height: 56px;
-        border-radius: 50%;
-        background: #eff6ff;
-        border: 2px solid #bfdbfe;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-      }
+      &__header { display: flex; align-items: center; gap: 1rem; margin-bottom: 1.25rem; }
+      &__avatar { font-size: 2.5rem; width: 56px; height: 56px; border-radius: 50%;
+                   background: #eff6ff; border: 2px solid #bfdbfe; display: flex;
+                   align-items: center; justify-content: center; overflow: hidden; }
+      &__avatar-img { width: 100%; height: 100%; object-fit: cover; }
       &__title { font-size: 1.2rem; font-weight: 700; color: #111827; margin: 0; }
       &__sub   { font-size: 0.78rem; color: #6b7280; margin: 0.15rem 0 0; }
 
-      &__section {
-        font-size: 0.85rem;
-        font-weight: 600;
-        color: #374151;
-        margin: 0 0 0.6rem;
-        text-transform: uppercase;
-        letter-spacing: 0.04em;
-      }
-
-      &__dl {
-        display: grid;
-        grid-template-columns: auto 1fr;
-        gap: 0.3rem 1rem;
-        margin: 0 0 1rem;
-
-        dt { font-size: 0.75rem; font-weight: 600; color: #6b7280; white-space: nowrap; }
-        dd { font-size: 0.82rem; color: #111827; margin: 0; word-break: break-all; }
-      }
-      &__mono { font-family: 'Cascadia Code', monospace; font-size: 0.72rem; }
-
+      &__section { font-size: 0.85rem; font-weight: 600; color: #374151; margin: 0 0 0.6rem;
+                    text-transform: uppercase; letter-spacing: 0.04em; }
+      &__dl { display: grid; grid-template-columns: auto 1fr; gap: 0.3rem 1rem; margin: 0 0 1rem;
+              dt { font-size: 0.75rem; font-weight: 600; color: #6b7280; white-space: nowrap; }
+              dd { font-size: 0.82rem; color: #111827; margin: 0; word-break: break-all; } }
       &__divider { border: none; border-top: 1px solid #f1f5f9; margin: 1rem 0; }
-
       &__loading { font-size: 0.8rem; color: #6b7280; }
       &__error   { font-size: 0.8rem; color: #dc2626; }
-
-      &__actions {
-        display: flex;
-        gap: 0.75rem;
-        margin-top: 1.5rem;
-        justify-content: flex-end;
-      }
-      &__btn {
-        border: none;
-        border-radius: 8px;
-        padding: 0.5rem 1rem;
-        font-size: 0.82rem;
-        font-weight: 600;
-        cursor: pointer;
-        transition: background 0.15s;
-
-        &--back   { background: #f1f5f9; color: #374151;
-                    &:hover { background: #e2e8f0; } }
-        &--logout { background: #fee2e2; color: #dc2626;
-                    &:hover { background: #fecaca; } }
-      }
+      &__success { font-size: 0.8rem; color: #16a34a; }
+      &__providers { list-style: none; padding: 0; display: flex; gap: 0.5rem;
+                     li { background: #eff6ff; border-radius: 6px; padding: 0.3rem 0.6rem;
+                          font-size: 0.75rem; color: #2563eb; font-weight: 600; } }
+      &__edit-form { display: flex; flex-direction: column; gap: 0.6rem;
+                     label { display: flex; flex-direction: column; gap: 0.2rem;
+                             font-size: 0.78rem; font-weight: 600; color: #374151; }
+                     input { padding: 0.45rem 0.65rem; border: 1px solid #d1d5db;
+                             border-radius: 8px; font-size: 0.82rem; } }
+      &__edit-actions { display: flex; gap: 0.5rem; }
+      &__actions { display: flex; gap: 0.75rem; margin-top: 1.5rem; justify-content: flex-end; flex-wrap: wrap; }
+      &__btn { border: none; border-radius: 8px; padding: 0.5rem 1rem; font-size: 0.82rem;
+               font-weight: 600; cursor: pointer; transition: background 0.15s;
+               &--back   { background: #f1f5f9; color: #374151; &:hover { background: #e2e8f0; } }
+               &--edit   { background: #eff6ff; color: #2563eb; &:hover { background: #dbeafe; } }
+               &--save   { background: #2563eb; color: #fff; &:hover { background: #1d4ed8; } }
+               &--cancel { background: #f1f5f9; color: #374151; &:hover { background: #e2e8f0; } }
+               &--admin  { background: #fef3c7; color: #92400e; &:hover { background: #fde68a; } }
+               &--logout { background: #fee2e2; color: #dc2626; &:hover { background: #fecaca; } } }
     }
   `],
 })
@@ -160,6 +185,12 @@ export class AccountComponent implements OnInit {
   readonly loadingProfile = signal(true);
   readonly profile        = signal<UserProfile | null>(null);
   readonly profileError   = signal<string | null>(null);
+  readonly editMode       = signal(false);
+  readonly pwMsg          = signal<string | null>(null);
+
+  editProfile: UpdateProfileRequest = {};
+  currentPassword = '';
+  newPassword = '';
 
   ngOnInit(): void {
     this.http.get<UserProfile>(`${environment.apiBaseUrl}/api/user/profile`)
@@ -172,6 +203,50 @@ export class AccountComponent implements OnInit {
       });
   }
 
+  startEdit(): void {
+    const p = this.profile();
+    this.editProfile = {
+      displayName:       p?.displayName ?? undefined,
+      firstName:         p?.firstName ?? undefined,
+      lastName:          p?.lastName ?? undefined,
+      phone:             p?.phone ?? undefined,
+      preferredLanguage: p?.preferredLanguage ?? undefined,
+      theme:             p?.theme ?? undefined,
+    };
+    this.editMode.set(true);
+  }
+
+  onSaveProfile(): void {
+    this.http.put(`${environment.apiBaseUrl}/api/user/profile`, this.editProfile)
+      .subscribe({
+        next: () => {
+          this.editMode.set(false);
+          this.ngOnInit(); // Reload profile
+        },
+        error: () => this.profileError.set('Failed to update profile.'),
+      });
+  }
+
+  onChangePassword(): void {
+    this.pwMsg.set(null);
+    const body: ChangePasswordRequest = {
+      currentPassword: this.currentPassword,
+      newPassword: this.newPassword,
+    };
+    this.http.put(`${environment.apiBaseUrl}/api/user/password`, body)
+      .subscribe({
+        next: () => {
+          this.pwMsg.set('Password changed successfully.');
+          this.currentPassword = '';
+          this.newPassword = '';
+        },
+        error: (err) => {
+          this.pwMsg.set('Error: ' + (err?.error?.errors?.errors?.join(', ') ?? 'Failed to change password.'));
+        },
+      });
+  }
+
   goToMap(): void { this.router.navigate(['/map']); }
+  goToAdmin(): void { this.router.navigate(['/admin']); }
 }
 

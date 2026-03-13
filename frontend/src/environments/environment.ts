@@ -20,14 +20,4 @@ export const environment = {
    * Set to true to activate the new pipeline; flip back to false to revert.
    */
   useNewTrafficPipeline: true,
-
-  auth: {
-    // ── Microsoft Entra External ID ──────────────────────────────────────────
-    tenantId:    'YOUR_TENANT_ID',
-    clientId:    'YOUR_SPA_CLIENT_ID',
-    authority:   'https://YOUR_TENANT_NAME.ciamlogin.com/YOUR_TENANT_ID',
-    redirectUri: 'http://localhost:4200',
-    apiScope:    'api://YOUR_API_CLIENT_ID/access_as_user',
-  },
 } as const;
-

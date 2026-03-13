@@ -1,9 +1,18 @@
+using System.Text;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
+using Noise2Quite.Api.Data;
+using Noise2Quite.Api.Data.Entities;
 using Noise2Quite.Api.Endpoints;
 using Noise2Quite.Api.Models;
+using Noise2Quite.Api.Models.Auth;
 using Noise2Quite.Api.Services;
+using Noise2Quite.Api.Services.Identity;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -15,9 +24,6 @@ builder.Configuration.AddJsonFile("appsettings.OpenSky.json", optional: true, re
 builder.Services.AddEndpointsApiExplorer();
 
 // ── Global JSON serialiser options ────────────────────────────────────────────
-// AllowNamedFloatingPointLiterals: prevents a 500 crash when a double field
-// happens to be NaN or ±Infinity (e.g. acoustic model edge cases).
-// These are sanitised at source, but this setting is a belt-and-suspenders guard.
 builder.Services.ConfigureHttpJsonOptions(o =>
 {
     o.SerializerOptions.NumberHandling =
@@ -35,9 +41,6 @@ builder.Services.AddSwaggerGen(c =>
         Description = "Geo-enabled backend API for the Noise2Quite application."
     });
 
-    // ── Bearer security definition ────────────────────────────────────────────
-    // Adds the "Authorize" button to Swagger UI so protected endpoints
-    // can be tested with a real Entra External ID token.
     c.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
     {
         Name         = "Authorization",
@@ -46,7 +49,7 @@ builder.Services.AddSwaggerGen(c =>
         BearerFormat = "JWT",
         In           = ParameterLocation.Header,
         Description  =
-            "Enter a valid JWT Bearer token obtained from Microsoft Entra External ID.\n\n" +
+            "Enter a valid JWT Bearer token.\n\n" +
             "Example: eyJ0eXAiOiJKV1Qi..."
     });
 
@@ -83,51 +86,125 @@ builder.Services.AddCors(options =>
     {
         policy.WithOrigins(allowedOrigins)
               .AllowAnyHeader()
-              .AllowAnyMethod();
+              .AllowAnyMethod()
+              .AllowCredentials();
     });
 });
 
-// ── Authentication – Microsoft Entra External ID (JWT Bearer) ─────────────────
-var entraAuthority = builder.Configuration["EntraId:Authority"]!;
-var entraAudience  = builder.Configuration["EntraId:Audience"]!;
+// ── Database – SQLite + EF Core ───────────────────────────────────────────────
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
+                       ?? "Data Source=Data/noise2quite.db";
+builder.Services.AddDbContext<AppDbContext>(options =>
+    options.UseSqlite(connectionString));
 
-builder.Services
-    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+// ── ASP.NET Identity ──────────────────────────────────────────────────────────
+builder.Services.AddIdentityCore<AppUser>(options =>
+    {
+        options.Password.RequireDigit           = true;
+        options.Password.RequireLowercase       = true;
+        options.Password.RequireUppercase       = true;
+        options.Password.RequireNonAlphanumeric = false;
+        options.Password.RequiredLength         = 8;
+        options.User.RequireUniqueEmail         = true;
+        options.Lockout.DefaultLockoutTimeSpan  = TimeSpan.FromMinutes(15);
+        options.Lockout.MaxFailedAccessAttempts  = 5;
+    })
+    .AddEntityFrameworkStores<AppDbContext>()
+    .AddSignInManager()
+    .AddDefaultTokenProviders();
+
+// ── JWT Settings ──────────────────────────────────────────────────────────────
+builder.Services.Configure<JwtSettings>(builder.Configuration.GetSection(JwtSettings.Section));
+var jwtSettings = builder.Configuration.GetSection(JwtSettings.Section).Get<JwtSettings>()!;
+
+// ── External Auth Settings ────────────────────────────────────────────────────
+builder.Services.Configure<ExternalAuthSettings>(builder.Configuration.GetSection(ExternalAuthSettings.Section));
+var extAuth = builder.Configuration.GetSection(ExternalAuthSettings.Section).Get<ExternalAuthSettings>() ?? new();
+
+// ── Authentication – JWT Bearer (self-issued) + external OAuth schemes ────────
+var authBuilder = builder.Services
+    .AddAuthentication(options =>
+    {
+        options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
+        options.DefaultChallengeScheme    = JwtBearerDefaults.AuthenticationScheme;
+    })
     .AddJwtBearer(options =>
     {
-        options.Authority            = entraAuthority;
-        options.Audience             = entraAudience;
-        options.RequireHttpsMetadata = true;
-
-        options.TokenValidationParameters = new()
+        options.RequireHttpsMetadata = !builder.Environment.IsDevelopment();
+        options.SaveToken            = true;
+        options.TokenValidationParameters = new TokenValidationParameters
         {
             ValidateIssuer           = true,
+            ValidIssuer              = jwtSettings.Issuer,
             ValidateAudience         = true,
+            ValidAudience            = jwtSettings.Audience,
             ValidateLifetime         = true,
             ValidateIssuerSigningKey = true,
+            IssuerSigningKey         = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSettings.SecretKey)),
             ClockSkew                = TimeSpan.FromSeconds(30),
-        };
-
-        options.Events = new JwtBearerEvents
-        {
-            OnAuthenticationFailed = ctx =>
-            {
-                var log = ctx.HttpContext.RequestServices
-                    .GetRequiredService<ILogger<Program>>();
-                log.LogWarning("[Auth] Token validation failed: {Msg}",
-                    ctx.Exception.Message);
-                return Task.CompletedTask;
-            },
         };
     });
 
+// ── External OAuth providers (optional – configured via appsettings) ──────────
+if (!string.IsNullOrEmpty(extAuth.Google.ClientId))
+{
+    authBuilder.AddGoogle("Google", options =>
+    {
+        options.ClientId     = extAuth.Google.ClientId;
+        options.ClientSecret = extAuth.Google.ClientSecret;
+        options.SignInScheme  = IdentityConstants.ExternalScheme;
+    });
+}
+
+if (!string.IsNullOrEmpty(extAuth.Facebook.ClientId))
+{
+    authBuilder.AddFacebook("Facebook", options =>
+    {
+        options.AppId     = extAuth.Facebook.ClientId;
+        options.AppSecret = extAuth.Facebook.ClientSecret;
+        options.SignInScheme = IdentityConstants.ExternalScheme;
+        options.Fields.Add("email");
+        options.Fields.Add("name");
+    });
+}
+
+if (!string.IsNullOrEmpty(extAuth.Twitter.ClientId))
+{
+    authBuilder.AddTwitter("Twitter", options =>
+    {
+        options.ClientId     = extAuth.Twitter.ClientId;
+        options.ClientSecret = extAuth.Twitter.ClientSecret;
+        options.SignInScheme  = IdentityConstants.ExternalScheme;
+    });
+}
+
+// Add external cookie scheme for social login flow
+builder.Services.AddAuthentication().AddCookie(IdentityConstants.ExternalScheme);
+
 // ── Authorization policies ────────────────────────────────────────────────────
-// "AuthenticatedUser"  – any valid Entra token (used by /api/user/profile)
-// "PremiumUser"        – placeholder for future role-based gating
+builder.Services.AddSingleton<IAuthorizationHandler, PermissionAuthorizationHandler>();
+
 builder.Services.AddAuthorizationBuilder()
     .AddPolicy("AuthenticatedUser", p => p.RequireAuthenticatedUser())
-    .AddPolicy("PremiumUser",       p => p.RequireAuthenticatedUser()
-                                          .RequireClaim("extension_IsPremium", "true"));
+    .AddPolicy("AdminPanel", p =>
+    {
+        p.RequireAuthenticatedUser();
+        p.AddRequirements(new PermissionRequirement("Feature.ViewAdminPanel"));
+    })
+    .AddPolicy("ManageRoles", p =>
+    {
+        p.RequireAuthenticatedUser();
+        p.AddRequirements(new PermissionRequirement("Feature.ManageRoles"));
+    })
+    .AddPolicy("ManagePermissions", p =>
+    {
+        p.RequireAuthenticatedUser();
+        p.AddRequirements(new PermissionRequirement("Feature.ManagePermissions"));
+    });
+
+// ── Identity services ─────────────────────────────────────────────────────────
+builder.Services.AddScoped<TokenService>();
+builder.Services.AddScoped<PermissionService>();
 
 // Points data – loaded once from JSON resource file at startup
 builder.Services.AddSingleton<ResourcePathResolver>();
@@ -179,8 +256,6 @@ builder.Services.AddHttpClient<OpenSkyFlightInfoService>(c =>
 builder.Services.AddSingleton<OpenSkyFlightInfoService>();
 
 // ── Aircraft CSV metadata (replaces OpenSkyMetadataService) ──────────────────
-// Loads split part files (part_001.csv … part_NNN.csv, ≤20 MB each) at startup.
-// POST /api/aircraft/db/upload accepts a fresh full CSV, splits it, and hot-reloads.
 builder.Services.AddSingleton<AircraftCsvMetadataService>();
 
 // Allow large file uploads for the aircraft DB endpoint (up to 200 MB raw body)
@@ -216,17 +291,10 @@ builder.Services.AddSingleton<PointsProvenanceService>();
 builder.Services.AddSingleton<TrafficRevisionService>();
 
 builder.Services.AddSingleton<TrajectoryStoreService>();
-// Also expose as ITrajectoryStore so SmoothedTrafficSamplerService can be resolved
-// without coupling it to the concrete sealed class (enables unit testing with a fake).
 builder.Services.AddSingleton<ITrajectoryStore>(sp =>
     sp.GetRequiredService<TrajectoryStoreService>());
 
 // ── Smoothed traffic sampler ──────────────────────────────────────────────────
-// Provides /api/traffic/smooth and /api/traffic/delayed/smooth by sampling
-// the in-process smoothed track store — no redundant HTTP calls.
-
-// RawPresenceService gates the sampler: only ICAOs visible in the latest raw
-// OpenSky poll are returned from the smoothed endpoints.
 builder.Services.AddSingleton<RawPresenceService>();
 builder.Services.AddSingleton<IRawPresenceService>(sp =>
     sp.GetRequiredService<RawPresenceService>());
@@ -249,9 +317,6 @@ builder.Services.Configure<OpenSkyOptions>(
 builder.Services.Configure<TrafficPollerOptions>(
     builder.Configuration.GetSection(TrafficPollerOptions.Section));
 
-// Named HttpClient for OpenSky with a sensible timeout
-// OpenSkyService is a singleton so it shares rate-limit/poll-stats state across the app.
-// We register a named HttpClient and let OpenSkyService resolve it via IHttpClientFactory.
 builder.Services.AddHttpClient("OpenSkyService", c =>
 {
     c.Timeout = TimeSpan.FromSeconds(15);
@@ -290,15 +355,37 @@ builder.Services.AddSingleton<MetarService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<MetarService>());
 
 // ── Overlay uploads service ───────────────────────────────────────────────────
-// Stores files in <ContentRoot>/Data/OverlaysUploads/ and an uploads.json index.
 builder.Services.AddSingleton<OverlayUploadService>();
 
 // ── Footprint profile service ──────────────────────────────────────────────────
-// Computes and caches polar noise footprint profiles (40/50/60/70 dB isolines).
 builder.Services.AddSingleton<FootprintProfileService>();
 
 
 var app = builder.Build();
+
+// ─── Database migration (auto-apply on startup for development) ───────────────
+using (var scope = app.Services.CreateScope())
+{
+    var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    await dbContext.Database.MigrateAsync();
+
+    // Seed a default admin user if none exists
+    var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+    if (!await dbContext.Users.AnyAsync())
+    {
+        var admin = new AppUser
+        {
+            UserName       = "admin",
+            Email          = "admin@noise2quite.local",
+            DisplayName    = "Administrator",
+            AccessLevelId  = 6,  // SuperAdmin
+            AccountStatus  = AccountStatus.Active,
+            EmailConfirmed = true,
+        };
+        await userManager.CreateAsync(admin, "Admin123!");
+        app.Logger.LogInformation("[Seed] Created default admin user: admin / Admin123!");
+    }
+}
 
 // ─── Middleware pipeline ───────────────────────────────────────────────────────
 
@@ -316,13 +403,6 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 // ─── Static image assets ───────────────────────────────────────────────────────
-// Serves branding images under /api/resources/images/<file>.
-//
-// Route convention: /api/resources/images/*
-//   • Matches the /api/* route that Azure Static Web Apps forwards to the backend.
-//   • This guarantees images load correctly in production (SWA only proxies /api/*).
-//   • In development the Angular proxy also forwards /api/* to :5000.
-//   • Cache-Control: public, max-age=86400 (1 day) – safe; filenames are stable.
 {
     var imagesPhysicalPath = app.Services
         .GetRequiredService<ResourcePathResolver>()
@@ -354,17 +434,19 @@ app.UseAuthorization();
 // ─── Endpoints ────────────────────────────────────────────────────────────────
 
 app.MapHealthChecks("/health");
+app.MapAuthEndpoints();       // /api/auth/...
 app.MapPointsEndpoints();
 app.MapTrafficEndpoints();
 app.MapAircraftEndpoints();
 app.MapAirportEndpoints();
-app.MapUserEndpoints();
+app.MapUserEndpoints();       // /api/user/...
+app.MapAdminEndpoints();      // /api/admin/...
 app.MapAcousticEndpoints();
 app.MapFlightCacheEndpoints();
 app.MapMetarEndpoints();
 app.MapTracksEndpoints();
-app.MapDebugEndpoints();   // dev-only: /api/debug/...
-app.MapOverlayEndpoints(); // /api/overlays/...
+app.MapDebugEndpoints();
+app.MapOverlayEndpoints();
 
 app.Run();
 

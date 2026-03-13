@@ -9,8 +9,17 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="8.*" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.Google" Version="8.*" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.Facebook" Version="8.*" />
+    <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="8.*" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="8.*" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="8.*">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="8.0.24" />
     <PackageReference Include="Swashbuckle.AspNetCore" Version="6.6.2" />
+    <PackageReference Include="AspNet.Security.OAuth.Twitter" Version="8.*" />
   </ItemGroup>
 
   <!--
@@ -54,6 +63,9 @@
     <Content Remove="resources\**\README.md" />
     <Content Remove="resources\**\*.php" />
     <Content Remove="resources\**\*.zip" />
+  </ItemGroup>
+  <ItemGroup>
+    <Folder Include="flight-cache\" />
   </ItemGroup>
 
 </Project>

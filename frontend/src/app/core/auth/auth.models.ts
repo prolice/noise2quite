@@ -1,0 +1,135 @@
+// ── Auth request/response DTOs ────────────────────────────────────────────────
+
+export interface LoginRequest {
+  emailOrUsername: string;
+  password: string;
+}
+
+export interface RegisterRequest {
+  email: string;
+  username: string;
+  password: string;
+  displayName?: string;
+}
+
+export interface TokenResponse {
+  accessToken: string;
+  refreshToken: string;
+  expiresAt: string;
+}
+
+export interface RefreshRequest {
+  refreshToken: string;
+}
+
+export interface ExchangeCodeRequest {
+  code: string;
+}
+
+export interface ForgotPasswordRequest {
+  email: string;
+}
+
+export interface ResetPasswordRequest {
+  email: string;
+  token: string;
+  newPassword: string;
+}
+
+export interface ChangePasswordRequest {
+  currentPassword: string;
+  newPassword: string;
+}
+
+// ── User models ───────────────────────────────────────────────────────────────
+
+export interface AuthUser {
+  id: string;
+  username: string;
+  email: string;
+  displayName: string | null;
+  avatarUrl: string | null;
+  accessLevel: string;
+  permissions: string[];
+}
+
+export interface UserProfile {
+  id: string;
+  username: string;
+  email: string;
+  firstName: string | null;
+  lastName: string | null;
+  displayName: string | null;
+  phone: string | null;
+  avatarUrl: string | null;
+  preferredLanguage: string | null;
+  timeZone: string | null;
+  theme: string | null;
+  accountStatus: string;
+  accessLevel: string;
+  accessLevelId: number;
+  createdAt: string;
+  updatedAt: string;
+  lastLoginAt: string | null;
+  permissions: string[];
+  externalProviders: ExternalProvider[];
+}
+
+export interface ExternalProvider {
+  provider: string;
+  providerKey: string;
+}
+
+export interface UpdateProfileRequest {
+  firstName?: string;
+  lastName?: string;
+  displayName?: string;
+  phone?: string;
+  avatarUrl?: string;
+  preferredLanguage?: string;
+  timeZone?: string;
+  theme?: string;
+}
+
+// ── Preferences ───────────────────────────────────────────────────────────────
+
+export interface PreferenceDto {
+  key: string;
+  jsonValue: string;
+}
+
+export interface SavePreferencesRequest {
+  preferences: PreferenceDto[];
+}
+
+// ── Saved VNPs ────────────────────────────────────────────────────────────────
+
+export interface SavedVnpDto {
+  id: number;
+  vnpId: string;
+  name: string | null;
+  dataJson: string | null;
+  createdAt: string;
+}
+
+export interface SaveVnpRequest {
+  vnpId: string;
+  name?: string;
+  dataJson?: string;
+}
+
+// ── JWT payload (decoded) ─────────────────────────────────────────────────────
+
+export interface JwtPayload {
+  sub: string;
+  email: string;
+  username: string;
+  display_name: string;
+  avatar_url: string;
+  access_level: string;
+  permission: string | string[];
+  exp: number;
+  iat: number;
+  jti: string;
+}
+

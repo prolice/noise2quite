@@ -1,0 +1,106 @@
+import { Component, inject, signal } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { Router, RouterLink } from '@angular/router';
+import { AuthService } from '../../../core/auth/auth.service';
+
+@Component({
+  selector: 'app-login',
+  standalone: true,
+  imports: [CommonModule, FormsModule, RouterLink],
+  template: `
+    <div class="auth-page">
+      <div class="auth-card">
+        <h1 class="auth-card__title">Sign In</h1>
+        <p class="auth-card__subtitle">Welcome back to Noise2Quite</p>
+
+        @if (errorMsg()) {
+          <div class="auth-card__error">{{ errorMsg() }}</div>
+        }
+
+        <form (ngSubmit)="onLogin()" class="auth-card__form">
+          <label class="auth-card__label">
+            Email or Username
+            <input type="text"
+                   [(ngModel)]="emailOrUsername"
+                   name="emailOrUsername"
+                   required
+                   autocomplete="username"
+                   class="auth-card__input"
+                   placeholder="you@example.com" />
+          </label>
+
+          <label class="auth-card__label">
+            Password
+            <input type="password"
+                   [(ngModel)]="password"
+                   name="password"
+                   required
+                   autocomplete="current-password"
+                   class="auth-card__input"
+                   placeholder="••••••••" />
+          </label>
+
+          <button type="submit" class="auth-card__btn auth-card__btn--primary" [disabled]="loading()">
+            {{ loading() ? 'Signing in…' : 'Sign In' }}
+          </button>
+        </form>
+
+        <div class="auth-card__divider"><span>or continue with</span></div>
+
+        <div class="auth-card__social">
+          <button class="auth-card__social-btn auth-card__social-btn--google"
+                  (click)="socialLogin('google')">
+            <span>🔵</span> Google
+          </button>
+          <button class="auth-card__social-btn auth-card__social-btn--facebook"
+                  (click)="socialLogin('facebook')">
+            <span>🔷</span> Facebook
+          </button>
+          <button class="auth-card__social-btn auth-card__social-btn--twitter"
+                  (click)="socialLogin('twitter')">
+            <span>🐦</span> X (Twitter)
+          </button>
+        </div>
+
+        <div class="auth-card__links">
+          <a routerLink="/forgot-password">Forgot password?</a>
+          <span>·</span>
+          <a routerLink="/register">Create account</a>
+        </div>
+
+        <div class="auth-card__back">
+          <a routerLink="/map">← Back to map</a>
+        </div>
+      </div>
+    </div>
+  `,
+  styles: [`
+    @use 'auth-shared' as *;
+  `],
+})
+export class LoginComponent {
+  private readonly auth = inject(AuthService);
+
+  emailOrUsername = '';
+  password = '';
+  loading  = signal(false);
+  errorMsg = signal<string | null>(null);
+
+  async onLogin(): Promise<void> {
+    this.errorMsg.set(null);
+    this.loading.set(true);
+    try {
+      await this.auth.login(this.emailOrUsername, this.password);
+    } catch (err: any) {
+      this.errorMsg.set(err?.error?.error ?? err?.error?.title ?? 'Invalid credentials.');
+      this.loading.set(false);
+    }
+  }
+
+  socialLogin(provider: 'google' | 'facebook' | 'twitter'): void {
+    this.auth.loginWithProvider(provider);
+  }
+}
+
+
