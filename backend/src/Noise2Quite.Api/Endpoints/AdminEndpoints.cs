@@ -79,21 +79,24 @@ public static class AdminEndpoints
         if (!string.IsNullOrWhiteSpace(query.Status) && Enum.TryParse<AccountStatus>(query.Status, true, out var status))
             q = q.Where(u => u.AccountStatus == status);
 
-        var totalCount = await q.CountAsync();
-
         var page     = Math.Max(1, query.Page);
         var pageSize = Math.Clamp(query.PageSize, 1, 100);
 
-        // EF Core SQLite stores DateTimeOffset as ISO 8601 TEXT.  Direct column
-        // ordering (u.CreatedAt) translates to a SQL TEXT ORDER BY which is
-        // chronologically correct for UTC-only values.
-        // .UtcDateTime is a C# property accessor with no SQL equivalent and
-        // causes a NotSupportedException ("could not be translated") at runtime.
-        var users = await q
+        // EF Core 8 SQLite throws NotSupportedException for ANY DateTimeOffset
+        // column in ORDER BY ("SQLite does not support expressions of type
+        // 'DateTimeOffset' in ORDER BY clauses").  Resolution per the framework
+        // guidance: materialise the filtered set with ToListAsync(), then sort
+        // and paginate with LINQ to Objects.
+        // The admin user list is always a small, already-filtered dataset so
+        // loading it entirely is safe and consistent.
+        var allFiltered = await q.ToListAsync();
+        var totalCount  = allFiltered.Count;
+
+        var users = allFiltered
             .OrderByDescending(u => u.CreatedAt)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
-            .ToListAsync();
+            .ToList();
 
         var items = new List<UserListItemDto>();
         foreach (var u in users)
