@@ -81,9 +81,16 @@ import {
                       <button class="admin-btn admin-btn--sm"
                               [class.admin-btn--danger]="user.accountStatus === 'Active'"
                               [class.admin-btn--success]="user.accountStatus !== 'Active'"
+                              [disabled]="user.isSystemAccount && user.accountStatus === 'Active'"
                               (click)="toggleStatus(user)">
                         {{ user.accountStatus === 'Active' ? 'Disable' : 'Enable' }}
                       </button>
+                      @if (!user.isSystemAccount) {
+                        <button class="admin-btn admin-btn--sm admin-btn--danger"
+                                (click)="deleteUser(user)">Delete</button>
+                      } @else {
+                        <span class="admin-badge admin-badge--system" title="System account — cannot be deleted">🔒</span>
+                      }
                     </td>
                   </tr>
                 }
@@ -150,6 +157,15 @@ export class AdminUserListComponent implements OnInit {
   toggleStatus(user: UserListItem): void {
     const newStatus = user.accountStatus === 'Active' ? 'Disabled' : 'Active';
     this.admin.setStatus(user.id, { status: newStatus }).subscribe(() => this.loadUsers());
+  }
+
+  deleteUser(user: UserListItem): void {
+    if (user.isSystemAccount) return;
+    if (!confirm(`Delete user "${user.username}"? This action cannot be undone.`)) return;
+    this.admin.deleteUser(user.id).subscribe({
+      next:  () => this.loadUsers(),
+      error: (err) => alert(err?.error?.error ?? 'Failed to delete user.'),
+    });
   }
 
   goBack(): void {

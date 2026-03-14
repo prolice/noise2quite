@@ -5,16 +5,8 @@
   <div #mapContainer class="map-container"
        [style.--panel-h]="debugEnabled() ? (noiseDebugMode() && noiseDbg.result() ? '520px' : activeDebugTab() === 'stats' ? '420px' : activeDebugTab() === 'diagnostics' ? '500px' : activeDebugTab() === 'footprint' ? '540px' : '220px') : '0px'">
 
-    <!-- ── Top bar ───────────────────────────────────────────────────────── -->
+    <!-- ── Map toolbar (map-specific controls only — auth/brand is in global navbar) ── -->
     <header class="topbar" role="banner">
-
-      <!-- Left: branding — transparent logo PNG only -->
-      <div class="topbar__brand">
-        <img class="topbar__logo-img"
-             [src]="imageUrl.logoTransparentUrl"
-             alt="Noise2Quite"
-             onerror="this.style.display='none'"/>
-      </div>
 
       <!-- ── Airport selector ───────────────────────────────────────────────── -->
       <div class="airport-selector" (click)="$event.stopPropagation()">
@@ -150,7 +142,7 @@
 
       </nav>
 
-      <!-- Right: clock + auth + debug -->
+      <!-- Right: clock + debug -->
       <div class="topbar__right">
 
         <!-- Dual clock: UTC + local airport time -->
@@ -173,21 +165,6 @@
 
         <div class="topbar__divider" aria-hidden="true"></div>
 
-        <!-- Auth -->
-        @if (isLoggedIn()) {
-          <div class="tb-user">
-            <span class="tb-user__avatar">👤</span>
-            <span class="tb-user__name" [title]="currentUser()?.email ?? ''">
-              {{ currentUser()?.displayName ?? currentUser()?.username ?? 'User' }}
-            </span>
-            <button class="tb-btn tb-btn--ghost" (click)="goToAccount()">Account</button>
-            <button class="tb-btn tb-btn--danger" (click)="logout()">Sign out</button>
-          </div>
-        } @else {
-          <button class="tb-btn tb-btn--primary" (click)="login()">
-            Sign in
-          </button>
-        }
 
         <!-- Debug toggle -->
         @if (debugEnabled()) {

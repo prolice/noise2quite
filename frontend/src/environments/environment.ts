@@ -20,4 +20,11 @@ export const environment = {
    * Set to true to activate the new pipeline; flip back to false to revert.
    */
   useNewTrafficPipeline: true,
+
+  /**
+   * When true, a geocoder search bar is shown on the map allowing
+   * users to search for addresses / places. Uses Nominatim (OpenStreetMap).
+   * Set to false to hide the geocoder control completely.
+   */
+  enableAddressSearch: true,
 } as const;

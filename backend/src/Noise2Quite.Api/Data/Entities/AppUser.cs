@@ -20,6 +20,12 @@ public sealed class AppUser : IdentityUser
     // ── Status ────────────────────────────────────────────────────────────────
     public AccountStatus AccountStatus { get; set; } = AccountStatus.Active;
 
+    /// <summary>
+    /// When true this is a protected system account that cannot be deleted.
+    /// Username and password can be changed, but deletion is blocked server-side.
+    /// </summary>
+    public bool IsSystemAccount { get; set; } = false;
+
     // ── Timestamps ────────────────────────────────────────────────────────────
     public DateTimeOffset CreatedAt    { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset UpdatedAt    { get; set; } = DateTimeOffset.UtcNow;

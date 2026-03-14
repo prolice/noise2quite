@@ -11,4 +11,7 @@ export const environment = {
    * Deterministic traffic pipeline feature flag.
    */
   useNewTrafficPipeline: true,
+
+  /** Address geocoder on the map. */
+  enableAddressSearch: true,
 } as const;

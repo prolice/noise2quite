@@ -65,6 +65,10 @@ export class AdminService {
     return this.http.post<{ resetToken: string }>(`${this.base}/users/${userId}/reset-password`, {});
   }
 
+  deleteUser(userId: string): Observable<void> {
+    return this.http.delete<void>(`${this.base}/users/${userId}`);
+  }
+
   // ── Access Levels ───────────────────────────────────────────────────────────
 
   getAccessLevels(): Observable<AccessLevelDto[]> {

@@ -47,6 +47,7 @@ import { OverlayRenderService } from '../../services/overlay-render.service';
 import { TrackSyncService, SyncStats } from '../../services/track-sync.service';
 import { NoiseFootprintLayerService } from '../../services/noise-footprint-layer.service';
 import { FootprintDebugService } from '../../../../core/services/footprint-debug.service';
+import { NavbarActionService } from '../../../../core/services/navbar-action.service';
 import {
   OverlayUploadDto,
   OverlayLayerType,
@@ -256,6 +257,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   readonly trackSync             = inject(TrackSyncService);
   private readonly footprint     = inject(NoiseFootprintLayerService);
   readonly footprintDbg          = inject(FootprintDebugService);
+  private readonly navAction     = inject(NavbarActionService);
 
   private map!: L.Map;
   private markersLayer!:         L.LayerGroup;
@@ -595,6 +597,11 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
     // ── Load uploaded overlays and render enabled ones ───────────────────
     this.loadUploadedLayers();
+
+    // ── Navbar tool actions (bridge from shared navbar to map) ──────────
+    this.navAction.openSensors$.subscribe(() => this.openVnpConfig());
+    this.navAction.openLayers$.subscribe(() => this.openOverlayPanel());
+    this.navAction.openSettings$.subscribe(() => this.openSettings());
 
     // ── Noise marker icon updates ───────────────────────────────────────────
     // 1) 15-second full-detail poll → feeds popup component (NoisePointPollingService)
@@ -1628,6 +1635,21 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     // Apply persisted (or default) basemap via the basemap service.
     // This replaces the hard-coded tileLayer call.
     this.basemapSvc.attach(this.map);
+
+    // ── Address search geocoder (feature flag) ──────────────────────────────
+    if (environment.enableAddressSearch) {
+      import('leaflet-control-geocoder').then(mod => {
+        const ctrl = new mod.Geocoder({
+          defaultMarkGeocode: true,
+          position: 'topright',
+          placeholder: 'Search address…',
+          geocoder: new mod.geocoders.Nominatim(),
+        });
+        ctrl.addTo(this.map);
+      }).catch(() => {
+        console.warn('[Map] leaflet-control-geocoder could not be loaded — address search disabled');
+      });
+    }
 
     // Attach the overlay render service so it can create panes and render GeoJSON
     this.overlayRender.attach(this.map);

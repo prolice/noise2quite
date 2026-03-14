@@ -23,7 +23,8 @@ public sealed record UserListItemDto(
     int    AccessLevelId,
     DateTimeOffset CreatedAt,
     DateTimeOffset? LastLoginAt,
-    IReadOnlyList<string> Providers
+    IReadOnlyList<string> Providers,
+    bool   IsSystemAccount
 );
 
 // ── User detail (admin view) ──────────────────────────────────────────────────
@@ -40,6 +41,7 @@ public sealed record AdminUserDetailDto(
     string AccountStatus,
     string AccessLevel,
     int    AccessLevelId,
+    bool   IsSystemAccount,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     DateTimeOffset? LastLoginAt,

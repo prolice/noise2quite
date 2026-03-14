@@ -30,6 +30,7 @@ public static class AdminEndpoints
         group.MapPost("users/{id}/permissions",       SetPermissionOverride).WithName("AdminSetPermOverride");
         group.MapDelete("users/{id}/permissions/{pid}", RemovePermissionOverride).WithName("AdminRemovePermOverride");
         group.MapPost("users/{id}/reset-password",    TriggerPasswordReset).WithName("AdminResetPassword");
+        group.MapDelete("users/{id}",                 DeleteUser).WithName("AdminDeleteUser");
 
         // ── Access levels ─────────────────────────────────────────────────────
         group.MapGet("access-levels",                 ListAccessLevels).WithName("AdminListAccessLevels");
@@ -97,7 +98,8 @@ public static class AdminEndpoints
                 AccessLevelId: u.AccessLevelId,
                 CreatedAt:     u.CreatedAt,
                 LastLoginAt:   u.LastLoginAt,
-                Providers:     providers
+                Providers:     providers,
+                IsSystemAccount: u.IsSystemAccount
             ));
         }
 
@@ -146,6 +148,7 @@ public static class AdminEndpoints
             AccountStatus:       user.AccountStatus.ToString(),
             AccessLevel:         user.AccessLevel.Name,
             AccessLevelId:       user.AccessLevelId,
+            IsSystemAccount:     user.IsSystemAccount,
             CreatedAt:           user.CreatedAt,
             UpdatedAt:           user.UpdatedAt,
             LastLoginAt:         user.LastLoginAt,
@@ -185,9 +188,36 @@ public static class AdminEndpoints
         var user = await db.Users.FindAsync(id);
         if (user is null) return Results.NotFound();
 
+        // Block disabling/locking system accounts
+        if (user.IsSystemAccount && status != AccountStatus.Active)
+            return Results.BadRequest(new { error = "System accounts cannot be disabled or locked." });
+
         user.AccountStatus = status;
         user.UpdatedAt     = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync();
+
+        return Results.NoContent();
+    }
+
+    // ── Delete user ───────────────────────────────────────────────────────────
+
+    private static async Task<IResult> DeleteUser(
+        string id,
+        UserManager<AppUser> userManager,
+        AppDbContext db)
+    {
+        var user = await db.Users.FindAsync(id);
+        if (user is null) return Results.NotFound();
+
+        if (user.IsSystemAccount)
+            return Results.BadRequest(new { error = "System accounts cannot be deleted." });
+
+        var result = await userManager.DeleteAsync(user);
+        if (!result.Succeeded)
+        {
+            var errors = string.Join("; ", result.Errors.Select(e => e.Description));
+            return Results.BadRequest(new { error = $"Failed to delete user: {errors}" });
+        }
 
         return Results.NoContent();
     }

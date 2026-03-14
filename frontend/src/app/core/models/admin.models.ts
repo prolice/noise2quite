@@ -22,6 +22,7 @@ export interface UserListItem {
   createdAt: string;
   lastLoginAt: string | null;
   providers: string[];
+  isSystemAccount: boolean;
 }
 
 // ── User detail (admin view) ──────────────────────────────────────────────────
@@ -38,6 +39,7 @@ export interface AdminUserDetail {
   accountStatus: string;
   accessLevel: string;
   accessLevelId: number;
+  isSystemAccount: boolean;
   createdAt: string;
   updatedAt: string;
   lastLoginAt: string | null;

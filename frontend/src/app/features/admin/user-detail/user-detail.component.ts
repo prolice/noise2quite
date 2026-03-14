@@ -42,6 +42,14 @@ import {
                 {{ user()!.accountStatus }}
               </span>
             </dd>
+            <dt>System Account</dt>
+            <dd>
+              @if (user()!.isSystemAccount) {
+                <span class="admin-badge admin-badge--system">🔒 Protected</span>
+              } @else {
+                —
+              }
+            </dd>
             <dt>Created</dt>      <dd>{{ user()!.createdAt | date:'medium' }}</dd>
             <dt>Last Login</dt>   <dd>{{ user()!.lastLoginAt ? (user()!.lastLoginAt | date:'medium') : '—' }}</dd>
           </dl>
@@ -145,6 +153,22 @@ import {
               </tbody>
             </table>
           </div>
+
+          <!-- Delete user -->
+          <div class="admin-section">
+            <h2>Danger Zone</h2>
+            @if (user()!.isSystemAccount) {
+              <p style="font-size: 0.78rem; color: #9ca3af;">
+                🔒 This is a protected system account and cannot be deleted.
+              </p>
+            } @else {
+              @if (deleteError()) {
+                <p style="font-size: 0.78rem; color: #dc2626;">{{ deleteError() }}</p>
+              }
+              <button class="admin-btn admin-btn--danger"
+                      (click)="onDeleteUser()">🗑 Delete User</button>
+            }
+          </div>
         }
       </div>
     </div>
@@ -164,6 +188,7 @@ export class AdminUserDetailComponent implements OnInit {
   overrides      = signal<PermissionOverride[]>([]);
   loading        = signal(true);
   resetToken     = signal<string | null>(null);
+  deleteError    = signal<string | null>(null);
   selectedLevelId = 2;
 
   private userId = '';
@@ -210,6 +235,17 @@ export class AdminUserDetailComponent implements OnInit {
 
   onResetPassword(): void {
     this.admin.triggerPasswordReset(this.userId).subscribe(r => this.resetToken.set(r.resetToken));
+  }
+
+  onDeleteUser(): void {
+    const u = this.user();
+    if (!u || u.isSystemAccount) return;
+    if (!confirm(`Permanently delete user "${u.username}"? This cannot be undone.`)) return;
+    this.deleteError.set(null);
+    this.admin.deleteUser(this.userId).subscribe({
+      next:  () => this.router.navigate(['/admin']),
+      error: (err) => this.deleteError.set(err?.error?.error ?? 'Failed to delete user.'),
+    });
   }
 
   goBack(): void {
