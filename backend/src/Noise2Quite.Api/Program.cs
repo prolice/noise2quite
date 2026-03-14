@@ -200,6 +200,16 @@ builder.Services.AddAuthorizationBuilder()
     {
         p.RequireAuthenticatedUser();
         p.AddRequirements(new PermissionRequirement("Feature.ManagePermissions"));
+    })
+    .AddPolicy("DebugMode", p =>
+    {
+        p.RequireAuthenticatedUser();
+        p.AddRequirements(new PermissionRequirement("Feature.DebugMode"));
+    })
+    .AddPolicy("SwitchAirport", p =>
+    {
+        p.RequireAuthenticatedUser();
+        p.AddRequirements(new PermissionRequirement("Feature.SwitchAirport"));
     });
 
 // ── Identity services ─────────────────────────────────────────────────────────

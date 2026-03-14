@@ -11,5 +11,9 @@ export const ADMIN_ROUTES: Routes = [
     loadComponent: () =>
       import('./user-detail/user-detail.component').then(m => m.AdminUserDetailComponent),
   },
+  {
+    path: 'access-levels',
+    loadComponent: () =>
+      import('./access-levels/access-levels.component').then(m => m.AdminAccessLevelsComponent),
+  },
 ];
-

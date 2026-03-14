@@ -32,7 +32,12 @@ public sealed class AppUser : IdentityUser
     public DateTimeOffset? LastLoginAt { get; set; }
 
     // ── Access level / tier ───────────────────────────────────────────────────
-    public int AccessLevelId { get; set; } = 1; // Default: Member
+    /// <summary>
+    /// 2 = Member — the IsDefault=true tier (standard registered user).
+    /// Registration always sets this explicitly; this fallback prevents
+    /// accidental Guest-level access if the field is ever omitted.
+    /// </summary>
+    public int AccessLevelId { get; set; } = 2; // Member (IsDefault=true)
     public AccessLevel AccessLevel { get; set; } = null!;
 
     // ── Navigation properties ─────────────────────────────────────────────────

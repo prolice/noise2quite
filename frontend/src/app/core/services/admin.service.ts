@@ -75,6 +75,21 @@ export class AdminService {
     return this.http.get<AccessLevelDto[]>(`${this.base}/access-levels`);
   }
 
+  /** Replace the full permission list of an access level. */
+  updateAccessLevel(id: number, permissionIds: number[]): Observable<void> {
+    return this.http.put<void>(`${this.base}/access-levels/${id}`, { permissionIds });
+  }
+
+  /** Add a single permission to an access level (idempotent). */
+  addAccessLevelPermission(levelId: number, permissionId: number): Observable<void> {
+    return this.http.post<void>(`${this.base}/access-levels/${levelId}/permissions/${permissionId}`, {});
+  }
+
+  /** Remove a single permission from an access level (idempotent). */
+  removeAccessLevelPermission(levelId: number, permissionId: number): Observable<void> {
+    return this.http.delete<void>(`${this.base}/access-levels/${levelId}/permissions/${permissionId}`);
+  }
+
   // ── Permissions ─────────────────────────────────────────────────────────────
 
   getPermissions(): Observable<PermissionDto[]> {

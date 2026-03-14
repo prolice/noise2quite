@@ -262,11 +262,3 @@ describe('NavbarComponent', () => {
   });
 });
 
-
-
-
-
-
-
-
-

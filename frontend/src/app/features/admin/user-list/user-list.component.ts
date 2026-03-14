@@ -18,7 +18,13 @@ import {
       <div class="admin-panel">
         <div class="admin-panel__header">
           <h1>User Management</h1>
-          <button class="admin-btn admin-btn--back" (click)="goBack()">← Back to Account</button>
+          <div style="display: flex; gap: 0.5rem;">
+            <button class="admin-btn admin-btn--primary admin-btn--sm"
+                    (click)="goToRoles()" title="Manage role permissions">
+              🔑 Role Permissions
+            </button>
+            <button class="admin-btn admin-btn--back" (click)="goBack()">← Back to Account</button>
+          </div>
         </div>
 
         <!-- Filters -->
@@ -170,6 +176,10 @@ export class AdminUserListComponent implements OnInit {
 
   goBack(): void {
     this.router.navigate(['/account']);
+  }
+
+  goToRoles(): void {
+    this.router.navigate(['/admin/access-levels']);
   }
 }
 

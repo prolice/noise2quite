@@ -79,6 +79,54 @@ import { environment } from '../../../environments/environment';
               <label>Language
                 <input [(ngModel)]="editProfile.preferredLanguage" name="preferredLanguage" placeholder="en" />
               </label>
+              <label>Time Zone
+                <select [(ngModel)]="editProfile.timeZone" name="timeZone">
+                  <option value="">Browser default</option>
+                  <optgroup label="UTC">
+                    <option value="UTC">UTC</option>
+                  </optgroup>
+                  <optgroup label="Europe">
+                    <option value="Europe/London">Europe/London (GMT/BST)</option>
+                    <option value="Europe/Paris">Europe/Paris (CET/CEST)</option>
+                    <option value="Europe/Brussels">Europe/Brussels (CET/CEST)</option>
+                    <option value="Europe/Berlin">Europe/Berlin (CET/CEST)</option>
+                    <option value="Europe/Amsterdam">Europe/Amsterdam (CET/CEST)</option>
+                    <option value="Europe/Zurich">Europe/Zurich (CET/CEST)</option>
+                    <option value="Europe/Madrid">Europe/Madrid (CET/CEST)</option>
+                    <option value="Europe/Rome">Europe/Rome (CET/CEST)</option>
+                    <option value="Europe/Warsaw">Europe/Warsaw (CET/CEST)</option>
+                    <option value="Europe/Athens">Europe/Athens (EET/EEST)</option>
+                    <option value="Europe/Helsinki">Europe/Helsinki (EET/EEST)</option>
+                    <option value="Europe/Moscow">Europe/Moscow (MSK)</option>
+                  </optgroup>
+                  <optgroup label="Americas">
+                    <option value="America/New_York">America/New_York (ET)</option>
+                    <option value="America/Chicago">America/Chicago (CT)</option>
+                    <option value="America/Denver">America/Denver (MT)</option>
+                    <option value="America/Los_Angeles">America/Los_Angeles (PT)</option>
+                    <option value="America/Toronto">America/Toronto (ET)</option>
+                    <option value="America/Vancouver">America/Vancouver (PT)</option>
+                    <option value="America/Sao_Paulo">America/Sao_Paulo (BRT)</option>
+                    <option value="America/Mexico_City">America/Mexico_City (CST)</option>
+                  </optgroup>
+                  <optgroup label="Asia / Pacific">
+                    <option value="Asia/Dubai">Asia/Dubai (GST)</option>
+                    <option value="Asia/Kolkata">Asia/Kolkata (IST)</option>
+                    <option value="Asia/Bangkok">Asia/Bangkok (ICT)</option>
+                    <option value="Asia/Singapore">Asia/Singapore (SGT)</option>
+                    <option value="Asia/Shanghai">Asia/Shanghai (CST)</option>
+                    <option value="Asia/Tokyo">Asia/Tokyo (JST)</option>
+                    <option value="Asia/Seoul">Asia/Seoul (KST)</option>
+                    <option value="Australia/Sydney">Australia/Sydney (AEST/AEDT)</option>
+                    <option value="Pacific/Auckland">Pacific/Auckland (NZST/NZDT)</option>
+                  </optgroup>
+                  <optgroup label="Africa">
+                    <option value="Africa/Johannesburg">Africa/Johannesburg (SAST)</option>
+                    <option value="Africa/Cairo">Africa/Cairo (EET)</option>
+                    <option value="Africa/Lagos">Africa/Lagos (WAT)</option>
+                  </optgroup>
+                </select>
+              </label>
               <label>Theme
                 <input [(ngModel)]="editProfile.theme" name="theme" placeholder="light / dark" />
               </label>
@@ -112,10 +160,10 @@ import { environment } from '../../../environments/environment';
         }
 
         <div class="account-card__actions">
-          <button class="account-card__btn account-card__btn--back" (click)="goToMap()">← Back to map</button>
+          <button class="account-card__btn account-card__btn--back" (click)="goToMap()">← Back to Map</button>
           <button *appHasPermission="'Feature.ViewAdminPanel'"
                   class="account-card__btn account-card__btn--admin"
-                  (click)="goToAdmin()">Admin Panel</button>
+                  (click)="goToAdmin()">🔧 Admin Panel</button>
           <button class="account-card__btn account-card__btn--logout" (click)="auth.logout()">Sign out</button>
         </div>
       </div>
@@ -162,8 +210,9 @@ import { environment } from '../../../environments/environment';
       &__edit-form { display: flex; flex-direction: column; gap: 0.6rem;
                      label { display: flex; flex-direction: column; gap: 0.2rem;
                              font-size: 0.78rem; font-weight: 600; color: #374151; }
-                     input { padding: 0.45rem 0.65rem; border: 1px solid #d1d5db;
-                             border-radius: 8px; font-size: 0.82rem; } }
+                     input, select { padding: 0.45rem 0.65rem; border: 1px solid #d1d5db;
+                             border-radius: 8px; font-size: 0.82rem; font-family: inherit; }
+                     select { background: #fff; cursor: pointer; } }
       &__edit-actions { display: flex; gap: 0.5rem; }
       &__actions { display: flex; gap: 0.75rem; margin-top: 1.5rem; justify-content: flex-end; flex-wrap: wrap; }
       &__btn { border: none; border-radius: 8px; padding: 0.5rem 1rem; font-size: 0.82rem;
@@ -211,6 +260,7 @@ export class AccountComponent implements OnInit {
       lastName:          p?.lastName ?? undefined,
       phone:             p?.phone ?? undefined,
       preferredLanguage: p?.preferredLanguage ?? undefined,
+      timeZone:          p?.timeZone ?? undefined,
       theme:             p?.theme ?? undefined,
     };
     this.editMode.set(true);

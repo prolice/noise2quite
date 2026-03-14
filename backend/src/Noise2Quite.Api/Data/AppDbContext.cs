@@ -169,6 +169,10 @@ public sealed class AppDbContext : IdentityDbContext<AppUser>
             // Map
             new Permission { Id = 14, Code = "Feature.ViewMap",              DisplayName = "View Map",                Category = "Map" },
             new Permission { Id = 15, Code = "Feature.UploadOverlay",        DisplayName = "Upload Overlay",          Category = "Map" },
+            new Permission { Id = 18, Code = "Feature.UseAddressSearch",     DisplayName = "Use Address Search",      Category = "Map" },
+            // Developer / Admin-only
+            new Permission { Id = 16, Code = "Feature.DebugMode",            DisplayName = "Debug Console & Overlay", Category = "Developer" },
+            new Permission { Id = 17, Code = "Feature.SwitchAirport",        DisplayName = "Switch Active Airport",   Category = "Admin" },
         };
         b.Entity<Permission>().HasData(permissions);
 
@@ -177,15 +181,16 @@ public sealed class AppDbContext : IdentityDbContext<AppUser>
             new { AccessLevelId = 1, PermissionId = 14 }  // ViewMap
         );
 
-        // Member: view map, dashboard, VNP view, save personal config
+        // Member: view map, dashboard, VNP view, save personal config, address search
         b.Entity<AccessLevelPermission>().HasData(
             new { AccessLevelId = 2, PermissionId = 1 },   // ViewDashboard
             new { AccessLevelId = 2, PermissionId = 2 },   // ViewVnp
             new { AccessLevelId = 2, PermissionId = 6 },   // SavePersonalConfig
-            new { AccessLevelId = 2, PermissionId = 14 }   // ViewMap
+            new { AccessLevelId = 2, PermissionId = 14 },  // ViewMap
+            new { AccessLevelId = 2, PermissionId = 18 }   // UseAddressSearch
         );
 
-        // Premium: member + create/edit VNP, export, premium features
+        // Premium: member + create/edit VNP, export, premium features, address search
         b.Entity<AccessLevelPermission>().HasData(
             new { AccessLevelId = 3, PermissionId = 1 },
             new { AccessLevelId = 3, PermissionId = 2 },
@@ -194,10 +199,11 @@ public sealed class AppDbContext : IdentityDbContext<AppUser>
             new { AccessLevelId = 3, PermissionId = 6 },
             new { AccessLevelId = 3, PermissionId = 8 },   // ExportData
             new { AccessLevelId = 3, PermissionId = 9 },   // PremiumFeatureX
-            new { AccessLevelId = 3, PermissionId = 14 }
+            new { AccessLevelId = 3, PermissionId = 14 },
+            new { AccessLevelId = 3, PermissionId = 18 }   // UseAddressSearch
         );
 
-        // PowerUser: premium + delete VNP, upload overlay, manage shared config
+        // PowerUser: premium + delete VNP, upload overlay, manage shared config, address search
         b.Entity<AccessLevelPermission>().HasData(
             new { AccessLevelId = 4, PermissionId = 1 },
             new { AccessLevelId = 4, PermissionId = 2 },
@@ -209,17 +215,18 @@ public sealed class AppDbContext : IdentityDbContext<AppUser>
             new { AccessLevelId = 4, PermissionId = 8 },
             new { AccessLevelId = 4, PermissionId = 9 },
             new { AccessLevelId = 4, PermissionId = 14 },
-            new { AccessLevelId = 4, PermissionId = 15 }   // UploadOverlay
+            new { AccessLevelId = 4, PermissionId = 15 },  // UploadOverlay
+            new { AccessLevelId = 4, PermissionId = 18 }   // UseAddressSearch
         );
 
-        // Admin: everything
-        var adminPerms = Enumerable.Range(1, 15)
+        // Admin: everything (permissions 1-18)
+        var adminPerms = Enumerable.Range(1, 18)
             .Select(pid => new { AccessLevelId = 5, PermissionId = pid })
             .ToArray();
         b.Entity<AccessLevelPermission>().HasData(adminPerms);
 
-        // SuperAdmin: everything
-        var superPerms = Enumerable.Range(1, 15)
+        // SuperAdmin: everything (permissions 1-18)
+        var superPerms = Enumerable.Range(1, 18)
             .Select(pid => new { AccessLevelId = 6, PermissionId = pid })
             .ToArray();
         b.Entity<AccessLevelPermission>().HasData(superPerms);

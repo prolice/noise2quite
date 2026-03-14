@@ -23,7 +23,26 @@ describe('App', () => {
     await fixture.whenStable();
     const compiled = fixture.nativeElement as HTMLElement;
     // The App component is a pure router shell — its only content is <router-outlet>.
-    // Verify it renders without error and contains the outlet element.
     expect(compiled.querySelector('router-outlet')).toBeTruthy();
   });
+
+  it('should NOT render nav.navbar in the app shell (global navbar removed)', async () => {
+    const fixture  = TestBed.createComponent(App);
+    await fixture.whenStable();
+    const compiled = fixture.nativeElement as HTMLElement;
+    // NavbarComponent has been removed from the shell. Only the map topbar is used.
+    const navElement = compiled.querySelector('nav.navbar') as HTMLElement | null;
+    expect(navElement).toBeFalsy();
+  });
+
+  it('app shell template should only contain router-outlet', () => {
+    const fixture  = TestBed.createComponent(App);
+    const compiled = fixture.nativeElement as HTMLElement;
+    // Strip whitespace text nodes and check there are no extra elements
+    const children = Array.from(compiled.children).filter(
+      el => el.tagName.toLowerCase() !== 'router-outlet'
+    );
+    expect(children).toHaveLength(0);
+  });
 });
+

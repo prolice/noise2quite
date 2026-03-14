@@ -1,32 +1,27 @@
 import { Component, OnInit, inject } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
 import { ImageUrlService } from './core/services/image-url.service';
-import { NavbarComponent } from './shared/components/navbar/navbar.component';
 
 /**
- * App shell – renders the global navbar and the active route.
+ * App shell — renders only the router outlet.
+ *
+ * Navigation is provided by each feature's own topbar:
+ *  - /map  → header.topbar (the one and only navigation bar per design)
+ *  - /account, /admin → embedded back-navigation within each view
+ *
+ * The legacy nav.navbar (NavbarComponent) has been removed in favour of
+ * the map component's header.topbar which now hosts brand + auth controls.
  */
 @Component({
   selector:    'app-root',
   standalone:  true,
-  imports:     [RouterOutlet, NavbarComponent],
-  template: `
-    <app-navbar />
-    <main class="app-main">
-      <router-outlet />
-    </main>
-  `,
+  imports:     [RouterOutlet],
+  template: `<router-outlet></router-outlet>`,
   styles: [`
     :host {
       display: block;
       width:   100%;
       height:  100%;
-    }
-    .app-main {
-      /* offset for the fixed navbar height */
-      padding-top: 48px;
-      width: 100%;
-      height: 100%;
     }
   `],
 })

@@ -33,10 +33,14 @@ public static class AdminEndpoints
         group.MapDelete("users/{id}",                 DeleteUser).WithName("AdminDeleteUser");
 
         // ── Access levels ─────────────────────────────────────────────────────
-        group.MapGet("access-levels",                 ListAccessLevels).WithName("AdminListAccessLevels");
-        group.MapPost("access-levels",                CreateAccessLevel).WithName("AdminCreateAccessLevel")
+        group.MapGet("access-levels",                             ListAccessLevels).WithName("AdminListAccessLevels");
+        group.MapPost("access-levels",                            CreateAccessLevel).WithName("AdminCreateAccessLevel")
              .RequireAuthorization("ManageRoles");
-        group.MapPut("access-levels/{id}",            UpdateAccessLevel).WithName("AdminUpdateAccessLevel")
+        group.MapPut("access-levels/{id}",                        UpdateAccessLevel).WithName("AdminUpdateAccessLevel")
+             .RequireAuthorization("ManageRoles");
+        group.MapPost("access-levels/{id}/permissions/{pid}",     AddAccessLevelPermission).WithName("AdminAddAccessLevelPermission")
+             .RequireAuthorization("ManageRoles");
+        group.MapDelete("access-levels/{id}/permissions/{pid}",   RemoveAccessLevelPermission).WithName("AdminRemoveAccessLevelPermission")
              .RequireAuthorization("ManageRoles");
 
         // ── Permissions catalog ───────────────────────────────────────────────
@@ -438,6 +442,47 @@ public static class AdminEndpoints
             .ToListAsync();
 
         return Results.Ok(perms);
+    }
+
+    // ── Access level individual permission management ─────────────────────────
+
+    private static async Task<IResult> AddAccessLevelPermission(
+        int id, int pid, AppDbContext db)
+    {
+        var level = await db.AccessLevels.FindAsync(id);
+        if (level is null) return Results.NotFound(new { error = "Access level not found." });
+
+        var perm = await db.Permissions.FindAsync(pid);
+        if (perm is null) return Results.NotFound(new { error = "Permission not found." });
+
+        var exists = await db.AccessLevelPermissions
+            .AnyAsync(alp => alp.AccessLevelId == id && alp.PermissionId == pid);
+
+        if (!exists)
+        {
+            db.AccessLevelPermissions.Add(new AccessLevelPermission
+            {
+                AccessLevelId = id,
+                PermissionId  = pid,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> RemoveAccessLevelPermission(
+        int id, int pid, AppDbContext db)
+    {
+        var existing = await db.AccessLevelPermissions
+            .FirstOrDefaultAsync(alp => alp.AccessLevelId == id && alp.PermissionId == pid);
+
+        if (existing is null) return Results.NoContent(); // Idempotent
+
+        db.AccessLevelPermissions.Remove(existing);
+        await db.SaveChangesAsync();
+
+        return Results.NoContent();
     }
 }
 
