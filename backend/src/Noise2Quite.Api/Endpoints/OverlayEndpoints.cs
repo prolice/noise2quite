@@ -63,6 +63,7 @@ public static class OverlayEndpoints
         // reads the form via HttpContext and OpenAPI cannot infer the shape.
         group.MapPost("/uploads", UploadOverlay)
              .WithName("UploadOverlay")
+             .RequireAuthorization("UploadOverlay")
              .WithSummary("Upload a GeoJSON/JSON overlay file.")
              .WithDescription($"""
                  Upload a GeoJSON or JSON file as a named overlay layer.
@@ -152,6 +153,7 @@ public static class OverlayEndpoints
 
         group.MapPut("/uploads/{id}/enabled", SetEnabled)
              .WithName("SetOverlayEnabled")
+             .RequireAuthorization("UploadOverlay")
              .WithSummary("Enable or disable an uploaded overlay layer.")
              .WithDescription("When disabled, the layer is kept on disk but should be removed from the map. Returns the updated DTO.")
              .Produces<OverlayUploadDto>(200)
@@ -160,6 +162,7 @@ public static class OverlayEndpoints
 
         group.MapDelete("/uploads/{id}", DeleteUpload)
              .WithName("DeleteUpload")
+             .RequireAuthorization("UploadOverlay")
              .WithSummary("Permanently delete an uploaded overlay.")
              .WithDescription("Deletes the file from disk, removes the metadata record, and invalidates the in-memory GeoJSON cache. Returns 204 on success.")
              .Produces(204)

@@ -3,23 +3,20 @@ import { RouterOutlet } from '@angular/router';
 import { ImageUrlService } from './core/services/image-url.service';
 
 /**
- * App shell – renders the active route.
- * MSAL redirect handling is done inside AuthService.initialize().
+ * App shell — renders only the router outlet.
  *
- * Responsibilities:
- * 1) Inject the n2q-image-base <meta> tag so the pre-Angular splash script
- *    in index.html can resolve the correct backend image origin.
+ * Navigation is provided by each feature's own topbar:
+ *  - /map  → header.topbar (the one and only navigation bar per design)
+ *  - /account, /admin → embedded back-navigation within each view
  *
- * NOTE: The splash is hidden by MapComponent once the first traffic snapshot
- * arrives (i.e. right before aircraft appear on the map). The 10-second safety
- * timeout in index.html ensures the splash always disappears even if traffic
- * polling fails.
+ * The legacy nav.navbar (NavbarComponent) has been removed in favour of
+ * the map component's header.topbar which now hosts brand + auth controls.
  */
 @Component({
   selector:    'app-root',
   standalone:  true,
   imports:     [RouterOutlet],
-  template:    `<router-outlet />`,
+  template: `<router-outlet></router-outlet>`,
   styles: [`
     :host {
       display: block;
@@ -32,7 +29,6 @@ export class App implements OnInit {
   private readonly _imageUrl = inject(ImageUrlService);
 
   ngOnInit(): void {
-    // Publish the image base URL so the splash img src resolves correctly.
     this._imageUrl.injectMetaTag();
   }
 }

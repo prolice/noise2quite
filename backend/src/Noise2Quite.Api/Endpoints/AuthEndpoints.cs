@@ -1,0 +1,334 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using Noise2Quite.Api.Data;
+using Noise2Quite.Api.Data.Entities;
+using Noise2Quite.Api.Models.Auth;
+using Noise2Quite.Api.Services.Identity;
+
+namespace Noise2Quite.Api.Endpoints;
+
+/// <summary>Authentication endpoints – registration, login, social login, token refresh.</summary>
+public static class AuthEndpoints
+{
+    public static IEndpointRouteBuilder MapAuthEndpoints(this IEndpointRouteBuilder app)
+    {
+        var group = app.MapGroup("/api/auth")
+                       .WithTags("Auth")
+                       .WithOpenApi();
+
+        group.MapPost("register",         Register).WithName("Register");
+        group.MapPost("login",            Login).WithName("Login");
+        group.MapPost("refresh",          Refresh).WithName("RefreshToken");
+        group.MapPost("revoke",           Revoke).WithName("RevokeToken");
+        group.MapPost("forgot-password",  ForgotPassword).WithName("ForgotPassword");
+        group.MapPost("reset-password",   ResetPassword).WithName("ResetPassword");
+        group.MapPost("exchange-code",    ExchangeCode).WithName("ExchangeCode");
+
+        group.MapGet("external/{provider}", ExternalLogin).WithName("ExternalLogin");
+        group.MapGet("external/callback",   ExternalCallback).WithName("ExternalCallback")
+             .ExcludeFromDescription();  // Internal redirect, not a user-facing API
+
+        return app;
+    }
+
+    // ── Register ──────────────────────────────────────────────────────────────
+
+    private static async Task<IResult> Register(
+        RegisterRequest req,
+        UserManager<AppUser> userManager,
+        TokenService tokenService,
+        ILogger<Program> log)
+    {
+        // Check for duplicate email
+        var existing = await userManager.FindByEmailAsync(req.Email);
+        if (existing is not null)
+            return Results.Conflict(new { error = "An account with this email already exists." });
+
+        // Check for duplicate username
+        existing = await userManager.FindByNameAsync(req.Username);
+        if (existing is not null)
+            return Results.Conflict(new { error = "This username is already taken." });
+
+        var user = new AppUser
+        {
+            UserName       = req.Username,
+            Email          = req.Email,
+            DisplayName    = req.DisplayName ?? req.Username,
+            AccessLevelId  = 2,  // Member
+            AccountStatus  = AccountStatus.Active,
+            EmailConfirmed = false,
+        };
+
+        var result = await userManager.CreateAsync(user, req.Password);
+        if (!result.Succeeded)
+        {
+            var errors = result.Errors.Select(e => e.Description).ToList();
+            return Results.ValidationProblem(
+                new Dictionary<string, string[]> { ["errors"] = errors.ToArray() });
+        }
+
+        log.LogInformation("[Auth] User {Username} registered with email {Email}", user.UserName, user.Email);
+
+        // Auto-login after registration
+        user.LastLoginAt = DateTimeOffset.UtcNow;
+        await userManager.UpdateAsync(user);
+
+        var tokens = await tokenService.CreateTokenPairAsync(user);
+        return Results.Created($"/api/user/profile", tokens);
+    }
+
+    // ── Login ─────────────────────────────────────────────────────────────────
+
+    private static async Task<IResult> Login(
+        LoginRequest req,
+        UserManager<AppUser> userManager,
+        TokenService tokenService,
+        AppDbContext db,
+        ILogger<Program> log)
+    {
+        // Find by email or username
+        var user = req.EmailOrUsername.Contains('@')
+            ? await userManager.FindByEmailAsync(req.EmailOrUsername)
+            : await userManager.FindByNameAsync(req.EmailOrUsername);
+
+        if (user is null)
+            return Results.Unauthorized();
+
+        if (user.AccountStatus != AccountStatus.Active)
+            return Results.Problem("Account is not active.", statusCode: 403);
+
+        var valid = await userManager.CheckPasswordAsync(user, req.Password);
+        if (!valid)
+        {
+            await userManager.AccessFailedAsync(user);
+            return Results.Unauthorized();
+        }
+
+        // Reset lockout on success
+        await userManager.ResetAccessFailedCountAsync(user);
+
+        user.LastLoginAt = DateTimeOffset.UtcNow;
+        await userManager.UpdateAsync(user);
+
+        log.LogInformation("[Auth] User {Username} logged in", user.UserName);
+
+        var tokens = await tokenService.CreateTokenPairAsync(user);
+        return Results.Ok(tokens);
+    }
+
+    // ── Refresh ───────────────────────────────────────────────────────────────
+
+    private static async Task<IResult> Refresh(
+        RefreshRequest req,
+        TokenService tokenService)
+    {
+        var result = await tokenService.RefreshAsync(req.RefreshToken);
+        return result is not null ? Results.Ok(result) : Results.Unauthorized();
+    }
+
+    // ── Revoke (logout) ───────────────────────────────────────────────────────
+
+    private static async Task<IResult> Revoke(
+        RefreshRequest req,
+        TokenService tokenService)
+    {
+        await tokenService.RevokeAsync(req.RefreshToken);
+        return Results.NoContent();
+    }
+
+    // ── Forgot password ───────────────────────────────────────────────────────
+
+    private static async Task<IResult> ForgotPassword(
+        ForgotPasswordRequest req,
+        UserManager<AppUser> userManager,
+        ILogger<Program> log)
+    {
+        var user = await userManager.FindByEmailAsync(req.Email);
+        if (user is not null)
+        {
+            var token = await userManager.GeneratePasswordResetTokenAsync(user);
+            // In production, send this token via email.
+            // For now, log it (dev only) and return success regardless.
+            log.LogInformation("[Auth] Password reset token for {Email}: {Token}", req.Email, token);
+        }
+
+        // Always return OK to prevent email enumeration
+        return Results.Ok(new { message = "If an account with that email exists, a reset link has been sent." });
+    }
+
+    // ── Reset password ────────────────────────────────────────────────────────
+
+    private static async Task<IResult> ResetPassword(
+        ResetPasswordRequest req,
+        UserManager<AppUser> userManager)
+    {
+        var user = await userManager.FindByEmailAsync(req.Email);
+        if (user is null)
+            return Results.Ok(new { message = "Password has been reset." }); // Prevent enumeration
+
+        var result = await userManager.ResetPasswordAsync(user, req.Token, req.NewPassword);
+        if (!result.Succeeded)
+        {
+            var errors = result.Errors.Select(e => e.Description).ToList();
+            return Results.ValidationProblem(
+                new Dictionary<string, string[]> { ["errors"] = errors.ToArray() });
+        }
+
+        return Results.Ok(new { message = "Password has been reset." });
+    }
+
+    // ── External login (redirect to provider) ─────────────────────────────────
+
+    private static IResult ExternalLogin(
+        string provider,
+        IOptions<ExternalAuthSettings> extSettings,
+        HttpContext ctx)
+    {
+        var scheme = provider.ToLowerInvariant() switch
+        {
+            "google"   => "Google",
+            "facebook" => "Facebook",
+            "twitter"  => "Twitter",
+            _ => null
+        };
+
+        if (scheme is null)
+            return Results.BadRequest(new { error = $"Unknown provider: {provider}" });
+
+        var callbackUrl = $"{ctx.Request.Scheme}://{ctx.Request.Host}/api/auth/external/callback";
+        var properties = new AuthenticationProperties
+        {
+            RedirectUri = callbackUrl,
+            Items       = { ["LoginProvider"] = scheme },
+        };
+
+        return Results.Challenge(properties, [scheme]);
+    }
+
+    // ── External callback (from OAuth provider) ───────────────────────────────
+
+    private static async Task<IResult> ExternalCallback(
+        HttpContext ctx,
+        UserManager<AppUser> userManager,
+        SignInManager<AppUser> signInManager,
+        TokenService tokenService,
+        AppDbContext db,
+        IOptions<ExternalAuthSettings> extSettings,
+        ILogger<Program> log)
+    {
+        var info = await signInManager.GetExternalLoginInfoAsync();
+        if (info is null)
+        {
+            log.LogWarning("[Auth] External login info is null");
+            return Results.Redirect($"{extSettings.Value.FrontendBaseUrl}/#/auth/callback?error=external_login_failed");
+        }
+
+        var provider    = info.LoginProvider;
+        var providerKey = info.ProviderKey;
+        var email       = info.Principal.FindFirstValue(ClaimTypes.Email);
+        var name        = info.Principal.FindFirstValue(ClaimTypes.Name);
+
+        log.LogInformation("[Auth] External callback from {Provider}, email={Email}", provider, email);
+
+        // 1. Check if this external login is already linked to a user
+        var user = await userManager.FindByLoginAsync(provider, providerKey);
+
+        if (user is null && email is not null)
+        {
+            // 2. Check if a user with this email already exists
+            user = await userManager.FindByEmailAsync(email);
+
+            if (user is not null)
+            {
+                // Link external login to existing account
+                await userManager.AddLoginAsync(user, info);
+                log.LogInformation("[Auth] Linked {Provider} to existing user {Email}", provider, email);
+            }
+        }
+
+        if (user is null)
+        {
+            // 3. Create new user from external login
+            var username = email?.Split('@')[0] ?? $"{provider}_{providerKey[..8]}";
+
+            // Ensure username uniqueness
+            var baseUsername = username;
+            var counter = 1;
+            while (await userManager.FindByNameAsync(username) is not null)
+                username = $"{baseUsername}{counter++}";
+
+            user = new AppUser
+            {
+                UserName       = username,
+                Email          = email,
+                EmailConfirmed = true,  // Trusted from OAuth provider
+                DisplayName    = name ?? username,
+                AccessLevelId  = 2,     // Member
+                AccountStatus  = AccountStatus.Active,
+                AvatarUrl      = info.Principal.FindFirstValue("picture"),
+            };
+
+            var createResult = await userManager.CreateAsync(user);
+            if (!createResult.Succeeded)
+            {
+                log.LogError("[Auth] Failed to create external user: {Errors}",
+                    string.Join(", ", createResult.Errors.Select(e => e.Description)));
+                return Results.Redirect($"{extSettings.Value.FrontendBaseUrl}/#/auth/callback?error=account_creation_failed");
+            }
+
+            await userManager.AddLoginAsync(user, info);
+            log.LogInformation("[Auth] Created new user {Username} from {Provider}", user.UserName, provider);
+        }
+
+        if (user.AccountStatus != AccountStatus.Active)
+        {
+            return Results.Redirect($"{extSettings.Value.FrontendBaseUrl}/#/auth/callback?error=account_disabled");
+        }
+
+        // Update last login
+        user.LastLoginAt = DateTimeOffset.UtcNow;
+        await userManager.UpdateAsync(user);
+
+        // Generate a temporary one-time code
+        var code = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N");
+        db.ExternalAuthCodes.Add(new ExternalAuthCode
+        {
+            Code      = code,
+            UserId    = user.Id,
+            ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(5),
+        });
+        await db.SaveChangesAsync();
+
+        // Redirect to Angular with the code
+        return Results.Redirect($"{extSettings.Value.FrontendBaseUrl}/#/auth/callback?code={code}");
+    }
+
+    // ── Exchange code for tokens ──────────────────────────────────────────────
+
+    private static async Task<IResult> ExchangeCode(
+        ExchangeCodeRequest req,
+        AppDbContext db,
+        UserManager<AppUser> userManager,
+        TokenService tokenService)
+    {
+        var authCode = await db.ExternalAuthCodes
+            .FirstOrDefaultAsync(c => c.Code == req.Code && !c.IsUsed);
+
+        if (authCode is null || authCode.ExpiresAt < DateTimeOffset.UtcNow)
+            return Results.Unauthorized();
+
+        authCode.IsUsed = true;
+        await db.SaveChangesAsync();
+
+        var user = await userManager.FindByIdAsync(authCode.UserId);
+        if (user is null || user.AccountStatus != AccountStatus.Active)
+            return Results.Unauthorized();
+
+        var tokens = await tokenService.CreateTokenPairAsync(user);
+        return Results.Ok(tokens);
+    }
+}
+

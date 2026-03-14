@@ -9,16 +9,9 @@ export const environment = {
 
   /**
    * Deterministic traffic pipeline feature flag.
-   * Set to true to enable POST+GET 4s cadence; false for legacy delayed/smooth.
    */
   useNewTrafficPipeline: true,
 
-  auth: {
-    tenantId:    '<REDACTED-TOKEN>',
-    clientId:    '<REDACTED-TOKEN>',
-    authority:   'https://YOUR_TENANT.ciamlogin.com/<REDACTED-TOKEN>/v2.0',
-    redirectUri: 'https://ashy-dune-0178fc103.1.azurestaticapps.net',
-    apiScope:    'api://<REDACTED-TOKEN>/access_as_user',
-  },
+  /** Address geocoder on the map. */
+  enableAddressSearch: true,
 } as const;
-

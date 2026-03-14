@@ -3,6 +3,9 @@
 /* ── Leaflet CSS (must be global – Leaflet injects DOM nodes outside Angular) ── */
 @import 'leaflet/dist/leaflet.css';
 
+/* ── Leaflet Geocoder (address search control) ── */
+@import 'leaflet-control-geocoder/dist/Control.Geocoder.css';
+
 /* ── Full-screen reset ─────────────────────────────────────────────────────── */
 *,
 *::before,

@@ -6,12 +6,15 @@ import {
   ViewChild,
   inject,
   signal,
+  computed,
   ApplicationRef,
   createComponent,
   EnvironmentInjector,
+  HostListener,
 } from '@angular/core';
 import { CommonModule, DatePipe } from '@angular/common';
 import { FormsModule }  from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import * as L from 'leaflet';
 import { Subscription, of } from 'rxjs';
 import { catchError, filter, first } from 'rxjs/operators';
@@ -28,7 +31,7 @@ import { AircraftPopupComponent } from '../aircraft-popup/aircraft-popup.compone
 import { NoisePointPopupComponent } from '../noise-point-popup/noise-point-popup.component';
 import { NoisePointPollingService } from '../../services/noise-point-polling.service';
 import { NoiseTickService } from '../../services/noise-tick.service';
-import { AuthService, AuthUser } from '../../../../core/auth/auth.service';
+import { AuthService } from '../../../../core/auth/auth.service';
 import { ApiService, VirtualNoisePointRaw } from '../../../../core/services/api.service';
 import { AirportService } from '../../../../core/services/airport.service';
 import { MetarService } from '../../../../core/services/metar.service';
@@ -46,6 +49,7 @@ import { OverlayRenderService } from '../../services/overlay-render.service';
 import { TrackSyncService, SyncStats } from '../../services/track-sync.service';
 import { NoiseFootprintLayerService } from '../../services/noise-footprint-layer.service';
 import { FootprintDebugService } from '../../../../core/services/footprint-debug.service';
+import { NavbarActionService } from '../../../../core/services/navbar-action.service';
 import {
   OverlayUploadDto,
   OverlayLayerType,
@@ -218,7 +222,7 @@ const ANIMATION_INTERVAL_MS = 80;
 @Component({
   selector: 'app-map',
   standalone: true,
-  imports: [CommonModule, FormsModule, DatePipe],
+  imports: [CommonModule, FormsModule, DatePipe, RouterLink],
   templateUrl: './map.component.html',
   styleUrl: './map.component.scss',
 })
@@ -239,7 +243,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   private readonly debugSvc      = inject(DebugPanelService);
   private readonly appRef        = inject(ApplicationRef);
   private readonly envInjector   = inject(EnvironmentInjector);
-  private readonly authSvc       = inject(AuthService);
+  readonly authSvc               = inject(AuthService);
   private readonly router        = inject(Router);
   private readonly api           = inject(ApiService);
   private readonly airportSvc    = inject(AirportService);
@@ -255,6 +259,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   readonly trackSync             = inject(TrackSyncService);
   private readonly footprint     = inject(NoiseFootprintLayerService);
   readonly footprintDbg          = inject(FootprintDebugService);
+  private readonly navAction     = inject(NavbarActionService);
 
   private map!: L.Map;
   private markersLayer!:         L.LayerGroup;
@@ -418,8 +423,28 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   /** When true, the noise-trace sub-mode is active inside the debug panel. */
   readonly noiseDebugMode = signal(false);
   readonly bboxEnabled    = signal(false);
-  readonly isLoggedIn     = signal(false);
-  readonly currentUser    = signal<AuthUser | null>(null);
+  /** Reactive auth state — bound to the AuthService signals (automatically reactive). */
+  readonly isLoggedIn     = computed(() => this.authSvc.isLoggedIn());
+  readonly currentUser    = computed(() => this.authSvc.currentUser());
+  /** True only when the user holds Feature.SwitchAirport (Admin+). */
+  readonly canSwitchAirport = computed(() => this.authSvc.hasPermission('Feature.SwitchAirport'));
+  /** True only when the user holds Feature.DebugMode (Admin+). */
+  readonly canUseDebug    = computed(() => this.authSvc.hasPermission('Feature.DebugMode'));
+
+  // ── Tools submenu permission guards ──────────────────────────────────────
+  /** Sensors panel: requires Feature.ViewVnp (standard users and above). */
+  readonly canUseSensors  = computed(() => this.authSvc.hasPermission('Feature.ViewVnp'));
+  /** Layers panel: requires Feature.UploadOverlay (admin/premium). */
+  readonly canUseLayers   = computed(() => this.authSvc.hasPermission('Feature.UploadOverlay'));
+  /** Settings panel: requires Feature.SavePersonalConfig (standard users and above). */
+  readonly canUseSettings = computed(() => this.authSvc.hasPermission('Feature.SavePersonalConfig'));
+  /** True when at least one Tools submenu item is accessible — drives Tools group visibility. */
+  readonly canUseAnyTool  = computed(() => this.canUseSensors() || this.canUseLayers() || this.canUseSettings());
+
+  /** Topbar auth dropdown state. */
+  readonly topbarUserOpen = signal(false);
+  /** Topbar Tools dropdown state (Sensors / Layers / Settings). */
+  readonly toolsDropOpen  = signal(false);
   readonly mouseCoords    = signal<{ lat: number; lon: number } | null>(null);
   /** UTC clock string updated every second, e.g. "14:32:07". */
   readonly utcClock       = signal<string>(utcNow());
@@ -594,6 +619,14 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
     // ── Load uploaded overlays and render enabled ones ───────────────────
     this.loadUploadedLayers();
+
+    // ── Navbar tool actions (bridge from shared navbar to map) ──────────
+    this.navAction.openSensors$.subscribe(() => this.openVnpConfig());
+    this.navAction.openLayers$.subscribe(() => this.openOverlayPanel());
+    this.navAction.openSettings$.subscribe(() => this.openSettings());
+
+    // ── Address search geocoder (lazy-loaded, feature-flagged) ──────────
+    void this.initGeocoder();
 
     // ── Noise marker icon updates ───────────────────────────────────────────
     // 1) 15-second full-detail poll → feeds popup component (NoisePointPollingService)
@@ -1000,9 +1033,52 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     }
   }
 
-  login():       void { this.authSvc.login(); }
+  login():       void { this.router.navigate(['/login']); }
   logout():      void { this.authSvc.logout(); }
   goToAccount(): void { this.router.navigate(['/account']); }
+  goToAdmin():   void { this.router.navigate(['/admin']); }
+
+  /** Close topbar user dropdown when clicking outside. */
+  @HostListener('document:click', ['$event'])
+  onDocumentClick(event: MouseEvent): void {
+    const target = event.target as HTMLElement;
+    if (!target.closest('.topbar__auth')) {
+      this.topbarUserOpen.set(false);
+    }
+    if (!target.closest('.topbar__dropdown')) {
+      this.toolsDropOpen.set(false);
+    }
+  }
+
+  /** Initialise the address-search geocoder control (Nominatim via leaflet-control-geocoder). */
+  private async initGeocoder(): Promise<void> {
+    if (!environment.enableAddressSearch) return;
+    // Geocoder requires authentication (UseAddressSearch is Member+ only)
+    if (!this.authSvc.isLoggedIn()) return;
+    try {
+      const { Geocoder, geocoders } = await import('leaflet-control-geocoder');
+      const geocoder = new Geocoder({
+        defaultMarkGeocode: false,
+        geocoder: new geocoders.Nominatim(),
+        placeholder: 'Search address…',
+        collapsed: true,
+        position: 'topleft',
+      } as unknown as ConstructorParameters<typeof Geocoder>[0]);
+      geocoder.addTo(this.map);
+      geocoder.on('markgeocode', (event: unknown) => {
+        const e = event as { geocode: { bbox: L.LatLngBoundsExpression; center: L.LatLng; name: string } };
+        this.map.fitBounds(e.geocode.bbox);
+        L.popup()
+          .setLatLng(e.geocode.center)
+          .setContent(`<strong>${e.geocode.name}</strong>`)
+          .openOn(this.map);
+        this.debugSvc.info('[Geocoder] Navigated to: ' + e.geocode.name);
+      });
+      this.debugSvc.info('[Geocoder] Address search enabled (Nominatim).');
+    } catch (err) {
+      this.debugSvc.warn('[Geocoder] Failed to load leaflet-control-geocoder: ' + String(err));
+    }
+  }
 
   // ── Display Settings modal ────────────────────────────────────────────────
 
@@ -1628,6 +1704,21 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     // This replaces the hard-coded tileLayer call.
     this.basemapSvc.attach(this.map);
 
+    // ── Address search geocoder (feature flag) ──────────────────────────────
+    if (environment.enableAddressSearch) {
+      import('leaflet-control-geocoder').then(mod => {
+        const ctrl = new mod.Geocoder({
+          defaultMarkGeocode: true,
+          position: 'topright',
+          placeholder: 'Search address…',
+          geocoder: new mod.geocoders.Nominatim(),
+        });
+        ctrl.addTo(this.map);
+      }).catch(() => {
+        console.warn('[Map] leaflet-control-geocoder could not be loaded — address search disabled');
+      });
+    }
+
     // Attach the overlay render service so it can create panes and render GeoJSON
     this.overlayRender.attach(this.map);
 
@@ -1713,10 +1804,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     });
 
     // Sync auth state into local signals so the template can use them
-    this.authSub = this.authSvc.currentUser$.subscribe(user => {
-      this.currentUser.set(user);
-      this.isLoggedIn.set(user !== null);
-    });
+    // (AuthService now uses signals directly — read them in the template or use effect)
+    // NOTE: isLoggedIn / currentUser are now computed() — no manual sync needed.
   }
 
   // ─── Animation loop ────────────────────────────────────────────────────────

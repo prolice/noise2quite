@@ -1,0 +1,442 @@
+// ─── Admin panel shared design system ────────────────────────────────────────
+// Mirrors the main app's design language:
+//   – dark-blue gradient topbar  (identical to header.topbar)
+//   – white content cards with subtle shadows
+//   – same font stack, spacing scale and colour palette
+//   – same button, badge, table and status styles
+
+:host { display: block; }
+
+// ── Topbar (matches header.topbar gradient / height) ──────────────────────────
+.admin-topbar {
+  position:    sticky;
+  top:         0;
+  z-index:     500;
+  height:      48px;
+  display:     flex;
+  align-items: center;
+  padding:     0 1rem;
+  gap:         0.5rem;
+  background:  linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%);
+  box-shadow:  0 2px 8px rgba(0,0,0,0.25);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-size:   0.82rem;
+  color:       #fff;
+  user-select: none;
+
+  &__brand {
+    display:      flex;
+    align-items:  center;
+    gap:          0.4rem;
+    text-decoration: none;
+    color:        #fff;
+    font-weight:  700;
+    font-size:    0.9rem;
+    letter-spacing: -0.02em;
+    flex-shrink:  0;
+    margin-right: 0.25rem;
+    &:hover { opacity: 0.88; }
+  }
+
+  &__sep {
+    width:      1px;
+    height:     18px;
+    background: rgba(255,255,255,0.22);
+    flex-shrink: 0;
+    margin:     0 0.25rem;
+  }
+
+  &__section {
+    font-size:      0.7rem;
+    font-weight:    700;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color:          rgba(255,255,255,0.55);
+    flex-shrink:    0;
+  }
+
+  &__nav {
+    display:  flex;
+    gap:      0.2rem;
+    margin-left: 0.5rem;
+  }
+
+  &__nav-link {
+    display:     inline-flex;
+    align-items: center;
+    padding:     0.3rem 0.65rem;
+    border-radius: 6px;
+    color:       rgba(255,255,255,0.78);
+    text-decoration: none;
+    font-size:   0.78rem;
+    font-weight: 500;
+    transition:  background 0.15s, color 0.15s;
+    &:hover           { background: rgba(255,255,255,0.12); color: #fff; }
+    &--active         { background: rgba(255,255,255,0.16); color: #fff; }
+  }
+
+  &__spacer { flex: 1; }
+
+  &__back {
+    display:     inline-flex;
+    align-items: center;
+    gap:         0.3rem;
+    padding:     0.3rem 0.7rem;
+    border:      1px solid rgba(255,255,255,0.25);
+    border-radius: 6px;
+    color:       rgba(255,255,255,0.85);
+    text-decoration: none;
+    font-size:   0.78rem;
+    font-weight: 500;
+    transition:  background 0.15s, border-color 0.15s;
+    flex-shrink: 0;
+    &:hover { background: rgba(255,255,255,0.12); border-color: rgba(255,255,255,0.4); color: #fff; }
+  }
+}
+
+// ── Page shell ────────────────────────────────────────────────────────────────
+.admin-page {
+  min-height:  100vh;
+  background:  #f1f5f9;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+.admin-content {
+  padding: 1.5rem 1rem;
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+// ── Panel / card ──────────────────────────────────────────────────────────────
+.admin-panel {
+  background:    #fff;
+  border-radius: 12px;
+  box-shadow:    0 1px 4px rgba(0,0,0,0.06), 0 4px 16px rgba(0,0,0,0.06);
+  padding:       1.5rem;
+
+  &__header {
+    display:       flex;
+    justify-content: space-between;
+    align-items:   center;
+    margin-bottom: 1.25rem;
+    flex-wrap:     wrap;
+    gap:           0.5rem;
+    padding-bottom: 1rem;
+    border-bottom: 1px solid #f1f5f9;
+
+    h1 {
+      font-size:   1.15rem;
+      font-weight: 700;
+      color:       #0f172a;
+      margin:      0;
+      line-height: 1.25;
+    }
+  }
+
+  &__filters {
+    display:       flex;
+    gap:           0.65rem;
+    margin-bottom: 1.1rem;
+    flex-wrap:     wrap;
+    align-items:   center;
+  }
+
+  &__actions {
+    display: flex;
+    gap:     0.4rem;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+}
+
+// ── Form controls ─────────────────────────────────────────────────────────────
+.admin-input {
+  padding:     0.45rem 0.75rem;
+  border:      1px solid #d1d5db;
+  border-radius: 8px;
+  font-size:   0.82rem;
+  font-family: inherit;
+  min-width:   200px;
+  outline:     none;
+  background:  #fff;
+  color:       #111827;
+  transition:  border-color 0.15s, box-shadow 0.15s;
+  &:focus {
+    border-color: #3b82f6;
+    box-shadow:   0 0 0 3px rgba(59,130,246,0.14);
+  }
+  &::placeholder { color: #9ca3af; }
+}
+
+.admin-select {
+  padding:     0.45rem 0.75rem;
+  border:      1px solid #d1d5db;
+  border-radius: 8px;
+  font-size:   0.82rem;
+  font-family: inherit;
+  background:  #fff;
+  color:       #111827;
+  outline:     none;
+  cursor:      pointer;
+  transition:  border-color 0.15s;
+  &:focus { border-color: #3b82f6; }
+}
+
+// ── Table ─────────────────────────────────────────────────────────────────────
+.admin-table-wrap {
+  overflow-x: auto;
+  border-radius: 8px;
+  border:     1px solid #e5e7eb;
+}
+
+.admin-table {
+  width:           100%;
+  border-collapse: collapse;
+  font-size:       0.82rem;
+
+  th, td {
+    text-align:  left;
+    padding:     0.6rem 0.85rem;
+    white-space: nowrap;
+  }
+
+  th {
+    font-weight:    600;
+    color:          #6b7280;
+    font-size:      0.68rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    background:     #f9fafb;
+    border-bottom:  2px solid #e5e7eb;
+    position:       sticky;
+    top:            0;
+  }
+
+  tbody tr {
+    border-bottom: 1px solid #f1f5f9;
+    transition:    background 0.1s;
+    &:hover       { background: #f8fafc; }
+    &:last-child  { border-bottom: none; }
+  }
+
+  td:last-child { white-space: nowrap; }
+}
+
+// ── Badges and status pills ───────────────────────────────────────────────────
+.admin-badge {
+  display:       inline-flex;
+  align-items:   center;
+  gap:           0.25rem;
+  background:    #eff6ff;
+  color:         #1d4ed8;
+  padding:       0.18rem 0.55rem;
+  border-radius: 20px;
+  font-size:     0.7rem;
+  font-weight:   600;
+  letter-spacing: 0.02em;
+  white-space:   nowrap;
+
+  &--system {
+    background: #fef3c7;
+    color:      #92400e;
+  }
+}
+
+.admin-status {
+  display:       inline-flex;
+  align-items:   center;
+  gap:           0.25rem;
+  padding:       0.2rem 0.55rem;
+  border-radius: 20px;
+  font-size:     0.72rem;
+  font-weight:   600;
+  white-space:   nowrap;
+
+  &::before {
+    content: '';
+    display: inline-block;
+    width:   6px;
+    height:  6px;
+    border-radius: 50%;
+    background: currentColor;
+    opacity: 0.7;
+  }
+
+  &--active   { background: #f0fdf4; color: #15803d; }
+  &--disabled { background: #fef2f2; color: #dc2626; }
+  &--pending  { background: #fefce8; color: #a16207; }
+  &--locked   { background: #f5f3ff; color: #7c3aed; }
+}
+
+// ── Buttons ───────────────────────────────────────────────────────────────────
+.admin-btn {
+  display:       inline-flex;
+  align-items:   center;
+  gap:           0.3rem;
+  border:        none;
+  border-radius: 7px;
+  padding:       0.48rem 0.9rem;
+  font-size:     0.82rem;
+  font-weight:   600;
+  font-family:   inherit;
+  cursor:        pointer;
+  transition:    background 0.15s, opacity 0.15s;
+  white-space:   nowrap;
+  background:    #f1f5f9;
+  color:         #374151;
+  &:hover:not(:disabled)  { background: #e2e8f0; }
+  &:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  &--sm  { padding: 0.3rem 0.6rem; font-size: 0.72rem; border-radius: 6px; }
+  &--primary {
+    background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+    color: #fff;
+    &:hover:not(:disabled) { background: linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%); }
+  }
+  &--danger {
+    background: #fef2f2;
+    color:      #dc2626;
+    border:     1px solid #fecaca;
+    &:hover:not(:disabled) { background: #fee2e2; }
+  }
+  &--success {
+    background: #f0fdf4;
+    color:      #16a34a;
+    border:     1px solid #bbf7d0;
+    &:hover:not(:disabled) { background: #dcfce7; }
+  }
+  &--back {
+    background: transparent;
+    color:      #64748b;
+    padding-left: 0.5rem;
+    &:hover:not(:disabled) { color: #0f172a; background: transparent; }
+  }
+}
+
+// ── Pagination ────────────────────────────────────────────────────────────────
+.admin-pagination {
+  display:         flex;
+  justify-content: space-between;
+  align-items:     center;
+  margin-top:      1rem;
+  padding-top:     0.75rem;
+  border-top:      1px solid #f1f5f9;
+  font-size:       0.78rem;
+  color:           #6b7280;
+
+  &__controls {
+    display:     flex;
+    gap:         0.4rem;
+    align-items: center;
+
+    button {
+      border:        1px solid #d1d5db;
+      border-radius: 6px;
+      padding:       0.3rem 0.6rem;
+      font-size:     0.72rem;
+      font-family:   inherit;
+      background:    #fff;
+      cursor:        pointer;
+      transition:    background 0.12s;
+      color:         #374151;
+      &:disabled { opacity: 0.4; cursor: not-allowed; }
+      &:hover:not(:disabled) { background: #f9fafb; border-color: #93c5fd; color: #1d4ed8; }
+    }
+
+    span { font-weight: 600; color: #374151; }
+  }
+}
+
+// ── Section headers ────────────────────────────────────────────────────────────
+.admin-section {
+  margin-top:  1.5rem;
+  padding-top: 1.5rem;
+  border-top:  1px solid #f1f5f9;
+
+  h2 {
+    font-size:      0.78rem;
+    font-weight:    700;
+    color:          #64748b;
+    margin:         0 0 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+  }
+}
+
+// ── Definition list ────────────────────────────────────────────────────────────
+.admin-dl {
+  display:               grid;
+  grid-template-columns: auto 1fr;
+  gap:                   0.35rem 1.25rem;
+  margin-bottom:         1rem;
+
+  dt { font-size: 0.72rem; font-weight: 600; color: #6b7280; align-self: start; padding-top: 0.05rem; }
+  dd { font-size: 0.82rem; color: #111827; margin: 0; }
+}
+
+// ── Permission table ───────────────────────────────────────────────────────────
+.admin-perm-table {
+  width:           100%;
+  border-collapse: collapse;
+  font-size:       0.78rem;
+
+  th, td {
+    padding:     0.45rem 0.6rem;
+    border-bottom: 1px solid #f1f5f9;
+    text-align:  left;
+  }
+  th {
+    font-weight:    600;
+    color:          #6b7280;
+    font-size:      0.68rem;
+    text-transform: uppercase;
+    background:     #f9fafb;
+  }
+  tbody tr:hover { background: #f8fafc; }
+}
+
+// ── State indicators ──────────────────────────────────────────────────────────
+.admin-loading {
+  display:     flex;
+  align-items: center;
+  justify-content: center;
+  gap:         0.75rem;
+  padding:     3rem 0;
+  font-size:   0.88rem;
+  color:       #6b7280;
+
+  &::before {
+    content: '';
+    display: inline-block;
+    width:  18px;
+    height: 18px;
+    border: 2px solid #d1d5db;
+    border-top-color: #3b82f6;
+    border-radius: 50%;
+    animation: admin-spin 0.7s linear infinite;
+  }
+}
+
+.admin-empty {
+  padding:    3rem 0;
+  text-align: center;
+  color:      #9ca3af;
+  font-size:  0.88rem;
+}
+
+.admin-error {
+  display:       flex;
+  align-items:   center;
+  gap:           0.5rem;
+  background:    #fef2f2;
+  border:        1px solid #fecaca;
+  border-radius: 8px;
+  padding:       0.75rem 1rem;
+  font-size:     0.82rem;
+  color:         #dc2626;
+  margin-top:    0.75rem;
+}
+
+@keyframes admin-spin {
+  to { transform: rotate(360deg); }
+}

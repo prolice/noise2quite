@@ -985,17 +985,21 @@ $attrib-h:    26px;   // Leaflet attribution bar
   &__header {
     display:     flex;
     align-items: center;
-    gap:         0.4rem;
-    padding:     0.45rem 0.7rem;
+    gap:         0.5rem;
+    padding:     0.5rem 0.7rem;
     background:  linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%);
     color:       #fff;
     cursor:      default;
   }
-  &__header-icon { font-size: 0.9rem; opacity: 0.85; flex-shrink: 0; }
+  &__header-icon { font-size: 1rem; opacity: 0.9; flex-shrink: 0; }
+  &__header-text  { flex: 1; display: flex; flex-direction: column; gap: 0.05rem; }
   &__title {
-    font-size: 0.72rem; font-weight: 700; letter-spacing: 0.07em;
+    font-size: 0.73rem; font-weight: 700; letter-spacing: 0.07em;
     text-transform: uppercase; color: #fff; margin: 0;
-    flex: 1;
+  }
+  &__subtitle {
+    font-size: 0.6rem; color: rgba(255,255,255,0.6); font-weight: 500;
+    letter-spacing: 0.05em; text-transform: uppercase;
   }
   &__collapse-btn {
     margin-left:   auto;
@@ -1021,65 +1025,77 @@ $attrib-h:    26px;   // Leaflet attribution bar
 
   &__body {
     background: #fff;
-    padding:    0.6rem 0.75rem 0.65rem;
+    padding:    0.7rem 0.8rem 0.75rem;
+    display:    flex;
+    flex-direction: column;
+    gap:        0.55rem;
   }
 
   &__intro {
     font-size:   0.74rem;
     color:       #374151;
-    margin:      0 0 0.4rem;
-    line-height: 1.45;
+    margin:      0;
+    line-height: 1.5;
   }
-  &__sub {
-    font-size:   0.69rem;
-    color:       #6b7280;
-    margin:      0 0 0.3rem;
-    line-height: 1.4;
+  &__section-label {
+    font-size:      0.64rem;
+    font-weight:    700;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color:          #6b7280;
+    margin:         0;
   }
   &__list {
     list-style:    none;
     padding:       0;
-    margin:        0 0 0.45rem;
+    margin:        0;
     display:       flex;
     flex-direction: column;
-    gap:           0.22rem;
+    gap:           0.28rem;
     li {
       font-size:   0.71rem;
       color:       #374151;
-      line-height: 1.35;
+      line-height: 1.4;
+      display:     flex;
+      align-items: flex-start;
+      gap:         0.35rem;
     }
   }
+  &__list-icon { flex-shrink: 0; width: 1.1em; text-align: center; }
+
   &__warning {
     display:       flex;
     align-items:   flex-start;
-    gap:           0.4rem;
-    background:    #fffbeb;
+    gap:           0.5rem;
+    background:    linear-gradient(135deg, #fffbeb 0%, #fef9e7 100%);
     border:        1px solid #fde68a;
-    border-radius: 7px;
-    padding:       0.4rem 0.55rem;
-    margin-bottom: 0.45rem;
-    font-size:     0.69rem;
-    color:         #92400e;
-    line-height:   1.4;
+    border-left:   3px solid #f59e0b;
+    border-radius: 8px;
+    padding:       0.5rem 0.65rem;
   }
-  &__warning-icon { flex-shrink: 0; font-size: 0.85rem; margin-top: 0.05rem; }
+  &__warning-icon { flex-shrink: 0; font-size: 0.9rem; margin-top: 0.05rem; }
+  &__warning-body { display: flex; flex-direction: column; gap: 0.2rem; }
+  &__warning-title { font-size: 0.71rem; font-weight: 700; color: #92400e; display: block; }
+  &__warning-text  { font-size: 0.68rem; color: #78350f; line-height: 1.4; }
 
   &__tags {
     display:   flex;
     flex-wrap: wrap;
     gap:       0.3rem;
+    margin:    0;
   }
   &__tag {
     display:       inline-flex;
     align-items:   center;
     gap:           0.25rem;
-    padding:       0.18rem 0.5rem;
-    border-radius: 10px;
-    font-size:     0.64rem;
+    padding:       0.2rem 0.55rem;
+    border-radius: 12px;
+    font-size:     0.63rem;
     font-weight:   700;
     white-space:   nowrap;
-    &--blue { background: #dbeafe; color: #1e40af; }
-    &--gray { background: #f3f4f6; color: #4b5563; }
+    &--blue  { background: #dbeafe; color: #1e40af; }
+    &--gray  { background: #f3f4f6; color: #4b5563; }
+    &--amber { background: #fef3c7; color: #92400e; }
   }
 }
 
@@ -1107,6 +1123,26 @@ $attrib-h:    26px;   // Leaflet attribution bar
     align-items:  center;
     flex-shrink:  0;
     margin-right: 0.75rem;
+    gap:          0.45rem;
+    text-decoration: none;
+    color: #fff;
+  }
+  &__brand-name {
+    font-size:      0.82rem;
+    font-weight:    700;
+    letter-spacing: -0.02em;
+    white-space:    nowrap;
+    color:          #fff;
+    @media (max-width: 680px) { display: none; }
+  }
+  &__logo {
+    height:      28px;
+    width:       auto;
+    max-width:   120px;
+    object-fit:  contain;
+    display:     block;
+    flex-shrink: 0;
+    filter:      drop-shadow(0 1px 3px rgba(0,0,0,0.5));
   }
   // Transparent logo — only element inside __brand.
   // Height drives sizing; width tracks aspect ratio automatically.
@@ -1122,22 +1158,198 @@ $attrib-h:    26px;   // Leaflet attribution bar
     // Never upscale below minimum to keep logo crisp
     min-height:  20px;
   }
+  &__auth {
+    position:     relative;
+    flex-shrink:  0;
+  }
+  &__auth-btn {
+    display:      flex;
+    align-items:  center;
+    gap:          0.3rem;
+    padding:      0.3rem 0.6rem;
+    border:       1px solid rgba(255,255,255,0.2);
+    border-radius:6px;
+    background:   rgba(255,255,255,0.08);
+    color:        #e2e8f0;
+    cursor:       pointer;
+    font-size:    0.78rem;
+    font-weight:  500;
+    white-space:  nowrap;
+    transition:   background 0.15s, border-color 0.15s;
+    &:hover, &--open { background: rgba(255,255,255,0.16); border-color: rgba(255,255,255,0.35); }
+  }
+  &__auth-avatar { font-size: 0.95rem; }
+  &__auth-name   { max-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+                   @media (max-width: 640px) { display: none; } }
+  &__auth-caret  { font-size: 0.6rem; opacity: 0.6; }
+  &__auth-menu {
+    position:   absolute;
+    top:        calc(100% + 6px);
+    right:      0;
+    min-width:  200px;
+    background: #1e293b;
+    border:     1px solid rgba(255,255,255,0.1);
+    border-radius: 10px;
+    box-shadow: 0 10px 32px rgba(0,0,0,0.4);
+    padding:    0.4rem 0;
+    z-index:    1200;
+    animation:  tb-menu-in 0.12s ease;
+  }
+  &__auth-menu-header {
+    padding:     0.3rem 0.85rem 0.6rem;
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+    margin-bottom: 0.2rem;
+  }
+  &__auth-menu-level {
+    font-size:      0.68rem;
+    font-weight:    700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color:          #7dd3fc;
+  }
+  &__auth-item {
+    display:     flex;
+    align-items: center;
+    gap:         0.4rem;
+    width:       100%;
+    padding:     0.5rem 0.85rem;
+    background:  none;
+    border:      none;
+    color:       #e2e8f0;
+    font-size:   0.8rem;
+    cursor:      pointer;
+    transition:  background 0.12s;
+    text-align:  left;
+    &:hover  { background: rgba(255,255,255,0.07); }
+    &--admin { color: #fbbf24; }
+    &--danger{ color: #f87171; }
+  }
+  &__auth-divider {
+    height: 1px; background: rgba(255,255,255,0.08); margin: 0.25rem 0;
+  }
+  &__auth-signin {
+    padding:      0.35rem 0.85rem;
+    background:   #3b82f6;
+    border:       none;
+    border-radius:6px;
+    color:        #fff;
+    font-size:    0.8rem;
+    font-weight:  600;
+    cursor:       pointer;
+    transition:   background 0.15s;
+    &:hover { background: #2563eb; }
+  }
+
+  // ── Centre navigation controls ───────────────────────────────────────────
+  // CRITICAL: these were missing from the base styles — all breakpoints
+  // assumed they existed, but without them the elements are unstyled blocks.
   &__controls {
-    flex: 1; display: flex; align-items: center; gap: 0.25rem; min-width: 0;
+    display:         flex;
+    align-items:     center;
+    flex:            1 1 0;
+    min-width:       0;
+    // Do NOT set overflow-x: auto here.
+    // overflow-x:auto creates a scroll container (CSS spec forces overflow-y to
+    // auto too), which clips absolutely-positioned dropdown menus that extend
+    // beyond the controls box.  Horizontal overflow scrolling is applied only
+    // inside the ≤480px mobile breakpoint where the controls row needs to scroll.
+    overflow:        visible;
+    scrollbar-width: none;
+    &::-webkit-scrollbar { display: none; }
   }
+
+  // ── Individual control group (Traffic / Area / Tools) ──────────────────
   &__group {
-    display: flex; align-items: center; gap: 0.5rem; padding: 0 0.6rem;
+    display:     flex;
+    align-items: center;
+    gap:         0.45rem;
+    padding:     0 0.5rem;
+    flex-shrink: 0;
   }
+
   &__group-label {
-    font-size: 0.7rem; font-weight: 700; letter-spacing: 0.06em;
-    text-transform: uppercase; color: rgba(255,255,255,0.55); white-space: nowrap;
+    font-size:      0.62rem;
+    font-weight:    700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color:          rgba(255,255,255,0.42);
+    white-space:    nowrap;
+    flex-shrink:    0;
   }
+
+  // ── Vertical rule between groups ─────────────────────────────────────────
   &__divider {
-    width: 1px; height: 22px; background: rgba(255,255,255,0.2); flex-shrink: 0; margin: 0 0.1rem;
+    width:       1px;
+    height:      20px;
+    background:  rgba(255,255,255,0.15);
+    flex-shrink: 0;
+    margin:      0 0.25rem;
   }
+
+  // ── Right section: clock + debug + auth ──────────────────────────────────
   &__right {
-    display: flex; align-items: center; gap: 0.5rem; flex-shrink: 0; margin-left: 0.75rem;
+    display:     flex;
+    align-items: center;
+    gap:         0.5rem;
+    flex-shrink: 0;
+    margin-left: auto;
   }
+
+  // ── Tools dropdown ────────────────────────────────────────────────────────
+  &__dropdown {
+    position:    relative;
+    flex-shrink: 0;
+  }
+
+  &__caret {
+    font-size:   0.65rem;
+    opacity:     0.6;
+    transition:  transform 0.2s;
+    margin-left: 0.15rem;
+  }
+
+  &__dropdown--open {
+    // Rotate caret when dropdown is open
+    .topbar__caret { transform: rotate(180deg); }
+  }
+
+  &__dropdown-menu {
+    position:      absolute;
+    top:           calc(100% + 6px);
+    left:          0;
+    min-width:     185px;
+    background:    #1e293b;
+    border:        1px solid rgba(255,255,255,0.1);
+    border-radius: 10px;
+    box-shadow:    0 10px 32px rgba(0,0,0,0.4);
+    padding:       0.35rem 0;
+    z-index:       1200;
+    animation:     tb-menu-in 0.12s ease;
+  }
+
+  &__dropdown-item {
+    display:     flex;
+    align-items: center;
+    gap:         0.4rem;
+    width:       100%;
+    padding:     0.48rem 0.85rem;
+    background:  none;
+    border:      none;
+    color:       #e2e8f0;
+    font-size:   0.8rem;
+    font-family: inherit;
+    cursor:      pointer;
+    white-space: nowrap;
+    transition:  background 0.12s;
+    text-align:  left;
+    &:hover   { background: rgba(255,255,255,0.07); }
+    &--active { color: #67e8f9; background: rgba(34,211,238,0.1); }
+  }
+}
+
+@keyframes tb-menu-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to   { opacity: 1; transform: translateY(0); }
 }
 
 // ── Dual clock widget (UTC + local airport time) ──────────────────────────────
@@ -2012,6 +2224,18 @@ $cfg-cyan:   #06b6d4;
     white-space: nowrap;
     transition:  background 0.2s;
     &--switching { opacity: 0.6; }
+  }
+  &__readonly {
+    display:      flex;
+    align-items:  center;
+    gap:          0.35rem;
+    padding:      0.2rem 0.65rem;
+    background:   rgba(255,255,255,0.07);
+    border:       1px solid rgba(255,255,255,0.14);
+    border-radius: 20px;
+    white-space:  nowrap;
+    cursor:       default;
+    opacity:      0.85;
   }
   &__icao {
     font-size:   0.78rem;
@@ -3222,14 +3446,42 @@ $cfg-cyan:   #06b6d4;
 // RESPONSIVE BREAKPOINTS
 //
 // Strategy:
-//   Base styles           → desktop (≥1024px). NEVER changed here.
+//   Base styles           → desktop (≥1201px). Group labels + full airport selector.
+//   @media ≤1200px        → laptop: hide group labels to prevent overflow.
 //   @media ≤768px         → tablet portrait: light compression only.
 //   @media ≤480px         → mobile phone: two-row topbar, scrollable controls.
 //   @media ≤360px         → small phone: further reduction.
 //
-// Desktop rule: anything inside @media (min-width: 1024px) is a no-op guard;
-// the BASE styles already target desktop, so we ONLY suppress/restore below.
 // ════════════════════════════════════════════════════════════════════════════
+
+// ── Laptop / narrow desktop ≤1200px ──────────────────────────────────────
+// Goal: hide group labels (Traffic / Area / Tools) to reclaim horizontal
+// space without losing any functionality.
+@media (max-width: 1200px) {
+
+  .topbar__group-label { display: none; }
+
+  // Tighter padding between groups on laptops
+  .topbar__group { padding: 0 0.35rem; }
+
+  // Compress the airport city label — ICAO is enough at this width
+  .airport-selector__city {
+    max-width:     90px;
+    overflow:      hidden;
+    text-overflow: ellipsis;
+    white-space:   nowrap;
+  }
+
+  // Slightly narrower search input — still comfortable to type in
+  .airport-selector__input {
+    width: 160px;
+    &:focus { width: 200px; }
+  }
+
+  // Hide local airport clock — UTC is sufficient on laptop
+  .tb-clock--local { display: none; }
+  .tb-clock__sep   { display: none; }
+}
 
 // ── Tablet portrait ≤768px ────────────────────────────────────────────────
 // Goal: keep single-row topbar, just compress spacing and hide non-essentials.
@@ -3359,6 +3611,10 @@ $cfg-cyan:   #06b6d4;
 
   // ── Row 2: controls + right ──────────────────────────────────────────
   // Controls scroll horizontally; right buttons stay at the end.
+  // IMPORTANT: overflow-x:auto is required here for horizontal scrolling but
+  // it creates a scroll container (CSS spec forces overflow-y to auto too),
+  // which would clip absolutely-positioned dropdown menus.
+  // The fix is to use position:fixed on the dropdown menu (see below).
   .topbar__controls {
     order:           3;
     flex:            1 1 auto;
@@ -3372,6 +3628,18 @@ $cfg-cyan:   #06b6d4;
     // Hide scrollbar visually (still scrollable via touch)
     scrollbar-width: none;
     &::-webkit-scrollbar { display: none; }
+  }
+
+  // Escape the overflow-x scroll container so the dropdown menu is not
+  // clipped on mobile. position:fixed renders relative to the viewport
+  // and ignores any scroll/overflow ancestor.
+  // top:90px ≈ two-row topbar height (88px) + 2px buffer.
+  .topbar__dropdown-menu {
+    position: fixed;
+    top:      90px;
+    left:     8px;
+    right:    8px;
+    min-width: unset;
   }
 
   .topbar__group {

@@ -1,0 +1,186 @@
+// Shared styles for auth pages (login, register, forgot-password, reset-password)
+// Import via: @use 'auth-shared' as *;
+
+:host {
+  display: block;
+}
+
+.auth-page {
+  min-height: 100vh;
+  background: #f1f5f9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+.auth-card {
+  background: #fff;
+  border-radius: 14px;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.10);
+  padding: 2rem;
+  width: 100%;
+  max-width: 420px;
+
+  &__title {
+    font-size: 1.4rem;
+    font-weight: 700;
+    color: #111827;
+    margin: 0 0 0.25rem;
+    text-align: center;
+  }
+
+  &__subtitle {
+    font-size: 0.82rem;
+    color: #6b7280;
+    text-align: center;
+    margin: 0 0 1.5rem;
+  }
+
+  &__error {
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+    color: #dc2626;
+    border-radius: 8px;
+    padding: 0.6rem 0.8rem;
+    font-size: 0.8rem;
+    margin-bottom: 1rem;
+  }
+
+  &__success {
+    background: #f0fdf4;
+    border: 1px solid #bbf7d0;
+    color: #16a34a;
+    border-radius: 8px;
+    padding: 0.6rem 0.8rem;
+    font-size: 0.8rem;
+    margin-bottom: 1rem;
+  }
+
+  &__form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+  }
+
+  &__label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: #374151;
+  }
+
+  &__input {
+    padding: 0.55rem 0.75rem;
+    border: 1px solid #d1d5db;
+    border-radius: 8px;
+    font-size: 0.85rem;
+    transition: border-color 0.15s;
+    outline: none;
+    font-family: inherit;
+
+    &:focus {
+      border-color: #3b82f6;
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12);
+    }
+  }
+
+  &__btn {
+    border: none;
+    border-radius: 8px;
+    padding: 0.6rem 1rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s;
+
+    &--primary {
+      background: #2563eb;
+      color: #fff;
+      margin-top: 0.4rem;
+
+      &:hover { background: #1d4ed8; }
+      &:disabled { background: #93c5fd; cursor: not-allowed; }
+    }
+
+    &--secondary {
+      background: #f1f5f9;
+      color: #374151;
+      &:hover { background: #e2e8f0; }
+    }
+  }
+
+  &__divider {
+    display: flex;
+    align-items: center;
+    margin: 1.25rem 0;
+    font-size: 0.72rem;
+    color: #9ca3af;
+
+    &::before,
+    &::after {
+      content: '';
+      flex: 1;
+      border-top: 1px solid #e5e7eb;
+    }
+
+    span {
+      padding: 0 0.75rem;
+    }
+  }
+
+  &__social {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  &__social-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 0.5rem;
+    border: 1px solid #d1d5db;
+    border-radius: 8px;
+    background: #fff;
+    font-size: 0.82rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.15s;
+
+    &:hover { background: #f9fafb; }
+  }
+
+  &__links {
+    display: flex;
+    justify-content: center;
+    gap: 0.5rem;
+    margin-top: 1.25rem;
+    font-size: 0.78rem;
+
+    a {
+      color: #2563eb;
+      text-decoration: none;
+      &:hover { text-decoration: underline; }
+    }
+
+    span { color: #d1d5db; }
+  }
+
+  &__back {
+    text-align: center;
+    margin-top: 0.75rem;
+    font-size: 0.78rem;
+
+    a {
+      color: #6b7280;
+      text-decoration: none;
+      &:hover { color: #374151; }
+    }
+  }
+}
+

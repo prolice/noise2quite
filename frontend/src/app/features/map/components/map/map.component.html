@@ -5,19 +5,20 @@
   <div #mapContainer class="map-container"
        [style.--panel-h]="debugEnabled() ? (noiseDebugMode() && noiseDbg.result() ? '520px' : activeDebugTab() === 'stats' ? '420px' : activeDebugTab() === 'diagnostics' ? '500px' : activeDebugTab() === 'footprint' ? '540px' : '220px') : '0px'">
 
-    <!-- ── Top bar ───────────────────────────────────────────────────────── -->
+    <!-- ── Map toolbar — the one and only navigation bar ── -->
     <header class="topbar" role="banner">
 
-      <!-- Left: branding — transparent logo PNG only -->
-      <div class="topbar__brand">
-        <img class="topbar__logo-img"
-             [src]="imageUrl.logoTransparentUrl"
-             alt="Noise2Quite"
-             onerror="this.style.display='none'"/>
-      </div>
+      <!-- ── Brand ─────────────────────────────────────────────────────────── -->
+      <a class="topbar__brand" (click)="$event.stopPropagation()" href="/map"
+         title="Noise2Quite — back to map">
+        <img class="topbar__logo" [src]="imageUrl.logoTransparentUrl" alt="Noise2Quite"
+             onerror="this.style.display='none'" />
+        <span class="topbar__brand-name">Noise2Quite</span>
+      </a>
 
-      <!-- ── Airport selector ───────────────────────────────────────────────── -->
+      <!-- ── Airport selector — full for admins, read-only for others ──────── -->
       <div class="airport-selector" (click)="$event.stopPropagation()">
+        @if (canSwitchAirport()) {
         <!-- Active airport pill -->
         <div class="airport-selector__active" [class.airport-selector__active--switching]="airportSwitching()">
           <span class="airport-selector__icao">{{ activeAirport().icao }}</span>
@@ -73,6 +74,17 @@
             </div>
           }
         </div>
+        } @else {
+          <!-- Read-only airport display for non-admins -->
+          <div class="airport-selector__readonly" title="Active airport (switching is admin-only)">
+            <span class="airport-selector__icao">{{ activeAirport().icao }}</span>
+            <span class="airport-selector__sep">|</span>
+            <span class="airport-selector__city">{{ activeAirport().city || activeAirport().name }}</span>
+            @if (activeAirport().hasVnpFile) {
+              <span class="airport-selector__vnp-badge" title="{{ activeAirport().vnpCount }} noise sensors loaded">📡</span>
+            }
+          </div>
+        }
       </div>
 
       <!-- Centre: control groups -->
@@ -123,34 +135,65 @@
           </label>
         </div>
 
-        <div class="topbar__divider" aria-hidden="true"></div>
+        @if (canUseAnyTool()) {
+          <div class="topbar__divider" aria-hidden="true"></div>
 
-        <!-- ── Noise Points group ─────────────────────────────────────────── -->
-        <div class="topbar__group" aria-label="Noise point configuration">
-          <span class="topbar__group-label">📡 Sensors</span>
-          <button class="tb-btn tb-btn--ghost tb-btn--sensor"
-                  [class.tb-btn--active]="vnpConfigOpen()"
-                  (click)="openVnpConfig()"
-                  title="Configure virtual noise points">
-            Manage
-          </button>
-          <button class="tb-btn tb-btn--ghost"
-                  [class.tb-btn--active]="overlayPanelOpen()"
-                  (click)="openOverlayPanel()"
-                  title="Upload and manage GeoJSON overlay layers">
-            🗂 Layers
-          </button>
-          <button class="tb-btn tb-btn--ghost"
-                  [class.tb-btn--active]="settingsOpen()"
-                  (click)="openSettings()"
-                  title="Display settings">
-            ⚙ Settings
-          </button>
-        </div>
+          <!-- ── Tools group ────────────────────────────────────────────── -->
+          <!-- Sensors, Layers, and Settings are grouped into a single      -->
+          <!-- dropdown to keep the topbar compact.  Each item is gated by  -->
+          <!-- the corresponding backend permission code.                    -->
+          <div class="topbar__group" aria-label="Map tools">
+            <span class="topbar__group-label">🛠 Tools</span>
+            <div class="topbar__dropdown"
+                 [class.topbar__dropdown--open]="toolsDropOpen()"
+                 (click)="$event.stopPropagation()">
+              <button class="tb-btn tb-btn--ghost topbar__dropdown-toggle"
+                      [class.tb-btn--active]="toolsDropOpen() || vnpConfigOpen() || overlayPanelOpen() || settingsOpen()"
+                      (click)="toolsDropOpen.set(!toolsDropOpen())"
+                      aria-haspopup="true"
+                      [attr.aria-expanded]="toolsDropOpen()"
+                      title="Map tools — Sensors, Layers, Settings">
+                🛠 Tools
+                <span class="topbar__caret">▾</span>
+              </button>
+              @if (toolsDropOpen()) {
+                <div class="topbar__dropdown-menu" role="menu">
+                  @if (canUseSensors()) {
+                    <button class="topbar__dropdown-item"
+                            [class.topbar__dropdown-item--active]="vnpConfigOpen()"
+                            role="menuitem"
+                            (click)="openVnpConfig(); toolsDropOpen.set(false)"
+                            title="Configure virtual noise points">
+                      📡 Sensors
+                    </button>
+                  }
+                  @if (canUseLayers()) {
+                    <button class="topbar__dropdown-item"
+                            [class.topbar__dropdown-item--active]="overlayPanelOpen()"
+                            role="menuitem"
+                            (click)="openOverlayPanel(); toolsDropOpen.set(false)"
+                            title="Upload and manage GeoJSON overlay layers">
+                      🗂 Layers
+                    </button>
+                  }
+                  @if (canUseSettings()) {
+                    <button class="topbar__dropdown-item"
+                            [class.topbar__dropdown-item--active]="settingsOpen()"
+                            role="menuitem"
+                            (click)="openSettings(); toolsDropOpen.set(false)"
+                            title="Display settings">
+                      ⚙ Settings
+                    </button>
+                  }
+                </div>
+              }
+            </div>
+          </div>
+        }
 
       </nav>
 
-      <!-- Right: clock + auth + debug -->
+      <!-- Right: clock + debug -->
       <div class="topbar__right">
 
         <!-- Dual clock: UTC + local airport time -->
@@ -173,38 +216,65 @@
 
         <div class="topbar__divider" aria-hidden="true"></div>
 
-        <!-- Auth -->
-        @if (isLoggedIn()) {
-          <div class="tb-user">
-            <span class="tb-user__avatar">👤</span>
-            <span class="tb-user__name" [title]="currentUser()?.email ?? ''">
-              {{ currentUser()?.name ?? currentUser()?.username ?? 'User' }}
+        <!-- ── Debug toggle — admin-only ────────────────────────────────────── -->
+        @if (canUseDebug()) {
+          @if (debugEnabled()) {
+            <span class="tb-debug-pill"
+                  [class.tb-debug-pill--needs-traffic]="!trafficEnabled()"
+                  title="Debug overlay: cyan = next checkpoint, orange = +15s dead-reckoned">
+              {{ trafficEnabled() ? '🎯 Overlay ON' : '🎯 Need traffic' }}
             </span>
-            <button class="tb-btn tb-btn--ghost" (click)="goToAccount()">Account</button>
-            <button class="tb-btn tb-btn--danger" (click)="logout()">Sign out</button>
-          </div>
-        } @else {
-          <button class="tb-btn tb-btn--primary" (click)="login()">
-            Sign in
+          }
+          <button
+            class="tb-icon-btn"
+            [class.tb-icon-btn--active]="debugEnabled()"
+            (click)="toggleDebug()"
+            [title]="debugEnabled() ? 'Debug ON – click to disable' : 'Debug OFF – click to enable console + map overlay'"
+            aria-label="Toggle debug console">
+            ⚙
           </button>
+          <div class="topbar__divider" aria-hidden="true"></div>
         }
 
-        <!-- Debug toggle -->
-        @if (debugEnabled()) {
-          <span class="tb-debug-pill"
-                [class.tb-debug-pill--needs-traffic]="!trafficEnabled()"
-                title="Debug overlay: cyan = next checkpoint, orange = +15s dead-reckoned">
-            {{ trafficEnabled() ? '🎯 Overlay ON' : '🎯 Need traffic' }}
-          </span>
-        }
-        <button
-          class="tb-icon-btn"
-          [class.tb-icon-btn--active]="debugEnabled()"
-          (click)="toggleDebug()"
-          [title]="debugEnabled() ? 'Debug ON – click to disable' : 'Debug OFF – click to enable console + map overlay'"
-          aria-label="Toggle debug console">
-          ⚙
-        </button>
+        <!-- ── Auth controls ─────────────────────────────────────────────── -->
+        <div class="topbar__auth" (click)="$event.stopPropagation()">
+          @if (isLoggedIn()) {
+            <!-- User dropdown -->
+            <button class="topbar__auth-btn"
+                    [class.topbar__auth-btn--open]="topbarUserOpen()"
+                    (click)="topbarUserOpen.set(!topbarUserOpen())"
+                    aria-haspopup="true"
+                    [attr.aria-expanded]="topbarUserOpen()"
+                    title="{{ currentUser()?.displayName ?? currentUser()?.username }}">
+              <span class="topbar__auth-avatar">👤</span>
+              <span class="topbar__auth-name">{{ currentUser()?.displayName ?? currentUser()?.username }}</span>
+              <span class="topbar__auth-caret">▾</span>
+            </button>
+            @if (topbarUserOpen()) {
+              <div class="topbar__auth-menu" role="menu">
+                <div class="topbar__auth-menu-header">
+                  <span class="topbar__auth-menu-level">{{ currentUser()?.accessLevel }}</span>
+                </div>
+                <button class="topbar__auth-item" role="menuitem" (click)="goToAccount(); topbarUserOpen.set(false)">
+                  👤 My Account
+                </button>
+                @if (authSvc.hasPermission('Feature.ViewAdminPanel')) {
+                  <button class="topbar__auth-item topbar__auth-item--admin" role="menuitem"
+                          (click)="goToAdmin(); topbarUserOpen.set(false)">
+                    🔧 Admin Panel
+                  </button>
+                }
+                <div class="topbar__auth-divider"></div>
+                <button class="topbar__auth-item topbar__auth-item--danger" role="menuitem"
+                        (click)="logout(); topbarUserOpen.set(false)">
+                  🚪 Sign out
+                </button>
+              </div>
+            }
+          } @else {
+            <button class="topbar__auth-signin" (click)="login()">Sign In</button>
+          }
+        </div>
 
       </div>
     </header>
@@ -2147,7 +2217,10 @@
       <!-- Always-visible header -->
       <div class="disclaimer__header">
         <span class="disclaimer__header-icon">📡</span>
-        <h3 class="disclaimer__title">Virtual Stations</h3>
+        <div class="disclaimer__header-text">
+          <h3 class="disclaimer__title">Virtual Noise Stations</h3>
+          <span class="disclaimer__subtitle">Simulated · Not measured</span>
+        </div>
         <button
           class="disclaimer__collapse-btn"
           (click)="disclaimerCollapsed.set(!disclaimerCollapsed())"
@@ -2161,30 +2234,41 @@
       <!-- Body — hidden when collapsed -->
       @if (!disclaimerCollapsed()) {
         <div class="disclaimer__body">
+
+          <!-- What are virtual stations -->
           <p class="disclaimer__intro">
-            A <strong>virtual station</strong> is a calculation point positioned on the map that estimates the
-            noise level generated by aircraft during their passage.
+            A <strong>virtual station</strong> is a calculation point that <em>estimates</em>
+            the instantaneous noise contribution of nearby aircraft — not a physical microphone.
           </p>
-          <p class="disclaimer__sub">The displayed dB level is calculated based on several dynamic parameters:</p>
+
+          <!-- How dB is computed -->
+          <p class="disclaimer__section-label">How the dB level is computed</p>
           <ul class="disclaimer__list">
-            <li>📐 3D distance between the aircraft and the immission point</li>
-            <li>🛫 Aircraft altitude and speed</li>
-            <li>🧭 Aircraft heading (simplified acoustic directivity)</li>
-            <li>🌬️ Wind (speed and direction from METAR)</li>
-            <li>🔊 Estimated acoustic power based on aircraft type</li>
+            <li><span class="disclaimer__list-icon">📐</span> 3D distance between aircraft and point</li>
+            <li><span class="disclaimer__list-icon">🛫</span> Aircraft altitude, speed &amp; heading</li>
+            <li><span class="disclaimer__list-icon">🌬️</span> Wind speed &amp; direction (from METAR)</li>
+            <li><span class="disclaimer__list-icon">🔊</span> Acoustic power based on aircraft type (noise DB)</li>
           </ul>
-          <div class="disclaimer__warning">
-            <span class="disclaimer__warning-icon">⚠️</span>
-            <span>
-              Virtual stations <strong>do not measure background noise</strong>
-              (road traffic, industrial activity, ambient environment).
-              They simulate only the <strong>instantaneous contribution of air traffic</strong>.
-            </span>
+
+          <!-- Warning block -->
+          <div class="disclaimer__warning" role="note">
+            <span class="disclaimer__warning-icon">⚠</span>
+            <div class="disclaimer__warning-body">
+              <strong class="disclaimer__warning-title">Does not include background noise</strong>
+              <span class="disclaimer__warning-text">
+                Road traffic, industrial activity and ambient environmental noise
+                are <em>not</em> modelled. Only the instantaneous aircraft contribution is shown.
+              </span>
+            </div>
           </div>
+
+          <!-- Tags -->
           <div class="disclaimer__tags">
             <span class="disclaimer__tag disclaimer__tag--blue">⚡ Instant aircraft noise</span>
-            <span class="disclaimer__tag disclaimer__tag--gray">🚫 No continuous ambient noise</span>
+            <span class="disclaimer__tag disclaimer__tag--amber">📐 Model-based estimate</span>
+            <span class="disclaimer__tag disclaimer__tag--gray">🚫 No background noise</span>
           </div>
+
         </div>
       }
 

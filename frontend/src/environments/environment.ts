@@ -21,13 +21,10 @@ export const environment = {
    */
   useNewTrafficPipeline: true,
 
-  auth: {
-    // ── Microsoft Entra External ID ──────────────────────────────────────────
-    tenantId:    'YOUR_TENANT_ID',
-    clientId:    'YOUR_SPA_CLIENT_ID',
-    authority:   'https://YOUR_TENANT_NAME.ciamlogin.com/YOUR_TENANT_ID',
-    redirectUri: 'http://localhost:4200',
-    apiScope:    'api://YOUR_API_CLIENT_ID/access_as_user',
-  },
+  /**
+   * When true, a geocoder search bar is shown on the map allowing
+   * users to search for addresses / places. Uses Nominatim (OpenStreetMap).
+   * Set to false to hide the geocoder control completely.
+   */
+  enableAddressSearch: true,
 } as const;
-

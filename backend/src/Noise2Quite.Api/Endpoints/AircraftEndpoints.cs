@@ -55,6 +55,7 @@ public static class AircraftEndpoints
         // ── Aircraft database management ──────────────────────────────────────
         aircraft.MapPost("db/upload", UploadAircraftDb)
                 .WithName("UploadAircraftDb")
+                .RequireAuthorization("AdminPanel")
                 .WithSummary("Uploads a new full OpenSky aircraft-database CSV, splits it into ≤20 MB parts and reloads.")
                 .WithDescription(
                     "Accepts the raw full CSV as multipart/form-data (field name: 'file') or as application/octet-stream body. " +

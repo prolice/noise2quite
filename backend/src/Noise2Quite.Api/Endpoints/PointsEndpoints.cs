@@ -61,21 +61,25 @@ public static class PointsEndpoints
 
         admin.MapGet("/", GetAllRaw)
              .WithName("GetAllPointsAdmin")
+             .RequireAuthorization("AdminPanel")
              .WithSummary("All virtual noise points including disabled ones (for admin CRUD).")
              .Produces<IReadOnlyList<VirtualNoisePoint>>(200);
 
         admin.MapPost("/", CreatePoint)
              .WithName("CreatePoint")
+             .RequireAuthorization("CreateVnp")
              .WithSummary("Create a new virtual noise point and persist to JSON.")
              .Produces<VirtualNoisePoint>(201).Produces(409);
 
         admin.MapPut("/{id}", UpdatePoint)
              .WithName("UpdatePoint")
+             .RequireAuthorization("EditVnp")
              .WithSummary("Update an existing virtual noise point and persist to JSON.")
              .Produces<VirtualNoisePoint>(200).Produces(404);
 
         admin.MapDelete("/{id}", DeletePoint)
              .WithName("DeletePoint")
+             .RequireAuthorization("DeleteVnp")
              .WithSummary("Delete a virtual noise point and persist to JSON.")
              .Produces(204).Produces(404);
 

@@ -1,0 +1,167 @@
+using System.ComponentModel.DataAnnotations;
+
+namespace Noise2Quite.Api.Models.Auth;
+
+// ── Registration ──────────────────────────────────────────────────────────────
+
+public sealed record RegisterRequest
+{
+    [Required, EmailAddress, MaxLength(256)]
+    public string Email { get; init; } = string.Empty;
+
+    [Required, MinLength(3), MaxLength(64)]
+    public string Username { get; init; } = string.Empty;
+
+    [Required, MinLength(8), MaxLength(128)]
+    public string Password { get; init; } = string.Empty;
+
+    [MaxLength(128)]
+    public string? DisplayName { get; init; }
+}
+
+// ── Login ─────────────────────────────────────────────────────────────────────
+
+public sealed record LoginRequest
+{
+    [Required, MaxLength(256)]
+    public string EmailOrUsername { get; init; } = string.Empty;
+
+    [Required]
+    public string Password { get; init; } = string.Empty;
+}
+
+// ── Token response ────────────────────────────────────────────────────────────
+
+public sealed record TokenResponse(
+    string AccessToken,
+    string RefreshToken,
+    DateTimeOffset ExpiresAt
+);
+
+// ── Refresh ───────────────────────────────────────────────────────────────────
+
+public sealed record RefreshRequest
+{
+    [Required]
+    public string RefreshToken { get; init; } = string.Empty;
+}
+
+// ── Exchange external auth code ───────────────────────────────────────────────
+
+public sealed record ExchangeCodeRequest
+{
+    [Required]
+    public string Code { get; init; } = string.Empty;
+}
+
+// ── Change password ───────────────────────────────────────────────────────────
+
+public sealed record ChangePasswordRequest
+{
+    [Required]
+    public string CurrentPassword { get; init; } = string.Empty;
+
+    [Required, MinLength(8), MaxLength(128)]
+    public string NewPassword { get; init; } = string.Empty;
+}
+
+// ── Forgot / Reset password ───────────────────────────────────────────────────
+
+public sealed record ForgotPasswordRequest
+{
+    [Required, EmailAddress]
+    public string Email { get; init; } = string.Empty;
+}
+
+public sealed record ResetPasswordRequest
+{
+    [Required, EmailAddress]
+    public string Email { get; init; } = string.Empty;
+
+    [Required]
+    public string Token { get; init; } = string.Empty;
+
+    [Required, MinLength(8), MaxLength(128)]
+    public string NewPassword { get; init; } = string.Empty;
+}
+
+// ── User profile response ─────────────────────────────────────────────────────
+
+public sealed record UserProfileDto(
+    string Id,
+    string Username,
+    string Email,
+    string? FirstName,
+    string? LastName,
+    string? DisplayName,
+    string? Phone,
+    string? AvatarUrl,
+    string? PreferredLanguage,
+    string? TimeZone,
+    string? Theme,
+    string AccountStatus,
+    string AccessLevel,
+    int    AccessLevelId,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt,
+    DateTimeOffset? LastLoginAt,
+    IReadOnlyList<string> Permissions,
+    IReadOnlyList<ExternalProviderDto> ExternalProviders
+);
+
+public sealed record ExternalProviderDto(string Provider, string ProviderKey);
+
+// ── Update profile ────────────────────────────────────────────────────────────
+
+public sealed record UpdateProfileRequest
+{
+    [MaxLength(64)]
+    public string? FirstName { get; init; }
+
+    [MaxLength(64)]
+    public string? LastName { get; init; }
+
+    [MaxLength(128)]
+    public string? DisplayName { get; init; }
+
+    [MaxLength(20)]
+    public string? Phone { get; init; }
+
+    [MaxLength(512)]
+    public string? AvatarUrl { get; init; }
+
+    [MaxLength(10)]
+    public string? PreferredLanguage { get; init; }
+
+    [MaxLength(64)]
+    public string? TimeZone { get; init; }
+
+    [MaxLength(32)]
+    public string? Theme { get; init; }
+}
+
+// ── Preferences ───────────────────────────────────────────────────────────────
+
+public sealed record PreferenceDto(string Key, string JsonValue);
+
+public sealed record SavePreferencesRequest
+{
+    [Required]
+    public IReadOnlyList<PreferenceDto> Preferences { get; init; } = [];
+}
+
+// ── Saved VNPs ────────────────────────────────────────────────────────────────
+
+public sealed record SavedVnpDto(int Id, string VnpId, string? Name, string? DataJson, DateTimeOffset CreatedAt);
+
+public sealed record SaveVnpRequest
+{
+    [Required, MaxLength(128)]
+    public string VnpId { get; init; } = string.Empty;
+
+    [MaxLength(256)]
+    public string? Name { get; init; }
+
+    public string? DataJson { get; init; }
+}
+
