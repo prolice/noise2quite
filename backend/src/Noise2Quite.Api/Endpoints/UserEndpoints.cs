@@ -214,6 +214,10 @@ public static class UserEndpoints
         var userId = GetUserId(principal);
         if (userId is null) return Results.Unauthorized();
 
+        // EF Core SQLite stores DateTimeOffset as ISO 8601 TEXT.  Direct column
+        // ordering (v.CreatedAt) translates to a SQL TEXT ORDER BY which is
+        // chronologically correct for UTC-only values.
+        // .UtcDateTime is a C# property accessor with no SQL equivalent.
         var vnps = await db.UserSavedVnps
             .Where(v => v.UserId == userId)
             .OrderByDescending(v => v.CreatedAt)

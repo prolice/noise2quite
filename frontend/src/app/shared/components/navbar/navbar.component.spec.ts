@@ -159,7 +159,11 @@ describe('NavbarComponent', () => {
   // ── Dropdown behavior ──────────────────────────────────────────────────────
 
   it('should toggle Tools dropdown open/closed', () => {
-    setup();
+    // Must have all tool permissions to see all three items
+    setup({
+      loggedIn:    true,
+      permissions: ['Feature.ViewVnp', 'Feature.UploadOverlay', 'Feature.SavePersonalConfig'],
+    });
     expect(component.toolsOpen()).toBe(false);
     component.toggleDropdown('tools');
     expect(component.toolsOpen()).toBe(true);
@@ -171,6 +175,68 @@ describe('NavbarComponent', () => {
     expect(items[0]?.textContent).toContain('Sensors');
     expect(items[1]?.textContent).toContain('Layers');
     expect(items[2]?.textContent).toContain('Settings');
+  });
+
+  // ── Tools permission-based visibility ─────────────────────────────────────
+
+  it('should show Sensors when user has Feature.ViewVnp', () => {
+    setup({ loggedIn: true, permissions: ['Feature.ViewVnp'] });
+    component.toggleDropdown('tools');
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    const items = Array.from(el.querySelectorAll('.navbar__dropdown-item'))
+      .map(i => i.textContent?.trim() ?? '');
+    expect(items.some(t => t.includes('Sensors'))).toBe(true);
+  });
+
+  it('should NOT show Sensors when user lacks Feature.ViewVnp', () => {
+    setup({ loggedIn: true, permissions: [] });
+    component.toggleDropdown('tools');
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    const items = Array.from(el.querySelectorAll('.navbar__dropdown-item'))
+      .map(i => i.textContent?.trim() ?? '');
+    expect(items.some(t => t.includes('Sensors'))).toBe(false);
+  });
+
+  it('should show Layers when user has Feature.UploadOverlay', () => {
+    setup({ loggedIn: true, permissions: ['Feature.UploadOverlay'] });
+    component.toggleDropdown('tools');
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    const items = Array.from(el.querySelectorAll('.navbar__dropdown-item'))
+      .map(i => i.textContent?.trim() ?? '');
+    expect(items.some(t => t.includes('Layers'))).toBe(true);
+  });
+
+  it('should NOT show Layers when user lacks Feature.UploadOverlay', () => {
+    setup({ loggedIn: true, permissions: [] });
+    component.toggleDropdown('tools');
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    const items = Array.from(el.querySelectorAll('.navbar__dropdown-item'))
+      .map(i => i.textContent?.trim() ?? '');
+    expect(items.some(t => t.includes('Layers'))).toBe(false);
+  });
+
+  it('should show Settings when user has Feature.SavePersonalConfig', () => {
+    setup({ loggedIn: true, permissions: ['Feature.SavePersonalConfig'] });
+    component.toggleDropdown('tools');
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    const items = Array.from(el.querySelectorAll('.navbar__dropdown-item'))
+      .map(i => i.textContent?.trim() ?? '');
+    expect(items.some(t => t.includes('Settings'))).toBe(true);
+  });
+
+  it('should NOT show Settings when user lacks Feature.SavePersonalConfig', () => {
+    setup({ loggedIn: true, permissions: [] });
+    component.toggleDropdown('tools');
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    const items = Array.from(el.querySelectorAll('.navbar__dropdown-item'))
+      .map(i => i.textContent?.trim() ?? '');
+    expect(items.some(t => t.includes('Settings'))).toBe(false);
   });
 
   it('should close Tools when opening User dropdown', () => {
@@ -251,7 +317,10 @@ describe('NavbarComponent', () => {
   // ── No duplicate menu entries ──────────────────────────────────────────────
 
   it('should have no duplicate menu items in Tools dropdown', () => {
-    setup();
+    setup({
+      loggedIn:    true,
+      permissions: ['Feature.ViewVnp', 'Feature.UploadOverlay', 'Feature.SavePersonalConfig'],
+    });
     component.toggleDropdown('tools');
     fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;

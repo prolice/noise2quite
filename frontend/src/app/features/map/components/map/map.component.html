@@ -135,30 +135,61 @@
           </label>
         </div>
 
-        <div class="topbar__divider" aria-hidden="true"></div>
+        @if (canUseAnyTool()) {
+          <div class="topbar__divider" aria-hidden="true"></div>
 
-        <!-- ── Noise Points group ─────────────────────────────────────────── -->
-        <div class="topbar__group" aria-label="Noise point configuration">
-          <span class="topbar__group-label">📡 Sensors</span>
-          <button class="tb-btn tb-btn--ghost tb-btn--sensor"
-                  [class.tb-btn--active]="vnpConfigOpen()"
-                  (click)="openVnpConfig()"
-                  title="Configure virtual noise points">
-            Manage
-          </button>
-          <button class="tb-btn tb-btn--ghost"
-                  [class.tb-btn--active]="overlayPanelOpen()"
-                  (click)="openOverlayPanel()"
-                  title="Upload and manage GeoJSON overlay layers">
-            🗂 Layers
-          </button>
-          <button class="tb-btn tb-btn--ghost"
-                  [class.tb-btn--active]="settingsOpen()"
-                  (click)="openSettings()"
-                  title="Display settings">
-            ⚙ Settings
-          </button>
-        </div>
+          <!-- ── Tools group ────────────────────────────────────────────── -->
+          <!-- Sensors, Layers, and Settings are grouped into a single      -->
+          <!-- dropdown to keep the topbar compact.  Each item is gated by  -->
+          <!-- the corresponding backend permission code.                    -->
+          <div class="topbar__group" aria-label="Map tools">
+            <span class="topbar__group-label">🛠 Tools</span>
+            <div class="topbar__dropdown"
+                 [class.topbar__dropdown--open]="toolsDropOpen()"
+                 (click)="$event.stopPropagation()">
+              <button class="tb-btn tb-btn--ghost topbar__dropdown-toggle"
+                      [class.tb-btn--active]="toolsDropOpen() || vnpConfigOpen() || overlayPanelOpen() || settingsOpen()"
+                      (click)="toolsDropOpen.set(!toolsDropOpen())"
+                      aria-haspopup="true"
+                      [attr.aria-expanded]="toolsDropOpen()"
+                      title="Map tools — Sensors, Layers, Settings">
+                🛠 Tools
+                <span class="topbar__caret">▾</span>
+              </button>
+              @if (toolsDropOpen()) {
+                <div class="topbar__dropdown-menu" role="menu">
+                  @if (canUseSensors()) {
+                    <button class="topbar__dropdown-item"
+                            [class.topbar__dropdown-item--active]="vnpConfigOpen()"
+                            role="menuitem"
+                            (click)="openVnpConfig(); toolsDropOpen.set(false)"
+                            title="Configure virtual noise points">
+                      📡 Sensors
+                    </button>
+                  }
+                  @if (canUseLayers()) {
+                    <button class="topbar__dropdown-item"
+                            [class.topbar__dropdown-item--active]="overlayPanelOpen()"
+                            role="menuitem"
+                            (click)="openOverlayPanel(); toolsDropOpen.set(false)"
+                            title="Upload and manage GeoJSON overlay layers">
+                      🗂 Layers
+                    </button>
+                  }
+                  @if (canUseSettings()) {
+                    <button class="topbar__dropdown-item"
+                            [class.topbar__dropdown-item--active]="settingsOpen()"
+                            role="menuitem"
+                            (click)="openSettings(); toolsDropOpen.set(false)"
+                            title="Display settings">
+                      ⚙ Settings
+                    </button>
+                  }
+                </div>
+              }
+            </div>
+          </div>
+        }
 
       </nav>
 

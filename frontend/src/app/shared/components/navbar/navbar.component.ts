@@ -62,11 +62,14 @@ import { HasPermissionDirective } from '../../directives/has-permission.directiv
           </button>
           @if (toolsOpen()) {
             <div class="navbar__dropdown-menu" role="menu">
-              <button class="navbar__dropdown-item" role="menuitem"
+              <button *appHasPermission="'Feature.ViewVnp'"
+                      class="navbar__dropdown-item" role="menuitem"
                       (click)="onToolAction('sensors')">📡 Sensors</button>
-              <button class="navbar__dropdown-item" role="menuitem"
+              <button *appHasPermission="'Feature.UploadOverlay'"
+                      class="navbar__dropdown-item" role="menuitem"
                       (click)="onToolAction('layers')">🗂 Layers</button>
-              <button class="navbar__dropdown-item" role="menuitem"
+              <button *appHasPermission="'Feature.SavePersonalConfig'"
+                      class="navbar__dropdown-item" role="menuitem"
                       (click)="onToolAction('settings')">⚙ Settings</button>
             </div>
           }

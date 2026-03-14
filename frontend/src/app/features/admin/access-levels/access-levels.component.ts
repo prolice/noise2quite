@@ -1,6 +1,6 @@
 import { Component, inject, OnInit, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { AdminService } from '../../../core/services/admin.service';
 import { AccessLevelDto, PermissionDto } from '../../../core/models/admin.models';
 
@@ -15,14 +15,32 @@ import { AccessLevelDto, PermissionDto } from '../../../core/models/admin.models
 @Component({
   selector: 'app-admin-access-levels',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, RouterLink],
   template: `
     <div class="admin-page">
-      <div class="admin-panel">
-        <div class="admin-panel__header">
-          <h1>Role Permissions</h1>
-          <button class="admin-btn admin-btn--back" (click)="goBack()">← Back to Users</button>
+
+      <!-- ── Topbar (matches main app header.topbar) ──────────────────── -->
+      <nav class="admin-topbar" role="navigation" aria-label="Admin navigation">
+        <a class="admin-topbar__brand" routerLink="/map" title="Noise2Quite — back to map">
+          🎧 Noise2Quite
+        </a>
+        <span class="admin-topbar__sep"></span>
+        <span class="admin-topbar__section">Admin</span>
+        <div class="admin-topbar__nav">
+          <a class="admin-topbar__nav-link" routerLink="/admin">Users</a>
+          <a class="admin-topbar__nav-link admin-topbar__nav-link--active"
+             routerLink="/admin/access-levels">Roles</a>
         </div>
+        <span class="admin-topbar__spacer"></span>
+        <a class="admin-topbar__back" routerLink="/map">← Map</a>
+      </nav>
+
+      <div class="admin-content">
+        <div class="admin-panel">
+          <div class="admin-panel__header">
+            <h1>Role Permissions</h1>
+            <button class="admin-btn admin-btn--back" (click)="goBack()">← Back to Users</button>
+          </div>
 
         <p class="admin-desc">
           Assign or revoke permissions for each access level (role).
@@ -89,8 +107,9 @@ import { AccessLevelDto, PermissionDto } from '../../../core/models/admin.models
             <p class="admin-error">⚠ {{ saveError() }}</p>
           }
         }
-      </div>
-    </div>
+        </div><!-- /.admin-panel -->
+      </div><!-- /.admin-content -->
+    </div><!-- /.admin-page -->
   `,
   styles: [`
     @use '../admin-shared' as *;

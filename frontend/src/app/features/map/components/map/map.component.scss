@@ -1239,6 +1239,112 @@ $attrib-h:    26px;   // Leaflet attribution bar
     transition:   background 0.15s;
     &:hover { background: #2563eb; }
   }
+
+  // ── Centre navigation controls ───────────────────────────────────────────
+  // CRITICAL: these were missing from the base styles — all breakpoints
+  // assumed they existed, but without them the elements are unstyled blocks.
+  &__controls {
+    display:         flex;
+    align-items:     center;
+    flex:            1 1 0;
+    min-width:       0;
+    // Do NOT set overflow-x: auto here.
+    // overflow-x:auto creates a scroll container (CSS spec forces overflow-y to
+    // auto too), which clips absolutely-positioned dropdown menus that extend
+    // beyond the controls box.  Horizontal overflow scrolling is applied only
+    // inside the ≤480px mobile breakpoint where the controls row needs to scroll.
+    overflow:        visible;
+    scrollbar-width: none;
+    &::-webkit-scrollbar { display: none; }
+  }
+
+  // ── Individual control group (Traffic / Area / Tools) ──────────────────
+  &__group {
+    display:     flex;
+    align-items: center;
+    gap:         0.45rem;
+    padding:     0 0.5rem;
+    flex-shrink: 0;
+  }
+
+  &__group-label {
+    font-size:      0.62rem;
+    font-weight:    700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color:          rgba(255,255,255,0.42);
+    white-space:    nowrap;
+    flex-shrink:    0;
+  }
+
+  // ── Vertical rule between groups ─────────────────────────────────────────
+  &__divider {
+    width:       1px;
+    height:      20px;
+    background:  rgba(255,255,255,0.15);
+    flex-shrink: 0;
+    margin:      0 0.25rem;
+  }
+
+  // ── Right section: clock + debug + auth ──────────────────────────────────
+  &__right {
+    display:     flex;
+    align-items: center;
+    gap:         0.5rem;
+    flex-shrink: 0;
+    margin-left: auto;
+  }
+
+  // ── Tools dropdown ────────────────────────────────────────────────────────
+  &__dropdown {
+    position:    relative;
+    flex-shrink: 0;
+  }
+
+  &__caret {
+    font-size:   0.65rem;
+    opacity:     0.6;
+    transition:  transform 0.2s;
+    margin-left: 0.15rem;
+  }
+
+  &__dropdown--open {
+    // Rotate caret when dropdown is open
+    .topbar__caret { transform: rotate(180deg); }
+  }
+
+  &__dropdown-menu {
+    position:      absolute;
+    top:           calc(100% + 6px);
+    left:          0;
+    min-width:     185px;
+    background:    #1e293b;
+    border:        1px solid rgba(255,255,255,0.1);
+    border-radius: 10px;
+    box-shadow:    0 10px 32px rgba(0,0,0,0.4);
+    padding:       0.35rem 0;
+    z-index:       1200;
+    animation:     tb-menu-in 0.12s ease;
+  }
+
+  &__dropdown-item {
+    display:     flex;
+    align-items: center;
+    gap:         0.4rem;
+    width:       100%;
+    padding:     0.48rem 0.85rem;
+    background:  none;
+    border:      none;
+    color:       #e2e8f0;
+    font-size:   0.8rem;
+    font-family: inherit;
+    cursor:      pointer;
+    white-space: nowrap;
+    transition:  background 0.12s;
+    text-align:  left;
+    &:hover   { background: rgba(255,255,255,0.07); }
+    &--active { color: #67e8f9; background: rgba(34,211,238,0.1); }
+  }
 }
 
 @keyframes tb-menu-in {
@@ -3340,14 +3446,42 @@ $cfg-cyan:   #06b6d4;
 // RESPONSIVE BREAKPOINTS
 //
 // Strategy:
-//   Base styles           → desktop (≥1024px). NEVER changed here.
+//   Base styles           → desktop (≥1201px). Group labels + full airport selector.
+//   @media ≤1200px        → laptop: hide group labels to prevent overflow.
 //   @media ≤768px         → tablet portrait: light compression only.
 //   @media ≤480px         → mobile phone: two-row topbar, scrollable controls.
 //   @media ≤360px         → small phone: further reduction.
 //
-// Desktop rule: anything inside @media (min-width: 1024px) is a no-op guard;
-// the BASE styles already target desktop, so we ONLY suppress/restore below.
 // ════════════════════════════════════════════════════════════════════════════
+
+// ── Laptop / narrow desktop ≤1200px ──────────────────────────────────────
+// Goal: hide group labels (Traffic / Area / Tools) to reclaim horizontal
+// space without losing any functionality.
+@media (max-width: 1200px) {
+
+  .topbar__group-label { display: none; }
+
+  // Tighter padding between groups on laptops
+  .topbar__group { padding: 0 0.35rem; }
+
+  // Compress the airport city label — ICAO is enough at this width
+  .airport-selector__city {
+    max-width:     90px;
+    overflow:      hidden;
+    text-overflow: ellipsis;
+    white-space:   nowrap;
+  }
+
+  // Slightly narrower search input — still comfortable to type in
+  .airport-selector__input {
+    width: 160px;
+    &:focus { width: 200px; }
+  }
+
+  // Hide local airport clock — UTC is sufficient on laptop
+  .tb-clock--local { display: none; }
+  .tb-clock__sep   { display: none; }
+}
 
 // ── Tablet portrait ≤768px ────────────────────────────────────────────────
 // Goal: keep single-row topbar, just compress spacing and hide non-essentials.
@@ -3477,6 +3611,10 @@ $cfg-cyan:   #06b6d4;
 
   // ── Row 2: controls + right ──────────────────────────────────────────
   // Controls scroll horizontally; right buttons stay at the end.
+  // IMPORTANT: overflow-x:auto is required here for horizontal scrolling but
+  // it creates a scroll container (CSS spec forces overflow-y to auto too),
+  // which would clip absolutely-positioned dropdown menus.
+  // The fix is to use position:fixed on the dropdown menu (see below).
   .topbar__controls {
     order:           3;
     flex:            1 1 auto;
@@ -3490,6 +3628,18 @@ $cfg-cyan:   #06b6d4;
     // Hide scrollbar visually (still scrollable via touch)
     scrollbar-width: none;
     &::-webkit-scrollbar { display: none; }
+  }
+
+  // Escape the overflow-x scroll container so the dropdown menu is not
+  // clipped on mobile. position:fixed renders relative to the viewport
+  // and ignores any scroll/overflow ancestor.
+  // top:90px ≈ two-row topbar height (88px) + 2px buffer.
+  .topbar__dropdown-menu {
+    position: fixed;
+    top:      90px;
+    left:     8px;
+    right:    8px;
+    min-width: unset;
   }
 
   .topbar__group {

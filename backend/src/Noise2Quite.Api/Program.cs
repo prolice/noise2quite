@@ -210,6 +210,31 @@ builder.Services.AddAuthorizationBuilder()
     {
         p.RequireAuthenticatedUser();
         p.AddRequirements(new PermissionRequirement("Feature.SwitchAirport"));
+    })
+    .AddPolicy("ManageUsers", p =>
+    {
+        p.RequireAuthenticatedUser();
+        p.AddRequirements(new PermissionRequirement("Feature.ManageUsers"));
+    })
+    .AddPolicy("UploadOverlay", p =>
+    {
+        p.RequireAuthenticatedUser();
+        p.AddRequirements(new PermissionRequirement("Feature.UploadOverlay"));
+    })
+    .AddPolicy("CreateVnp", p =>
+    {
+        p.RequireAuthenticatedUser();
+        p.AddRequirements(new PermissionRequirement("Feature.CreateVnp"));
+    })
+    .AddPolicy("EditVnp", p =>
+    {
+        p.RequireAuthenticatedUser();
+        p.AddRequirements(new PermissionRequirement("Feature.EditVnp"));
+    })
+    .AddPolicy("DeleteVnp", p =>
+    {
+        p.RequireAuthenticatedUser();
+        p.AddRequirements(new PermissionRequirement("Feature.DeleteVnp"));
     });
 
 // ── Identity services ─────────────────────────────────────────────────────────

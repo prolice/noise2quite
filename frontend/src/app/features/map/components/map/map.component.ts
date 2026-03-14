@@ -430,8 +430,21 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   readonly canSwitchAirport = computed(() => this.authSvc.hasPermission('Feature.SwitchAirport'));
   /** True only when the user holds Feature.DebugMode (Admin+). */
   readonly canUseDebug    = computed(() => this.authSvc.hasPermission('Feature.DebugMode'));
+
+  // ── Tools submenu permission guards ──────────────────────────────────────
+  /** Sensors panel: requires Feature.ViewVnp (standard users and above). */
+  readonly canUseSensors  = computed(() => this.authSvc.hasPermission('Feature.ViewVnp'));
+  /** Layers panel: requires Feature.UploadOverlay (admin/premium). */
+  readonly canUseLayers   = computed(() => this.authSvc.hasPermission('Feature.UploadOverlay'));
+  /** Settings panel: requires Feature.SavePersonalConfig (standard users and above). */
+  readonly canUseSettings = computed(() => this.authSvc.hasPermission('Feature.SavePersonalConfig'));
+  /** True when at least one Tools submenu item is accessible — drives Tools group visibility. */
+  readonly canUseAnyTool  = computed(() => this.canUseSensors() || this.canUseLayers() || this.canUseSettings());
+
   /** Topbar auth dropdown state. */
   readonly topbarUserOpen = signal(false);
+  /** Topbar Tools dropdown state (Sensors / Layers / Settings). */
+  readonly toolsDropOpen  = signal(false);
   readonly mouseCoords    = signal<{ lat: number; lon: number } | null>(null);
   /** UTC clock string updated every second, e.g. "14:32:07". */
   readonly utcClock       = signal<string>(utcNow());
@@ -1031,6 +1044,9 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     const target = event.target as HTMLElement;
     if (!target.closest('.topbar__auth')) {
       this.topbarUserOpen.set(false);
+    }
+    if (!target.closest('.topbar__dropdown')) {
+      this.toolsDropOpen.set(false);
     }
   }
 

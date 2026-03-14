@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { TestBed, ComponentFixture } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { AdminUserListComponent } from './user-list.component';
 import { AdminService } from '../../../core/services/admin.service';
-import { Router } from '@angular/router';
 import { of } from 'rxjs';
 import { PaginatedResult, UserListItem, AccessLevelDto } from '../../../core/models/admin.models';
 
@@ -58,8 +58,8 @@ describe('AdminUserListComponent — System Account Protection', () => {
     TestBed.configureTestingModule({
       imports: [AdminUserListComponent],
       providers: [
+        provideRouter([]),
         { provide: AdminService, useValue: adminService },
-        { provide: Router, useValue: { navigate: vi.fn() } },
       ],
     });
 

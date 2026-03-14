@@ -24,13 +24,19 @@ public static class AdminEndpoints
         // ── Users ─────────────────────────────────────────────────────────────
         group.MapGet("users",                         ListUsers).WithName("AdminListUsers");
         group.MapGet("users/{id}",                    GetUser).WithName("AdminGetUser");
-        group.MapPut("users/{id}/access-level",       SetAccessLevel).WithName("AdminSetAccessLevel");
-        group.MapPut("users/{id}/status",             SetStatus).WithName("AdminSetStatus");
+        group.MapPut("users/{id}/access-level",       SetAccessLevel).WithName("AdminSetAccessLevel")
+             .RequireAuthorization("ManageUsers");
+        group.MapPut("users/{id}/status",             SetStatus).WithName("AdminSetStatus")
+             .RequireAuthorization("ManageUsers");
         group.MapGet("users/{id}/permissions",        GetUserOverrides).WithName("AdminGetUserPermOverrides");
-        group.MapPost("users/{id}/permissions",       SetPermissionOverride).WithName("AdminSetPermOverride");
-        group.MapDelete("users/{id}/permissions/{pid}", RemovePermissionOverride).WithName("AdminRemovePermOverride");
-        group.MapPost("users/{id}/reset-password",    TriggerPasswordReset).WithName("AdminResetPassword");
-        group.MapDelete("users/{id}",                 DeleteUser).WithName("AdminDeleteUser");
+        group.MapPost("users/{id}/permissions",       SetPermissionOverride).WithName("AdminSetPermOverride")
+             .RequireAuthorization("ManageUsers");
+        group.MapDelete("users/{id}/permissions/{pid}", RemovePermissionOverride).WithName("AdminRemovePermOverride")
+             .RequireAuthorization("ManageUsers");
+        group.MapPost("users/{id}/reset-password",    TriggerPasswordReset).WithName("AdminResetPassword")
+             .RequireAuthorization("ManageUsers");
+        group.MapDelete("users/{id}",                 DeleteUser).WithName("AdminDeleteUser")
+             .RequireAuthorization("ManageUsers");
 
         // ── Access levels ─────────────────────────────────────────────────────
         group.MapGet("access-levels",                             ListAccessLevels).WithName("AdminListAccessLevels");
@@ -78,6 +84,11 @@ public static class AdminEndpoints
         var page     = Math.Max(1, query.Page);
         var pageSize = Math.Clamp(query.PageSize, 1, 100);
 
+        // EF Core SQLite stores DateTimeOffset as ISO 8601 TEXT.  Direct column
+        // ordering (u.CreatedAt) translates to a SQL TEXT ORDER BY which is
+        // chronologically correct for UTC-only values.
+        // .UtcDateTime is a C# property accessor with no SQL equivalent and
+        // causes a NotSupportedException ("could not be translated") at runtime.
         var users = await q
             .OrderByDescending(u => u.CreatedAt)
             .Skip((page - 1) * pageSize)
