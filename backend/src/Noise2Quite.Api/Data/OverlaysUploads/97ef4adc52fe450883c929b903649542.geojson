@@ -1,0 +1,19 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    { "type": "Feature", "geometry": { "type": "Point", "coordinates": [4.1729166667, 50.4477777778] }, "properties": { "name": "ABLIX", "ident": "ABLIX", "type": "FIX" } },
+    { "type": "Feature", "geometry": { "type": "Point", "coordinates": [3.4969444444, 50.5458333333] }, "properties": { "name": "ARVOL", "ident": "ARVOL", "type": "FIX" } },
+    { "type": "Feature", "geometry": { "type": "Point", "coordinates": [4.2735833333, 50.4771944444] }, "properties": { "name": "BIBOS", "ident": "BIBOS", "type": "FIX" } },
+    { "type": "Feature", "geometry": { "type": "Point", "coordinates": [4.5380833333, 50.9023333333] }, "properties": { "name": "BUB", "ident": "BUB", "type": "FIX" } },
+    { "type": "Feature", "geometry": { "type": "Point", "coordinates": [5.0604166667, 50.6361388889] }, "properties": { "name": "CI250", "ident": "CI250", "type": "FIX" } },
+    { "type": "Feature", "geometry": { "type": "Point", "coordinates": [5.1345277778, 50.8766666667] }, "properties": { "name": "FLO", "ident": "FLO", "type": "FIX" } },
+    { "type": "Feature", "geometry": { "type": "Point", "coordinates": [4.4413888889, 50.4539166667] }, "properties": { "name": "GSY", "ident": "GSY", "type": "FIX" } },
+    { "type": "Feature", "geometry": { "type": "Point", "coordinates": [4.8117222222, 50.4723888889] }, "properties": { "name": "GUGNO", "ident": "GUGNO", "type": "FIX" } },
+    { "type": "Feature", "geometry": { "type": "Point", "coordinates": [3.9926111111, 50.9269444444] }, "properties": { "name": "KERKY", "ident": "KERKY", "type": "FIX" } },
+    { "type": "Feature", "geometry": { "type": "Point", "coordinates": [5.1536111111, 50.6627777778] }, "properties": { "name": "LOLGI", "ident": "LOLGI", "type": "FIX" } },
+    { "type": "Feature", "geometry": { "type": "Point", "coordinates": [4.2909444444, 50.6938888889] }, "properties": { "name": "NIVOR", "ident": "NIVOR", "type": "FIX" } },
+    { "type": "Feature", "geometry": { "type": "Point", "coordinates": [4.6929722222, 50.4379722222] }, "properties": { "name": "OSVAM", "ident": "OSVAM", "type": "FIX" } },
+    { "type": "Feature", "geometry": { "type": "Point", "coordinates": [4.2140277778, 50.3902222222] }, "properties": { "name": "REKPI", "ident": "REKPI", "type": "FIX" } },
+    { "type": "Feature", "geometry": { "type": "Point", "coordinates": [4.7578888889, 50.5477777778] }, "properties": { "name": "VAMKA", "ident": "VAMKA", "type": "FIX" } }
+  ]
+}

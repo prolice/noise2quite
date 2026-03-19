@@ -1,0 +1,41 @@
+[
+  {
+    "Id": "0acbd3c222d640c48c542bb593e7fe7f",
+    "LayerType": 0,
+    "Icao": null,
+    "OriginalFileName": "EBCI-07L-25R.geojson",
+    "StoredFileName": "0acbd3c222d640c48c542bb593e7fe7f.geojson",
+    "FeatureCount": 1,
+    "GeometryTypes": [
+      "polygon"
+    ],
+    "CreatedAtUtc": "2026-03-01T14:33:56.070555Z",
+    "Enabled": true
+  },
+  {
+    "Id": "97ef4adc52fe450883c929b903649542",
+    "LayerType": 2,
+    "Icao": null,
+    "OriginalFileName": "EBCI_fixes_70km.geojson",
+    "StoredFileName": "97ef4adc52fe450883c929b903649542.geojson",
+    "FeatureCount": 14,
+    "GeometryTypes": [
+      "point"
+    ],
+    "CreatedAtUtc": "2026-03-01T14:46:35.5162074Z",
+    "Enabled": true
+  },
+  {
+    "Id": "451ef4aa38654325a7f380034c0b58f9",
+    "LayerType": 1,
+    "Icao": "EBCI",
+    "OriginalFileName": "EBCI_navaids_70km.geojson",
+    "StoredFileName": "451ef4aa38654325a7f380034c0b58f9.geojson",
+    "FeatureCount": 5,
+    "GeometryTypes": [
+      "point"
+    ],
+    "CreatedAtUtc": "2026-03-01T14:47:54.8658611Z",
+    "Enabled": true
+  }
+]

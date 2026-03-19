@@ -1,0 +1,27 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [4.4384604526, 50.4559035564],
+            [4.4756882304, 50.4667146675],
+            [4.4759506585, 50.4663464436],
+            [4.4387228807, 50.4555353325],
+            [4.4384604526, 50.4559035564]
+          ]
+        ]
+      },
+      "properties": {
+        "name": "EBCI Runway 06/24 (AIP-based)",
+        "ident": "06/24",
+        "type": "runway",
+        "width_m": 45,
+        "source": "AIP Belgium EBCI AD 2.12 (RWY end coordinates)"
+      }
+    }
+  ]
+}

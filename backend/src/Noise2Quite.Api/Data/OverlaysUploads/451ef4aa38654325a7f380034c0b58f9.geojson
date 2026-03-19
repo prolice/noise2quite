@@ -1,0 +1,30 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": { "type": "Point", "coordinates": [4.4413888889, 50.4538888889] },
+      "properties": { "name": "Gosly DVOR/DME", "ident": "GSY", "freq": "115.700", "type": "DVOR-DME" }
+    },
+    {
+      "type": "Feature",
+      "geometry": { "type": "Point", "coordinates": [4.1388888889, 50.9077777778] },
+      "properties": { "name": "Affligem DVOR/DME", "ident": "AFI", "freq": "114.900", "type": "DVOR-DME" }
+    },
+    {
+      "type": "Feature",
+      "geometry": { "type": "Point", "coordinates": [4.7686111111, 50.7569444444] },
+      "properties": { "name": "Beauvechain TACAN", "ident": "BBE", "type": "TACAN" }
+    },
+    {
+      "type": "Feature",
+      "geometry": { "type": "Point", "coordinates": [5.1344444444, 50.8766666667] },
+      "properties": { "name": "Flora DVOR/DME", "ident": "FLO", "freq": "112.050", "type": "DVOR-DME" }
+    },
+    {
+      "type": "Feature",
+      "geometry": { "type": "Point", "coordinates": [4.6416666667, 50.7494444444] },
+      "properties": { "name": "Huldenberg DVOR/DME", "ident": "HUL", "freq": "117.550", "type": "DVOR-DME" }
+    }
+  ]
+}
