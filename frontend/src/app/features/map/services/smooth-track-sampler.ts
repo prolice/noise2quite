@@ -18,6 +18,7 @@
  */
 
 import { TrackSeries } from './aircraft-interpolation.service';
+import { haversineM, bearingDeg, lerp } from '../../../core/geo/geo';
 
 /** A position + heading result from the smoothed track. */
 export interface SmoothedSample {
@@ -27,35 +28,8 @@ export interface SmoothedSample {
 }
 
 // ─── Internal helpers ─────────────────────────────────────────────────────────
-
-/** Linear interpolation. */
-function lerp(a: number, b: number, t: number): number {
-  return a + t * (b - a);
-}
-
-/** Bearing in degrees from point A to point B. */
-function bearingDeg(
-  lat1: number, lon1: number,
-  lat2: number, lon2: number,
-): number {
-  const p1 = (lat1 * Math.PI) / 180;
-  const p2 = (lat2 * Math.PI) / 180;
-  const dl = ((lon2 - lon1) * Math.PI) / 180;
-  const y  = Math.sin(dl) * Math.cos(p2);
-  const x  = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl);
-  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
-}
-
-/** Haversine distance in metres. */
-function haversineM(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const R   = 6_371_000;
-  const p1  = (lat1 * Math.PI) / 180;
-  const p2  = (lat2 * Math.PI) / 180;
-  const dlat = ((lat2 - lat1) * Math.PI) / 180;
-  const dlon = ((lon2 - lon1) * Math.PI) / 180;
-  const a   = Math.sin(dlat / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dlon / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
+// `lerp`, `bearingDeg` and `haversineM` are imported from core/geo so every
+// frontend pipeline uses the same constants and rounding behaviour.
 
 /**
  * Binary-search interpolation of a wall-clock-aligned points array.

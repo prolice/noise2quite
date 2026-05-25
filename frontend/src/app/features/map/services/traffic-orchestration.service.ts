@@ -30,10 +30,12 @@ import { DebugPanelService } from '../../../core/services/debug-panel.service';
  * - 15 s: RAW ingestion is owned by the backend HostedService (TrafficPollerService).
  *         The frontend does NOT call OpenSky or trigger a 15 s backend poll.
  * - 4 s:  POST smooth-cache (compute Tier 2) → GET window/view (read Tier 2 truth).
- * - 500 ms: client-side animation tick only — NO backend calls.
+ *
+ * Animation timing lives in the map component's requestAnimationFrame loop —
+ * the old 500 ms timer this service used to start was a no-op (see
+ * TRACKS_REVIEW.md §3.A15) and has been removed.
  */
 const COMPUTE_INTERVAL_MS = 4_000;
-const ANIMATE_INTERVAL_MS =   500;
 
 /**
  * TrafficOrchestrationService
@@ -91,19 +93,17 @@ export class TrafficOrchestrationService implements OnDestroy {
   private _destroy$ = new Subject<void>();
 
   private _computeSub?: Subscription;
-  private _animateSub?: Subscription;
 
   get enabled(): boolean { return this._enabled; }
 
   // ── Lifecycle ──────────────────────────────────────────────────────────────
 
-  /** Start the 4 s compute+read loop and 500 ms animation loop. */
+  /** Start the 4 s compute+read loop. */
   enable(): void {
     if (this._enabled) return;
     this._enabled = true;
-    this.debug.info('[Orchestration] enabled — 4 s compute+read, 500 ms animate');
+    this.debug.info('[Orchestration] enabled — 4 s compute+read');
     this._startComputeLoop();
-    this._startAnimateLoop();
   }
 
   /** Stop all timers and clear state. */
@@ -112,7 +112,6 @@ export class TrafficOrchestrationService implements OnDestroy {
     this._enabled = false;
     this._destroy$.next();
     this._computeSub?.unsubscribe();
-    this._animateSub?.unsubscribe();
     this.aircraft$.next([]);
     this.windowView$.next(null);
     this.lastComputeStats$.next(null);
@@ -225,6 +224,12 @@ export class TrafficOrchestrationService implements OnDestroy {
         // the trail (points ≤ p0) plus p0 itself, and feed it to pushBackendTrack().
         // The interpolation service will use this series to smoothly animate the
         // aircraft between the 4-second checkpoints.
+        // Anchor every track-push to the server's wall-clock so the per-aircraft
+        // offset doesn't wobble with network jitter (TRACKS_REVIEW.md §3.A11).
+        const serverNowMs = view.serverNowUtc
+          ? new Date(view.serverNowUtc).getTime()
+          : null;
+
         for (const item of view.aircraft) {
           const track = this._buildTrackFromItem(item);
           if (track.length >= 2) {
@@ -232,7 +237,7 @@ export class TrafficOrchestrationService implements OnDestroy {
             // in this pipeline), 'interpolated' for raw fallback.
             const tier: 'smoothInterpolated' | 'interpolated' =
               item.tierUsed === 'RawTrajectory' ? 'interpolated' : 'smoothInterpolated';
-            this.interpolation.pushBackendTrack(item.icao24, track, tier, 'Good');
+            this.interpolation.pushBackendTrack(item.icao24, track, tier, 'Good', serverNowMs);
           }
         }
 
@@ -319,22 +324,6 @@ export class TrafficOrchestrationService implements OnDestroy {
     );
   }
 
-  // ── 500 ms animation tick ──────────────────────────────────────────────────
-
-  private _startAnimateLoop(): void {
-    this._animateSub?.unsubscribe();
-
-    this._animateSub = timer(ANIMATE_INTERVAL_MS, ANIMATE_INTERVAL_MS)
-      .pipe(takeUntil(this._destroy$))
-      .subscribe(() => {
-        // Pure client-side animation — no HTTP call.
-        // AircraftInterpolationService.getBestVisibleStates() interpolates
-        // between the last two 4-second checkpoints pushed by the compute loop.
-        // (Tick is driven by the map component which calls getBestVisibleStates
-        //  directly on its own rAF/interval — this subscribe is a no-op that
-        //  confirms the 500 ms clock is running.)
-      });
-  }
 }
 
 

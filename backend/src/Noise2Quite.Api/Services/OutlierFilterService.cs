@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Options;
+using Noise2Quite.Api.Common;
 using Noise2Quite.Api.Models;
 
 namespace Noise2Quite.Api.Services;
@@ -32,9 +33,22 @@ public sealed class OutlierFilterService
     /// <summary>
     /// Returns true when <paramref name="current"/> is considered an outlier.
     /// <paramref name="previous"/> may be null (first observation of the aircraft).
+    /// <paramref name="capturedAtUtc"/> is the timestamp assigned to <paramref name="current"/>
+    /// by the ingest pipeline — used to compute the implied speed between samples.
+    ///
+    /// <para>
+    /// The position-jump test is <b>speed-aware</b>: a 50 km step in 30 s is a
+    /// Mach-5 teleport, but the same 50 km step after a 5-minute coverage gap
+    /// is a perfectly normal Mach-0.5 transit. The previous flat-distance test
+    /// (<c>MaxPositionJumpKm</c>) rejected legitimate positions whenever the
+    /// feed had a short outage. We now compare the implied speed
+    /// <c>(dist / dt)</c> against <see cref="OutlierFilterOptions.MaxImpliedSpeedKmPerMin"/>
+    /// and only fall back to the flat cap when <c>dt &lt;= 0</c>.
+    /// </para>
     /// </summary>
-    public bool IsOutlier(AircraftState current, TrajectoryPoint? previous)
+    public bool IsOutlier(AircraftState current, TrajectoryPoint? previous, DateTime? capturedAtUtc = null)
     {
+        var effectiveCapturedAt = capturedAtUtc ?? DateTime.UtcNow;
         // Null / impossible lat-lon
         if (current.Latitude  is null || current.Longitude is null) return true;
         if (current.Latitude  < -90 || current.Latitude  > 90)     return true;
@@ -48,7 +62,7 @@ public sealed class OutlierFilterService
             return true;
         }
 
-        // Speed ceiling
+        // Speed ceiling (reported velocity, when available)
         if (current.Velocity is { } spd && spd > _opts.MaxSpeedMs)
         {
             _log.LogTrace("[Outlier] {Icao24} speed {Spd:F1}m/s exceeds ceiling {Max}m/s.",
@@ -56,17 +70,19 @@ public sealed class OutlierFilterService
             return true;
         }
 
-        // Position jump vs. previous sample
+        // Implied-speed jump vs. previous sample
         if (previous is not null)
         {
-            var jumpKm = HaversineKm(
+            var jumpKm = Geo.HaversineKm(
                 previous.Lat, previous.Lon,
                 current.Latitude.Value, current.Longitude.Value);
 
-            if (jumpKm > _opts.MaxPositionJumpKm)
+            if (IsImpliedSpeedTooHigh(jumpKm, previous.TimestampUtc, effectiveCapturedAt,
+                    out var impliedKmPerMin))
             {
-                _log.LogTrace("[Outlier] {Icao24} jump {Jump:F1}km exceeds {Max}km.",
-                    current.Icao24, jumpKm, _opts.MaxPositionJumpKm);
+                _log.LogTrace(
+                    "[Outlier] {Icao24} implied speed {Speed:F1} km/min over {Jump:F1}km exceeds {Max} km/min.",
+                    current.Icao24, impliedKmPerMin, jumpKm, _opts.MaxImpliedSpeedKmPerMin);
                 return true;
             }
         }
@@ -75,14 +91,41 @@ public sealed class OutlierFilterService
     }
 
     /// <summary>
+    /// Computes the implied speed (km/min) between two samples and decides
+    /// whether it exceeds <see cref="OutlierFilterOptions.MaxImpliedSpeedKmPerMin"/>.
+    /// When <paramref name="dt"/> &lt;= 0 we cannot compute a speed, so we fall
+    /// back to the flat <see cref="OutlierFilterOptions.MaxPositionJumpKm"/> cap.
+    /// </summary>
+    private bool IsImpliedSpeedTooHigh(
+        double  jumpKm,
+        DateTime previousUtc,
+        DateTime currentUtc,
+        out double impliedKmPerMin)
+    {
+        var dtSec = (currentUtc - previousUtc).TotalSeconds;
+        if (dtSec <= 0)
+        {
+            // No time delta available — apply the conservative flat cap.
+            impliedKmPerMin = double.PositiveInfinity;
+            return jumpKm > _opts.MaxPositionJumpKm;
+        }
+
+        impliedKmPerMin = jumpKm / (dtSec / 60.0);
+        return impliedKmPerMin > _opts.MaxImpliedSpeedKmPerMin;
+    }
+
+    /// <summary>
     /// Filters a batch of states, tagging each as outlier or not based on existing tracks.
     /// Returns only the valid (non-outlier) states suitable for trajectory ingest + noise computation.
     /// The raw states (with outlier flag) are still ingested by the trajectory store separately.
+    /// <paramref name="capturedAtUtc"/> is the timestamp assigned to the whole batch.
     /// </summary>
     public IReadOnlyList<AircraftState> FilterForNoise(
         IReadOnlyList<AircraftState>                          states,
-        IReadOnlyDictionary<string, AircraftTrajectory>       existingTracks)
+        IReadOnlyDictionary<string, AircraftTrajectory>       existingTracks,
+        DateTime?                                             capturedAtUtc = null)
     {
+        var effectiveCapturedAt = capturedAtUtc ?? DateTime.UtcNow;
         var result = new List<AircraftState>(states.Count);
 
         foreach (var ac in states)
@@ -95,7 +138,7 @@ public sealed class OutlierFilterService
             if (existingTracks.TryGetValue(ac.Icao24, out var track) && track.Points.Count > 0)
                 last = track.Points[^1];
 
-            if (!IsOutlier(ac, last))
+            if (!IsOutlier(ac, last, effectiveCapturedAt))
                 result.Add(ac);
         }
 
@@ -135,12 +178,12 @@ public sealed class OutlierFilterService
                         || (p.AltM   is { } a && a > _opts.MaxAltitudeM)
                         || (p.SpeedMs is { } s && s > _opts.MaxSpeedMs);
 
-            // Position jump vs last valid point
+            // Position jump vs last valid point — speed-aware (km/min)
             bool jumpFail = false;
             if (!hardFail && lastValid is not null)
             {
-                var km = HaversineKm(lastValid.Lat, lastValid.Lon, p.Lat, p.Lon);
-                jumpFail = km > _opts.MaxPositionJumpKm;
+                var km = Geo.HaversineKm(lastValid.Lat, lastValid.Lon, p.Lat, p.Lon);
+                jumpFail = IsImpliedSpeedTooHigh(km, lastValid.TimestampUtc, p.TimestampUtc, out _);
             }
 
             var isOutlier = hardFail || jumpFail;
@@ -154,17 +197,12 @@ public sealed class OutlierFilterService
         }
     }
 
+    /// <summary>
+    /// Kept as a stable public entry-point for callers that import this helper
+    /// directly. Delegates to the canonical implementation in <see cref="Geo"/>.
+    /// </summary>
     public static double HaversineKm(double lat1, double lon1, double lat2, double lon2)
-    {
-        const double r = 6_371.0;
-        var dLat = (lat2 - lat1) * Math.PI / 180.0;
-        var dLon = (lon2 - lon1) * Math.PI / 180.0;
-        var a = Math.Sin(dLat / 2) * Math.Sin(dLat / 2)
-              + Math.Cos(lat1 * Math.PI / 180.0)
-              * Math.Cos(lat2 * Math.PI / 180.0)
-              * Math.Sin(dLon / 2) * Math.Sin(dLon / 2);
-        return r * 2.0 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1 - a));
-    }
+        => Geo.HaversineKm(lat1, lon1, lat2, lon2);
 }
 
 

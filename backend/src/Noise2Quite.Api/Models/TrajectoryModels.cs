@@ -126,8 +126,20 @@ public sealed class OutlierFilterOptions
     /// <summary>Maximum plausible barometric altitude (metres).</summary>
     public double MaxAltitudeM { get; init; } = 15_000.0;
 
-    /// <summary>Maximum plausible position jump between consecutive 30-second samples (km).</summary>
-    public double MaxPositionJumpKm { get; init; } = 50.0;
+    /// <summary>
+    /// Conservative flat distance cap (km) used <i>only</i> when no time delta is
+    /// available between two samples. Normal samples use
+    /// <see cref="MaxImpliedSpeedKmPerMin"/> so a brief coverage gap does not
+    /// cause a legitimate transit to be rejected.
+    /// </summary>
+    public double MaxPositionJumpKm { get; init; } = 200.0;
+
+    /// <summary>
+    /// Maximum plausible implied speed (km/min) between two consecutive samples.
+    /// 100 km/min ≈ 1 667 m/s ≈ Mach 5 — clearly impossible for civil traffic
+    /// yet generous enough to absorb GPS jitter on short intervals.
+    /// </summary>
+    public double MaxImpliedSpeedKmPerMin { get; init; } = 100.0;
 
     /// <summary>When true, aircraft reported as on-ground are silently dropped from noise computation but kept in trajectory.</summary>
     public bool DropOnGroundFromNoise { get; init; } = true;

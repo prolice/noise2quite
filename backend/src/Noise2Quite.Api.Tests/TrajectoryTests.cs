@@ -321,12 +321,29 @@ public class PathSmootherTests
     }
 
     [Fact]
-    public void Smooth_TwoPoints_ProducesMorePointsViaChaikin()
+    public void Smooth_TwoPoints_PreservesInputCount()
     {
+        // After dropping Chaikin (TRACKS_REVIEW.md §3.A6), the smoother no longer
+        // densifies between input samples — sub-4 s densification is now done by
+        // the frontend Catmull-Rom evaluator. The Gaussian-only smoother returns
+        // exactly as many points as the input.
         var svc    = CreateSmoother();
         var result = svc.Smooth([Pt(50.0, 4.0, 0), Pt(51.0, 5.0, 30)]);
-        // 2 Chaikin iterations on 2 points: 2→4→8+2 endpoints = ~10
-        result.Should().HaveCountGreaterThanOrEqualTo(4);
+        result.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public void Smooth_PreservesPointCount()
+    {
+        var svc = CreateSmoother();
+        var pts = Enumerable.Range(0, 10)
+            .Select(i => Pt(50.0 + i * 0.05, 4.0 + i * 0.05, i * 30))
+            .ToList();
+
+        var result = svc.Smooth(pts);
+
+        // Gaussian smoothing operates in place: one output per input sample.
+        result.Should().HaveCount(pts.Count);
     }
 
     [Fact]

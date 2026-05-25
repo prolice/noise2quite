@@ -4,6 +4,7 @@ import { catchError } from 'rxjs/operators';
 import { ApiService } from '../../../core/services/api.service';
 import { AircraftInterpolationService, TrackSeries } from './aircraft-interpolation.service';
 import { DebugPanelService } from '../../../core/services/debug-panel.service';
+import { haversineM } from '../../../core/geo/geo';
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
@@ -195,7 +196,7 @@ export class TrackSyncService implements OnDestroy {
     const seriesPos = this._interpolateSeriesAt(series, nowMs);
     if (!seriesPos) return;
 
-    const dist = haversineMetres(liveState.lat, liveState.lon, seriesPos.lat, seriesPos.lon);
+    const dist = haversineM(liveState.lat, liveState.lon, seriesPos.lat, seriesPos.lon);
 
     // Update per-aircraft state
     const state = this._ensureState(icao);
@@ -342,16 +343,7 @@ export class TrackSyncService implements OnDestroy {
   }
 }
 
-// ── Haversine distance (metres) ───────────────────────────────────────────────
-
-function haversineMetres(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const R  = 6_371_000;
-  const φ1 = (lat1 * Math.PI) / 180;
-  const φ2 = (lat2 * Math.PI) / 180;
-  const Δφ = ((lat2 - lat1) * Math.PI) / 180;
-  const Δλ = ((lon2 - lon1) * Math.PI) / 180;
-  const a  = Math.sin(Δφ / 2) ** 2 + Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
+// Haversine distance is imported from ../../../core/geo/geo so the conformity
+// check uses identical geometry to the rest of the animation pipeline.
 
 

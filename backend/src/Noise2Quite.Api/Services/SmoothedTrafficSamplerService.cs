@@ -255,7 +255,6 @@ public sealed class SmoothedTrafficSamplerService
 
             // ── Take a snapshot of the smoothed-points list under lock ────────
             List<TrajectoryPoint> smoothed;
-            string?               callsign;
             lock (traj)
             {
                 if (traj.SmoothedPoints is { Count: > 0 })
@@ -274,12 +273,11 @@ public sealed class SmoothedTrafficSamplerService
                     cacheMiss++;
                     continue;   // no usable data at all
                 }
-
-                // Callsign comes from the most-recent raw snapshot point
-                callsign = traj.Points.Count > 0
-                    ? traj.Points[^1].TrackDeg?.ToString()  // TrackDeg is irrelevant; callsign is on AircraftState
-                    : null;
             }
+            // Callsign comes from the RawPresenceService below (see result.Add).
+            // The previous attempt to read it from traj.Points[^1].TrackDeg was a
+            // copy-paste bug — TrackDeg is heading, not callsign — and the value
+            // was overwritten anyway. The local has been removed entirely.
 
             if (smoothed.Count == 0) continue;
 

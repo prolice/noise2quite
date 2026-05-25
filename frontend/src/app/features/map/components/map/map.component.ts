@@ -25,6 +25,7 @@ import { TrafficOrchestrationService } from '../../services/traffic-orchestratio
 import { sampleSmoothedTrackAt, nextPointInSeries } from '../../services/smooth-track-sampler';
 import { AircraftInterpolationService, InterpolatedAircraft, TrailPoint, FuturePosition, TrackSeries, TrackSourceInfo } from '../../services/aircraft-interpolation.service';
 import { FlightPositionCacheService } from '../../services/flight-position-cache.service';
+import { haversineM as haversineMetres } from '../../../../core/geo/geo';
 import { DebugPanelService, LogEntry } from '../../../../core/services/debug-panel.service';
 import { NoiseMeasurementFeature, PointProperties } from '../../../../core/models/geo-json.models';
 import { AircraftPopupComponent } from '../aircraft-popup/aircraft-popup.component';
@@ -197,21 +198,6 @@ function buildAircraftIcon(headingDeg: number, onGround: boolean): L.DivIcon {
 // ── VNP config types ──────────────────────────────────────────────────────────
 interface VnpFormPoint { id: string; name: string; lat: number; lon: number; enabled: boolean; influenceRadiusKm: number; }
 interface VnpFormState extends VnpFormPoint { isNew: boolean; }
-
-/**
- * Lightweight haversine distance in metres — used only in the animation loop
- * for the trail distance threshold.  Not re-exported; use the one in the
- * interpolation service for anything outside the component.
- */
-function haversineMetres(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const R  = 6_371_000;
-  const φ1 = (lat1 * Math.PI) / 180;
-  const φ2 = (lat2 * Math.PI) / 180;
-  const Δφ = ((lat2 - lat1) * Math.PI) / 180;
-  const Δλ = ((lon2 - lon1) * Math.PI) / 180;
-  const a  = Math.sin(Δφ / 2) ** 2 + Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
 
 /**
  * How often the animation frame loop updates marker positions.

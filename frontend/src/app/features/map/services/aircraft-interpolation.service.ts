@@ -9,6 +9,7 @@ import {
   PipelineTimeInfo,
 } from '../../../core/models/tier-decision.models';
 import { aggregateTierDecisionTraces } from './tier-decision-aggregator';
+import { haversineM, bearingDeg, lerp, lerpAngle as lerpHeadingShared } from '../../../core/geo/geo';
 
 // ── Trail support ──────────────────────────────────────────────────────────────
 
@@ -213,9 +214,18 @@ export class AircraftInterpolationService {
    * Wall-clock offset used when aligning backend track points to the
    * most-recent snapshot's receivedAtMs. Stored per-aircraft so debug
    * rendering uses the exact same offset as the animation.
-   * icao24 → offset ms (snapshotReceivedAtMs - lastTrackMs)
+   * icao24 → offset ms (clientMonoNowMs - serverTrackTimeMs)
    */
   private readonly trackOffsets = new Map<string, number>();
+
+  /**
+   * Set of aircraft whose track offset was anchored to a server-clock
+   * reading (via {@link pushBackendTrack}'s serverNowMs). Anchored offsets
+   * are NOT overwritten by the snapshot-receive heuristic — once we have
+   * a server-clock anchor it is the authoritative source of truth and
+   * subsequent rebuilds should not perturb it.
+   */
+  private readonly serverAnchoredOffsets = new Set<string>();
 
   // ── Monotonic clock base ───────────────────────────────────────────────────
   private readonly perfEpochMs = Date.now() - performance.now();
@@ -236,13 +246,28 @@ export class AircraftInterpolationService {
   static readonly TRAIL_DIST_M = 40;
 
   /**
-   * Tier 3 (smooth delayed) evaluation offset.
-   * Tier 3 data is intentionally 60 s behind real-time, so we evaluate
-   * the smooth series at (renderNowMs - SMOOTH_EVAL_DELAY_MS) rather than
-   * at renderNowMs.  Without this offset, renderNowMs is always ahead of the
-   * series end, causing spurious "SmoothNotCoveringNow" failures.
+   * Tier 3 (smooth delayed) evaluation offset — <b>upper bound</b>.
+   *
+   * Historically this was a flat 60 s because the backend always served a
+   * 60 s-delayed smoothed track. Per <em>TRACKS_REVIEW.md §3.A4</em> the
+   * effective delay is now <em>dynamic</em>: we sample the series at the
+   * smaller of:
+   *   • this hard ceiling (so we never read further than 60 s into the past),
+   *   • the actual series-end age + a tiny 5 s safety margin.
+   *
+   * The smaller value is computed per-aircraft inside getBestVisibleStates,
+   * which closes the perceptual gap for slow sectors where the backend gets
+   * fresh smoothed data sooner than 60 s.
    */
   static readonly SMOOTH_EVAL_DELAY_MS = 60_000;
+
+  /**
+   * Safety margin (ms) added to the actual track-end age when picking the
+   * dynamic smooth-eval delay. Keeps the sample point slightly inside the
+   * series end so a tick that arrives a few ms early doesn't trip the
+   * "ahead of series end" branch.
+   */
+  static readonly SMOOTH_EVAL_SAFETY_MARGIN_MS = 5_000;
 
   /**
    * Tolerance used when checking whether a track series "covers" the current
@@ -373,6 +398,7 @@ export class AircraftInterpolationService {
         this.checkpointCache.delete(id);
         this.trailBuffer.delete(id);
         this.trackOffsets.delete(id);
+        this.serverAnchoredOffsets.delete(id);
       }
     }
 
@@ -381,11 +407,26 @@ export class AircraftInterpolationService {
     }
   }
 
+  /**
+   * Push a new backend-track series for an aircraft.
+   *
+   * When the caller can provide a <strong>server-clock anchor</strong> via
+   * <code>serverNowMs</code> we use it to fix wall-clock alignment: the offset
+   * between client `monoNow()` and the backend's `serverNowUtc` is derived
+   * from the same observation that produced the series, so it does not
+   * wobble with network jitter the way the old "snapshotReceivedAt −
+   * lastTrackMs" trick did (TRACKS_REVIEW.md §3.A11).
+   *
+   * @param serverNowMs server's clock value (epoch ms) at the moment it built
+   *                    this response. Optional — when omitted we fall back to
+   *                    the older heuristic in `_buildCheckpointsForAircraft`.
+   */
   pushBackendTrack(
-    icao24:  string,
-    points:  InterpolatedTrajectoryPoint[],
-    tier:    'smoothInterpolated' | 'interpolated',
-    quality: 'Poor' | 'Improving' | 'Good' | null = null
+    icao24:      string,
+    points:      InterpolatedTrajectoryPoint[],
+    tier:        'smoothInterpolated' | 'interpolated',
+    quality:     'Poor' | 'Improving' | 'Good' | null = null,
+    serverNowMs: number | null = null,
   ): void {
     if (!points.length) return;
 
@@ -406,6 +447,13 @@ export class AircraftInterpolationService {
     }
 
     this.backendTracks.set(icao24, { fetchedAtMs: nowMs, points, tier, quality });
+
+    // If the server clock is known, lock the per-aircraft offset to it so
+    // every subsequent tick uses identical alignment (no per-snapshot wobble).
+    if (serverNowMs !== null && Number.isFinite(serverNowMs)) {
+      this.trackOffsets.set(icao24, nowMs - serverNowMs);
+      this.serverAnchoredOffsets.add(icao24);
+    }
 
     if (this.snapshots.length >= 2) {
       this._rebuildCheckpointForAircraft(icao24);
@@ -511,9 +559,14 @@ export class AircraftInterpolationService {
     if (this.snapshots.length === 0) return [];
 
     // ── Two-time-concept ────────────────────────────────────────────────────
-    const renderNowMs     = nowMs;
-    const smoothEvalNowMs = renderNowMs - AircraftInterpolationService.SMOOTH_EVAL_DELAY_MS;
-    const TOLERANCE       = AircraftInterpolationService.TRACK_COVERAGE_TOLERANCE_MS;
+    // renderNowMs is the wall-clock driving the animation.
+    // smoothEvalNowMs is the time at which we sample the Tier 3 smoothed
+    // series. The maximum baseline is renderNowMs - 60 s; the per-aircraft
+    // helper `_pickSmoothEvalTime` clamps further when the actual series end
+    // is fresher than 60 s.
+    const renderNowMs        = nowMs;
+    const smoothEvalBaseline = renderNowMs - AircraftInterpolationService.SMOOTH_EVAL_DELAY_MS;
+    const TOLERANCE          = AircraftInterpolationService.TRACK_COVERAGE_TOLERANCE_MS;
 
     const curr    = this.snapshots[this.snapshots.length - 1];
     const result: InterpolatedAircraft[] = [];
@@ -541,10 +594,13 @@ export class AircraftInterpolationService {
       const fallbackReasons: TierFailureReason[] = [];
 
       // ── Path A: direct interpolation from smoothed TrackSeries ────────────
-      //    Tier 3 (smooth delayed): evaluate at smoothEvalNowMs = renderNowMs - 60 s.
-      //    This prevents spurious "RenderNow ahead of series end" failures because
-      //    the series is intentionally ~60 s behind real-time.
+      //    Tier 3 (smooth delayed): evaluate at the *dynamic* smooth-eval time.
+      //    Baseline = renderNowMs − 60 s, but if the series end is fresher we
+      //    pull the sample point forward to renderNowMs − (age + 5 s margin).
+      //    This minimises the perceptual lag for slow sectors without ever
+      //    sampling beyond the available data.
       const series = this._getAlignedSeries(id);
+      const smoothEvalNowMs = this._pickSmoothEvalTime(renderNowMs, smoothEvalBaseline, series);
       let usedSmoothed = false;
 
       if (!backendEntry) {
@@ -606,9 +662,18 @@ export class AircraftInterpolationService {
         }
       }
 
-      // Tier 3 path: sample at smoothEvalNowMs (renderNowMs - 60 s)
-      if (series && smoothEvalNowMs >= series.firstWallMs && smoothEvalNowMs <= series.lastWallMs) {
-        const pos = interpolateSeriesAt(series.points, smoothEvalNowMs);
+      // Tier 3 path: sample at smoothEvalNowMs.
+      //
+      // Slice C (TRACKS_REVIEW.md I7): if a series exists with ≥ 2 points we
+      // ALWAYS sample it — clamping the evaluation time to the series range
+      // when needed — and skip Path B entirely. This eliminates the parallel
+      // pipelines that produced the `pipelinesMismatch` self-checks. The
+      // checkpoint chain remains as a fallback only for aircraft with no
+      // usable series at all (pure DR), preserving the fix from commit
+      // e44fdc8 that resolved the original aircraft-freeze bug.
+      if (series && series.pointCount >= 2) {
+        const clamped = Math.max(series.firstWallMs, Math.min(series.lastWallMs, smoothEvalNowMs));
+        const pos = interpolateSeriesAt(series.points, clamped);
         if (pos) {
           usedSmoothed = true;
           smoothedUsed++;
@@ -629,8 +694,10 @@ export class AircraftInterpolationService {
           }
 
           // heading: derive from series tangent (central difference over 4 s)
-          const prevPos = interpolateSeriesAt(series.points, smoothEvalNowMs - AircraftInterpolationService.CHECKPOINT_INTERVAL_MS);
-          const nextPos = interpolateSeriesAt(series.points, smoothEvalNowMs + AircraftInterpolationService.CHECKPOINT_INTERVAL_MS);
+          // around the clamped sample time, so the tangent is always evaluated
+          // inside the series range.
+          const prevPos = interpolateSeriesAt(series.points, clamped - AircraftInterpolationService.CHECKPOINT_INTERVAL_MS);
+          const nextPos = interpolateSeriesAt(series.points, clamped + AircraftInterpolationService.CHECKPOINT_INTERVAL_MS);
           const heading = headingFromTangent(prevPos, pos, nextPos, cps, renderNowMs, id === selectedIcao24 ? 0 : -1);
 
           traces.push({
@@ -830,7 +897,8 @@ export class AircraftInterpolationService {
     this.pipelineSummary.set(aggregateTierDecisionTraces(traces));
     this.pipelineTimeInfo.set({
       renderNowMs,
-      smoothEvalNowMs,
+      // Debug-panel sees the baseline; the per-aircraft chosen value can vary.
+      smoothEvalNowMs: smoothEvalBaseline,
       coverageToleranceMs: TOLERANCE,
     });
 
@@ -839,11 +907,38 @@ export class AircraftInterpolationService {
         `[Interp] snaps=${this.snapshots.length} age=${snapshotAgeS.toFixed(1)}s` +
         ` out=${result.length} T3=${t3Count} T2=${t2Count} DR=${drCount}` +
         ` extrap=${extrapCount} smoothed=${smoothedUsed} fallback=${fallbackUsed}` +
-        ` renderNow=${renderNowMs} smoothEval=${smoothEvalNowMs}`
+        ` renderNow=${renderNowMs} smoothEvalBaseline=${smoothEvalBaseline}`
       );
     }
 
     return result;
+  }
+
+  /**
+   * Picks the wall-clock time at which Tier 3 should be sampled for a given
+   * aircraft. Closes the 60 s baked-in lag (TRACKS_REVIEW.md §3.A4) when the
+   * series is actually fresher than 60 s old.
+   *
+   *   • If the series is missing or has < 2 points → return the baseline
+   *     (renderNowMs − 60 s). The caller will skip Path A in that branch.
+   *   • Otherwise sample at min(baseline, seriesEnd − safetyMargin). This
+   *     pulls the marker as close to "now" as the data allows.
+   */
+  private _pickSmoothEvalTime(
+    renderNowMs: number,
+    baselineMs:  number,
+    series:      TrackSeries | null,
+  ): number {
+    if (!series || series.pointCount < 2) return baselineMs;
+
+    const margin   = AircraftInterpolationService.SMOOTH_EVAL_SAFETY_MARGIN_MS;
+    const seriesEd = series.lastWallMs - margin;
+
+    // Don't sample further into the past than the baseline (no need),
+    // but also don't sample beyond the series end (would fail coverage).
+    if (seriesEd >= renderNowMs)       return renderNowMs;
+    if (seriesEd >  baselineMs)        return seriesEd;
+    return baselineMs;
   }
 
   /**
@@ -969,8 +1064,13 @@ export class AircraftInterpolationService {
       const lastTrackMs  = new Date(pts[pts.length - 1].timestampUtc).getTime();
       const firstTrackMs = new Date(pts[0].timestampUtc).getTime();
       // ── Store the offset so getBestTrackForDebug uses the SAME alignment ──
-      const offset = snapshotReceivedAtMs - lastTrackMs;
-      this.trackOffsets.set(id, offset);
+      // Prefer the server-clock-anchored offset set by pushBackendTrack(); only
+      // fall back to the snapshot-receive heuristic when no anchor exists.
+      // See TRACKS_REVIEW.md §3.A11.
+      if (!this.serverAnchoredOffsets.has(id)) {
+        this.trackOffsets.set(id, snapshotReceivedAtMs - lastTrackMs);
+      }
+      const offset = this.trackOffsets.get(id) ?? (snapshotReceivedAtMs - lastTrackMs);
 
       for (let i = 0; i <= fwdSteps; i++) {
         const wallMs  = nowMs + i * STEP;
@@ -1038,7 +1138,13 @@ export class AircraftInterpolationService {
       }
     }
 
-    smoothChainHeadings(cps);
+    // Heading smoothing on the checkpoint chain (the old bidirectional EMA in
+    // smoothChainHeadings) was a workaround for linear position interpolation
+    // producing kinks at every checkpoint. With centripetal Catmull-Rom on the
+    // smoothed-series path, heading is derived per-frame from the spline
+    // tangent, which is C1 by construction — no separate filter needed.
+    // The DR-fallback path doesn't benefit from EMA either (DR is straight
+    // ahead), so we drop the smoothing pass entirely.
     return { cps, builtFromBackend, rejected };
   }
 
@@ -1188,6 +1294,7 @@ export class AircraftInterpolationService {
     this.checkpointCache.clear();
     this.backendTracks.clear();
     this.trackOffsets.clear();
+    this.serverAnchoredOffsets.clear();
     this._tickCount = 0;
     this._lastAlpha = 0;
     this.trailBuffer.clear();
@@ -1239,16 +1346,9 @@ export class AircraftInterpolationService {
 
 // ── Pure math helpers ──────────────────────────────────────────────────────────
 
-function lerp(a: number, b: number, t: number): number { return a + t * (b - a); }
-
-function lerpHeading(h0: number, h1: number, t: number): number {
-  const delta = ((h1 - h0 + 540) % 360) - 180;
-  return (h0 + t * delta + 360) % 360;
-}
-
-function blendHeading(h0: number, h1: number, t: number): number {
-  return lerpHeading(h0, h1, t);
-}
+/** Re-export under the historical name so call sites in this file stay readable. */
+const lerpHeading = lerpHeadingShared;
+const blendHeading = lerpHeadingShared;
 
 function deadReckon(
   lat: number, lon: number,
@@ -1263,25 +1363,6 @@ function deadReckon(
   const dLat = (speedMs * Math.cos(hr) * s) / R;
   const dLon = (speedMs * Math.sin(hr) * s) / (R * Math.cos(lr));
   return { lat: lat + (dLat * 180) / Math.PI, lon: lon + (dLon * 180) / Math.PI };
-}
-
-function haversineM(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const R  = 6_371_000;
-  const φ1 = (lat1 * Math.PI) / 180;
-  const φ2 = (lat2 * Math.PI) / 180;
-  const Δφ = ((lat2 - lat1) * Math.PI) / 180;
-  const Δλ = ((lon2 - lon1) * Math.PI) / 180;
-  const a  = Math.sin(Δφ / 2) ** 2 + Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
-function bearingDeg(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const φ1 = (lat1 * Math.PI) / 180;
-  const φ2 = (lat2 * Math.PI) / 180;
-  const Δλ = ((lon2 - lon1) * Math.PI) / 180;
-  const y  = Math.sin(Δλ) * Math.cos(φ2);
-  const x  = Math.cos(φ1) * Math.sin(φ2) - Math.sin(φ1) * Math.cos(φ2) * Math.cos(Δλ);
-  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
 }
 
 function bearingDot(
@@ -1355,20 +1436,30 @@ function bestChainTier(cps: Checkpoint[]): 'smoothInterpolated' | 'interpolated'
   return best;
 }
 
-function smoothChainHeadings(cps: Checkpoint[]): void {
-  if (cps.length < 3) return;
-  const α = 0.35;
-  for (let i = 1; i < cps.length; i++) {
-    cps[i].heading = lerpHeading(cps[i - 1].heading, cps[i].heading, α);
-  }
-  for (let i = cps.length - 2; i >= 0; i--) {
-    cps[i].heading = lerpHeading(cps[i + 1].heading, cps[i].heading, α);
-  }
-}
+// `smoothChainHeadings` (bidirectional EMA on the checkpoint chain) was
+// removed in slice B (TRACKS_REVIEW.md I2). Heading is now derived from the
+// centripetal Catmull-Rom tangent for the Tier-3 path; the checkpoint chain
+// is only used as a DR fallback where straight-ahead heading is the right
+// answer by definition.
 
 /**
- * Linearly interpolate a wall-clock-aligned TrackSeries at `wallMs`.
- * Uses binary search for efficiency.  Returns null outside the series range.
+ * Evaluate a wall-clock-aligned TrackSeries at `wallMs`.
+ *
+ * Uses **centripetal Catmull-Rom** (α = 0.5) over the four points bracketing
+ * `wallMs`. Centripetal parameterisation avoids the cusps and self-loops that
+ * uniform Catmull-Rom produces at noisy or unevenly-spaced samples (e.g. an
+ * aircraft briefly lingering near a waypoint), while still passing exactly
+ * through every input point.
+ *
+ * At segment boundaries the curve is C1 (continuous tangent), so the marker
+ * no longer "kinks" every 4 s the way it did with linear interpolation.
+ * Heading derived from the tangent of this curve is also continuous → no
+ * separate heading smoother required.
+ *
+ * Fast path: when fewer than 4 points are available, fall back to the
+ * previous linear interpolation — there is not enough context to fit a curve.
+ *
+ * Returns null outside the series range.
  */
 function interpolateSeriesAt(
   pts:    Array<{ wallMs: number; lat: number; lon: number }>,
@@ -1377,16 +1468,67 @@ function interpolateSeriesAt(
   if (!pts.length) return null;
   if (wallMs < pts[0].wallMs || wallMs > pts[pts.length - 1].wallMs) return null;
 
+  // Binary search for the segment containing wallMs (between pts[lo] and pts[lo+1])
   let lo = 0, hi = pts.length - 2;
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
     if (pts[mid + 1].wallMs < wallMs) lo = mid + 1; else hi = mid;
   }
-  const a    = pts[lo];
-  const b    = pts[lo + 1] ?? pts[lo];
-  const span = b.wallMs - a.wallMs;
-  const t    = span > 0 ? Math.max(0, Math.min(1, (wallMs - a.wallMs) / span)) : 0;
-  return { lat: lerp(a.lat, b.lat, t), lon: lerp(a.lon, b.lon, t) };
+  const i1 = lo;
+  const i2 = lo + 1;
+  const p1 = pts[i1];
+  const p2 = pts[i2] ?? p1;
+  const span = p2.wallMs - p1.wallMs;
+  if (span <= 0) return { lat: p1.lat, lon: p1.lon };
+
+  // Centripetal Catmull-Rom needs four control points (p0, p1, p2, p3) where
+  // the curve runs from p1 to p2. Clamp p0/p3 to the array bounds.
+  const p0 = i1 > 0 ? pts[i1 - 1] : p1;
+  const p3 = i2 < pts.length - 1 ? pts[i2 + 1] : p2;
+
+  const t = Math.max(0, Math.min(1, (wallMs - p1.wallMs) / span));
+  return {
+    lat: centripetalCatmullRom(p0.lat, p1.lat, p2.lat, p3.lat, t),
+    lon: centripetalCatmullRom(p0.lon, p1.lon, p2.lon, p3.lon, t),
+  };
+}
+
+/**
+ * One-dimensional centripetal Catmull-Rom evaluator.
+ *
+ * Knot spacing uses √Δ (α = 0.5) instead of the uniform Δ (α = 0) variant.
+ * This is the variant the literature recommends for noisy real-world data —
+ * uniform Catmull-Rom can overshoot dramatically when consecutive samples are
+ * close together.
+ *
+ * Reference: Catmull, E.; Rom, R. (1974). "A class of local interpolating
+ * splines", in *Computer Aided Geometric Design*, with α = 0.5 (centripetal)
+ * as analysed by Yuksel, Schaefer & Keyser, "Parameterization and Applications
+ * of Catmull-Rom Curves" (2011).
+ */
+function centripetalCatmullRom(
+  p0: number, p1: number, p2: number, p3: number,
+  t:  number,
+): number {
+  // Use the absolute value of the segment between adjacent samples as a
+  // pseudo-arc-length proxy. The α = 0.5 weighting falls out of the √Δ term.
+  const d01 = Math.max(Math.sqrt(Math.abs(p1 - p0)), 1e-6);
+  const d12 = Math.max(Math.sqrt(Math.abs(p2 - p1)), 1e-6);
+  const d23 = Math.max(Math.sqrt(Math.abs(p3 - p2)), 1e-6);
+
+  // Tangents at p1 and p2 (non-uniform Catmull-Rom form).
+  const m1 = ((p1 - p0) / d01 - (p2 - p0) / (d01 + d12) + (p2 - p1) / d12) * d12;
+  const m2 = ((p2 - p1) / d12 - (p3 - p1) / (d12 + d23) + (p3 - p2) / d23) * d12;
+
+  // Hermite basis on [0, 1].
+  const t2 = t * t;
+  const t3 = t2 * t;
+  const h00 =  2 * t3 - 3 * t2 + 1;
+  const h10 =      t3 - 2 * t2 + t;
+  const h01 = -2 * t3 + 3 * t2;
+  const h11 =      t3 -     t2;
+
+  return h00 * p1 + h10 * m1 + h01 * p2 + h11 * m2;
 }
 
 /**

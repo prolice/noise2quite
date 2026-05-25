@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using Microsoft.Extensions.Options;
+using Noise2Quite.Api.Common;
 using Noise2Quite.Api.Models;
 
 namespace Noise2Quite.Api.Services;
@@ -98,9 +99,11 @@ public sealed class TrajectoryStoreService : ITrajectoryStore
 
             lock (trajectory)
             {
-                // Append with a preliminary outlier check (will be corrected in phase 2)
+                // Append with a preliminary outlier check (will be corrected in phase 2).
+                // capturedAtUtc is needed so the speed-aware filter can reject teleports
+                // while still accepting legitimate transits after coverage gaps.
                 TrajectoryPoint? lastGoodPoint = trajectory.Points.LastOrDefault(p => !p.IsOutlier);
-                var isOutlier = _filter.IsOutlier(ac, lastGoodPoint);
+                var isOutlier = _filter.IsOutlier(ac, lastGoodPoint, capturedAtUtc);
 
                 var point = new TrajectoryPoint(
                     TimestampUtc: capturedAtUtc,
@@ -341,7 +344,7 @@ public sealed class TrajectoryStoreService : ITrajectoryStore
             if (p.SpeedMs is { } s && s > _filterOpts.MaxSpeedMs)        { speedCeiling++; continue; }
             if (lastValid is not null)
             {
-                var km = OutlierFilterService.HaversineKm(lastValid.Lat, lastValid.Lon, p.Lat, p.Lon);
+                var km = Geo.HaversineKm(lastValid.Lat, lastValid.Lon, p.Lat, p.Lon);
                 if (km > _filterOpts.MaxPositionJumpKm) { posJump++; continue; }
             }
             if (!p.IsOutlier) lastValid = p;

@@ -7,6 +7,7 @@ import {
   TrackSeries,
 } from './aircraft-interpolation.service';
 import { environment } from '../../../../environments/environment';
+import { haversineM as sharedHaversineM, lerp } from '../../../core/geo/geo';
 
 // ── Cache models ──────────────────────────────────────────────────────────────
 
@@ -535,18 +536,16 @@ export function interpolateSeries(
   const b    = pts[lo + 1] ?? pts[lo];
   const span = b.wallMs - a.wallMs;
   const t    = span > 0 ? Math.max(0, Math.min(1, (wallMs - a.wallMs) / span)) : 0;
-  return { lat: a.lat + t * (b.lat - a.lat), lon: a.lon + t * (b.lon - a.lon) };
+  return { lat: lerp(a.lat, b.lat, t), lon: lerp(a.lon, b.lon, t) };
 }
 
-/** Haversine distance in metres between two WGS-84 coordinates. */
+/**
+ * Haversine distance in metres between two WGS-84 coordinates.
+ * Re-exported here so existing consumers of this module keep working;
+ * the implementation now delegates to the shared `core/geo` helper.
+ */
 export function haversineM(
   lat1: number, lon1: number, lat2: number, lon2: number
 ): number {
-  const R  = 6_371_000;
-  const φ1 = (lat1 * Math.PI) / 180;
-  const φ2 = (lat2 * Math.PI) / 180;
-  const Δφ = ((lat2 - lat1) * Math.PI) / 180;
-  const Δλ = ((lon2 - lon1) * Math.PI) / 180;
-  const a  = Math.sin(Δφ / 2) ** 2 + Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return sharedHaversineM(lat1, lon1, lat2, lon2);
 }
