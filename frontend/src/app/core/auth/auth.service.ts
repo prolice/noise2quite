@@ -222,7 +222,7 @@ export class AuthService implements OnDestroy {
     try {
       const parts = token.split('.');
       if (parts.length !== 3) return null;
-      const payload = JSON.parse(atob(parts[1]));
+      const payload = JSON.parse(decodeJwtSegment(parts[1]));
       return payload as JwtPayload;
     } catch {
       return null;
@@ -233,4 +233,27 @@ export class AuthService implements OnDestroy {
     if (!perm) return [];
     return Array.isArray(perm) ? perm : [perm];
   }
+}
+
+/**
+ * Decode a JWT segment that is encoded with URL-safe base64 (RFC 7515).
+ *
+ * Native `atob()` only accepts the standard base64 alphabet — JWT uses the
+ * URL-safe variant where `+` is `-`, `/` is `_`, and trailing padding is
+ * stripped. A payload containing those characters silently throws
+ * `InvalidCharacterError` in atob, masquerading as a malformed token.
+ *
+ * Also decodes the resulting UTF-8 bytes correctly so non-ASCII claims
+ * (e.g. accented display names) round-trip without corruption.
+ */
+function decodeJwtSegment(segment: string): string {
+  const b64 = segment
+    .replace(/-/g, '+')
+    .replace(/_/g, '/')
+    .padEnd(Math.ceil(segment.length / 4) * 4, '=');
+  const binary = atob(b64);
+  // Reinterpret the byte string as UTF-8 so multi-byte characters survive.
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return new TextDecoder('utf-8').decode(bytes);
 }

@@ -58,6 +58,14 @@ param openSkyUser string = ''
 @secure()
 param openSkyPassword string = ''
 
+// ── JWT signing secret ──────────────────────────────────────────────────────
+// MUST be a 32+ char random string; the API refuses to boot in Production if
+// this resolves to the public placeholder shipped in appsettings.json.
+@description('JWT signing secret (32+ char random string).')
+@secure()
+@minLength(32)
+param jwtSecretKey string
+
 // ============================================================================
 // Azure Static Web App – Angular frontend (Free tier)
 // Declared first so apiApp can reference its hostname for CORS.
@@ -71,6 +79,36 @@ resource staticWebApp 'Microsoft.Web/staticSites@2023-01-01' = {
   }
   properties: {
     allowConfigFileUpdates: true
+  }
+}
+
+// ============================================================================
+// Log Analytics workspace + Application Insights (workspace-based)
+// ----------------------------------------------------------------------------
+// Provides structured logs, request traces, exception telemetry, and live
+// metrics for the API. Free tier (5 GB/mo) keeps the project at $0/month.
+// ============================================================================
+resource logAnalytics 'Microsoft.OperationalInsights/workspaces@2022-10-01' = {
+  name: '${appName}-logs'
+  location: location
+  properties: {
+    sku: {
+      name: 'PerGB2018'
+    }
+    retentionInDays: 30
+  }
+}
+
+resource appInsights 'Microsoft.Insights/components@2020-02-02' = {
+  name: '${appName}-ai'
+  location: location
+  kind: 'web'
+  properties: {
+    Application_Type: 'web'
+    WorkspaceResourceId: logAnalytics.id
+    IngestionMode: 'LogAnalytics'
+    publicNetworkAccessForIngestion: 'Enabled'
+    publicNetworkAccessForQuery: 'Enabled'
   }
 }
 
@@ -125,6 +163,15 @@ resource apiApp 'Microsoft.Web/sites@2023-01-01' = {
         { name: 'OpenSky__Username',                       value: openSkyUser }
         { name: 'OpenSky__Password',                       value: openSkyPassword }
         { name: 'WEBSITES_PORT',                           value: '8080' }
+        // ── Jwt secret — MUST override the public placeholder in appsettings.json.
+        //    Use a 32+ char random string. Generate with:
+        //      openssl rand -base64 48
+        //    Override at deploy time via parameters or pipeline variable group.
+        { name: 'Jwt__SecretKey',                          value: jwtSecretKey }
+        // ── Application Insights wiring (workspace-based) ──
+        { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING',   value: appInsights.properties.ConnectionString }
+        { name: 'ApplicationInsightsAgent_EXTENSION_VERSION', value: '~3' }
+        { name: 'XDT_MicrosoftApplicationInsights_Mode',   value: 'Recommended' }
       ]
 
       healthCheckPath: '/health'

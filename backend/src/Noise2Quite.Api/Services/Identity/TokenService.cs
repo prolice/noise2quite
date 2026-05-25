@@ -58,43 +58,107 @@ public sealed class TokenService
         return new TokenResponse(accessToken, refreshTokenRaw, expiresAt);
     }
 
-    /// <summary>Validates a refresh token, rotates it, and returns a new pair.</summary>
+    /// <summary>
+    /// Validates a refresh token, rotates it, and returns a new pair.
+    ///
+    /// Implements reuse detection (OWASP refresh-token rotation best-practice):
+    /// if a presented token has already been revoked, we treat that as evidence
+    /// that the token was stolen — the legitimate client has presumably
+    /// progressed to its replacement — and revoke the entire descendant chain
+    /// of that token. This forces re-authentication for whoever now holds an
+    /// active token in the family and bounds the damage of a leak.
+    ///
+    /// Atomicity: the whole exchange runs inside a serializable transaction so
+    /// two concurrent callers presenting the same raw token cannot both succeed.
+    /// </summary>
     public async Task<TokenResponse?> RefreshAsync(string rawRefreshToken, string? deviceInfo = null)
     {
         var hash = HashToken(rawRefreshToken);
+
+        await using var tx = await _db.Database.BeginTransactionAsync(
+            System.Data.IsolationLevel.Serializable);
 
         var stored = await _db.RefreshTokens
             .Include(rt => rt.User)
             .ThenInclude(u => u.AccessLevel)
             .FirstOrDefaultAsync(rt => rt.TokenHash == hash);
 
-        if (stored is null || !stored.IsActive)
+        if (stored is null)
         {
-            _log.LogWarning("[Token] Refresh token not found or inactive");
+            _log.LogWarning("[Token] Refresh token not found (potential probe)");
+            await tx.CommitAsync();
+            return null;
+        }
+
+        if (stored.RevokedAt is not null)
+        {
+            // The token was already rotated or explicitly revoked. A second
+            // presentation means either (a) replay of an old token by the
+            // legitimate client (rare; usually network retry), or (b) the
+            // token was stolen and is now being used after the real client
+            // has moved on. We can't distinguish them, so revoke the whole
+            // descendant chain — the legitimate user will re-login once.
+            await RevokeDescendantsAsync(stored.Id);
+            await _db.SaveChangesAsync();
+            await tx.CommitAsync();
+            _log.LogWarning(
+                "[Token] Reused refresh token presented for user {UserId} — descendants revoked",
+                stored.UserId);
+            return null;
+        }
+
+        if (stored.ExpiresAt <= DateTimeOffset.UtcNow)
+        {
+            _log.LogInformation("[Token] Refresh token expired for user {UserId}", stored.UserId);
+            await tx.CommitAsync();
             return null;
         }
 
         if (stored.User.AccountStatus != AccountStatus.Active)
         {
             _log.LogWarning("[Token] User {UserId} account is not active", stored.UserId);
+            await tx.CommitAsync();
             return null;
         }
 
-        // Revoke old token
+        // Mark as revoked atomically with the new pair issuance.
         stored.RevokedAt = DateTimeOffset.UtcNow;
 
-        // Create new pair
+        // Create new pair (also persists the new RefreshToken row)
         var result = await CreateTokenPairAsync(stored.User, deviceInfo);
 
-        // Link old to new
+        // Link old to new for family-revocation walks
         var newHash = HashToken(result.RefreshToken);
         var newEntity = await _db.RefreshTokens.FirstOrDefaultAsync(rt => rt.TokenHash == newHash);
         if (newEntity is not null)
             stored.ReplacedByTokenId = newEntity.Id;
 
         await _db.SaveChangesAsync();
+        await tx.CommitAsync();
 
         return result;
+    }
+
+    /// <summary>
+    /// Revokes every token that descends from <paramref name="rootId"/> via the
+    /// <see cref="RefreshToken.ReplacedByTokenId"/> chain. Used when reuse of an
+    /// already-revoked token is detected.
+    /// </summary>
+    private async Task RevokeDescendantsAsync(int rootId)
+    {
+        var now = DateTimeOffset.UtcNow;
+        // Bounded walk: a refresh chain is at most 7 (RefreshTokenExpirationDays)
+        // × 96 (refreshes-per-day-at-15-min-cadence) = ~670 hops in the worst case.
+        // We hard-cap to 10 000 as a defence-in-depth measure.
+        var cursor = rootId;
+        for (var i = 0; i < 10_000; i++)
+        {
+            var node = await _db.RefreshTokens.FirstOrDefaultAsync(rt => rt.Id == cursor);
+            if (node is null) break;
+            if (node.RevokedAt is null) node.RevokedAt = now;
+            if (node.ReplacedByTokenId is null) break;
+            cursor = node.ReplacedByTokenId.Value;
+        }
     }
 
     /// <summary>Revokes a refresh token (logout).</summary>

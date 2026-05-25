@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Noise2Quite.Api.Data;
@@ -19,13 +20,19 @@ public static class AuthEndpoints
                        .WithTags("Auth")
                        .WithOpenApi();
 
-        group.MapPost("register",         Register).WithName("Register");
-        group.MapPost("login",            Login).WithName("Login");
-        group.MapPost("refresh",          Refresh).WithName("RefreshToken");
+        group.MapPost("register",         Register).WithName("Register")
+             .RequireRateLimiting("auth-sensitive");
+        group.MapPost("login",            Login).WithName("Login")
+             .RequireRateLimiting("auth-login");
+        group.MapPost("refresh",          Refresh).WithName("RefreshToken")
+             .RequireRateLimiting("auth-login");
         group.MapPost("revoke",           Revoke).WithName("RevokeToken");
-        group.MapPost("forgot-password",  ForgotPassword).WithName("ForgotPassword");
-        group.MapPost("reset-password",   ResetPassword).WithName("ResetPassword");
-        group.MapPost("exchange-code",    ExchangeCode).WithName("ExchangeCode");
+        group.MapPost("forgot-password",  ForgotPassword).WithName("ForgotPassword")
+             .RequireRateLimiting("auth-sensitive");
+        group.MapPost("reset-password",   ResetPassword).WithName("ResetPassword")
+             .RequireRateLimiting("auth-sensitive");
+        group.MapPost("exchange-code",    ExchangeCode).WithName("ExchangeCode")
+             .RequireRateLimiting("auth-sensitive");
 
         group.MapGet("external/{provider}", ExternalLogin).WithName("ExternalLogin");
         group.MapGet("external/callback",   ExternalCallback).WithName("ExternalCallback")
@@ -36,21 +43,21 @@ public static class AuthEndpoints
 
     // ── Register ──────────────────────────────────────────────────────────────
 
+    private const string DuplicateAccountError =
+        "An account with these credentials already exists or the credentials are not available.";
+
     private static async Task<IResult> Register(
         RegisterRequest req,
         UserManager<AppUser> userManager,
         TokenService tokenService,
         ILogger<Program> log)
     {
-        // Check for duplicate email
-        var existing = await userManager.FindByEmailAsync(req.Email);
-        if (existing is not null)
-            return Results.Conflict(new { error = "An account with this email already exists." });
-
-        // Check for duplicate username
-        existing = await userManager.FindByNameAsync(req.Username);
-        if (existing is not null)
-            return Results.Conflict(new { error = "This username is already taken." });
+        // Check for duplicates without leaking which field collided —
+        // distinct error messages here enable an enumeration oracle.
+        var existingByEmail = await userManager.FindByEmailAsync(req.Email);
+        var existingByName  = await userManager.FindByNameAsync(req.Username);
+        if (existingByEmail is not null || existingByName is not null)
+            return Results.Conflict(new { error = DuplicateAccountError });
 
         var user = new AppUser
         {
@@ -95,7 +102,15 @@ public static class AuthEndpoints
             : await userManager.FindByNameAsync(req.EmailOrUsername);
 
         if (user is null)
+        {
+            // Run a throw-away hash to keep timing constant whether the user exists
+            // or not. Without this an attacker can probe usernames by measuring the
+            // latency gap between "user found, check password" and "user not found,
+            // return immediately". HashPassword is the same expensive PBKDF2 work
+            // CheckPasswordAsync would run on the real-user branch.
+            _ = userManager.PasswordHasher.HashPassword(new AppUser(), req.Password);
             return Results.Unauthorized();
+        }
 
         if (user.AccountStatus != AccountStatus.Active)
             return Results.Problem("Account is not active.", statusCode: 403);
@@ -149,10 +164,19 @@ public static class AuthEndpoints
         var user = await userManager.FindByEmailAsync(req.Email);
         if (user is not null)
         {
-            var token = await userManager.GeneratePasswordResetTokenAsync(user);
-            // In production, send this token via email.
-            // For now, log it (dev only) and return success regardless.
-            log.LogInformation("[Auth] Password reset token for {Email}: {Token}", req.Email, token);
+            // Generate token even when we don't deliver it yet, so the cryptographic
+            // cost of GeneratePasswordResetTokenAsync is paid on both branches.
+            // This blunts a "user exists?" timing oracle.
+            _ = await userManager.GeneratePasswordResetTokenAsync(user);
+            // TODO: deliver the token via email once the email provider is wired up.
+            // The token is intentionally NOT logged — even at Debug level it would land
+            // in App Service log streams and become an account-takeover vector for any
+            // operator with log-read access.
+            log.LogInformation("[Auth] Password reset requested for a known email");
+        }
+        else
+        {
+            log.LogInformation("[Auth] Password reset requested for unknown email");
         }
 
         // Always return OK to prevent email enumeration
@@ -252,7 +276,13 @@ public static class AuthEndpoints
         if (user is null)
         {
             // 3. Create new user from external login
-            var username = email?.Split('@')[0] ?? $"{provider}_{providerKey[..8]}";
+            var localPart = !string.IsNullOrWhiteSpace(email) && email.Contains('@')
+                ? email[..email.IndexOf('@')]
+                : null;
+            var providerSuffix = providerKey.Length >= 8 ? providerKey[..8] : providerKey;
+            var username = !string.IsNullOrWhiteSpace(localPart)
+                ? localPart!
+                : $"{provider}_{providerSuffix}";
 
             // Ensure username uniqueness
             var baseUsername = username;

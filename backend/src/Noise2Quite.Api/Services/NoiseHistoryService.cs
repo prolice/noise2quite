@@ -113,6 +113,10 @@ public sealed class NoiseHistoryService
         // per-point locks when the point count is small (≤ 50).
         lock (_lock)
         {
+            // Purge uses wall-clock UtcNow (not frame.CapturedAtUtc) so a stray
+            // frame with a future-dated timestamp cannot evict legitimate older
+            // observations from the ring buffer.
+            var purgeCutoff = DateTime.UtcNow;
             foreach (var item in frame.Items)
             {
                 if (!_store.TryGetValue(item.PointId, out var list))
@@ -130,7 +134,7 @@ public sealed class NoiseHistoryService
                     Contributions: []);
 
                 list.AddLast(obs);
-                Purge(list, frame.CapturedAtUtc);
+                Purge(list, purgeCutoff);
             }
         }
 
@@ -172,7 +176,7 @@ public sealed class NoiseHistoryService
                 : observation;
 
             list.AddLast(lightweight);
-            Purge(list, observation.CapturedAtUtc);
+            Purge(list, DateTime.UtcNow);
         }
 
         _log.LogDebug("[NoiseHistory] {PointId} Lp={Lp:F1} dB  aircraft={N}",

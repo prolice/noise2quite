@@ -82,15 +82,28 @@ public static class AdminEndpoints
         var page     = Math.Max(1, query.Page);
         var pageSize = Math.Clamp(query.PageSize, 1, 100);
 
-        // EF Core 8 SQLite throws NotSupportedException for ANY DateTimeOffset
-        // column in ORDER BY ("SQLite does not support expressions of type
-        // 'DateTimeOffset' in ORDER BY clauses").  Resolution per the framework
-        // guidance: materialise the filtered set with ToListAsync(), then sort
-        // and paginate with LINQ to Objects.
-        // The admin user list is always a small, already-filtered dataset so
-        // loading it entirely is safe and consistent.
+        // Get total via SQL COUNT(*) — doesn't trigger the DateTimeOffset
+        // ordering issue and stays cheap as the user table grows.
+        var totalCount = await q.CountAsync();
+
+        // SQLite cannot ORDER BY DateTimeOffset directly (see
+        // SqliteDateTimeOffsetOrderingTests) so we must materialise then sort
+        // in memory. To keep this safe as the table grows, cap the working set
+        // size — if more than MaxMaterialiseForSort rows match, the caller must
+        // refine the filter. The cap is high enough to be invisible until the
+        // F1 plan is well outside its scale envelope.
+        const int MaxMaterialiseForSort = 10_000;
+
+        if (totalCount > MaxMaterialiseForSort)
+        {
+            return Results.Problem(
+                title:      "Too many results to sort in memory",
+                detail:     $"{totalCount} users matched the filter. Refine the search " +
+                            $"(by access level, status, or name) to fewer than {MaxMaterialiseForSort} matches.",
+                statusCode: StatusCodes.Status400BadRequest);
+        }
+
         var allFiltered = await q.ToListAsync();
-        var totalCount  = allFiltered.Count;
 
         var users = allFiltered
             .OrderByDescending(u => u.CreatedAt)

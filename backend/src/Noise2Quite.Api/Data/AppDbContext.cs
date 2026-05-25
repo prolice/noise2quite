@@ -144,35 +144,37 @@ public sealed class AppDbContext : IdentityDbContext<AppUser>
             new AccessLevel { Id = 6, Name = "SuperAdmin",Description = "Full system access",                IsDefault = false, SortOrder = 99 }
         );
 
-        // Permission catalog
+        // Permission catalog — codes reference Permissions.* constants so
+        // policies, seed data, and route metadata all share the same string
+        // and the compiler catches typos.
         var permissions = new[]
         {
             // Dashboard
-            new Permission { Id =  1, Code = "Feature.ViewDashboard",        DisplayName = "View Dashboard",          Category = "Dashboard" },
+            new Permission { Id =  1, Code = PermissionCodes.ViewDashboard,         DisplayName = "View Dashboard",          Category = "Dashboard" },
             // VNP
-            new Permission { Id =  2, Code = "Feature.ViewVnp",              DisplayName = "View VNPs",               Category = "VNP" },
-            new Permission { Id =  3, Code = "Feature.CreateVnp",            DisplayName = "Create VNP",              Category = "VNP" },
-            new Permission { Id =  4, Code = "Feature.EditVnp",              DisplayName = "Edit VNP",                Category = "VNP" },
-            new Permission { Id =  5, Code = "Feature.DeleteVnp",            DisplayName = "Delete VNP",              Category = "VNP" },
+            new Permission { Id =  2, Code = PermissionCodes.ViewVnp,               DisplayName = "View VNPs",               Category = "VNP" },
+            new Permission { Id =  3, Code = PermissionCodes.CreateVnp,             DisplayName = "Create VNP",              Category = "VNP" },
+            new Permission { Id =  4, Code = PermissionCodes.EditVnp,               DisplayName = "Edit VNP",                Category = "VNP" },
+            new Permission { Id =  5, Code = PermissionCodes.DeleteVnp,             DisplayName = "Delete VNP",              Category = "VNP" },
             // Config
-            new Permission { Id =  6, Code = "Feature.SavePersonalConfig",   DisplayName = "Save Personal Config",    Category = "Config" },
-            new Permission { Id =  7, Code = "Feature.ManageSharedConfig",   DisplayName = "Manage Shared Config",    Category = "Config" },
+            new Permission { Id =  6, Code = PermissionCodes.SavePersonalConfig,    DisplayName = "Save Personal Config",    Category = "Config" },
+            new Permission { Id =  7, Code = PermissionCodes.ManageSharedConfig,    DisplayName = "Manage Shared Config",    Category = "Config" },
             // Data
-            new Permission { Id =  8, Code = "Feature.ExportData",           DisplayName = "Export Data",             Category = "Data" },
+            new Permission { Id =  8, Code = PermissionCodes.ExportData,            DisplayName = "Export Data",             Category = "Data" },
             // Premium
-            new Permission { Id =  9, Code = "Feature.AccessPremiumFeatureX",DisplayName = "Access Premium Feature X",Category = "Premium" },
+            new Permission { Id =  9, Code = PermissionCodes.AccessPremiumFeatureX, DisplayName = "Access Premium Feature X",Category = "Premium" },
             // Admin
-            new Permission { Id = 10, Code = "Feature.ViewAdminPanel",       DisplayName = "View Admin Panel",        Category = "Admin" },
-            new Permission { Id = 11, Code = "Feature.ManageUsers",          DisplayName = "Manage Users",            Category = "Admin" },
-            new Permission { Id = 12, Code = "Feature.ManageRoles",          DisplayName = "Manage Roles",            Category = "Admin" },
-            new Permission { Id = 13, Code = "Feature.ManagePermissions",    DisplayName = "Manage Permissions",      Category = "Admin" },
+            new Permission { Id = 10, Code = PermissionCodes.ViewAdminPanel,        DisplayName = "View Admin Panel",        Category = "Admin" },
+            new Permission { Id = 11, Code = PermissionCodes.ManageUsers,           DisplayName = "Manage Users",            Category = "Admin" },
+            new Permission { Id = 12, Code = PermissionCodes.ManageRoles,           DisplayName = "Manage Roles",            Category = "Admin" },
+            new Permission { Id = 13, Code = PermissionCodes.ManagePermissions,     DisplayName = "Manage Permissions",      Category = "Admin" },
             // Map
-            new Permission { Id = 14, Code = "Feature.ViewMap",              DisplayName = "View Map",                Category = "Map" },
-            new Permission { Id = 15, Code = "Feature.UploadOverlay",        DisplayName = "Upload Overlay",          Category = "Map" },
-            new Permission { Id = 18, Code = "Feature.UseAddressSearch",     DisplayName = "Use Address Search",      Category = "Map" },
+            new Permission { Id = 14, Code = PermissionCodes.ViewMap,               DisplayName = "View Map",                Category = "Map" },
+            new Permission { Id = 15, Code = PermissionCodes.UploadOverlay,         DisplayName = "Upload Overlay",          Category = "Map" },
+            new Permission { Id = 18, Code = PermissionCodes.UseAddressSearch,      DisplayName = "Use Address Search",      Category = "Map" },
             // Developer / Admin-only
-            new Permission { Id = 16, Code = "Feature.DebugMode",            DisplayName = "Debug Console & Overlay", Category = "Developer" },
-            new Permission { Id = 17, Code = "Feature.SwitchAirport",        DisplayName = "Switch Active Airport",   Category = "Admin" },
+            new Permission { Id = 16, Code = PermissionCodes.DebugMode,             DisplayName = "Debug Console & Overlay", Category = "Developer" },
+            new Permission { Id = 17, Code = PermissionCodes.SwitchAirport,         DisplayName = "Switch Active Airport",   Category = "Admin" },
         };
         b.Entity<Permission>().HasData(permissions);
 

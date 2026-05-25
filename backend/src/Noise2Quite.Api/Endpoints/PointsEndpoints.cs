@@ -163,16 +163,20 @@ public static class PointsEndpoints
     /// (interpolated/dead-reckoned client positions), keeping the history consistent
     /// with the live gauge and the Aircraft list in the popup.
     /// </remarks>
-    private static IResult ComputeFromVisible(
+    private static async Task<IResult> ComputeFromVisible(
         NoiseComputeRequest         req,
         VirtualNoiseComputerService computerSvc,
-        NoiseHistoryService         historySvc)
+        NoiseHistoryService         historySvc,
+        CancellationToken           ct)
     {
-        if (req?.Aircraft is not { Count: > 0 })
+        if (req is null)
+            return Results.BadRequest(new { error = "Request body is required." });
+        if (req.Aircraft is not { Count: > 0 })
             return Results.Ok(Array.Empty<PointNoiseLiveItem>());
 
         var now   = DateTime.UtcNow;
-        var items = computerSvc.ComputeFromVisible(now, req.Aircraft);
+        var items = await computerSvc.ComputeFromVisibleAsync(now, req.Aircraft, ct)
+            .ConfigureAwait(false);
 
         // ── Persist into history using the same positions that drive the gauge ──
         // We store a LIGHTWEIGHT observation (no contributions) into the history ring
@@ -193,14 +197,16 @@ public static class PointsEndpoints
     }
 
     /// <summary>POST /api/points/noise/debug — full step-by-step trace for one aircraft + one VNP.</summary>
-    private static IResult ComputeDebugTrace(
+    private static async Task<IResult> ComputeDebugTrace(
         NoiseDebugRequest           req,
-        VirtualNoiseComputerService computerSvc)
+        VirtualNoiseComputerService computerSvc,
+        CancellationToken           ct)
     {
         if (req?.Aircraft is null || string.IsNullOrWhiteSpace(req.PointId))
             return Results.BadRequest("Aircraft and PointId are required.");
 
-        var result = computerSvc.ComputeDebug(req.Aircraft, req.PointId);
+        var result = await computerSvc.ComputeDebugAsync(req.Aircraft, req.PointId, ct)
+            .ConfigureAwait(false);
         return result is not null ? Results.Ok(result) : Results.NotFound($"Point '{req.PointId}' not found.");
     }
 

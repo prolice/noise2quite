@@ -1,8 +1,10 @@
 using System.Text;
 using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
@@ -69,12 +71,6 @@ builder.Services.AddSwaggerGen(c =>
     });
 });
 
-// Serialize enums as strings and use camelCase
-builder.Services.ConfigureHttpJsonOptions(opts =>
-{
-    opts.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
-});
-
 // CORS – allow the Angular dev server and production SWA origin
 var allowedOrigins = builder.Configuration
     .GetSection("Cors:AllowedOrigins")
@@ -84,11 +80,41 @@ builder.Services.AddCors(options =>
 {
     options.AddPolicy(CorsPolicy.Name, policy =>
     {
+        // No AllowCredentials() — auth uses Bearer tokens, never cookies. Allowing
+        // credentials with WithOrigins is a strict CORS contract we don't need.
         policy.WithOrigins(allowedOrigins)
               .AllowAnyHeader()
-              .AllowAnyMethod()
-              .AllowCredentials();
+              .AllowAnyMethod();
     });
+});
+
+// ── Rate limiting (auth endpoints) ──────────────────────────────────────────
+// Protects /api/auth/login, /api/auth/refresh, /api/auth/forgot-password,
+// /api/auth/exchange-code from credential-stuffing and password-reset flooding.
+// Keyed by remote IP. Behind App Service, X-Forwarded-For is the original client.
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+
+    options.AddPolicy("auth-login", httpCtx =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: httpCtx.Connection.RemoteIpAddress?.ToString() ?? "anon",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 10,
+                Window      = TimeSpan.FromMinutes(1),
+                QueueLimit  = 0,
+            }));
+
+    options.AddPolicy("auth-sensitive", httpCtx =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: httpCtx.Connection.RemoteIpAddress?.ToString() ?? "anon",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 5,
+                Window      = TimeSpan.FromMinutes(1),
+                QueueLimit  = 0,
+            }));
 });
 
 // ── Database – SQLite + EF Core ───────────────────────────────────────────────
@@ -116,6 +142,22 @@ builder.Services.AddIdentityCore<AppUser>(options =>
 // ── JWT Settings ──────────────────────────────────────────────────────────────
 builder.Services.Configure<JwtSettings>(builder.Configuration.GetSection(JwtSettings.Section));
 var jwtSettings = builder.Configuration.GetSection(JwtSettings.Section).Get<JwtSettings>()!;
+
+// Refuse to boot with the public placeholder secret. The repository ships with
+// a "CHANGE_ME_…" default in appsettings.json; if it ever reaches production we
+// would be signing every JWT with a value anyone on the internet can read.
+// Override via the JWT__SECRETKEY environment variable in non-dev environments.
+const string PlaceholderJwtSecret =
+    "CHANGE_ME_TO_A_LONG_RANDOM_SECRET_KEY_AT_LEAST_32_CHARS!!";
+if (!builder.Environment.IsDevelopment() &&
+    (string.IsNullOrWhiteSpace(jwtSettings.SecretKey)
+     || jwtSettings.SecretKey == PlaceholderJwtSecret
+     || jwtSettings.SecretKey.Length < 32))
+{
+    throw new InvalidOperationException(
+        "Jwt:SecretKey is missing, too short, or still set to the public placeholder. " +
+        "Set the JWT__SECRETKEY environment variable to a 32+ char random secret before starting the API.");
+}
 
 // ── External Auth Settings ────────────────────────────────────────────────────
 builder.Services.Configure<ExternalAuthSettings>(builder.Configuration.GetSection(ExternalAuthSettings.Section));
@@ -184,58 +226,33 @@ builder.Services.AddAuthentication().AddCookie(IdentityConstants.ExternalScheme)
 // ── Authorization policies ────────────────────────────────────────────────────
 builder.Services.AddSingleton<IAuthorizationHandler, PermissionAuthorizationHandler>();
 
-builder.Services.AddAuthorizationBuilder()
-    .AddPolicy("AuthenticatedUser", p => p.RequireAuthenticatedUser())
-    .AddPolicy("AdminPanel", p =>
+// Single source of truth for policy → permission code mapping.
+// Permission codes live in Permissions.*, policy names in Policies.*.
+var policyMap = new (string Policy, string Permission)[]
+{
+    (Policies.AdminPanel,        PermissionCodes.ViewAdminPanel),
+    (Policies.ManageRoles,       PermissionCodes.ManageRoles),
+    (Policies.ManagePermissions, PermissionCodes.ManagePermissions),
+    (Policies.DebugMode,         PermissionCodes.DebugMode),
+    (Policies.SwitchAirport,     PermissionCodes.SwitchAirport),
+    (Policies.ManageUsers,       PermissionCodes.ManageUsers),
+    (Policies.UploadOverlay,     PermissionCodes.UploadOverlay),
+    (Policies.CreateVnp,         PermissionCodes.CreateVnp),
+    (Policies.EditVnp,           PermissionCodes.EditVnp),
+    (Policies.DeleteVnp,         PermissionCodes.DeleteVnp),
+};
+
+var authBuilderPolicies = builder.Services.AddAuthorizationBuilder()
+    .AddPolicy(Policies.AuthenticatedUser, p => p.RequireAuthenticatedUser());
+
+foreach (var (policy, permission) in policyMap)
+{
+    authBuilderPolicies = authBuilderPolicies.AddPolicy(policy, p =>
     {
         p.RequireAuthenticatedUser();
-        p.AddRequirements(new PermissionRequirement("Feature.ViewAdminPanel"));
-    })
-    .AddPolicy("ManageRoles", p =>
-    {
-        p.RequireAuthenticatedUser();
-        p.AddRequirements(new PermissionRequirement("Feature.ManageRoles"));
-    })
-    .AddPolicy("ManagePermissions", p =>
-    {
-        p.RequireAuthenticatedUser();
-        p.AddRequirements(new PermissionRequirement("Feature.ManagePermissions"));
-    })
-    .AddPolicy("DebugMode", p =>
-    {
-        p.RequireAuthenticatedUser();
-        p.AddRequirements(new PermissionRequirement("Feature.DebugMode"));
-    })
-    .AddPolicy("SwitchAirport", p =>
-    {
-        p.RequireAuthenticatedUser();
-        p.AddRequirements(new PermissionRequirement("Feature.SwitchAirport"));
-    })
-    .AddPolicy("ManageUsers", p =>
-    {
-        p.RequireAuthenticatedUser();
-        p.AddRequirements(new PermissionRequirement("Feature.ManageUsers"));
-    })
-    .AddPolicy("UploadOverlay", p =>
-    {
-        p.RequireAuthenticatedUser();
-        p.AddRequirements(new PermissionRequirement("Feature.UploadOverlay"));
-    })
-    .AddPolicy("CreateVnp", p =>
-    {
-        p.RequireAuthenticatedUser();
-        p.AddRequirements(new PermissionRequirement("Feature.CreateVnp"));
-    })
-    .AddPolicy("EditVnp", p =>
-    {
-        p.RequireAuthenticatedUser();
-        p.AddRequirements(new PermissionRequirement("Feature.EditVnp"));
-    })
-    .AddPolicy("DeleteVnp", p =>
-    {
-        p.RequireAuthenticatedUser();
-        p.AddRequirements(new PermissionRequirement("Feature.DeleteVnp"));
+        p.AddRequirements(new PermissionRequirement(permission));
     });
+}
 
 // ── Identity services ─────────────────────────────────────────────────────────
 builder.Services.AddScoped<TokenService>();
@@ -398,11 +415,40 @@ builder.Services.AddSingleton<FootprintProfileService>();
 
 var app = builder.Build();
 
-// ─── Database migration (auto-apply on startup for development) ───────────────
+// ─── Database migration ───────────────────────────────────────────────────────
+// Auto-apply is convenient in development but unsafe in production: a bad
+// migration brings the App Service down before the request pipeline starts,
+// with no opportunity to roll back. In Production the operator must run
+// `dotnet ef database update` (or an equivalent CI/CD job) and ONLY then
+// release the new code. Override with MIGRATE_ON_STARTUP=true / =false to force.
+var migrateOnStartupConfig = builder.Configuration["MIGRATE_ON_STARTUP"];
+var migrateOnStartup = migrateOnStartupConfig is null
+    ? app.Environment.IsDevelopment()
+    : bool.TryParse(migrateOnStartupConfig, out var parsed) && parsed;
+
 using (var scope = app.Services.CreateScope())
 {
     var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    await dbContext.Database.MigrateAsync();
+
+    if (migrateOnStartup)
+    {
+        app.Logger.LogInformation("[Startup] Applying EF Core migrations (MIGRATE_ON_STARTUP=true).");
+        await dbContext.Database.MigrateAsync();
+    }
+    else
+    {
+        var pending = (await dbContext.Database.GetPendingMigrationsAsync()).ToList();
+        if (pending.Count > 0)
+        {
+            app.Logger.LogError(
+                "[Startup] ABORTING — {Count} pending migration(s) detected but MIGRATE_ON_STARTUP is false. " +
+                "Run `dotnet ef database update` against this database before redeploying. Pending: {Pending}",
+                pending.Count, string.Join(", ", pending));
+            throw new InvalidOperationException(
+                $"Cannot start with {pending.Count} pending migration(s). Run `dotnet ef database update` first.");
+        }
+        app.Logger.LogInformation("[Startup] Database schema is up to date.");
+    }
 
     // Seed a default admin user if none exists
     var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
@@ -444,6 +490,10 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 app.UseCors(CorsPolicy.Name);
+
+// Rate limiter sits AFTER CORS (so 429 responses include CORS headers) and
+// BEFORE Authentication (so unauthenticated floods are throttled cheaply).
+app.UseRateLimiter();
 
 // Authentication & Authorization must come AFTER CORS and BEFORE endpoint mapping
 app.UseAuthentication();

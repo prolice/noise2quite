@@ -46,9 +46,9 @@ jobs:
             echo "::warning::Health check returned $STATUS"
           fi
 
-  # ── 1. Build frontend ─────────────────────────────────────────────────────
+  # ── 1. Test + Build frontend ──────────────────────────────────────────────
   build-frontend:
-    name: Angular – Build
+    name: Angular – Test & Build
     runs-on: ubuntu-latest
     if: github.event_name != 'schedule'
     defaults:
@@ -67,6 +67,13 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Lint
+        run: npx ng lint
+        continue-on-error: true
+
+      - name: Test (Vitest, headless)
+        run: npx vitest run --reporter=default
+
       - name: Build (production)
         run: npx ng build --configuration production
 
@@ -77,9 +84,9 @@ jobs:
           path: frontend/dist/frontend/browser
           retention-days: 1
 
-  # ── 2. Build backend ──────────────────────────────────────────────────────
+  # ── 2. Test + Build backend ───────────────────────────────────────────────
   build-backend:
-    name: .NET API – Build & Publish
+    name: .NET API – Test, Build & Publish
     runs-on: ubuntu-latest
     if: github.event_name != 'schedule'
     defaults:
@@ -93,13 +100,16 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
-      - name: Restore
-        run: dotnet restore src/Noise2Quite.Api/Noise2Quite.Api.csproj
+      - name: Restore (solution)
+        run: dotnet restore
 
       - name: Build (Release)
-        run: dotnet build src/Noise2Quite.Api/Noise2Quite.Api.csproj --no-restore --configuration Release
+        run: dotnet build --no-restore --configuration Release
 
-      - name: Publish
+      - name: Test
+        run: dotnet test --no-build --configuration Release --logger "trx;LogFileName=test-results.trx"
+
+      - name: Publish API
         run: >
           dotnet publish src/Noise2Quite.Api/Noise2Quite.Api.csproj
           --no-build
@@ -112,6 +122,14 @@ jobs:
           name: backend-publish
           path: backend/publish
           retention-days: 1
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-results
+          path: backend/**/TestResults/*.trx
+          retention-days: 7
 
   # ── 3. Deploy frontend → Azure Static Web Apps ───────────────────────────
   deploy-frontend:

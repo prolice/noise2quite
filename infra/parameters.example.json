@@ -12,7 +12,9 @@
     "entraAuthority":  { "value": "https://YOUR_TENANT_NAME.ciamlogin.com/YOUR_TENANT_ID/v2.0" },
 
     "openSkyUser":     { "value": "" },
-    "openSkyPassword": { "value": "" }
+    "openSkyPassword": { "value": "" },
+
+    "jwtSecretKey":    { "value": "GENERATE_WITH__openssl_rand_base64_48__AT_LEAST_32_CHARS!" }
   }
 }
 

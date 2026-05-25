@@ -36,6 +36,14 @@ public sealed class OverlayUploadService
     /// </summary>
     private const int MaxJsonDepth = 64;
 
+    /// <summary>
+    /// Maximum number of GeoJSON payloads kept in the in-memory cache.
+    /// At <see cref="MaxFileSizeBytes"/> per entry, a cache of N entries can hold
+    /// up to N × 5 MB. Cap is enforced with LRU eviction on every insert so the
+    /// process cannot exhaust the F1 plan's 1 GB RAM budget through uploads.
+    /// </summary>
+    private const int MaxCacheEntries = 32;
+
     private static readonly HashSet<string> AcceptedExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
         ".json",
@@ -71,8 +79,11 @@ public sealed class OverlayUploadService
     // In-memory metadata cache (uploadId → record)
     private List<OverlayUploadRecord> _records;
 
-    // Parsed GeoJSON cache (uploadId → raw JSON string)
-    private readonly Dictionary<string, string> _geoJsonCache = [];
+    // Parsed GeoJSON cache (uploadId → raw JSON string).
+    // LinkedList preserves LRU ordering: most-recently-used at the tail,
+    // least-recently-used at the head, so eviction is O(1).
+    private readonly Dictionary<string, LinkedListNode<KeyValuePair<string, string>>> _geoJsonCache = [];
+    private readonly LinkedList<KeyValuePair<string, string>> _geoJsonLru = new();
 
     // ── Constructor ───────────────────────────────────────────────────────────
 
@@ -198,8 +209,8 @@ public sealed class OverlayUploadService
             _lock.Release();
         }
 
-        // Pre-warm GeoJSON cache
-        lock (_geoJsonCache) _geoJsonCache[id] = jsonText;
+        // Pre-warm GeoJSON cache (LRU-capped)
+        CacheJson(id, jsonText);
 
         _logger.LogInformation(
             "[OverlayUpload] Stored upload. Id={Id} LayerType={LayerType} " +
@@ -210,14 +221,18 @@ public sealed class OverlayUploadService
         return (record.ToDto(), null);
     }
 
-    /// <summary>Returns the GeoJSON for a given uploadId (cached).</summary>
+    /// <summary>Returns the GeoJSON for a given uploadId (cached, LRU-bounded).</summary>
     public async ValueTask<(string? Json, bool Found)> GetGeoJsonAsync(string id)
     {
-        // Check memory cache first
+        // Cache hit: bump to MRU end and return
         lock (_geoJsonCache)
         {
-            if (_geoJsonCache.TryGetValue(id, out var cached))
-                return (cached, true);
+            if (_geoJsonCache.TryGetValue(id, out var node))
+            {
+                _geoJsonLru.Remove(node);
+                _geoJsonLru.AddLast(node);
+                return (node.Value.Value, true);
+            }
         }
 
         var record = _records.FirstOrDefault(r => r.Id == id);
@@ -227,8 +242,34 @@ public sealed class OverlayUploadService
         if (!File.Exists(path)) return (null, false);
 
         var json = await File.ReadAllTextAsync(path);
-        lock (_geoJsonCache) _geoJsonCache[id] = json;
+        CacheJson(id, json);
         return (json, true);
+    }
+
+    /// <summary>Insert/replace a cache entry and evict LRU entries past the cap.</summary>
+    private void CacheJson(string id, string json)
+    {
+        lock (_geoJsonCache)
+        {
+            if (_geoJsonCache.TryGetValue(id, out var existing))
+            {
+                _geoJsonLru.Remove(existing);
+                _geoJsonCache.Remove(id);
+            }
+
+            var node = new LinkedListNode<KeyValuePair<string, string>>(
+                new KeyValuePair<string, string>(id, json));
+            _geoJsonLru.AddLast(node);
+            _geoJsonCache[id] = node;
+
+            while (_geoJsonCache.Count > MaxCacheEntries && _geoJsonLru.First is not null)
+            {
+                var oldest = _geoJsonLru.First;
+                _geoJsonLru.RemoveFirst();
+                _geoJsonCache.Remove(oldest.Value.Key);
+                _logger.LogDebug("[OverlayUpload] Evicted LRU cache entry {Id}", oldest.Value.Key);
+            }
+        }
     }
 
     /// <summary>Toggles the enabled state of an upload.</summary>
@@ -270,7 +311,14 @@ public sealed class OverlayUploadService
                 }
             }
 
-            lock (_geoJsonCache) _geoJsonCache.Remove(id);
+            lock (_geoJsonCache)
+            {
+                if (_geoJsonCache.TryGetValue(id, out var node))
+                {
+                    _geoJsonLru.Remove(node);
+                    _geoJsonCache.Remove(id);
+                }
+            }
 
             await PersistRecordsAsync(ct);
             _logger.LogInformation("[OverlayUpload] Deleted upload Id={Id}", id);

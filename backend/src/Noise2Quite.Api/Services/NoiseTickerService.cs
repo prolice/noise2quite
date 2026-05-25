@@ -69,7 +69,7 @@ public sealed class NoiseTickerService : BackgroundService
 
             try
             {
-                Tick(tickStart);
+                await TickAsync(tickStart, stoppingToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -92,7 +92,7 @@ public sealed class NoiseTickerService : BackgroundService
 
     // ── Core tick ─────────────────────────────────────────────────────────────
 
-    private void Tick(DateTime utcNow)
+    private async Task TickAsync(DateTime utcNow, CancellationToken ct)
     {
         // ── Source of truth: the SAME delayed snapshot served to the frontend ──
         // GetSnapshotForDelayedView returns the most-recent snapshot whose
@@ -113,7 +113,8 @@ public sealed class NoiseTickerService : BackgroundService
         // between successive snapshots, but no forward time-offset).
         // Computing noise from the same raw positions guarantees the VNP value
         // corresponds to what is visually displayed on the map.
-        var items = _computer.ComputeAll(utcNow, snapshot.Aircraft);
+        var items = await _computer.ComputeAllAsync(utcNow, snapshot.Aircraft, ct)
+            .ConfigureAwait(false);
 
         _history.PushFrame(new NoiseFrame
         {

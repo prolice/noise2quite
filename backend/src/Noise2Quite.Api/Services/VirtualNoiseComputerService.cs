@@ -159,13 +159,6 @@ public sealed class VirtualNoiseComputerService
     }
 
     /// <summary>
-    /// Synchronous shim kept for callers that have not yet been migrated to async.
-    /// Runs the async pipeline on the thread-pool and blocks.
-    /// </summary>
-    public void ComputeAndStore(AircraftSnapshot snapshot)
-        => ComputeAndStoreAsync(snapshot).GetAwaiter().GetResult();
-
-    /// <summary>
     /// Computes the noise level at every virtual point for a given aircraft list
     /// WITHOUT writing to any store.  Called by <see cref="NoiseTickerService"/>
     /// every second with dead-reckoned positions.
@@ -178,32 +171,35 @@ public sealed class VirtualNoiseComputerService
         CancellationToken            ct = default)
     {
         var metas = _pointMetas;
-        var tasks = metas.Select(meta => ComputePointToLiveItemAsync(meta, capturedAtUtc, aircraft, ct)
-            .ContinueWith(t =>
+
+        // Wrap each per-point compute in a try/catch so one failure does not
+        // sink the whole WhenAll (the previous ContinueWith+t.Result variant
+        // re-raised AggregateException on faulted tasks).
+        async Task<PointNoiseLiveItem> SafeComputeAsync(PointMeta meta)
+        {
+            try
             {
-                if (t.IsFaulted)
-                {
-                    _log.LogWarning(t.Exception, "[NoiseComputer] ComputeAll failed for point {Id}.", meta.Id);
-                    return new PointNoiseLiveItem(
-                        PointId:       meta.Id,
-                        LpTotal_dB:    0.0,
-                        AircraftCount: 0,
-                        CapturedAtUtc: capturedAtUtc,
-                        HasData:       false);
-                }
-                return t.Result;
-            }, TaskScheduler.Default));
+                return await ComputePointToLiveItemAsync(meta, capturedAtUtc, aircraft, ct)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _log.LogWarning(ex, "[NoiseComputer] ComputeAll failed for point {Id}.", meta.Id);
+                return new PointNoiseLiveItem(
+                    PointId:       meta.Id,
+                    LpTotal_dB:    0.0,
+                    AircraftCount: 0,
+                    CapturedAtUtc: capturedAtUtc,
+                    HasData:       false);
+            }
+        }
 
-        return await Task.WhenAll(tasks);
+        return await Task.WhenAll(metas.Select(SafeComputeAsync)).ConfigureAwait(false);
     }
-
-    /// <summary>
-    /// Synchronous shim for <see cref="ComputeAllAsync"/>.
-    /// </summary>
-    public IReadOnlyList<PointNoiseLiveItem> ComputeAll(
-        DateTime                     capturedAtUtc,
-        IReadOnlyList<AircraftState> aircraft)
-        => ComputeAllAsync(capturedAtUtc, aircraft).GetAwaiter().GetResult();
 
     /// <summary>
     /// Inner compute kernel — called by both the async ComputeAllAsync path
@@ -297,30 +293,30 @@ public sealed class VirtualNoiseComputerService
         CancellationToken                     ct = default)
     {
         var metas = _pointMetas;
-        var tasks = metas.Select(meta => ComputePointFromVisibleAsync(meta, capturedAtUtc, aircraft, ct)
-            .ContinueWith(t =>
+
+        async Task<PointNoiseLiveItem> SafeComputeAsync(PointMeta meta)
+        {
+            try
             {
-                if (t.IsFaulted)
-                {
-                    _log.LogWarning(t.Exception,
-                        "[NoiseComputer] ComputeFromVisible failed for point {Id}.", meta.Id);
-                    return new PointNoiseLiveItem(
-                        PointId: meta.Id, LpTotal_dB: 0.0,
-                        AircraftCount: 0, CapturedAtUtc: capturedAtUtc, HasData: false);
-                }
-                return t.Result;
-            }, TaskScheduler.Default));
+                return await ComputePointFromVisibleAsync(meta, capturedAtUtc, aircraft, ct)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _log.LogWarning(ex,
+                    "[NoiseComputer] ComputeFromVisible failed for point {Id}.", meta.Id);
+                return new PointNoiseLiveItem(
+                    PointId: meta.Id, LpTotal_dB: 0.0,
+                    AircraftCount: 0, CapturedAtUtc: capturedAtUtc, HasData: false);
+            }
+        }
 
-        return await Task.WhenAll(tasks);
+        return await Task.WhenAll(metas.Select(SafeComputeAsync)).ConfigureAwait(false);
     }
-
-    /// <summary>
-    /// Synchronous shim for <see cref="ComputeFromVisibleAsync"/>.
-    /// </summary>
-    public IReadOnlyList<PointNoiseLiveItem> ComputeFromVisible(
-        DateTime                              capturedAtUtc,
-        IReadOnlyList<VisibleAircraftPosition> aircraft)
-        => ComputeFromVisibleAsync(capturedAtUtc, aircraft).GetAwaiter().GetResult();
 
     /// <summary>
     /// Inner kernel for <see cref="ComputeFromVisibleAsync"/> — one point, all visible aircraft.
@@ -601,12 +597,6 @@ public sealed class VirtualNoiseComputerService
             ComputedAtUtc:            DateTime.UtcNow
         );
     }
-
-    /// <summary>
-    /// Synchronous shim for <see cref="ComputeDebugAsync"/>.
-    /// </summary>
-    public NoiseDebugResult? ComputeDebug(VisibleAircraftPosition ac, string pointId)
-        => ComputeDebugAsync(ac, pointId).GetAwaiter().GetResult();
 
     /// <summary>
     /// Returns the pre-computed influence radius (km) for the given point ID.
