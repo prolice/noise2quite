@@ -491,7 +491,7 @@
           <button class="debug-panel__btn"
                   [class.debug-panel__btn--active]="showFullTrack()"
                   (click)="toggleFullTrack()"
-                  title="Show the full smooth interpolated track (all 4 s points linked) for every aircraft on the map">
+                  title="Show the full smooth-interpolated track per aircraft. Solid violet/sky = past (already flown); dashed orange = the 60 s look-ahead the animation is sliding through.">
             {{ showFullTrack() ? '🛤 Track ON' : '🛤 Full Track' }}
           </button>
           <button class="debug-panel__btn debug-panel__btn--close" (click)="toggleDebug()" title="Close">✕</button>

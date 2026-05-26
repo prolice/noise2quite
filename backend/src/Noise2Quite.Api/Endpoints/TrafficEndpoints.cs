@@ -436,7 +436,14 @@ public static class TrafficEndpoints
                 SelectedPointUtc: new DateTimeOffset(e.Position.TimestampUtc, TimeSpan.Zero),
                 NextPointUtc:     e.NextPoint is null
                     ? null
-                    : new DateTimeOffset(e.NextPoint.TimestampUtc, TimeSpan.Zero)))
+                    : new DateTimeOffset(e.NextPoint.TimestampUtc, TimeSpan.Zero),
+                ForwardTrail:     (e.ForwardTrail ?? [])
+                    .Select(tp => new WindowTrailPoint(
+                        T:   new DateTimeOffset(tp.TimestampUtc, TimeSpan.Zero),
+                        Lat: tp.Lat,
+                        Lon: tp.Lon,
+                        Alt: tp.AltM))
+                    .ToArray()))
             .ToList();
 
         // Compute aggregate stats for the debug window

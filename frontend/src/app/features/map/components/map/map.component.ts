@@ -14,7 +14,6 @@ import {
 } from '@angular/core';
 import { CommonModule, DatePipe } from '@angular/common';
 import { FormsModule }  from '@angular/forms';
-import { RouterLink } from '@angular/router';
 import * as L from 'leaflet';
 import { Subscription, of } from 'rxjs';
 import { catchError, filter, first } from 'rxjs/operators';
@@ -199,16 +198,13 @@ function buildAircraftIcon(headingDeg: number, onGround: boolean): L.DivIcon {
 interface VnpFormPoint { id: string; name: string; lat: number; lon: number; enabled: boolean; influenceRadiusKm: number; }
 interface VnpFormState extends VnpFormPoint { isNew: boolean; }
 
-/**
- * How often the animation frame loop updates marker positions.
- * 80 ms ≈ 12 fps – smooth enough for map markers without hammering the DOM.
- */
-const ANIMATION_INTERVAL_MS = 80;
+// The animation loop is driven by `requestAnimationFrame` (typically 60 Hz),
+// so no fixed interval constant is needed.
 
 @Component({
   selector: 'app-map',
   standalone: true,
-  imports: [CommonModule, FormsModule, DatePipe, RouterLink],
+  imports: [CommonModule, FormsModule, DatePipe],
   templateUrl: './map.component.html',
   styleUrl: './map.component.scss',
 })
@@ -285,14 +281,32 @@ export class MapComponent implements AfterViewInit, OnDestroy {
    */
   readonly showFullTrack = signal(false);
 
-  /** icao24 → full-track polyline (Tier 3, smoothed 4 s). */
+  /**
+   * icao24 → "past" portion of the full track polyline.
+   * Spans points whose wallMs ≤ marker.evalMs — i.e. the trajectory the
+   * aircraft has already flown over. Drawn in violet (Tier3) or sky (Tier2).
+   */
   private fullTrackPolylines: Record<string, L.Polyline> = {};
+
+  /**
+   * icao24 → "future" portion of the full track polyline (look-ahead).
+   * Spans points whose wallMs ≥ marker.evalMs — i.e. the trajectory the
+   * aircraft will fly over in the next 60 s. Drawn dashed orange.
+   */
+  private fullTrackFuturePolylines: Record<string, L.Polyline> = {};
 
   /** icao24 → active HTTP subscription for the track fetch. */
   private fullTrackSubs: Record<string, import('rxjs').Subscription> = {};
 
   /** Interval handle that refreshes full tracks every 30 s while the toggle is on. */
   private _fullTrackRefreshTimer: ReturnType<typeof setInterval> | null = null;
+
+  /**
+   * Last monoNow at which the past/future split was refreshed.
+   * Rate-limits the per-frame split refresh to once every SPLIT_REFRESH_MS.
+   */
+  private _lastFullTrackSplitMs = 0;
+  private static readonly SPLIT_REFRESH_MS = 200;
 
   /** Dedicated layer for flight trail polylines (drawn below aircraft markers). */
   private trailLayer!: L.LayerGroup;
@@ -307,7 +321,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
    */
   private lastHeading: Record<string, number> = {};
 
-  /** requestAnimationFrame / setInterval handle for the traffic animation. */
+  /** `requestAnimationFrame` handle for the traffic animation loop. */
   private animFrameId: number | null = null;
 
   /** setInterval handle for the debug overlay loop (independent of traffic). */
@@ -901,12 +915,17 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     const states  = this.interpolation.getBestVisibleStates(this._monoNow());
     const visible = new Set(states.map(a => a.icao24));
 
-    // Remove polylines for aircraft that have left the viewport
-    for (const id of Object.keys(this.fullTrackPolylines)) {
+    // Remove polylines (past + future) for aircraft that have left the viewport
+    const stale = new Set<string>([
+      ...Object.keys(this.fullTrackPolylines),
+      ...Object.keys(this.fullTrackFuturePolylines),
+    ]);
+    for (const id of stale) {
       if (!visible.has(id)) {
-        this.fullTrackPolylines[id].remove();
+        this.fullTrackPolylines[id]?.remove();
+        this.fullTrackFuturePolylines[id]?.remove();
         delete this.fullTrackPolylines[id];
-        // Cancel any lingering sub (kept for compat; no longer used for HTTP)
+        delete this.fullTrackFuturePolylines[id];
         this.fullTrackSubs[id]?.unsubscribe();
         delete this.fullTrackSubs[id];
       }
@@ -919,68 +938,100 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   }
 
   /**
-   * Draws (or updates) the full-track polyline for one aircraft using the
-   * SAME backend track data that drives the animation loop.
+   * Draws (or updates) the full-track polyline for one aircraft, split into
+   * two segments that join exactly at the moving marker:
    *
-   * NO HTTP request is made here.  The data comes from
-   * `interpolation.getBestTrackForDebug()` which reads the shared
-   * `backendTracks` cache populated by TrafficService during polling.
+   *   ── PAST (≤ evalMs)    violet (Tier3) / sky (Tier2) — already flown
+   *   ── FUTURE (≥ evalMs)  dashed orange — the 60 s look-ahead window
    *
-   * This guarantees that the debug polyline and the moving aircraft marker
-   * always follow the exact same smoothed trajectory.
+   * The split point is the exact wall-clock position of the marker, computed
+   * from the same `TrackSeries` the animation loop reads, so the join is
+   * always coincident with the aircraft icon.
    *
-   * Colour coding:
-   *   violet (#a78bfa) — Tier 3 smooth interpolated
-   *   sky    (#38bdf8) — Tier 2 interpolated (fallback)
-   *   grey   (#94a3b8) — Dead-reckoned / cache miss
+   * NO HTTP request is made — data comes from `getBestTrackForDebug()`.
    */
   private refreshFullTrack(icao24: string): void {
-    // ── Read from the unified cache — same data as the animation loop ───────
     const series = this.interpolation.getBestTrackForDebug(icao24);
 
     if (!series || series.pointCount < 2) {
-      // No backend track cached yet for this aircraft (DR-only or first poll).
-      // Remove any stale polyline and log the reason.
-      if (this.fullTrackPolylines[icao24]) {
-        this.fullTrackPolylines[icao24].remove();
-        delete this.fullTrackPolylines[icao24];
-      }
+      this.fullTrackPolylines[icao24]?.remove();
+      this.fullTrackFuturePolylines[icao24]?.remove();
+      delete this.fullTrackPolylines[icao24];
+      delete this.fullTrackFuturePolylines[icao24];
       return;
     }
 
-    const isSmooth = series.tier === 'smoothInterpolated';
-    const color    = isSmooth ? '#a78bfa' : '#38bdf8'; // violet vs sky
+    const isSmooth   = series.tier === 'smoothInterpolated';
+    const pastColor  = isSmooth ? '#a78bfa' : '#38bdf8';  // violet / sky
+    const FUTURE_COLOR = '#f97316';                       // orange
 
-    const latlngs: L.LatLngExpression[] = series.points.map(
-      p => [p.lat, p.lon] as L.LatLngExpression
-    );
+    // Marker is at evalMs = monoNow − 60 s (same time the animation reads).
+    const evalMs   = this._monoNow() - AircraftInterpolationService.SMOOTH_EVAL_DELAY_MS;
+    const pts      = series.points;
 
-    const existing = this.fullTrackPolylines[icao24];
-    if (existing) {
-      existing.setLatLngs(latlngs);
-      existing.setStyle({ color });
+    // Find the largest index whose wallMs ≤ evalMs (past), or -1 if all future.
+    let splitIdx = -1;
+    for (let i = 0; i < pts.length; i++) {
+      if (pts[i].wallMs <= evalMs) splitIdx = i; else break;
+    }
+
+    // Exact interpolated marker position at evalMs (for a seamless join).
+    const splitPos = sampleSmoothedTrackAt(series, evalMs);
+
+    const pastLL:   L.LatLngExpression[] = [];
+    const futureLL: L.LatLngExpression[] = [];
+
+    if (splitIdx >= 0) {
+      for (let i = 0; i <= splitIdx; i++) pastLL.push([pts[i].lat, pts[i].lon]);
+      if (splitPos && splitIdx < pts.length - 1) pastLL.push([splitPos.lat, splitPos.lon]);
+    }
+    if (splitIdx < pts.length - 1) {
+      if (splitPos && splitIdx >= 0) futureLL.push([splitPos.lat, splitPos.lon]);
+      for (let i = splitIdx + 1; i < pts.length; i++) futureLL.push([pts[i].lat, pts[i].lon]);
+    }
+
+    // ── Past polyline (blue/violet) ──────────────────────────────────────
+    if (pastLL.length >= 2) {
+      const existing = this.fullTrackPolylines[icao24];
+      if (existing) {
+        existing.setLatLngs(pastLL);
+        existing.setStyle({ color: pastColor });
+      } else {
+        this.fullTrackPolylines[icao24] = L.polyline(pastLL, {
+          color: pastColor, weight: 2, opacity: 0.85,
+          interactive: false, pane: 'debugPane', renderer: this.debugOverlayRenderer,
+        }).addTo(this.map);
+      }
     } else {
-      this.fullTrackPolylines[icao24] = L.polyline(latlngs, {
-        color,
-        weight:      2,
-        opacity:     0.85,
-        interactive: false,
-        pane:        'debugPane',
-        renderer:    this.debugOverlayRenderer,
-      }).addTo(this.map);
+      this.fullTrackPolylines[icao24]?.remove();
+      delete this.fullTrackPolylines[icao24];
+    }
+
+    // ── Future polyline (dashed orange — the 60 s look-ahead) ────────────
+    if (futureLL.length >= 2) {
+      const existing = this.fullTrackFuturePolylines[icao24];
+      if (existing) {
+        existing.setLatLngs(futureLL);
+      } else {
+        this.fullTrackFuturePolylines[icao24] = L.polyline(futureLL, {
+          color: FUTURE_COLOR, weight: 2, opacity: 0.9, dashArray: '6 4',
+          interactive: false, pane: 'debugPane', renderer: this.debugOverlayRenderer,
+        }).addTo(this.map);
+      }
+    } else {
+      this.fullTrackFuturePolylines[icao24]?.remove();
+      delete this.fullTrackFuturePolylines[icao24];
     }
   }
 
-  /** Removes all full-track polylines and cancels pending fetches. */
+  /** Removes all full-track polylines (past + future) and cancels pending fetches. */
   private clearFullTracks(): void {
-    for (const id of Object.keys(this.fullTrackPolylines)) {
-      this.fullTrackPolylines[id].remove();
-    }
-    for (const id of Object.keys(this.fullTrackSubs)) {
-      this.fullTrackSubs[id]?.unsubscribe();
-    }
-    this.fullTrackPolylines = {};
-    this.fullTrackSubs      = {};
+    for (const id of Object.keys(this.fullTrackPolylines))       this.fullTrackPolylines[id].remove();
+    for (const id of Object.keys(this.fullTrackFuturePolylines)) this.fullTrackFuturePolylines[id].remove();
+    for (const id of Object.keys(this.fullTrackSubs))            this.fullTrackSubs[id]?.unsubscribe();
+    this.fullTrackPolylines       = {};
+    this.fullTrackFuturePolylines = {};
+    this.fullTrackSubs            = {};
   }
 
   /** Triggers a JSON download of the full flight position cache. */
@@ -1797,15 +1848,21 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   // ─── Animation loop ────────────────────────────────────────────────────────
 
   /**
-   * Animation loop — runs every ANIMATION_INTERVAL_MS ms while traffic is enabled.
+   * Animation loop — driven by `requestAnimationFrame` so the marker moves
+   * in lock-step with the display refresh (typically 60 Hz). Each frame:
    *
-   * TIMING: uses a monotonic clock (performance.now() + epoch offset) instead of
-   * Date.now() to avoid timestamp jumps from NTP corrections or DST changes.
+   *   1. Reads `getBestVisibleStates(nowMs)` — the unified Catmull-Rom
+   *      interpolation over the smoothed TrackSeries (same source as the
+   *      debug full-track polyline). With 60 s of forward look-ahead in the
+   *      series the evaluation always lands deep within the spline → no
+   *      end-of-series clamping, no jitter.
+   *   2. Applies positions to Leaflet markers via `setLatLng`.
+   *   3. Updates per-aircraft fading trail and noise feed.
+   *   4. (Debug) Refreshes the past/future split of the full-track polyline
+   *      at 5 Hz so the orange/blue join tracks the moving marker.
    *
-   * TRAIL RECORDING: records a trail point when EITHER condition is met:
-   *   – at least 500 ms have elapsed since the last record, OR
-   *   – the aircraft has moved more than TRAIL_DIST_M metres since the last point.
-   * This prevents duplicate points at low speeds while capturing sharp turns promptly.
+   * TIMING: uses a monotonic clock (`performance.now()` + epoch offset)
+   * immune to NTP/DST jumps.
    */
   private startAnimationLoop(): void {
     if (this.animFrameId !== null) return;
@@ -1816,10 +1873,6 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     const tick = () => {
       const nowMs = this._monoNow();
 
-      // ── UNIFIED PIPELINE: getBestVisibleStates reads directly from the
-      // smoothed TrackSeries when available (same data as debug full-track).
-      // Falls back to checkpoint chain only when series is unavailable.
-      // Pass selectedIcao24 to enable the mismatch assertion in debug mode.
       const states = this.interpolation.getBestVisibleStates(
         nowMs,
         this.debugEnabled() ? this.selectedIcao24() : null,
@@ -1865,20 +1918,49 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       // Feed exact visible positions into the noise service (throttled to 1 Hz inside).
       this.noiseTick.pushInterpolatedFrame(states);
 
-      this.animFrameId = window.setTimeout(tick, ANIMATION_INTERVAL_MS) as unknown as number;
+      // ── Full-track past/future split: refresh at 5 Hz when the toggle is on ─
+      if (this.showFullTrack()
+          && nowMs - this._lastFullTrackSplitMs >= MapComponent.SPLIT_REFRESH_MS) {
+        this._lastFullTrackSplitMs = nowMs;
+        const visibleSet = new Set<string>();
+        for (const a of states) {
+          if (a.onGround) continue;
+          visibleSet.add(a.icao24);
+          this.refreshFullTrack(a.icao24);
+        }
+        // Remove polylines for aircraft that were just expired (no orange ahead).
+        // The marker + fading trail are already removed by applyInterpolatedStates
+        // and updateTrails via the same `states` set; this keeps the debug
+        // full-track view in sync so nothing dangles after the aircraft vanishes.
+        const stale = new Set<string>([
+          ...Object.keys(this.fullTrackPolylines),
+          ...Object.keys(this.fullTrackFuturePolylines),
+        ]);
+        for (const id of stale) {
+          if (!visibleSet.has(id)) {
+            this.fullTrackPolylines[id]?.remove();
+            this.fullTrackFuturePolylines[id]?.remove();
+            delete this.fullTrackPolylines[id];
+            delete this.fullTrackFuturePolylines[id];
+          }
+        }
+      }
+
+      this.animFrameId = window.requestAnimationFrame(tick) as unknown as number;
     };
 
-    this.animFrameId = window.setTimeout(tick, ANIMATION_INTERVAL_MS) as unknown as number;
+    this.animFrameId = window.requestAnimationFrame(tick) as unknown as number;
   }
 
   private stopAnimationLoop(): void {
     if (this.animFrameId !== null) {
-      window.clearTimeout(this.animFrameId);
+      window.cancelAnimationFrame(this.animFrameId);
       this.animFrameId = null;
     }
     // Clear per-aircraft trail-position cache so the next enable() starts fresh
     this._lastTrailPos = {};
     this._lastTrailRecordMs = 0;
+    this._lastFullTrackSplitMs = 0;
   }
 
   /**

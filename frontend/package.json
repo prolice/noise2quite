@@ -35,6 +35,8 @@
     "@angular/router": "^21.1.0",
     "@azure/msal-angular": "^3.1.0",
     "@azure/msal-browser": "^3.30.0",
+    "@esbuild/win32-x64": "^0.28.0",
+    "@rollup/rollup-win32-x64-msvc": "^4.60.4",
     "@types/leaflet": "^1.9.21",
     "leaflet": "^1.9.4",
     "leaflet-control-geocoder": "^3.3.1",
@@ -50,5 +52,8 @@
     "sharp": "^0.34.5",
     "typescript": "~5.9.2",
     "vitest": "^4.0.8"
+  },
+  "optionalDependencies": {
+    "@rollup/rollup-linux-x64-gnu": "^4.60.4"
   }
 }

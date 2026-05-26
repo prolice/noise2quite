@@ -246,18 +246,17 @@ export class AircraftInterpolationService {
   static readonly TRAIL_DIST_M = 40;
 
   /**
-   * Tier 3 (smooth delayed) evaluation offset — <b>upper bound</b>.
+   * Tier 3 (smooth delayed) evaluation offset.
    *
-   * Historically this was a flat 60 s because the backend always served a
-   * 60 s-delayed smoothed track. Per <em>TRACKS_REVIEW.md §3.A4</em> the
-   * effective delay is now <em>dynamic</em>: we sample the series at the
-   * smaller of:
-   *   • this hard ceiling (so we never read further than 60 s into the past),
-   *   • the actual series-end age + a tiny 5 s safety margin.
+   * Set to displayLag = 60 s. The backend delivers smoothed tracks whose
+   * last point is at Tdisplay = serverNow − 60 s, so
+   * series.lastWallMs ≈ renderNowMs − 60 s.
    *
-   * The smaller value is computed per-aircraft inside getBestVisibleStates,
-   * which closes the perceptual gap for slow sectors where the backend gets
-   * fresh smoothed data sooner than 60 s.
+   * Between backend refreshes (every ~15 s) renderNowMs advances while
+   * series.lastWallMs stays fixed, so smoothEvalNowMs moves 1–4 s beyond
+   * the series end. Path A handles this via linear extrapolation of the
+   * last track segment (capped at CHECKPOINT_INTERVAL_MS = 4 s) so the
+   * marker continues sliding smoothly instead of freezing at the series end.
    */
   static readonly SMOOTH_EVAL_DELAY_MS = 60_000;
 
@@ -664,16 +663,42 @@ export class AircraftInterpolationService {
 
       // Tier 3 path: sample at smoothEvalNowMs.
       //
-      // Slice C (TRACKS_REVIEW.md I7): if a series exists with ≥ 2 points we
-      // ALWAYS sample it — clamping the evaluation time to the series range
-      // when needed — and skip Path B entirely. This eliminates the parallel
-      // pipelines that produced the `pipelinesMismatch` self-checks. The
-      // checkpoint chain remains as a fallback only for aircraft with no
-      // usable series at all (pure DR), preserving the fix from commit
-      // e44fdc8 that resolved the original aircraft-freeze bug.
+      // Marker sits at evalMs = renderNowMs − 60 s. With the backend forward
+      // trail extending to ≈ serverNow, the orange section runs from evalMs
+      // up to series.lastWallMs, giving ~60 s of look-ahead the animation
+      // continuously slides through. The pink/violet "past" portion is what
+      // the aircraft has already flown over.
+      //
+      // Strict removal: when the orange runs out (series.lastWallMs ≤ evalMs,
+      // i.e. no track points strictly ahead of the marker), the aircraft is
+      // removed from the viewport along with its trail and full-track polylines.
+      // No extrapolation past series end — if there's no orange, there's no
+      // aircraft. With the 60 s lag this triggers ~60 s after the last
+      // backend update for that aircraft.
+      //
+      // Path B runs only for aircraft that have NO series at all (pure DR).
       if (series && series.pointCount >= 2) {
-        const clamped = Math.max(series.firstWallMs, Math.min(series.lastWallMs, smoothEvalNowMs));
-        const pos = interpolateSeriesAt(series.points, clamped);
+        const evalMs = Math.max(series.firstWallMs, smoothEvalNowMs);
+
+        // No look-ahead → remove aircraft from viewport.
+        if (evalMs >= series.lastWallMs) {
+          traces.push({
+            icao24: id,
+            chosenTier: 1,
+            attemptedTiers: [3],
+            tier3Failures: [{
+              code: 'SmoothTrackStale',
+              message: 'No look-ahead data (orange empty) — aircraft removed',
+              details: { evalMs, lastWallMs: series.lastWallMs },
+            }],
+            tier2Failures: [],
+            fallbackReasons: [],
+          });
+          return;
+        }
+
+        // Catmull-Rom interpolation strictly within the series range.
+        const pos = interpolateSeriesAt(series.points, evalMs, 0);
         if (pos) {
           usedSmoothed = true;
           smoothedUsed++;
@@ -693,12 +718,11 @@ export class AircraftInterpolationService {
             }
           }
 
-          // heading: derive from series tangent (central difference over 4 s)
-          // around the clamped sample time, so the tangent is always evaluated
-          // inside the series range.
-          const prevPos = interpolateSeriesAt(series.points, clamped - AircraftInterpolationService.CHECKPOINT_INTERVAL_MS);
-          const nextPos = interpolateSeriesAt(series.points, clamped + AircraftInterpolationService.CHECKPOINT_INTERVAL_MS);
-          const heading = headingFromTangent(prevPos, pos, nextPos, cps, renderNowMs, id === selectedIcao24 ? 0 : -1);
+          // heading: central-difference tangent over one checkpoint interval
+          const STEP    = AircraftInterpolationService.CHECKPOINT_INTERVAL_MS;
+          const prevPos = interpolateSeriesAt(series.points, evalMs - STEP, 0);
+          const nextPos = interpolateSeriesAt(series.points, evalMs + STEP, 0);
+          const heading = headingFromTangent(prevPos, pos, nextPos, cps, evalMs, id === selectedIcao24 ? 0 : -1);
 
           traces.push({
             icao24: id, chosenTier: 3, attemptedTiers: [3],
@@ -716,9 +740,20 @@ export class AircraftInterpolationService {
           });
           return;
         }
+
+        // Series valid but interpolation returned null — treat as expired.
+        traces.push({
+          icao24: id,
+          chosenTier: 1,
+          attemptedTiers: [3],
+          tier3Failures: [{ code: 'SmoothTrackStale', message: 'Interpolation failed — aircraft removed' }],
+          tier2Failures: [],
+          fallbackReasons: [],
+        });
+        return;
       }
 
-      // ── Path B: checkpoint-chain fallback ─────────────────────────────────
+      // ── Path B: checkpoint-chain fallback (no series = pure DR) ──────────
       fallbackUsed++;
       if (!usedSmoothed) {
         // Clear any stale mismatch flag for this aircraft
@@ -915,29 +950,23 @@ export class AircraftInterpolationService {
   }
 
   /**
-   * Picks the wall-clock time at which Tier 3 should be sampled for a given
-   * aircraft. Closes the 60 s baked-in lag (TRACKS_REVIEW.md §3.A4) when the
-   * series is actually fresher than 60 s old.
+   * Wall-clock time at which Tier 3 is sampled.
    *
-   *   • If the series is missing or has < 2 points → return the baseline
-   *     (renderNowMs − 60 s). The caller will skip Path A in that branch.
-   *   • Otherwise sample at min(baseline, seriesEnd − safetyMargin). This
-   *     pulls the marker as close to "now" as the data allows.
+   * Always returns the stable 60 s baseline (`renderNowMs − SMOOTH_EVAL_DELAY_MS`).
+   * The previous "pull-forward" optimisation tried to minimise lag by sampling
+   * at `series.lastWallMs − 5 s` when fresh data was available — but with the
+   * 60 s forward look-ahead trail now in the backend response, the marker
+   * would end up at the very end of the orange section, leaving no visible
+   * look-ahead. A fixed 60 s lag puts the marker exactly at the orange/pink
+   * boundary with a full 60 s of orange data ahead.
+   *
+   * The `series` parameter is kept for API symmetry; it is no longer consulted.
    */
   private _pickSmoothEvalTime(
-    renderNowMs: number,
-    baselineMs:  number,
-    series:      TrackSeries | null,
+    _renderNowMs: number,
+    baselineMs:   number,
+    _series:      TrackSeries | null,
   ): number {
-    if (!series || series.pointCount < 2) return baselineMs;
-
-    const margin   = AircraftInterpolationService.SMOOTH_EVAL_SAFETY_MARGIN_MS;
-    const seriesEd = series.lastWallMs - margin;
-
-    // Don't sample further into the past than the baseline (no need),
-    // but also don't sample beyond the series end (would fail coverage).
-    if (seriesEd >= renderNowMs)       return renderNowMs;
-    if (seriesEd >  baselineMs)        return seriesEd;
     return baselineMs;
   }
 
@@ -1462,11 +1491,25 @@ function bestChainTier(cps: Checkpoint[]): 'smoothInterpolated' | 'interpolated'
  * Returns null outside the series range.
  */
 function interpolateSeriesAt(
-  pts:    Array<{ wallMs: number; lat: number; lon: number }>,
-  wallMs: number,
+  pts:              Array<{ wallMs: number; lat: number; lon: number }>,
+  wallMs:           number,
+  extrapolateCapMs: number = 0,
 ): { lat: number; lon: number } | null {
   if (!pts.length) return null;
-  if (wallMs < pts[0].wallMs || wallMs > pts[pts.length - 1].wallMs) return null;
+  if (wallMs < pts[0].wallMs) return null;
+
+  const lastMs = pts[pts.length - 1].wallMs;
+  if (wallMs > lastMs) {
+    const overshoot = wallMs - lastMs;
+    if (extrapolateCapMs <= 0 || overshoot > extrapolateCapMs) return null;
+    // Linear extrapolation from the last segment's tangent.
+    const p1    = pts[pts.length - 1];
+    const p0    = pts.length >= 2 ? pts[pts.length - 2] : p1;
+    const segMs = p1.wallMs - p0.wallMs;
+    if (segMs <= 0) return { lat: p1.lat, lon: p1.lon };
+    const frac = overshoot / segMs;
+    return { lat: p1.lat + (p1.lat - p0.lat) * frac, lon: p1.lon + (p1.lon - p0.lon) * frac };
+  }
 
   // Binary search for the segment containing wallMs (between pts[lo] and pts[lo+1])
   let lo = 0, hi = pts.length - 2;

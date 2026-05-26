@@ -4,10 +4,10 @@
  * Unit tests for the time-alignment fix in AircraftInterpolationService.
  *
  * Coverage:
- *   1. Tier 3 uses evalNowMs = renderNowMs - 60 s (SMOOTH_EVAL_DELAY_MS).
- *      A scenario where renderNowMs is beyond smooth track end, but
- *      renderNowMs-60s IS covered → Tier 3 should be selected and no
- *      coverage failure should be reported.
+ *   1. Tier 3 uses evalNowMs = renderNowMs - SMOOTH_EVAL_DELAY_MS (60 s).
+ *      Between backend refreshes smoothEvalNowMs can advance 1–4 s beyond
+ *      series.lastWallMs; interpolateSeriesAt extrapolates linearly for up
+ *      to CHECKPOINT_INTERVAL_MS so the marker slides smoothly.
  *
  *   2. Tier 2 tolerance/clamp: evalNowMs slightly beyond endMs within
  *      TRACK_COVERAGE_TOLERANCE_MS → coverage failure message includes
@@ -16,7 +16,8 @@
  *   3. Reason aggregation counts match expected results for the
  *      time-alignment scenarios.
  *
- *   4. SMOOTH_EVAL_DELAY_MS constant is exactly 60 000 ms.
+ *   4. SMOOTH_EVAL_DELAY_MS constant is exactly 60 000 ms (= displayLag).
+ *      Short-window extrapolation replaces the old 64 s workaround.
  *
  *   5. TRACK_COVERAGE_TOLERANCE_MS constant is between 1 000 and 10 000 ms.
  *
@@ -51,7 +52,7 @@ describe('AircraftInterpolationService constants — time alignment', () => {
 
 // ── Tier 3 delay-based coverage ─────────────────────────────────────────────
 
-describe('Tier 3 uses renderNowMs - 60 s for evaluation', () => {
+describe('Tier 3 uses renderNowMs - 60 s for evaluation (with extrapolation)', () => {
   /**
    * Scenario: the smooth track covers [t0 .. t0+30s].
    *   renderNowMs = t0 + 90 s  (ahead of track end by 60 s)
@@ -61,12 +62,12 @@ describe('Tier 3 uses renderNowMs - 60 s for evaluation', () => {
    */
   it('does not report SmoothNotCoveringNow when only renderNowMs is beyond end but smoothEvalNowMs is covered', () => {
     // Build a trace that represents what getBestVisibleStates would produce
-    // when Tier 3 is successfully selected using the 60-s offset.
+    // when Tier 3 is successfully selected (smooth eval at series end or via extrapolation).
     const tier3Trace: TierDecisionTrace = {
       icao24: 'T3_OK',
       chosenTier: 3,
       attemptedTiers: [3],
-      tier3Failures: [],   // No failures — Tier 3 succeeded with the 60-s eval
+      tier3Failures: [],   // No failures — Tier 3 succeeded
       tier2Failures: [],
       fallbackReasons: [],
     };

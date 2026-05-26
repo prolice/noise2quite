@@ -7,7 +7,8 @@ namespace Noise2Quite.Api.Services;
 
 /// <summary>
 /// A single aircraft entry in the Tier 2 smooth cache.
-/// Records the position chosen at Tdisplay plus its recent trail points.
+/// Records the position chosen at Tdisplay, its recent backward trail, and a
+/// forward look-ahead trail that covers the 60 s display lag window.
 /// </summary>
 public sealed record Tier2Entry(
     string                           Icao24,
@@ -20,7 +21,14 @@ public sealed record Tier2Entry(
     /// Used to compute the heading bearing(p0 → p1).
     /// Null when no such point exists in the tier's cache.
     /// </summary>
-    InterpolatedPoint?               NextPoint = null
+    InterpolatedPoint?               NextPoint    = null,
+    /// <summary>
+    /// Points strictly after p0, ordered ascending by time.
+    /// Covers ~[Tdisplay .. serverNow] so the frontend animation loop always
+    /// has 60 s of look-ahead data beyond the display position.
+    /// Empty when no forward data is available.
+    /// </summary>
+    IReadOnlyList<InterpolatedPoint>? ForwardTrail = null
 );
 
 /// <summary>Which fallback tier was used to resolve a Tier 2 entry.</summary>
@@ -83,6 +91,13 @@ public sealed class Tier2SmoothCacheService
 
     /// <summary>Maximum number of trail points per aircraft (guards payload size).</summary>
     public const int MaxTrailPoints = 30;
+
+    /// <summary>
+    /// Maximum number of forward look-ahead points per aircraft.
+    /// 20 points × 4 s = 80 s of look-ahead, covering the 60 s display lag
+    /// with a 20 s safety margin for poll-jitter.
+    /// </summary>
+    public const int MaxForwardTrailPoints = 20;
 
     private readonly Tier1InterpolatedCacheService        _tier1;
     private readonly TrajectoryStoreService               _rawStore;
@@ -215,14 +230,23 @@ public sealed class Tier2SmoothCacheService
             var pos = ClosestWithoutExceeding(tier1Pts, tDisplay);
             if (pos is not null)
             {
-                var trail     = BuildTrail(tier1Pts, tDisplay);
-                var nextPoint = FirstAfter(tier1Pts, pos.TimestampUtc);
-                var heading   = nextPoint is not null
+                var trail        = BuildTrail(tier1Pts, tDisplay);
+                var nextPoint    = FirstAfter(tier1Pts, pos.TimestampUtc);
+                var heading      = nextPoint is not null
                     ? ComputeBearing(pos.Lat, pos.Lon, nextPoint.Lat, nextPoint.Lon)
                     : pos.HeadingDeg;
-                // Return position with computed heading
                 var posWithHeading = pos with { HeadingDeg = heading };
-                return new Tier2Entry(icao24, posWithHeading, trail, PositionDataTier.Tier1Interpolated, nextPoint);
+
+                // Forward trail: points strictly after p0, ascending, capped at MaxForwardTrailPoints.
+                // Gives the frontend 60-80 s of look-ahead data so the animation loop can
+                // interpolate smoothly within the series rather than extrapolating from the end.
+                var forwardTrail = tier1Pts
+                    .Where(p => p.TimestampUtc > pos.TimestampUtc)
+                    .OrderBy(p => p.TimestampUtc)
+                    .Take(MaxForwardTrailPoints)
+                    .ToList();
+
+                return new Tier2Entry(icao24, posWithHeading, trail, PositionDataTier.Tier1Interpolated, nextPoint, forwardTrail);
             }
         }
 
@@ -277,7 +301,17 @@ public sealed class Tier2SmoothCacheService
                             TrackQuality.Poor, PositionTier.Raw))
                         .ToList();
 
-                    return new Tier2Entry(icao24, fakeInterp, rawTrail, PositionDataTier.RawTrajectory, fakeNextInterp);
+                    // Forward trail from raw points after p0 (raw = 15-30 s interval,
+                    // fewer points but still better than nothing for the 60 s window).
+                    var rawForwardTrail = rawPts
+                        .Where(p => p.TimestampUtc > rawPos.TimestampUtc)
+                        .Take(MaxForwardTrailPoints)
+                        .Select(p => new InterpolatedPoint(
+                            p.TimestampUtc, p.Lat, p.Lon, p.AltM, p.TrackDeg,
+                            TrackQuality.Poor, PositionTier.Raw))
+                        .ToList();
+
+                    return new Tier2Entry(icao24, fakeInterp, rawTrail, PositionDataTier.RawTrajectory, fakeNextInterp, rawForwardTrail);
                 }
             }
         }

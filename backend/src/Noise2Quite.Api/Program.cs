@@ -376,10 +376,13 @@ builder.Services.AddHttpClient("OpenSkyService", c =>
 builder.Services.AddSingleton<OpenSkyService>();
 
 // Named HttpClient for Planespotters photo proxy
+// ToS requires a descriptive User-Agent that identifies the app and includes a contact.
+// Generic library strings and fake browser UAs are blocked with 403.
 builder.Services.AddHttpClient<PlanespottersService>(c =>
 {
     c.Timeout = TimeSpan.FromSeconds(10);
-    c.DefaultRequestHeaders.UserAgent.ParseAdd("Noise2Quite/1.0");
+    c.DefaultRequestHeaders.UserAgent.ParseAdd(
+        "Noise2Quite/1.0 (+mailto:user@example.com)");
 });
 
 // Named HttpClient for flagcdn.com flag image proxy

@@ -273,12 +273,14 @@ export class TrafficOrchestrationService implements OnDestroy {
   /**
    * Builds a time-ordered `InterpolatedTrajectoryPoint[]` from a `WindowViewItem`.
    *
-   * The trail contains points ≤ p0 (the selected position at Tdisplay).
-   * We concatenate trail + p0 to produce a series spanning at least the
-   * last [TrailDuration] window.
+   * The full series spans:
+   *   [Tdisplay − TrailDuration .. Tdisplay]  ← backward trail
+   *   [Tdisplay]                               ← p0 (display position)
+   *   [Tdisplay .. serverNow]                  ← forward trail (look-ahead)
    *
-   * The result is sorted ascending by timestampUtc to satisfy the
-   * interpolation service's contract.
+   * Having 60 s of look-ahead data means the 80 ms animation loop always
+   * evaluates at `renderNowMs − 60 s` well within the series range, giving
+   * smooth Catmull-Rom interpolation with no end-of-series clamping.
    */
   private _buildTrackFromItem(item: WindowViewItem): InterpolatedTrajectoryPoint[] {
     const isRaw   = item.tierUsed === 'RawTrajectory';
@@ -287,20 +289,20 @@ export class TrafficOrchestrationService implements OnDestroy {
 
     const points: InterpolatedTrajectoryPoint[] = [];
 
-    // Add trail points (oldest first) — these are ≤ p0
+    // Backward trail — points at or before p0
     for (const tp of item.trail) {
       points.push({
         timestampUtc: tp.t,
         lat:          tp.lat,
         lon:          tp.lon,
         altM:         tp.alt,
-        headingDeg:   null,   // heading computed from tangent by interpolation service
+        headingDeg:   null,
         quality,
         tier,
       });
     }
 
-    // Add p0 (the selected position at Tdisplay)
+    // p0 — the display position at Tdisplay
     points.push({
       timestampUtc: item.selectedPointUtc ?? item.timestamp,
       lat:          item.lat,
@@ -311,12 +313,25 @@ export class TrafficOrchestrationService implements OnDestroy {
       tier,
     });
 
-    // Sort ascending (trail may not be ordered)
+    // Forward trail — look-ahead points strictly after p0
+    // These cover [Tdisplay .. serverNow] so the animation has 60 s of data ahead.
+    for (const tp of (item.forwardTrail ?? [])) {
+      points.push({
+        timestampUtc: tp.t,
+        lat:          tp.lat,
+        lon:          tp.lon,
+        altM:         tp.alt,
+        headingDeg:   null,
+        quality,
+        tier,
+      });
+    }
+
+    // Sort ascending, deduplicate by timestamp (keep last occurrence)
     points.sort((a, b) =>
       new Date(a.timestampUtc).getTime() - new Date(b.timestampUtc).getTime()
     );
 
-    // Deduplicate by timestampUtc (keep last occurrence)
     const seen = new Map<string, InterpolatedTrajectoryPoint>();
     for (const p of points) seen.set(p.timestampUtc, p);
     return Array.from(seen.values()).sort(

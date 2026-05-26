@@ -161,7 +161,14 @@ public sealed record WindowViewItem(
     /// <summary>UTC timestamp of p0 (alias for Timestamp — explicit for clarity).</summary>
     DateTimeOffset?    SelectedPointUtc,
     /// <summary>UTC timestamp of p1 (first point after p0), or null if unavailable.</summary>
-    DateTimeOffset?    NextPointUtc
+    DateTimeOffset?    NextPointUtc,
+    /// <summary>
+    /// Look-ahead points strictly after p0, ordered ascending by time.
+    /// Covers the 60 s display-lag window so the frontend animation loop can
+    /// interpolate smoothly within the series instead of extrapolating.
+    /// Empty array when no forward data is available (e.g. aircraft just appeared).
+    /// </summary>
+    WindowTrailPoint[] ForwardTrail
 );
 
 /// <summary>A single trail point in a <see cref="WindowViewItem"/>.</summary>

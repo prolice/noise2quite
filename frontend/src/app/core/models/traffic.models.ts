@@ -163,6 +163,13 @@ export interface WindowViewItem {
   selectedPointUtc: string | null;
   /** UTC of p1 (first point after p0), null if unavailable. */
   nextPointUtc:     string | null;
+  /**
+   * Look-ahead points strictly after p0, ordered ascending by time.
+   * Covers ~[Tdisplay .. serverNow] (up to 80 s at 4 s intervals) so the
+   * animation loop always has 60 s of data ahead of the display position.
+   * Empty array when the aircraft just appeared and no forward data exists.
+   */
+  forwardTrail:     WindowTrailPoint[];
 }
 
 /** Response envelope from GET /api/traffic/window/view */

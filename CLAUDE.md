@@ -7,12 +7,18 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ### Backend (.NET 8)
 ```bash
 cd backend
-dotnet run --project src/Noise2Quite.Api          # API on http://localhost:5000
-dotnet build                                       # Build solution
-dotnet test                                        # Run all tests
-dotnet test --filter "FullyQualifiedName~ClassName" # Run specific test class
-dotnet test --filter "FullyQualifiedName~ClassName.MethodName" # Single test
+dotnet run --project src/Noise2Quite.Api                                         # API on http://localhost:5000
+dotnet build src/Noise2Quite.Api                                                  # Build API project
+dotnet test src/Noise2Quite.Api.Tests                                             # Run all tests
+dotnet test src/Noise2Quite.Api.Tests --filter "FullyQualifiedName~ClassName"     # Run specific test class
+dotnet test src/Noise2Quite.Api.Tests --filter "FullyQualifiedName~ClassName.MethodName" # Single test
+
+# EF Core migrations (run from backend/ with the API project as startup)
+dotnet ef migrations add <MigrationName> --project src/Noise2Quite.Api
+dotnet ef database update --project src/Noise2Quite.Api
 ```
+
+HTTP scratch-file for manual endpoint testing: `backend/src/Noise2Quite.Api/Noise2Quite.Api.http`.
 
 ### Frontend (Angular 21)
 ```bash
@@ -50,12 +56,21 @@ The core data flow is a chain of background `HostedService`s registered in `Prog
 
 Acoustic propagation logic lives in `backend/src/Noise2Quite.Api/Acoustics/`.
 
+### Aircraft Enrichment Pipeline
+Each tracked aircraft is enriched from multiple sources, merged in `AircraftEnrichmentService`:
+1. `PlanesDatService` — type/model from OpenFlights `planes.dat`
+2. `AircraftCsvMetadataService` — registration data from the split OpenSky CSV DB (`resources/OpenSkyAircraftCompleteDb/`)
+3. `PlanespottersService` — live photo fetch (external API)
+4. `WikidataAircraftService` — type metadata (manufacturer, ICAO type) from Wikidata
+5. `OpenSkyMetadataService` / `OpenSkyFlightInfoService` — route/operator from OpenSky REST metadata
+
 ### Authorization Model
 Permission-based, not role-based. Defined in `AppDbContext.cs` seed data:
-- **AccessLevels** (Guest → SuperAdmin) grant default permission sets
+- **AccessLevels** in ascending order: `Guest → Member → Premium → PowerUser → Admin → SuperAdmin` — each grants a default permission set
 - **Per-user overrides:** explicit grants and denies (deny wins)
 - **Backend:** custom `PermissionAuthorizationHandler` checks claims; policies defined in `Program.cs`
 - **Frontend:** `permissionGuard` on routes, `auth.interceptor.ts` attaches JWT
+- **`AccountStatus`** enum controls lifecycle: `Pending → Active → Disabled → Locked`
 
 ### API Patterns
 - Endpoints organized by feature in `backend/src/Noise2Quite.Api/Endpoints/` as extension methods (`MapAuthEndpoints`, `MapPointsEndpoints`, etc.)
@@ -68,12 +83,53 @@ Permission-based, not role-based. Defined in `AppDbContext.cs` seed data:
 - **Core** (`frontend/src/app/core/`): auth service + guards, API service, shared models
 - Routes in `app.routes.ts`: `/map` (public), `/admin/*` (requires `Feature.ViewAdminPanel`), `/account` (requires login)
 
+### Frontend Traffic Tier System
+The map uses two tiers of aircraft position data:
+- **Tier 1** (`Tier1InterpolatedCacheService`) — finely interpolated (4s Catmull-Rom) positions; used when fresh
+- **Tier 2** (`Tier2SmoothCacheService`) — freeze-window smoothed snapshot; used when Tier 1 is stale or frozen
+- `tier-decision-aggregator.ts` in `features/map/services/` decides per-aircraft which tier to render. `traffic-orchestration.service.ts` coordinates polling and cache refresh.
+
 ### Resources
 Static data files in `backend/resources/` and `resources/` (copied to build output):
 - `virtualNoisePoints/` — VNP definitions per airport (JSON, keyed by ICAO)
 - `noise_raw.csv` — ICAO/FAA noise certification data
 - `airports.dat` — OpenFlights airport database
 - `planes.dat` — aircraft type dictionary
+
+## Configuration
+
+Three `appsettings` files control the backend:
+- `appsettings.json` — production defaults with placeholder secrets
+- `appsettings.Development.json` — dev overrides (Debug logging, localhost CORS, dev JWT secret)
+- `appsettings.OpenSky.json` — OpenSky API credentials (**excluded from git**; create locally for live traffic data)
+
+Key settings that must be changed for production: `Jwt:SecretKey` (must be a long random string), `Cors:AllowedOrigins`, and external OAuth `ClientId`/`ClientSecret` entries (Google, Facebook, Twitter — only registered if `ClientId` is non-empty).
+
+## Authorization Policies
+
+Policies defined in `Program.cs` map to `Feature` enum values seeded in `AppDbContext.cs`:
+
+| Policy | Permission |
+|--------|------------|
+| `AuthenticatedUser` | Any valid JWT |
+| `AdminPanel` | `Feature.ViewAdminPanel` |
+| `ManageUsers` / `ManageRoles` / `ManagePermissions` | Corresponding manage features |
+| `SwitchAirport`, `UploadOverlay`, `CreateVnp`, `EditVnp`, `DeleteVnp` | Feature-specific |
+| `DebugMode` | Dev diagnostics only |
+
+## Endpoint Reference
+
+Each file in `backend/src/Noise2Quite.Api/Endpoints/` registers routes as extension methods on `IEndpointRouteBuilder`:
+
+- `AuthEndpoints` — login, register, token refresh, social OAuth callbacks
+- `PointsEndpoints` — VNP GeoJSON, noise history, live SSE stream
+- `AirportEndpoints` — airport list, switch active airport
+- `TracksEndpoints` / `FlightCacheEndpoints` — live trajectory data for map display
+- `AcousticEndpoints` — aircraft noise profile lookups
+- `OverlayEndpoints` — map image overlay upload (200 MB limit)
+- `MetarEndpoints` — weather data proxy
+- `AdminEndpoints` — user/role/permission management
+- `DebugEndpoints` — diagnostics only; registered conditionally when `IsDevelopment()`
 
 ## Testing
 
@@ -86,3 +142,11 @@ Tests in `backend/src/Noise2Quite.Api.Tests/`. Key test areas:
 
 ### Frontend (Vitest)
 Spec files colocated with components. Coverage includes auth enforcement, tier decision logic, traffic orchestration, admin panel.
+
+## Known Gotchas
+
+- **SQLite DateTime ordering:** SQLite stores `DateTimeOffset` as text; ordering by it requires special handling. See `SqliteDateTimeOffsetOrderingTests` for the regression test covering this.
+- **In-memory state:** All trajectory caches and the 24h noise history ring buffer (`NoiseHistoryService`) are in-memory only — restarting the backend clears all live data. There is no persistence for real-time pipeline state.
+- **Frontend hash routing:** The Angular app uses `withHashLocation()` required by Azure Static Web Apps (which can't rewrite all paths to `index.html`). This means URLs look like `/#/map` in production.
+- **F1 App Service cold starts:** The free tier has no "Always On". The CI/CD workflow includes a keep-warm ping cron job; background services may have a delayed first run after a cold start.
+- **`appsettings.OpenSky.json` missing:** Without this file, `TrafficPollerService` will log errors on every 15s poll but the app continues to run with no live traffic data.
