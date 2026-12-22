@@ -96,8 +96,8 @@ function barPct(lp: number): number {
             <div class="npp__gauge-wrap">
               <!-- Live indicator -->
               <div class="npp__live-row">
-                <span class="npp__live-dot" [class.npp__live-dot--active]="liveLp() !== null"></span>
-                <span class="npp__live-label">{{ liveLp() !== null ? 'Live · 1s' : 'Last known' }}</span>
+                <span class="npp__live-dot npp__live-dot--active"></span>
+                <span class="npp__live-label">Live · 1s</span>
               </div>
               <div class="npp__gauge-value"
                    [class]="'npp__gauge-value--' + category(displayLp)">
@@ -141,8 +141,12 @@ function barPct(lp: number): number {
           } @else {
             <div class="npp__empty">
               <span class="npp__empty-icon">🔕</span>
-              <span>No measurement yet</span>
-              <span class="npp__empty-sub">Waiting for traffic data…</span>
+              @if (liveItem()) {
+                <span>No aircraft in range</span>
+              } @else {
+                <span>No measurement yet</span>
+                <span class="npp__empty-sub">Waiting for traffic data…</span>
+              }
             </div>
           }
 
@@ -682,11 +686,8 @@ export class NoisePointPopupComponent implements OnInit, OnDestroy {
   readonly liveItem = signal<PointNoiseLiveItem | null>(null);
 
   /** Live Lp value updated every second from NoiseTickService (exact visible positions).
-   *  Retains the last known-good value across ticks so the popup always shows the
-   *  same value as the marker (which uses lastKnownLp in MapComponent). */
+   *  Null when no aircraft is heard, like the marker. */
   readonly liveLp = signal<number | null>(null);
-  /** Last non-null Lp received from the tick stream — retained across computing/quiet ticks. */
-  private _lastKnownLp: number | null = null;
 
   readonly historyMin = signal(0);
   readonly historyAvg = signal(0);
@@ -710,7 +711,6 @@ export class NoisePointPopupComponent implements OnInit, OnDestroy {
     if (existing) {
       this.liveItem.set(existing);
       if (existing.hasData && existing.lpTotal_dB !== null && isFinite(existing.lpTotal_dB)) {
-        this._lastKnownLp = existing.lpTotal_dB;
         this.liveLp.set(existing.lpTotal_dB);
       }
       this.loading.set(false);
@@ -733,16 +733,11 @@ export class NoisePointPopupComponent implements OnInit, OnDestroy {
       if (item) {
         this.liveItem.set(item);
         if (item.hasData && item.lpTotal_dB !== null && isFinite(item.lpTotal_dB)) {
-          this._lastKnownLp = item.lpTotal_dB;
           this.liveLp.set(item.lpTotal_dB);
         } else {
-          // No new Lp this tick — keep showing last known-good value
-          this.liveLp.set(this._lastKnownLp);
+          this.liveLp.set(null);   // no aircraft in range: no old value
         }
         this.loading.set(false);
-      } else {
-        // Point not yet in the tick map — retain previous liveItem and liveLp
-        this.liveLp.set(this._lastKnownLp);
       }
       this.cdr.markForCheck();
     });
@@ -752,7 +747,6 @@ export class NoisePointPopupComponent implements OnInit, OnDestroy {
     this._pollSub?.unsubscribe();
     this._histSub?.unsubscribe();
     this._tickSub?.unsubscribe();
-    this._lastKnownLp = null;
   }
 
   onContribTab(): void {

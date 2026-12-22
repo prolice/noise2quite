@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Options;
 using Noise2Quite.Api.Models;
 
 namespace Noise2Quite.Api.Services;
@@ -9,12 +10,13 @@ namespace Noise2Quite.Api.Services;
 ///   • Snapshots are appended in chronological order by the background poller.
 ///   • A LinkedList + lock gives O(1) append and O(1) front-purge while keeping
 ///     ordered traversal for the delayed-view query.
-///   • Retention window: 2 minutes. Anything older is purged on each write.
+///   • A snapshot expires after the display delay plus two missed polls. Expired ones are
+///     purged on read too: when OpenSky stops answering, nothing is written any more.
 ///   • All timestamps are UTC.
 /// </summary>
 public sealed class TrafficBufferService
 {
-    private static readonly TimeSpan RetentionWindow = TimeSpan.FromMinutes(2);
+    private readonly TimeSpan _maxAge;
 
     // LinkedList keeps insertion order; lock guards every read and write.
     private readonly LinkedList<AircraftSnapshot> _buffer = new();
@@ -22,15 +24,16 @@ public sealed class TrafficBufferService
 
     private readonly ILogger<TrafficBufferService> _log;
 
-    public TrafficBufferService(ILogger<TrafficBufferService> log)
+    public TrafficBufferService(IOptions<TrafficPollerOptions> opts, ILogger<TrafficBufferService> log)
     {
-        _log = log;
+        _maxAge = opts.Value.SnapshotMaxAge;
+        _log    = log;
     }
 
     // ─── Write ────────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// Appends a new snapshot and purges entries older than the retention window.
+    /// Appends a new snapshot and purges expired ones.
     /// </summary>
     public void Push(AircraftSnapshot snapshot)
     {
@@ -50,7 +53,7 @@ public sealed class TrafficBufferService
     /// <summary>
     /// Returns the most-recent snapshot whose <see cref="AircraftSnapshot.CapturedAtUtc"/>
     /// is &lt;= (<paramref name="utcNow"/> − <paramref name="delay"/>), or
-    /// <c>null</c> when no such snapshot exists yet.
+    /// <c>null</c> when there is none: just started, or OpenSky has stopped answering.
     /// </summary>
     public AircraftSnapshot? GetSnapshotForDelayedView(DateTime utcNow, TimeSpan delay)
     {
@@ -58,6 +61,8 @@ public sealed class TrafficBufferService
 
         lock (_lock)
         {
+            PurgeExpired(utcNow);
+
             // Traverse from newest to oldest – first node that fits is the answer.
             var node = _buffer.Last;
             while (node is not null)
@@ -85,16 +90,20 @@ public sealed class TrafficBufferService
     /// </summary>
     public AircraftSnapshot? GetLatestSnapshot()
     {
-        lock (_lock) { return _buffer.Last?.Value; }
+        lock (_lock)
+        {
+            PurgeExpired(DateTime.UtcNow);
+            return _buffer.Last?.Value;
+        }
     }
 
     // ─── Private ──────────────────────────────────────────────────────────────
 
-    /// <summary>Removes all entries older than <see cref="RetentionWindow"/> from the front.</summary>
+    /// <summary>Removes expired entries from the front.</summary>
     private void PurgeExpired(DateTime utcNow)
     {
         // Already inside lock(_lock) when called.
-        var cutoff = utcNow - RetentionWindow;
+        var cutoff = utcNow - _maxAge;
         while (_buffer.First is { } first && first.Value.CapturedAtUtc < cutoff)
         {
             _buffer.RemoveFirst();

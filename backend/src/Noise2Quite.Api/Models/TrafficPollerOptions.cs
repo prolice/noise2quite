@@ -9,6 +9,9 @@ public sealed class TrafficPollerOptions
     /// How far behind real time the map and the noise are. The only value to use for this delay.
     /// </summary>
     public TimeSpan DisplayDelay => TimeSpan.FromSeconds(Math.Max(60, DelaySeconds));
+
+    /// <summary>Older traffic is not shown: two polls have failed since the display time.</summary>
+    public TimeSpan SnapshotMaxAge => DisplayDelay + 2 * TimeSpan.FromSeconds(Math.Max(15, PollIntervalSeconds));
     public BoundingBoxOptions      BoundingBox      { get; init; } = new();
     public AirportReferenceOptions AirportReference { get; init; } = new();
 }

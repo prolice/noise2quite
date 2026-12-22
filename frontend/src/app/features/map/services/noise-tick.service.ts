@@ -63,10 +63,7 @@ export class NoiseTickService implements OnDestroy {
       // One backend call per second — drop intermediate frames
       throttleTime(1_000, undefined, { leading: true, trailing: true }),
       switchMap(aircraft => {
-        if (aircraft.length === 0) {
-          this._pendingCompute = false;
-          return of([] as PointNoiseLiveItem[]);
-        }
+        // Also sent when empty, so that the points go back to "no aircraft".
         this._pendingCompute = true;
         return this.api.computeNoiseFromVisible(aircraft).pipe(
           catchError(() => { this._pendingCompute = false; return of([] as PointNoiseLiveItem[]); })

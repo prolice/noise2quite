@@ -70,6 +70,24 @@ public class OpenSkyDataTests
         At(0,   null, null, icao: "jkl012").Should().BeNull();
     }
 
+    // ── OpenSky no longer answers ─────────────────────────────────────────────
+
+    [Theory]
+    [InlineData(60,  true)]
+    [InlineData(119, true)]    // delay of 60 s, plus two polls of 30 s
+    [InlineData(121, false)]
+    public void SnapshotExpires(int ageSeconds, bool served)
+    {
+        var buffer = new TrafficBufferService(
+            Options.Create(new TrafficPollerOptions { DelaySeconds = 60, PollIntervalSeconds = 30 }),
+            NullLogger<TrafficBufferService>.Instance);
+        buffer.Push(new AircraftSnapshot(_now, []));
+
+        (buffer.GetSnapshotForDelayedView(_now.AddSeconds(ageSeconds), TimeSpan.FromSeconds(60)) is not null)
+            .Should().Be(served);
+        buffer.Count.Should().Be(served ? 1 : 0);
+    }
+
     // ── Aircraft we no longer hear from ───────────────────────────────────────
 
     [Theory]

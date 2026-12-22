@@ -94,14 +94,15 @@ public sealed class NoiseTickerService : BackgroundService
 
         if (snapshot is null)
         {
-            _log.LogDebug("[NoiseTicker] Delayed buffer not yet warm — skipping tick.");
+            // No data is not silence: nothing goes in the history, and no value is live.
+            _history.ClearLive();
+            _log.LogDebug("[NoiseTicker] No recent traffic data — skipping tick.");
             return;
         }
 
         // Dated from when the aircraft were there, not from when it is computed.
         var displayUtc = utcNow - _delay;
-        var aircraft   = _sampler.At(displayUtc);
-        if (aircraft.Count == 0) return;
+        var aircraft   = _sampler.At(displayUtc);   // may be empty: background level
 
         var items = await _computer.ComputeAllAsync(displayUtc, aircraft, ct)
             .ConfigureAwait(false);
