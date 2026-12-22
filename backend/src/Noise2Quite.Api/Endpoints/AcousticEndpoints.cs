@@ -6,7 +6,7 @@ public static class AcousticEndpoints
 {
     public static void MapAcousticEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/noise").WithTags("Acoustics").WithOpenApi();
+        var group = app.MapGroup("/api/noise").WithTags("Acoustics");
         group.MapPost("snapshot",   ComputeSnapshot)
              .WithName("ComputeNoiseSnapshot")
              .WithSummary("Compute Lp at one receiver from one aircraft.")

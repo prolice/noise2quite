@@ -18,7 +18,6 @@ public static class AdminEndpoints
     {
         var group = app.MapGroup("/api/admin")
                        .WithTags("Admin")
-                       .WithOpenApi()
                        .RequireAuthorization("AdminPanel");
 
         // ── Users ─────────────────────────────────────────────────────────────

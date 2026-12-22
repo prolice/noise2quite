@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
-using Microsoft.OpenApi.Models;
+using Microsoft.OpenApi;
 using Noise2Quite.Api.Data;
 using Noise2Quite.Api.Data.Entities;
 using Noise2Quite.Api.Endpoints;
@@ -55,20 +55,12 @@ builder.Services.AddSwaggerGen(c =>
             "Example: eyJ0eXAiOiJKV1Qi..."
     });
 
-    c.AddSecurityRequirement(new OpenApiSecurityRequirement
+    c.AddSecurityRequirement(doc => new OpenApiSecurityRequirement
     {
-        {
-            new OpenApiSecurityScheme
-            {
-                Reference = new OpenApiReference
-                {
-                    Type = ReferenceType.SecurityScheme,
-                    Id   = "Bearer"
-                }
-            },
-            []
-        }
+        [new OpenApiSecuritySchemeReference("Bearer", doc)] = []
     });
+
+    c.OperationFilter<OverlayUploadOperationFilter>();
 });
 
 // CORS – allow the Angular dev server and production SWA origin

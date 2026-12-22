@@ -10,8 +10,7 @@ public static class AircraftEndpoints
     {
         // ── Aircraft group ────────────────────────────────────────────────────
         var aircraft = app.MapGroup("/api/aircraft")
-                          .WithTags("Aircraft")
-                          .WithOpenApi();
+                          .WithTags("Aircraft");
 
         aircraft.MapGet("{icao24}/photo", GetPhoto)
                 .WithName("GetAircraftPhoto")
@@ -73,8 +72,7 @@ public static class AircraftEndpoints
 
         // ── Wikidata group ────────────────────────────────────────────────────
         var wikidata = app.MapGroup("/api/wikidata")
-                          .WithTags("Wikidata")
-                          .WithOpenApi();
+                          .WithTags("Wikidata");
 
         wikidata.MapGet("aircraft", GetWikidataAircraft)
                 .WithName("GetWikidataAircraftTypes")
@@ -92,8 +90,7 @@ public static class AircraftEndpoints
 
         // ── Countries group ───────────────────────────────────────────────────
         var countries = app.MapGroup("/api/countries")
-                           .WithTags("Countries")
-                           .WithOpenApi();
+                           .WithTags("Countries");
 
         countries.MapGet("{country}/flag", GetFlagImage)
                  .WithName("GetCountryFlagImage")

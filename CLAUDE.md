@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Development Commands
 
-### Backend (.NET 8)
+### Backend (.NET 10)
 ```bash
 cd backend
 dotnet run --project src/Noise2Quite.Api                                         # API on http://localhost:5000
@@ -39,7 +39,7 @@ SQLite in development — DB file created automatically at `backend/src/Noise2Qu
 **Noise2Quite** is an aircraft noise monitoring system that computes real-time noise levels at Virtual Noise Points (VNPs) near airports using live aircraft tracking data.
 
 ### Stack
-- **Backend:** .NET 8 Minimal APIs, EF Core 8, ASP.NET Identity, SQLite (dev)
+- **Backend:** .NET 10 Minimal APIs, EF Core 10, ASP.NET Identity, SQLite (dev)
 - **Frontend:** Angular 21 standalone components, Leaflet maps, MSAL Angular
 - **Infra:** Azure Static Web Apps (frontend) + App Service (backend), Bicep IaC
 - **CI/CD:** GitHub Actions (`.github/workflows/deploy.yml`)

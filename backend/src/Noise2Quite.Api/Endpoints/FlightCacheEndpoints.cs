@@ -20,8 +20,7 @@ public static class FlightCacheEndpoints
     {
         var group = app
             .MapGroup("/api/cache")
-            .WithTags("FlightCache")
-            .WithOpenApi();
+            .WithTags("FlightCache");
 
         group.MapPost("/flight-positions", SaveFlightPositions)
              .WithName("SaveFlightPositions")

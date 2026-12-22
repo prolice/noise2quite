@@ -16,7 +16,7 @@ noise2quite/
 │   ├── Dockerfile              # Multi-stage Docker build for App Service containers
 │   ├── Noise2Quite.sln
 │   └── src/
-│       └── Noise2Quite.Api/    # .NET 8 Minimal API
+│       └── Noise2Quite.Api/    # .NET 10 Minimal API
 │           ├── Endpoints/      # Route registration (feature-per-file)
 │           ├── Models/         # GeoJSON + domain record types
 │           ├── Services/       # Data access / business logic
@@ -85,7 +85,7 @@ ng serve
 | Frontend framework | Angular 19 standalone | Scalable, enterprise-grade |
 | Map library | Leaflet | Lightweight, OSM-compatible |
 | Map tiles | OpenStreetMap CDN | Free, no proxy needed |
-| Backend | .NET 8 Minimal APIs | Clean, low-ceremony, fast |
+| Backend | .NET 10 Minimal APIs | Clean, low-ceremony, fast |
 | API style | GeoJSON (RFC 7946) | Standard geo interchange format |
 | Routing strategy | Hash (`#/map`) | Works on Azure SWA without server config |
 | Frontend deploy | Azure Static Web Apps | Free tier, CDN, CI/CD integration |
@@ -106,7 +106,7 @@ ng serve
 
 ### Azure App Service (backend)
 
-1. Create an **Azure App Service** (Linux, .NET 8) or a container-based App Service.
+1. Create an **Azure App Service** (Linux, .NET 10) or a container-based App Service.
 2. Download the **Publish Profile** and add it to GitHub Secrets as `AZURE_WEBAPP_PUBLISH_PROFILE`.
 3. Update `app-name` in `.github/workflows/deploy.yml`.
 4. Update `apiBaseUrl` in `frontend/src/environments/environment.production.ts`.

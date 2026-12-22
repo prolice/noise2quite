@@ -8,7 +8,7 @@ namespace Noise2Quite.Api.Tests;
 /// Tests to verify that the SQLite DateTimeOffset ORDER BY limitation is correctly
 /// worked around in all affected endpoints.
 ///
-/// Root cause: EF Core 8 SQLite explicitly throws NotSupportedException for ANY
+/// Root cause: EF Core SQLite explicitly throws NotSupportedException for ANY
 /// DateTimeOffset column in ORDER BY ("SQLite does not support expressions of type
 /// 'DateTimeOffset' in ORDER BY clauses").
 ///
@@ -59,7 +59,7 @@ public class SqliteDateTimeOffsetOrderingTests
     [Fact]
     public async Task SqliteEFCore_DateTimeOffset_DirectOrderBy_ThrowsNotSupportedException()
     {
-        // This test documents the root cause: EF Core 8 SQLite rejects
+        // This test documents the root cause: EF Core SQLite rejects
         // DateTimeOffset in ORDER BY with an explicit NotSupportedException.
         var (ctx, conn) = CreateSqliteSetup();
         using (conn) using (ctx)
