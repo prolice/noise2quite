@@ -154,6 +154,24 @@ public class TrackLevelTests
         store.GetTrajectory("abc123")!.SmoothedPoints!.Select(p => p.AltM).Should().Equal(400, 250, 500, 800);
     }
 
+    [Theory]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(7)]
+    public void SmoothingLeavesAStraightSteadyFlightUnchanged(int count)
+    {
+        var points = Enumerable.Range(0, count)
+            .Select(i => new TrajectoryPoint(_now.AddSeconds(30 * i), Lat + i * 0.02, Lon, 1000 - 100 * i, Speed, 0, false, false))
+            .ToList();
+        var smoothed = new PathSmootherService().Smooth(points);
+
+        for (var i = 0; i < count; i++)
+        {
+            Geo.HaversineM(points[i].Lat, points[i].Lon, smoothed[i].Lat, smoothed[i].Lon).Should().BeLessThan(0.01);
+            smoothed[i].AltM.Should().BeApproximately(points[i].AltM!.Value, 0.01);
+        }
+    }
+
     [Fact]
     public void SmoothedHeadingCrossesNorth()
     {
