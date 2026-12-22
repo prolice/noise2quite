@@ -132,6 +132,9 @@ public sealed class AppDbContext : IdentityDbContext<AppUser>
         SeedData(b);
     }
 
+    private static readonly DateTimeOffset PermissionSeedDate =
+        new(2026, 3, 14, 0, 0, 0, TimeSpan.Zero);
+
     private static void SeedData(ModelBuilder b)
     {
         // Access levels / tiers
@@ -176,6 +179,9 @@ public sealed class AppDbContext : IdentityDbContext<AppUser>
             new Permission { Id = 16, Code = PermissionCodes.DebugMode,             DisplayName = "Debug Console & Overlay", Category = "Developer" },
             new Permission { Id = 17, Code = PermissionCodes.SwitchAirport,         DisplayName = "Switch Active Airport",   Category = "Admin" },
         };
+        // Seed values must be constant: EF Core 9+ refuses to migrate when the model
+        // changes between two builds (PendingModelChangesWarning).
+        foreach (var p in permissions) p.CreatedAt = PermissionSeedDate;
         b.Entity<Permission>().HasData(permissions);
 
         // Guest: view map only

@@ -15,7 +15,7 @@ namespace Noise2Quite.Api.Data.Migrations
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "8.0.25");
+            modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole", b =>
                 {
@@ -731,7 +731,7 @@ namespace Noise2Quite.Api.Data.Migrations
                             Id = 1,
                             Category = "Dashboard",
                             Code = "Feature.ViewDashboard",
-                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 13, 36, 21, 893, DateTimeKind.Unspecified).AddTicks(5885), new TimeSpan(0, 0, 0, 0, 0)),
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             DisplayName = "View Dashboard"
                         },
                         new
@@ -739,7 +739,7 @@ namespace Noise2Quite.Api.Data.Migrations
                             Id = 2,
                             Category = "VNP",
                             Code = "Feature.ViewVnp",
-                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 13, 36, 21, 893, DateTimeKind.Unspecified).AddTicks(5890), new TimeSpan(0, 0, 0, 0, 0)),
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             DisplayName = "View VNPs"
                         },
                         new
@@ -747,7 +747,7 @@ namespace Noise2Quite.Api.Data.Migrations
                             Id = 3,
                             Category = "VNP",
                             Code = "Feature.CreateVnp",
-                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 13, 36, 21, 893, DateTimeKind.Unspecified).AddTicks(5892), new TimeSpan(0, 0, 0, 0, 0)),
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             DisplayName = "Create VNP"
                         },
                         new
@@ -755,7 +755,7 @@ namespace Noise2Quite.Api.Data.Migrations
                             Id = 4,
                             Category = "VNP",
                             Code = "Feature.EditVnp",
-                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 13, 36, 21, 893, DateTimeKind.Unspecified).AddTicks(5893), new TimeSpan(0, 0, 0, 0, 0)),
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             DisplayName = "Edit VNP"
                         },
                         new
@@ -763,7 +763,7 @@ namespace Noise2Quite.Api.Data.Migrations
                             Id = 5,
                             Category = "VNP",
                             Code = "Feature.DeleteVnp",
-                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 13, 36, 21, 893, DateTimeKind.Unspecified).AddTicks(5894), new TimeSpan(0, 0, 0, 0, 0)),
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             DisplayName = "Delete VNP"
                         },
                         new
@@ -771,7 +771,7 @@ namespace Noise2Quite.Api.Data.Migrations
                             Id = 6,
                             Category = "Config",
                             Code = "Feature.SavePersonalConfig",
-                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 13, 36, 21, 893, DateTimeKind.Unspecified).AddTicks(5912), new TimeSpan(0, 0, 0, 0, 0)),
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             DisplayName = "Save Personal Config"
                         },
                         new
@@ -779,7 +779,7 @@ namespace Noise2Quite.Api.Data.Migrations
                             Id = 7,
                             Category = "Config",
                             Code = "Feature.ManageSharedConfig",
-                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 13, 36, 21, 893, DateTimeKind.Unspecified).AddTicks(5914), new TimeSpan(0, 0, 0, 0, 0)),
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             DisplayName = "Manage Shared Config"
                         },
                         new
@@ -787,7 +787,7 @@ namespace Noise2Quite.Api.Data.Migrations
                             Id = 8,
                             Category = "Data",
                             Code = "Feature.ExportData",
-                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 13, 36, 21, 893, DateTimeKind.Unspecified).AddTicks(5915), new TimeSpan(0, 0, 0, 0, 0)),
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             DisplayName = "Export Data"
                         },
                         new
@@ -795,7 +795,7 @@ namespace Noise2Quite.Api.Data.Migrations
                             Id = 9,
                             Category = "Premium",
                             Code = "Feature.AccessPremiumFeatureX",
-                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 13, 36, 21, 893, DateTimeKind.Unspecified).AddTicks(5916), new TimeSpan(0, 0, 0, 0, 0)),
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             DisplayName = "Access Premium Feature X"
                         },
                         new
@@ -803,7 +803,7 @@ namespace Noise2Quite.Api.Data.Migrations
                             Id = 10,
                             Category = "Admin",
                             Code = "Feature.ViewAdminPanel",
-                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 13, 36, 21, 893, DateTimeKind.Unspecified).AddTicks(5917), new TimeSpan(0, 0, 0, 0, 0)),
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             DisplayName = "View Admin Panel"
                         },
                         new
@@ -811,7 +811,7 @@ namespace Noise2Quite.Api.Data.Migrations
                             Id = 11,
                             Category = "Admin",
                             Code = "Feature.ManageUsers",
-                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 13, 36, 21, 893, DateTimeKind.Unspecified).AddTicks(5918), new TimeSpan(0, 0, 0, 0, 0)),
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             DisplayName = "Manage Users"
                         },
                         new
@@ -819,7 +819,7 @@ namespace Noise2Quite.Api.Data.Migrations
                             Id = 12,
                             Category = "Admin",
                             Code = "Feature.ManageRoles",
-                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 13, 36, 21, 893, DateTimeKind.Unspecified).AddTicks(5919), new TimeSpan(0, 0, 0, 0, 0)),
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             DisplayName = "Manage Roles"
                         },
                         new
@@ -827,7 +827,7 @@ namespace Noise2Quite.Api.Data.Migrations
                             Id = 13,
                             Category = "Admin",
                             Code = "Feature.ManagePermissions",
-                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 13, 36, 21, 893, DateTimeKind.Unspecified).AddTicks(5920), new TimeSpan(0, 0, 0, 0, 0)),
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             DisplayName = "Manage Permissions"
                         },
                         new
@@ -835,7 +835,7 @@ namespace Noise2Quite.Api.Data.Migrations
                             Id = 14,
                             Category = "Map",
                             Code = "Feature.ViewMap",
-                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 13, 36, 21, 893, DateTimeKind.Unspecified).AddTicks(5922), new TimeSpan(0, 0, 0, 0, 0)),
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             DisplayName = "View Map"
                         },
                         new
@@ -843,7 +843,7 @@ namespace Noise2Quite.Api.Data.Migrations
                             Id = 15,
                             Category = "Map",
                             Code = "Feature.UploadOverlay",
-                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 13, 36, 21, 893, DateTimeKind.Unspecified).AddTicks(5923), new TimeSpan(0, 0, 0, 0, 0)),
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             DisplayName = "Upload Overlay"
                         },
                         new
@@ -851,7 +851,7 @@ namespace Noise2Quite.Api.Data.Migrations
                             Id = 18,
                             Category = "Map",
                             Code = "Feature.UseAddressSearch",
-                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 13, 36, 21, 893, DateTimeKind.Unspecified).AddTicks(5924), new TimeSpan(0, 0, 0, 0, 0)),
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             DisplayName = "Use Address Search"
                         },
                         new
@@ -859,7 +859,7 @@ namespace Noise2Quite.Api.Data.Migrations
                             Id = 16,
                             Category = "Developer",
                             Code = "Feature.DebugMode",
-                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 13, 36, 21, 893, DateTimeKind.Unspecified).AddTicks(5925), new TimeSpan(0, 0, 0, 0, 0)),
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             DisplayName = "Debug Console & Overlay"
                         },
                         new
@@ -867,7 +867,7 @@ namespace Noise2Quite.Api.Data.Migrations
                             Id = 17,
                             Category = "Admin",
                             Code = "Feature.SwitchAirport",
-                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 13, 36, 21, 893, DateTimeKind.Unspecified).AddTicks(5926), new TimeSpan(0, 0, 0, 0, 0)),
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             DisplayName = "Switch Active Airport"
                         });
                 });

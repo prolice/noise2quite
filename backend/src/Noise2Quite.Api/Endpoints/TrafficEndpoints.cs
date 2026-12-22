@@ -16,8 +16,7 @@ public static class TrafficEndpoints
     public static IEndpointRouteBuilder MapTrafficEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/traffic")
-                       .WithTags("Traffic")
-                       .WithOpenApi();
+                       .WithTags("Traffic");
 
         // GET /api/traffic?lamin=&lomin=&lamax=&lomax=
         group.MapGet("/", GetTraffic)

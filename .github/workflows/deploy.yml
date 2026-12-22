@@ -28,7 +28,7 @@ on:
 
 env:
   NODE_VERSION:   '22'
-  DOTNET_VERSION: '8.0.x'
+  DOTNET_VERSION: '10.0.x'
   API_APP_NAME:   'noise2quite-api'   # ← must match the App Service name in Azure
 
 jobs:

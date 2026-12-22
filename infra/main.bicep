@@ -3,7 +3,7 @@
 // ============================================================================
 // Resources created:
 //   • Azure App Service Plan (Linux, F1 Free)
-//   • Azure App Service  (backend .NET 8 API)
+//   • Azure App Service  (backend .NET 10 API)
 //   • Azure Static Web App (frontend Angular, Free tier)
 //
 // Total cost: $0/month
@@ -129,7 +129,7 @@ resource appServicePlan 'Microsoft.Web/serverfarms@2023-01-01' = {
 }
 
 // ============================================================================
-// App Service – .NET 8 backend
+// App Service – .NET 10 backend
 // alwaysOn: false  – not supported on F1 (would cause deployment error)
 // ============================================================================
 resource apiApp 'Microsoft.Web/sites@2023-01-01' = {
@@ -140,7 +140,7 @@ resource apiApp 'Microsoft.Web/sites@2023-01-01' = {
     serverFarmId: appServicePlan.id
     httpsOnly: true
     siteConfig: {
-      linuxFxVersion: 'DOTNETCORE|8.0'
+      linuxFxVersion: 'DOTNETCORE|10.0'
       alwaysOn: false         // F1 does not support alwaysOn
       ftpsState: 'Disabled'
       minTlsVersion: '1.2'

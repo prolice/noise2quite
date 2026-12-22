@@ -17,7 +17,7 @@ public sealed class ResourcePathResolverTests
 
     /// <summary>
     /// Creates a resolver pointing at <see cref="AppContext.BaseDirectory"/>,
-    /// which is the test project's bin/Debug/net8.0 folder.
+    /// which is the test project's bin/Debug/net10.0 folder.
     /// The API .csproj Content items copy all resources there, so the files
     /// should exist at their expected sub-paths.
     /// </summary>

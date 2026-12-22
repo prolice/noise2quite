@@ -18,7 +18,6 @@ public static class UserEndpoints
     {
         var group = app.MapGroup("/api/user")
                        .WithTags("User")
-                       .WithOpenApi()
                        .RequireAuthorization("AuthenticatedUser");
 
         // Profile
@@ -214,7 +213,7 @@ public static class UserEndpoints
         var userId = GetUserId(principal);
         if (userId is null) return Results.Unauthorized();
 
-        // EF Core 8 SQLite throws NotSupportedException for DateTimeOffset in
+        // EF Core SQLite throws NotSupportedException for DateTimeOffset in
         // ORDER BY. Materialise the per-user VNP list first (always small),
         // then sort with LINQ to Objects.
         var vnps = (await db.UserSavedVnps

@@ -5,7 +5,7 @@ public static class PointsEndpoints
 {
     public static IEndpointRouteBuilder MapPointsEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/points").WithTags("Points").WithOpenApi();
+        var group = app.MapGroup("/api/points").WithTags("Points");
         group.MapGet("/", GetAllPoints)
              .WithName("GetPoints")
              .WithSummary("GeoJSON FeatureCollection of all virtual noise measurement points.");
@@ -57,7 +57,7 @@ public static class PointsEndpoints
         // POST /api/points/admin         – create new point
         // PUT  /api/points/admin/{id}    – update existing point
         // DELETE /api/points/admin/{id}  – delete point
-        var admin = app.MapGroup("/api/points/admin").WithTags("Points Admin").WithOpenApi();
+        var admin = app.MapGroup("/api/points/admin").WithTags("Points Admin");
 
         admin.MapGet("/", GetAllRaw)
              .WithName("GetAllPointsAdmin")

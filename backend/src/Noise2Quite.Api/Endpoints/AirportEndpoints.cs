@@ -7,7 +7,7 @@ public static class AirportEndpoints
 {
     public static IEndpointRouteBuilder MapAirportEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/airports").WithTags("Airports").WithOpenApi();
+        var group = app.MapGroup("/api/airports").WithTags("Airports");
 
         // GET /api/airports/search?q=EBCI&max=10
         group.MapGet("/search", SearchAirports)

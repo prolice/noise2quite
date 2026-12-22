@@ -15,7 +15,7 @@
                     │ HTTPS API calls
 ┌───────────────────▼─────────────────────────┐
 │  Azure App Service F1 (Free)                │
-│  .NET 8 API → noise2quite-api               │
+│  .NET 10 API → noise2quite-api              │
 │  URL: https://noise2quite-api.azurewebsites.net
 └─────────────────────────────────────────────┘
 ```
@@ -92,7 +92,7 @@ az deployment group create `
 
 This creates:
 - `noise2quite-plan` – App Service Plan (Linux, F1 Free)
-- `noise2quite-api`  – App Service (.NET 8)
+- `noise2quite-api`  – App Service (.NET 10)
 - `noise2quite-web`  – Static Web App (Free)
 
 Note the outputs — you'll need them in later steps:

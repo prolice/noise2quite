@@ -17,7 +17,7 @@ The platform is composed of six major building blocks:
 | Block | Technology | Responsibility |
 |---|---|---|
 | **Angular SPA** | Angular, Leaflet-style map | UI, map rendering, footprint overlay, virtual noise points |
-| **.NET 8 API** | ASP.NET Minimal API, C# | Business logic, acoustic engine, auth, proxying ADS-B |
+| **.NET 10 API** | ASP.NET Minimal API, C# | Business logic, acoustic engine, auth, proxying ADS-B |
 | **Data Ingestion** | `BackgroundService` workers (in-process) | Poll OpenSky, fetch METAR weather, compute noise ticks |
 | **Database** | SQLite (dev) → Azure SQL / PostgreSQL (prod target) | Users, tiers, saved VNPs, audit, configuration |
 | **In-Memory Cache** | `ConcurrentDictionary` + circular buffers | Trajectory smoothing, footprint profiles, 24h noise history |
@@ -36,7 +36,7 @@ flowchart TD
         METAR["aviationweather.gov\n(METAR)"]
     end
 
-    subgraph Backend[".NET 8 API (Azure App Service)"]
+    subgraph Backend[".NET 10 API (Azure App Service)"]
         direction TB
         POLL["TrafficPollerService\n(every ≥15 s)"]
         METARSVC["MetarService\n(every N min)"]
@@ -84,7 +84,7 @@ Browser  ──HTTPS──▶  Azure Static Web App  (Angular SPA)
                         │
                         │ REST / JSON (CORS)
                         ▼
-                     Azure App Service  (.NET 8 API)
+                     Azure App Service  (.NET 10 API)
                         │                │
                         │                └── Azure SQL / SQLite (DB)
                         │

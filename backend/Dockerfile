@@ -1,5 +1,5 @@
 # ── Stage 1: Build ────────────────────────────────────────────────────────────
-FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
 COPY ["src/Noise2Quite.Api/Noise2Quite.Api.csproj", "src/Noise2Quite.Api/"]
@@ -12,18 +12,18 @@ RUN dotnet publish "src/Noise2Quite.Api/Noise2Quite.Api.csproj" \
       --no-restore
 
 # ── Stage 2: Runtime ──────────────────────────────────────────────────────────
-FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 
-# curl needed for the HEALTHCHECK below; installed before USER appuser so the
+# curl needed for the HEALTHCHECK below; installed before USER so the
 # unprivileged user can still execute it (curl is owned by root, 0755).
 RUN apt-get update \
  && apt-get install -y --no-install-recommends curl \
  && rm -rf /var/lib/apt/lists/*
 
 # Non-root user for security hardening
-RUN addgroup --system appgroup && adduser --system --ingroup appgroup appuser
-USER appuser
+# (UID predefined by the official .NET images).
+USER $APP_UID
 
 COPY --from=build /app/publish .
 

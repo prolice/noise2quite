@@ -1,4 +1,3 @@
-using Microsoft.OpenApi.Models;
 using Noise2Quite.Api.Models;
 using Noise2Quite.Api.Services;
 
@@ -59,8 +58,8 @@ public static class OverlayEndpoints
         var group = app.MapGroup("/api/overlays").WithTags("Overlays");
 
         // ── POST /api/overlays/uploads ─────────────────────────────────────
-        // Manually describe the multipart/form-data schema because Minimal API
-        // reads the form via HttpContext and OpenAPI cannot infer the shape.
+        // The multipart/form-data schema is described in OverlayUploadOperationFilter:
+        // the handler reads the form via HttpContext, so OpenAPI cannot infer the shape.
         group.MapPost("/uploads", UploadOverlay)
              .WithName("UploadOverlay")
              .RequireAuthorization("UploadOverlay")
@@ -81,75 +80,20 @@ public static class OverlayEndpoints
              .Produces<OverlayUploadDto>(201)
              .Produces<object>(400)
              .Produces(413)
-             .DisableAntiforgery()
-             .WithOpenApi(op =>
-             {
-                 op.RequestBody = new OpenApiRequestBody
-                 {
-                     Required = true,
-                     Description = "Multipart form with layerType, optional icao, and the GeoJSON file.",
-                     Content = new Dictionary<string, OpenApiMediaType>
-                     {
-                         ["multipart/form-data"] = new OpenApiMediaType
-                         {
-                             Schema = new OpenApiSchema
-                             {
-                                 Type     = "object",
-                                 Required = new HashSet<string> { "layerType", "file" },
-                                 Properties = new Dictionary<string, OpenApiSchema>
-                                 {
-                                     ["layerType"] = new OpenApiSchema
-                                     {
-                                         Type        = "string",
-                                         Description = "Layer type (whitelisted). Controls accepted geometry types and map z-order.",
-                                         Enum        = Enum.GetNames<OverlayLayerType>()
-                                                           .Select(n => (Microsoft.OpenApi.Any.IOpenApiAny)
-                                                                new Microsoft.OpenApi.Any.OpenApiString(n))
-                                                           .ToList(),
-                                         Example     = new Microsoft.OpenApi.Any.OpenApiString("RunwaysOverlay"),
-                                     },
-                                     ["icao"] = new OpenApiSchema
-                                     {
-                                         Type        = "string",
-                                         Nullable    = true,
-                                         Pattern     = "^[A-Z0-9]{4}$",
-                                         MinLength   = 4,
-                                         MaxLength   = 4,
-                                         Description = "Optional ICAO airport code (4 uppercase letters/digits). Leave empty for a global layer.",
-                                         Example     = new Microsoft.OpenApi.Any.OpenApiString("EBCI"),
-                                     },
-                                     ["file"] = new OpenApiSchema
-                                     {
-                                         Type        = "string",
-                                         Format      = "binary",
-                                         Description = "GeoJSON or JSON file (.json / .geojson). Max 5 MB. Must contain a FeatureCollection or Feature at root.",
-                                     },
-                                 },
-                             },
-                             Encoding = new Dictionary<string, OpenApiEncoding>
-                             {
-                                 ["file"] = new OpenApiEncoding { ContentType = "application/geo+json, application/json" },
-                             },
-                         },
-                     },
-                 };
-                 return op;
-             });
+             .DisableAntiforgery();
 
         group.MapGet("/uploads", ListUploads)
              .WithName("ListUploads")
              .WithSummary("List uploaded overlays, optionally filtered by ICAO.")
              .WithDescription("Returns all uploads ordered by most-recent first. Pass `icao` to filter to a specific airport.")
-             .Produces<IReadOnlyList<OverlayUploadDto>>(200)
-             .WithOpenApi();
+             .Produces<IReadOnlyList<OverlayUploadDto>>(200);
 
         group.MapGet("/uploads/{id}/geojson", GetGeoJson)
              .WithName("GetOverlayGeoJson")
              .WithSummary("Returns the raw GeoJSON content for a given upload.")
              .WithDescription("Returns `application/geo+json`. The response body is the exact file that was uploaded. Use this to render the layer in Leaflet.")
              .Produces<string>(200)
-             .Produces<object>(404)
-             .WithOpenApi();
+             .Produces<object>(404);
 
         group.MapPut("/uploads/{id}/enabled", SetEnabled)
              .WithName("SetOverlayEnabled")
@@ -157,8 +101,7 @@ public static class OverlayEndpoints
              .WithSummary("Enable or disable an uploaded overlay layer.")
              .WithDescription("When disabled, the layer is kept on disk but should be removed from the map. Returns the updated DTO.")
              .Produces<OverlayUploadDto>(200)
-             .Produces<object>(404)
-             .WithOpenApi();
+             .Produces<object>(404);
 
         group.MapDelete("/uploads/{id}", DeleteUpload)
              .WithName("DeleteUpload")
@@ -166,15 +109,13 @@ public static class OverlayEndpoints
              .WithSummary("Permanently delete an uploaded overlay.")
              .WithDescription("Deletes the file from disk, removes the metadata record, and invalidates the in-memory GeoJSON cache. Returns 204 on success.")
              .Produces(204)
-             .Produces<object>(404)
-             .WithOpenApi();
+             .Produces<object>(404);
 
         group.MapGet("/layer-types", GetLayerTypes)
              .WithName("GetOverlayLayerTypes")
              .WithSummary("Returns the whitelisted overlay layer type names.")
              .WithDescription($"These are the only accepted values for the `layerType` form field.\n\n{LayerTypeDoc}")
-             .Produces<string[]>(200)
-             .WithOpenApi();
+             .Produces<string[]>(200);
 
         return app;
     }
