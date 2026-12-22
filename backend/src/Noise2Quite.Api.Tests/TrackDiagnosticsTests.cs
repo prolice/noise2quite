@@ -247,8 +247,8 @@ public class TrackDiagnosticsTests
         var snap = diag.GetLatest("fff001")!;
         if (snap.SmoothingApplied)
         {
-            snap.ChaikinIterations.Should().Be(2);
-            snap.GaussianWeights.Should().HaveCount(3);
+            snap.ChaikinIterations.Should().Be(0);
+            snap.GaussianWeights.Should().HaveCount(5);
             snap.GaussianWeights.Sum().Should().BeApproximately(1.0, 0.001,
                 "Gaussian weights should sum to ~1");
         }

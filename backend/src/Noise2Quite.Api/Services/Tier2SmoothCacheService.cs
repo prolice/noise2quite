@@ -241,6 +241,7 @@ public sealed class Tier2SmoothCacheService
                 var heading      = nextPoint is not null
                     ? ComputeBearing(pos.Lat, pos.Lon, nextPoint.Lat, nextPoint.Lon)
                     : pos.HeadingDeg;
+                if (pos.Tier == PositionTier.Raw) heading = pos.HeadingDeg;
                 var posWithHeading = pos with { HeadingDeg = heading };
 
                 // Forward trail: points strictly after p0, ascending, capped at MaxForwardTrailPoints.
@@ -255,7 +256,7 @@ public sealed class Tier2SmoothCacheService
                 var (speed, verticalRate) = Motion(pos, nextPoint, tier1Pts);
 
                 return new Tier2Entry(icao24, posWithHeading, trail, PositionDataTier.Tier1Interpolated,
-                    nextPoint, forwardTrail, speed, verticalRate);
+                    nextPoint, forwardTrail, pos.SpeedMs ?? speed, pos.VerticalRateMs ?? verticalRate);
             }
         }
 
@@ -265,8 +266,7 @@ public sealed class Tier2SmoothCacheService
             List<TrajectoryPoint> rawPts;
             lock (traj)
             {
-                rawPts = traj.Points
-                    .Where(p => !p.IsOutlier)
+                rawPts = traj.WithGround(_rawStore.Level, tDisplay - TrailDuration, DateTime.MaxValue)
                     .OrderBy(p => p.TimestampUtc)
                     .ToList();
             }
@@ -278,7 +278,7 @@ public sealed class Tier2SmoothCacheService
                 {
                     // Find the first raw point after p0 for heading
                     var rawNext = rawPts.FirstOrDefault(p => p.TimestampUtc > rawPos.TimestampUtc);
-                    var heading = rawNext is not null
+                    var heading = rawNext is not null && _rawStore.Level != PositionTier.Raw
                         ? ComputeBearing(rawPos.Lat, rawPos.Lon, rawNext.Lat, rawNext.Lon)
                         : rawPos.TrackDeg;
 
@@ -323,7 +323,7 @@ public sealed class Tier2SmoothCacheService
                     var (speed, verticalRate) = Motion(fakeInterp, fakeNextInterp, rawTrail);
 
                     return new Tier2Entry(icao24, fakeInterp, rawTrail, PositionDataTier.RawTrajectory,
-                        fakeNextInterp, rawForwardTrail, rawPos.SpeedMs ?? speed, verticalRate, rawPos.OnGround);
+                        fakeNextInterp, rawForwardTrail, rawPos.SpeedMs ?? speed, rawPos.VerticalRateMs ?? verticalRate, rawPos.OnGround);
                 }
             }
         }

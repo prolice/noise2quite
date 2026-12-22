@@ -1,3 +1,4 @@
+using Noise2Quite.Api.Common;
 using Noise2Quite.Api.Models;
 
 namespace Noise2Quite.Api.Services;
@@ -21,6 +22,12 @@ namespace Noise2Quite.Api.Services;
 /// </summary>
 public sealed class TrajectoryInterpolationService
 {
+    /// <summary>Longest gap between two samples that is still bridged.</summary>
+    public static readonly TimeSpan MaxGap = TimeSpan.FromSeconds(90);
+
+    /// <summary>How long a position is carried on after the last sample of a flight.</summary>
+    public static readonly TimeSpan MaxExtrapolation = TimeSpan.FromSeconds(30);
+
     private const int MinSamplesForGoodQuality = 20;
     private const int MinSamplesForImproving   = 5;
 
@@ -49,15 +56,14 @@ public sealed class TrajectoryInterpolationService
         if (history.Count == 0) return result;
 
         var quality = ComputeQuality(history);
+        var flights = SplitFlights(history);
 
         // Walk time axis
         for (var t = fromUtc; t <= toUtc; t += step)
         {
-            var pt = history.Count == 1
-                ? SinglePoint(history[0], t, quality, tier)
-                : history.Count < 4
-                    ? LinearInterpolate(history, t, quality, tier)
-                    : CatmullRomInterpolate(history, t, quality, tier);
+            var pt = tier == PositionTier.Raw
+                ? Hold(history, t, quality)
+                : Curve(FlightAt(flights, t), t, quality, tier);
 
             if (pt is not null)
                 result.Add(pt);
@@ -73,6 +79,104 @@ public sealed class TrajectoryInterpolationService
                                                       : TrackQuality.Poor;
 
     // ─── Interpolation kernels ────────────────────────────────────────────────
+
+    private static List<IReadOnlyList<TrajectoryPoint>> SplitFlights(IReadOnlyList<TrajectoryPoint> history)
+    {
+        var flights = new List<IReadOnlyList<TrajectoryPoint>>();
+        var start   = 0;
+        for (var i = 1; i <= history.Count; i++)
+        {
+            if (i < history.Count && history[i].TimestampUtc - history[i - 1].TimestampUtc <= MaxGap) continue;
+            flights.Add(start == 0 && i == history.Count ? history : history.Skip(start).Take(i - start).ToList());
+            start = i;
+        }
+        return flights;
+    }
+
+    private static IReadOnlyList<TrajectoryPoint> FlightAt(List<IReadOnlyList<TrajectoryPoint>> flights, DateTime t)
+        => flights.LastOrDefault(f => f[0].TimestampUtc <= t) ?? flights[0];
+
+    private static InterpolatedPoint? Curve(
+        IReadOnlyList<TrajectoryPoint> pts, DateTime t, TrackQuality q, PositionTier tier)
+        => pts.Count == 1
+            ? SinglePoint(pts[0], t, q, tier)
+            : HermiteInterpolate(pts, t, q, tier)
+              ?? (pts.Count < 4
+                  ? LinearInterpolate(pts, t, q, tier)
+                  : CatmullRomInterpolate(pts, t, q, tier));
+
+    /// <summary>Raw level: the last sample as received, until the next one arrives.</summary>
+    private static InterpolatedPoint? Hold(IReadOnlyList<TrajectoryPoint> pts, DateTime t, TrackQuality q)
+    {
+        var i = -1;
+        while (i + 1 < pts.Count && pts[i + 1].TimestampUtc <= t) i++;
+        if (i < 0) return null;
+
+        var p       = pts[i];
+        var bridged = i + 1 < pts.Count && pts[i + 1].TimestampUtc - p.TimestampUtc <= MaxGap;
+        return bridged || t - p.TimestampUtc <= MaxExtrapolation
+            ? new InterpolatedPoint(t, p.Lat, p.Lon, p.AltM, p.TrackDeg, q, PositionTier.Raw, p.SpeedMs, p.VerticalRateMs)
+            : null;
+    }
+
+    /// <summary>
+    /// Cubic Hermite curve: goes through both samples with the speed, heading and vertical rate
+    /// they carry, so a turn between them keeps its shape. Null when these are missing or do not
+    /// fit the distance covered; the caller then uses the positions alone.
+    /// </summary>
+    private static InterpolatedPoint? HermiteInterpolate(
+        IReadOnlyList<TrajectoryPoint> pts, DateTime t, TrackQuality q, PositionTier tier)
+    {
+        for (var i = 0; i < pts.Count - 1; i++)
+        {
+            var a = pts[i];
+            var b = pts[i + 1];
+            if (t < a.TimestampUtc || t > b.TimestampUtc) continue;
+            if (a.SpeedMs is not { } va || a.TrackDeg is not { } ta ||
+                b.SpeedMs is not { } vb || b.TrackDeg is not { } tb) return null;
+
+            var span     = (b.TimestampUtc - a.TimestampUtc).TotalSeconds;
+            var expected = (va + vb) / 2.0 * span;
+            var covered  = Geo.HaversineM(a.Lat, a.Lon, b.Lat, b.Lon);
+            if (expected <= 0 || covered < 0.5 * expected || covered > 1.5 * expected) return null;
+
+            const double rad = Math.PI / 180.0;
+            var perDegree = Geo.EarthRadius_m * rad;
+            var cosLat    = Math.Cos((a.Lat + b.Lat) / 2.0 * rad);
+            var (latA, lonA) = (va * Math.Cos(ta * rad) / perDegree, va * Math.Sin(ta * rad) / (perDegree * cosLat));
+            var (latB, lonB) = (vb * Math.Cos(tb * rad) / perDegree, vb * Math.Sin(tb * rad) / (perDegree * cosLat));
+
+            var s = (t - a.TimestampUtc).TotalSeconds / span;
+            double? alt = a.AltM is { } za && b.AltM is { } zb
+                ? a.VerticalRateMs is { } ra && b.VerticalRateMs is { } rb
+                    ? Hermite(za, ra, zb, rb, span, s)
+                    : Lerp(za, zb, s)
+                : a.AltM ?? b.AltM;
+
+            var north = HermiteSlope(a.Lat, latA, b.Lat, latB, span, s);
+            var east  = HermiteSlope(a.Lon, lonA, b.Lon, lonB, span, s) * cosLat;
+            return new InterpolatedPoint(
+                TimestampUtc: t,
+                Lat:          Hermite(a.Lat, latA, b.Lat, latB, span, s),
+                Lon:          Hermite(a.Lon, lonA, b.Lon, lonB, span, s),
+                AltM:         alt,
+                HeadingDeg:   (Math.Atan2(east, north) / rad + 360.0) % 360.0,
+                Quality:      q,
+                Tier:         tier);
+        }
+        return null;
+    }
+
+    private static double Hermite(double a, double slopeA, double b, double slopeB, double span, double s)
+    {
+        var s2 = s * s;
+        var s3 = s2 * s;
+        return (2 * s3 - 3 * s2 + 1) * a + (s3 - 2 * s2 + s) * span * slopeA
+             + (3 * s2 - 2 * s3) * b     + (s3 - s2) * span * slopeB;
+    }
+
+    private static double HermiteSlope(double a, double slopeA, double b, double slopeB, double span, double s)
+        => 6 * (s - s * s) * (b - a) / span + (3 * s * s - 4 * s + 1) * slopeA + (3 * s * s - 2 * s) * slopeB;
 
     private static InterpolatedPoint? SinglePoint(
         TrajectoryPoint p, DateTime t, TrackQuality q, PositionTier tier)

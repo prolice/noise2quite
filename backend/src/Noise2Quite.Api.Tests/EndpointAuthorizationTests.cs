@@ -30,6 +30,16 @@ public class EndpointAuthorizationTests
         return File.Exists(path) ? File.ReadAllText(path) : null;
     }
 
+    [Fact]
+    public void TrackLevel_ChangeRequiresAdminPanelPolicy()
+    {
+        var source = TryReadEndpointSource("TrafficEndpoints.cs");
+        if (source is null) return;
+
+        var put = source[source.IndexOf("MapPut(\"/level\"", StringComparison.Ordinal)..];
+        Assert.Contains(".RequireAuthorization(\"AdminPanel\")", put[..put.IndexOf("// ──", StringComparison.Ordinal)], StringComparison.Ordinal);
+    }
+
     // ── AdminEndpoints ────────────────────────────────────────────────────────
 
     [Fact]

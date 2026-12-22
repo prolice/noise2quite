@@ -35,6 +35,24 @@ public sealed class TrajectoryStoreService : ITrajectoryStore
     private readonly ConcurrentDictionary<string, AircraftTrajectory> _tracks
         = new(StringComparer.OrdinalIgnoreCase);
 
+    private volatile PositionTier _level;
+
+    /// <summary>
+    /// Highest level the map and every noise figure may use. Smoothing is the reference;
+    /// lowering this moves all of them together to the next level down.
+    /// </summary>
+    public PositionTier Level
+    {
+        get => _level;
+        set
+        {
+            if (_level == value) return;
+            _log.LogInformation("[TrajectoryStore] Track level: {Old} -> {New}.", _level, value);
+            _level = value;
+            _revision.Increment();
+        }
+    }
+
     // Background purge runs every minute
     private readonly Timer _purgeTimer;
 
@@ -56,6 +74,7 @@ public sealed class TrajectoryStoreService : ITrajectoryStore
         _log         = log;
         _diag        = diag;
         _revision    = revision;
+        _level       = opts.Value.Level;
         _purgeTimer  = new Timer(_ => Purge(), null,
             TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
     }
@@ -156,7 +175,7 @@ public sealed class TrajectoryStoreService : ITrajectoryStore
                 trajectory.ValidPoints = validPts;
 
                 // 2d. Rebuild smoothed path (tier 3 — SmoothedInterpolated)
-                trajectory.SmoothedPoints = _smoother.Smooth(validPts);
+                trajectory.SmoothedPoints = SmoothByFlight(trajectory.Points);
                 smoothedPts = trajectory.SmoothedPoints;
 
                 _log.LogTrace(
@@ -223,7 +242,7 @@ public sealed class TrajectoryStoreService : ITrajectoryStore
     /// <b>Tier 2 — Interpolated (4 s)</b>
     /// Returns Catmull-Rom interpolated positions at 4-second steps derived
     /// from the <i>raw valid</i> (non-outlier, airborne) points — no
-    /// Gaussian/Chaikin pre-smoothing.
+    /// Gaussian pre-smoothing.
     ///
     /// Falls back to the raw valid list when <see cref="AircraftTrajectory.ValidPoints"/>
     /// has not yet been populated (first ever call before the first ingest).
@@ -237,23 +256,13 @@ public sealed class TrajectoryStoreService : ITrajectoryStore
         if (!_tracks.TryGetValue(icao24.Trim().ToLowerInvariant(), out var t))
             return [];
 
-        IReadOnlyList<TrajectoryPoint> source;
-        lock (t)
-        {
-            source = (t.ValidPoints is { Count: > 0 }
-                ? t.ValidPoints
-                : t.Points.Where(p => !p.IsOutlier).ToList())
-                as IReadOnlyList<TrajectoryPoint> ?? [];
-        }
-
-        return _interpolator.Interpolate(source, fromUtc, toUtc, stepSize,
-            PositionTier.Interpolated);
+        return InterpolateAt(t, PositionTier.Interpolated, fromUtc, toUtc, stepSize);
     }
 
     /// <summary>
     /// <b>Tier 3 — Smooth Interpolated (4 s)</b>
     /// Returns Catmull-Rom interpolated positions at 4-second steps derived
-    /// from the <i>Gaussian + Chaikin smoothed</i> valid points.
+    /// from the <i>Gaussian smoothed</i> valid points.
     /// This is the highest-quality tier and is preferred for noise computation.
     ///
     /// Falls back to <see cref="GetInterpolatedPoints"/> when
@@ -268,49 +277,43 @@ public sealed class TrajectoryStoreService : ITrajectoryStore
         if (!_tracks.TryGetValue(icao24.Trim().ToLowerInvariant(), out var t))
             return [];
 
-        IReadOnlyList<TrajectoryPoint> source;
-        lock (t)
-        {
-            if (t.SmoothedPoints is { Count: > 0 })
-                source = t.SmoothedPoints.AsReadOnly();
-            else if (t.ValidPoints is { Count: > 0 })
-                source = t.ValidPoints;
-            else
-                source = t.Points.Where(p => !p.IsOutlier).ToList();
-        }
+        return InterpolateAt(t, PositionTier.SmoothedInterpolated, fromUtc, toUtc, stepSize);
+    }
 
-        return _interpolator.Interpolate(source, fromUtc, toUtc, stepSize,
-            PositionTier.SmoothedInterpolated);
+    /// <summary>Asked level, capped by <see cref="Level"/>.</summary>
+    private IReadOnlyList<InterpolatedPoint> InterpolateAt(
+        AircraftTrajectory t, PositionTier asked, DateTime fromUtc, DateTime toUtc, TimeSpan? stepSize)
+    {
+        IReadOnlyList<TrajectoryPoint> source;
+        PositionTier tier;
+        lock (t) { (source, tier) = t.Airborne(asked < Level ? asked : Level); }
+        return _interpolator.Interpolate(source, fromUtc, toUtc, stepSize, tier);
     }
 
     /// <summary>
-    /// Returns the smoothed trajectory for <paramref name="icao24"/>.
-    /// Uses <see cref="AircraftTrajectory.SmoothedPoints"/> when available
-    /// (rebuilt after every OpenSky poll by <see cref="PathSmootherService"/>),
-    /// falling back to the raw non-outlier points for aircraft whose first
-    /// smoothing pass has not yet run.
-    ///
-    /// <para>
-    /// Prefer the explicit tier methods (<see cref="GetRawPoints"/>,
-    /// <see cref="GetInterpolatedPoints"/>, <see cref="GetSmoothedInterpolatedPoints"/>)
-    /// for new code.  This overload is kept for backward compatibility.
-    /// </para>
+    /// Smooths each flight on its own: a sample on the ground or a long gap ends a flight,
+    /// so an arrival is never averaged with the next departure.
     /// </summary>
-    public IReadOnlyList<TrajectoryPoint> GetValidPoints(string icao24)
+    private List<TrajectoryPoint> SmoothByFlight(IReadOnlyList<TrajectoryPoint> points)
     {
-        if (!_tracks.TryGetValue(icao24.Trim().ToLowerInvariant(), out var t))
-            return [];
-
-        lock (t)
+        var result = new List<TrajectoryPoint>(points.Count);
+        var flight = new List<TrajectoryPoint>();
+        void Close()
         {
-            // Prefer the smoothed path — it is rebuilt on every ingest so it
-            // always reflects the full history re-evaluation + Chaikin pass.
-            if (t.SmoothedPoints is { Count: > 0 })
-                return t.SmoothedPoints.AsReadOnly();
-
-            // Fallback: raw valid points (first ever call before smoothing ran)
-            return t.Points.Where(p => !p.IsOutlier).ToList();
+            result.AddRange(_smoother.Smooth(flight));
+            flight.Clear();
         }
+
+        foreach (var p in points)
+        {
+            if (p.IsOutlier) continue;
+            if (p.OnGround || flight.Count > 0
+                && p.TimestampUtc - flight[^1].TimestampUtc > TrajectoryInterpolationService.MaxGap)
+                Close();
+            if (!p.OnGround) flight.Add(p);
+        }
+        Close();
+        return result;
     }
 
     // ─── Diagnostics builder ──────────────────────────────────────────────────
@@ -373,24 +376,26 @@ public sealed class TrajectoryStoreService : ITrajectoryStore
         string tierLabel;
         string[] reasons;
 
-        if (smoothedPts.Count >= 2)
+        if (Level == PositionTier.SmoothedInterpolated && smoothedPts.Count >= 2)
         {
             tierChosen = 3;
             tierLabel  = "SmoothedInterpolated";
             reasons    =
             [
-                $"SmoothedPoints has {smoothedPts.Count} pts — Gaussian+Chaikin smoothing applied.",
+                $"SmoothedPoints has {smoothedPts.Count} pts — Gaussian smoothing applied.",
                 $"ValidPoints: {validPts.Count} non-outlier airborne samples available.",
                 $"Track quality: {TrajectoryInterpolationService.ComputeQuality(validPts)}.",
             ];
         }
-        else if (validPts.Count > 0)
+        else if (Level != PositionTier.Raw && validPts.Count > 0)
         {
             tierChosen = 2;
             tierLabel  = "Interpolated";
             reasons    =
             [
-                $"SmoothedPoints empty (input had {validPts.Count} pt(s), need ≥2 for Chaikin).",
+                Level == PositionTier.Interpolated
+                    ? "Smoothing is switched off."
+                    : $"SmoothedPoints empty (input had {validPts.Count} pt(s), need ≥2).",
                 $"Falling back to Tier 2: {validPts.Count} raw-valid points available for interpolation.",
                 $"Track quality: {TrajectoryInterpolationService.ComputeQuality(validPts)}.",
             ];
@@ -401,8 +406,10 @@ public sealed class TrajectoryStoreService : ITrajectoryStore
             tierLabel  = "Raw";
             reasons    =
             [
-                "No valid (non-outlier, airborne) points — cannot interpolate.",
-                $"Total raw points: {rawTotal}, all rejected (outliers/ground).",
+                Level == PositionTier.Raw
+                    ? "Smoothing and filtering are switched off."
+                    : "No valid (non-outlier, airborne) points — cannot interpolate.",
+                $"Total raw points: {rawTotal}, valid airborne: {validPts.Count}.",
                 "Consumers receive the raw ADS-B sample as-is (Tier 1).",
             ];
         }
@@ -425,9 +432,9 @@ public sealed class TrajectoryStoreService : ITrajectoryStore
             CoverageWindowSec:     Math.Round(coverageSec, 0),
             InterpolationRatio:    rawTotal > 0 ? Math.Round((double)validPts.Count / rawTotal, 3) : 0,
             SmoothingApplied:      smoothedPts.Count >= 2,
-            ChaikinIterations:     smoothedPts.Count >= 2 ? 2 : 0,
-            GaussianWeights:       [0.274, 0.452, 0.274],
-            SmoothingAlgorithm:    "Gaussian (σ=1, k=3) + Chaikin (Q=0.25, R=0.75, iter=2)",
+            ChaikinIterations:     0,
+            GaussianWeights:       [0.061, 0.244, 0.390, 0.244, 0.061],
+            SmoothingAlgorithm:    "Gaussian (k=5), per flight",
             TierChosen:            tierChosen,
             TierLabel:             tierLabel,
             TierReasons:           reasons,
@@ -478,6 +485,9 @@ public sealed class TrajectoryStoreOptions
 
     /// <summary>Maximum age of an aircraft not seen before its track is purged (minutes). Default = 1440 min (24h).</summary>
     public int MaxTtlMinutes { get; init; } = 1440;
+
+    /// <summary>Track level at startup: SmoothedInterpolated, Interpolated or Raw.</summary>
+    public PositionTier Level { get; init; } = PositionTier.SmoothedInterpolated;
 }
 
 

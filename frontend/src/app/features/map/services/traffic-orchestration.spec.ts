@@ -35,6 +35,7 @@ const mockInterpolation = {
   pushSnapshot:     vi.fn(),
   pushBackendTrack: vi.fn(),
   reset:            vi.fn(),
+  holdPositions:    false,
   tickStats: () => ({
     stateCount: 0, avgSnapshotAgeS: 0,
     deadReckonedCount: 0, extrapolatedCount: 0,
@@ -98,6 +99,7 @@ describe('TrafficOrchestrationService', () => {
         ],
         selectedPointUtc: p0Timestamp,
         nextPointUtc:     new Date(Date.now() - 60_000).toISOString(),
+        forwardTrail:     [],
       },
       {
         icao24:           'def456',
@@ -116,6 +118,7 @@ describe('TrafficOrchestrationService', () => {
         ],
         selectedPointUtc: p0Timestamp,
         nextPointUtc:     null,
+        forwardTrail:     [],
       },
     ],
     cacheComputedAtUtc:  new Date().toISOString(),
@@ -124,6 +127,7 @@ describe('TrafficOrchestrationService', () => {
     smoothLatestPointUtc: new Date(Date.now() - 58_000).toISOString(),
     interpCount:         2,
     rawCount:            3,
+    level:               'SmoothedInterpolated',
   };
 
   beforeEach(() => {
@@ -428,6 +432,19 @@ describe('TrafficOrchestrationService', () => {
     service.disable();
     expect(service.aircraft$.value).toHaveLength(0);
     expect(service.windowView$.value).toBeNull();
+  });
+
+  it('follows the track level of the server, and holds positions only at the raw one', () => {
+    for (const [level, held] of [['Raw', true], ['Interpolated', false]] as const) {
+      service.enable();
+      vi.advanceTimersByTime(0);
+      http.expectOne(r => r.url.includes('smooth-cache')).flush(mockStats);
+      http.expectOne(r => r.url.includes('window/view')).flush({ ...mockView, level });
+
+      expect(service.level()).toBe(level);
+      expect(mockInterpolation.holdPositions).toBe(held);
+      service.disable();
+    }
   });
 });
 

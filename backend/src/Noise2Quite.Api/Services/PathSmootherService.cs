@@ -20,8 +20,9 @@ namespace Noise2Quite.Api.Services;
 /// <b>Pass</b> — Gaussian moving average, kernel width k = 5, σ = 1.5.
 /// Weights at offsets −2,−1,0,+1,+2: [0.061, 0.244, 0.390, 0.244, 0.061].
 /// That ±2-sample window at 30 s polling = ±60 s — wide enough to suppress
-/// GPS jitter without smearing real turn dynamics. Altitude and heading are
-/// averaged independently. Endpoints are pinned to prevent boundary drift.
+/// GPS jitter, at the price of cutting tight turns. Speed and heading are averaged
+/// as one velocity vector, so they stay tangent to the smoothed path and 359° and 1°
+/// give north. Endpoints are pinned to prevent boundary drift.
 /// </para>
 ///
 /// Properties:
@@ -84,8 +85,16 @@ public sealed class PathSmootherService
             var iMax = Math.Min(pts.Count - 1, i + GaussRadius);
 
             var wLat = 0.0; var wLon = 0.0;
-            var wAlt = 0.0; var wHdg = 0.0;
-            var wSum = 0.0; var wAltSum = 0.0; var wHdgSum = 0.0;
+            var wAlt = 0.0; var wAltSum = 0.0;
+            var wVrt = 0.0; var wVrtSum = 0.0;
+            var wSpd = 0.0; var wSpdSum = 0.0;
+            var wSum = 0.0;
+            var north = 0.0; var east = 0.0; var hasTrack = false;
+
+            // Velocity vector when every sample has a speed, plain directions otherwise.
+            var hasSpeeds = true;
+            for (var j = iMin; j <= iMax; j++)
+                hasSpeeds &= pts[j] is { SpeedMs: not null, TrackDeg: not null };
 
             for (var j = iMin; j <= iMax; j++)
             {
@@ -98,7 +107,15 @@ public sealed class PathSmootherService
                 wSum += w;
 
                 if (src.AltM is { } a)   { wAlt    += w * a; wAltSum += w; }
-                if (src.TrackDeg is { } h) { wHdg   += w * h; wHdgSum += w; }
+                if (src.VerticalRateMs is { } vr) { wVrt += w * vr; wVrtSum += w; }
+                if (src.SpeedMs is { } v) { wSpd += w * v; wSpdSum += w; }
+                if (src.TrackDeg is { } h)
+                {
+                    var length = w * (hasSpeeds ? src.SpeedMs!.Value : 1.0);
+                    north   += length * Math.Cos(h * Math.PI / 180.0);
+                    east    += length * Math.Sin(h * Math.PI / 180.0);
+                    hasTrack = true;
+                }
             }
 
             result.Add(pts[i] with
@@ -106,7 +123,12 @@ public sealed class PathSmootherService
                 Lat      = wLat / wSum,
                 Lon      = wLon / wSum,
                 AltM     = wAltSum  > 0 ? wAlt  / wAltSum  : pts[i].AltM,
-                TrackDeg = wHdgSum  > 0 ? wHdg  / wHdgSum  : pts[i].TrackDeg,
+                TrackDeg = hasTrack && Math.Sqrt(north * north + east * east) > 1e-6
+                    ? (Math.Atan2(east, north) * 180.0 / Math.PI + 360.0) % 360.0
+                    : pts[i].TrackDeg,
+                SpeedMs = hasSpeeds ? Math.Sqrt(north * north + east * east) / wSum
+                    : wSpdSum > 0 ? wSpd / wSpdSum : null,
+                VerticalRateMs = wVrtSum > 0 ? wVrt / wVrtSum : null,
                 IsOutlier = false,
             });
         }

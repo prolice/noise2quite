@@ -32,6 +32,7 @@ import { NoisePointPopupComponent } from '../noise-point-popup/noise-point-popup
 import { NoisePointPollingService } from '../../services/noise-point-polling.service';
 import { NoiseTickService } from '../../services/noise-tick.service';
 import { AuthService } from '../../../../core/auth/auth.service';
+import { TrackLevel } from '../../../../core/models/traffic.models';
 import { ApiService, VirtualNoisePointRaw } from '../../../../core/services/api.service';
 import { AirportService } from '../../../../core/services/airport.service';
 import { MetarService } from '../../../../core/services/metar.service';
@@ -440,6 +441,28 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   readonly canUseSettings = computed(() => this.authSvc.hasPermission('Feature.SavePersonalConfig'));
   /** True when at least one Tools submenu item is accessible — drives Tools group visibility. */
   readonly canUseAnyTool  = computed(() => this.canUseSensors() || this.canUseLayers() || this.canUseSettings());
+
+  // ── Track level ──────────────────────────────────────────────────────────
+  readonly trackLevels: { value: TrackLevel; label: string }[] = [
+    { value: 'SmoothedInterpolated', label: 'Smoothed (reference)' },
+    { value: 'Interpolated',         label: 'Filtered, not smoothed' },
+    { value: 'Raw',                  label: 'Raw data' },
+  ];
+  readonly trackLevel       = this.orchestration.level;
+  readonly trackLevelError  = signal(false);
+  /** The level is shared by all visitors, so only administrators change it. */
+  readonly canSetTrackLevel = computed(() => this.authSvc.hasPermission('Feature.ViewAdminPanel'));
+
+  setTrackLevel(select: HTMLSelectElement): void {
+    this.trackLevelError.set(false);
+    this.api.setTrackLevel(select.value as TrackLevel).subscribe({
+      next: res => this.trackLevel.set(res.level),
+      error: () => {
+        this.trackLevelError.set(true);
+        select.value = this.trackLevel();
+      },
+    });
+  }
 
   /** Topbar auth dropdown state. */
   readonly topbarUserOpen = signal(false);

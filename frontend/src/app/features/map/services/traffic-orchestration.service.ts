@@ -1,4 +1,4 @@
-import { Injectable, inject, OnDestroy } from '@angular/core';
+import { Injectable, inject, OnDestroy, signal } from '@angular/core';
 import {
   BehaviorSubject,
   Subject,
@@ -14,7 +14,7 @@ import {
   tap,
 } from 'rxjs/operators';
 import { ApiService } from '../../../core/services/api.service';
-import {
+import { TrackLevel,
   AircraftState,
   WindowViewResponse,
   WindowSmoothCacheStats,
@@ -79,6 +79,9 @@ export class TrafficOrchestrationService implements OnDestroy {
 
   /** Latest POST smooth-cache stats (Tier2 compute metrics). */
   readonly lastComputeStats$ = new BehaviorSubject<WindowSmoothCacheStats | null>(null);
+
+  /** Trajectory level the server uses for the map and every noise figure. */
+  readonly level = signal<TrackLevel>('SmoothedInterpolated');
 
   /** Latest GET window/view response (aircraft + tier info). */
   readonly windowView$ = new BehaviorSubject<WindowViewResponse | null>(null);
@@ -191,6 +194,11 @@ export class TrafficOrchestrationService implements OnDestroy {
       tap((view: WindowViewResponse | null) => {
         // Always increment — even on error — so the splash screen dismisses
         this.pollCompletedCount$.next(this.pollCompletedCount$.value + 1);
+
+        if (view?.level) {
+          this.level.set(view.level);
+          this.interpolation.holdPositions = view.level === 'Raw';
+        }
 
         if (!view?.aircraft?.length) {
           this.debug.warn('[Orchestration] GET view returned empty or null — skipping frame');

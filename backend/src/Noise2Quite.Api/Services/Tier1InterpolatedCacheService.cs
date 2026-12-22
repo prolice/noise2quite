@@ -7,7 +7,7 @@ namespace Noise2Quite.Api.Services;
 /// Tier 1 Interpolated Cache.
 ///
 /// Stores per-aircraft 4-second-stepped interpolated positions derived from
-/// the Gaussian+Chaikin smoothed trajectory (falling back to raw-valid when
+/// the Gaussian smoothed trajectory (falling back to raw-valid when
 /// smoothed is unavailable).
 ///
 /// This cache is the input for <see cref="Tier2SmoothCacheService"/>.
@@ -87,7 +87,7 @@ public sealed class Tier1InterpolatedCacheService
     /// immediately after each OpenSky ingest.
     ///
     /// For each aircraft:
-    ///   • Uses SmoothedPoints when available (Gaussian+Chaikin).
+    ///   • Uses SmoothedPoints when available (Gaussian).
     ///   • Falls back to ValidPoints (raw-valid, no pre-smoothing).
     ///   • Stamps every resulting <see cref="InterpolatedPoint"/> with
     ///     <see cref="PositionTier.Interpolated"/> so downstream consumers
@@ -112,27 +112,34 @@ public sealed class Tier1InterpolatedCacheService
             var traj   = kv.Value;
 
             IReadOnlyList<TrajectoryPoint> source;
+            PositionTier tier;
             lock (traj)
             {
-                if (traj.SmoothedPoints is { Count: > 1 })
-                    source = traj.SmoothedPoints.AsReadOnly();
-                else if (traj.ValidPoints is { Count: > 1 })
-                    source = traj.ValidPoints.AsReadOnly();
-                else
-                    source = traj.Points.Where(p => !p.IsOutlier && !p.OnGround).ToArray();
+                (source, tier) = traj.Airborne(_store.Level);
             }
 
-            if (source.Count == 0) continue;
+            if (source.Count == 0)
+            {
+                _cache.TryRemove(icao24, out _);
+                continue;
+            }
 
-            var pts = _interpolator.Interpolate(source, fromUtc, nowUtc, StepSize,
-                PositionTier.Interpolated);
+            var pts = _interpolator.Interpolate(source, fromUtc, nowUtc, StepSize, tier);
 
-            if (pts.Count == 0) continue;
+            // Nothing left to show: the aircraft landed or left the area.
+            if (pts.Count == 0)
+            {
+                _cache.TryRemove(icao24, out _);
+                continue;
+            }
 
             _cache[icao24] = pts;
             aircraftCount++;
             totalPoints += pts.Count;
         }
+
+        foreach (var icao24 in _cache.Keys)
+            if (!allTracks.ContainsKey(icao24)) _cache.TryRemove(icao24, out _);
 
         _lastAircraftCount = aircraftCount;
         _lastTotalPoints   = totalPoints;

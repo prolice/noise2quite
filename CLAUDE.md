@@ -48,11 +48,13 @@ SQLite in development — DB file created automatically at `backend/src/Noise2Qu
 The core data flow is a chain of background `HostedService`s registered in `Program.cs`:
 
 1. **TrafficPollerService** (15s) → polls OpenSky API → raw positions in `TrajectoryStoreService`
-2. **OutlierFilterService** → **PathSmootherService** (Gaussian + Chaikin) → cleaned trajectories
-3. **TrajectoryInterpolationService** → Catmull-Rom interpolation at 4s steps → `Tier1InterpolatedCacheService`
+2. **OutlierFilterService** → **PathSmootherService** (Gaussian, per flight) → cleaned trajectories
+3. **TrajectoryInterpolationService** → Hermite curve through the samples (speed, track, vertical rate; Catmull-Rom when missing) at 4s steps → `Tier1InterpolatedCacheService`
 4. **Tier2SmoothCacheService** → freeze-window smoothing for stable display
 5. **VirtualNoiseComputerService** (15s) → per-VNP energetic sum: `Lp_total = 10·log₁₀(Σ 10^(Lp_i/10))` → `NoiseHistoryService` (24h in-memory ring buffer)
 6. **NoiseTickerService** (1 Hz) → computes noise at the display time from positions interpolated by `NoiseTrafficSampler` (takeoff rolls included) → `/api/points/noise/live`
+
+**One track for everything.** `TrajectoryStoreService.Level` is the single reference for the map and every noise figure: `SmoothedInterpolated` (default, authoritative) → `Interpolated` (filtered) → `Raw`. Read points through `AircraftTrajectory.Airborne(level)` / `WithGround(level, …)`, never straight from `SmoothedPoints` or `ValidPoints`. Startup value: `TrajectoryStore:Level`; at runtime `PUT /api/traffic/level` (AdminPanel), kept in memory only.
 
 Acoustic propagation logic lives in `backend/src/Noise2Quite.Api/Acoustics/`.
 

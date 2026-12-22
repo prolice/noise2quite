@@ -37,8 +37,8 @@ public enum TrackQuality
 /// Which data tier an interpolated track was derived from.
 /// <list type="bullet">
 ///   <item><term>Raw</term><description>Original ADS-B samples at ~30 s granularity — no resampling.</description></item>
-///   <item><term>Interpolated</term><description>Raw valid points fed through a 4-second Catmull-Rom spline.</description></item>
-///   <item><term>SmoothedInterpolated</term><description>Gaussian + Chaikin pre-smoothed points fed through a 4-second Catmull-Rom spline. Best physical accuracy for noise computation.</description></item>
+///   <item><term>Interpolated</term><description>Raw valid points joined by a Hermite curve at 4-second steps.</description></item>
+///   <item><term>SmoothedInterpolated</term><description>Gaussian pre-smoothed points joined by a Hermite curve at 4-second steps. Best physical accuracy for noise computation.</description></item>
 /// </list>
 /// </summary>
 public enum PositionTier
@@ -47,7 +47,7 @@ public enum PositionTier
     Raw,
     /// <summary>4-second Catmull-Rom interpolation of raw valid points (no pre-smoothing).</summary>
     Interpolated,
-    /// <summary>4-second Catmull-Rom interpolation of Gaussian+Chaikin pre-smoothed points.</summary>
+    /// <summary>4-second Hermite interpolation of Gaussian pre-smoothed points.</summary>
     SmoothedInterpolated,
 }
 
@@ -95,6 +95,36 @@ public sealed class AircraftTrajectory
     /// </summary>
     public List<TrajectoryPoint>?  SmoothedPoints { get; set; }
 
+    /// <summary>
+    /// Airborne points every consumer must use, at <paramref name="level"/> or at the next
+    /// one down that has data. Rejected samples only come back at <see cref="PositionTier.Raw"/>,
+    /// when it is chosen. Call it with the trajectory locked.
+    /// </summary>
+    public (IReadOnlyList<TrajectoryPoint> Points, PositionTier Tier) Airborne(PositionTier level)
+    {
+        if (level == PositionTier.Raw)
+            return (Points.Where(p => !p.OnGround).ToList(), PositionTier.Raw);
+        if (level == PositionTier.SmoothedInterpolated && SmoothedPoints is { Count: > 1 })
+            return (SmoothedPoints, PositionTier.SmoothedInterpolated);
+        return (ValidPoints ?? Points.Where(p => !p.IsOutlier && !p.OnGround).ToList(), PositionTier.Interpolated);
+    }
+
+    /// <summary>
+    /// Same as <see cref="Airborne"/> between two instants, with the samples on the ground
+    /// kept in place.
+    /// </summary>
+    public IReadOnlyList<TrajectoryPoint> WithGround(PositionTier level, DateTime fromUtc, DateTime toUtc)
+    {
+        bool Inside(TrajectoryPoint p) => p.TimestampUtc >= fromUtc && p.TimestampUtc <= toUtc;
+        if (level == PositionTier.Raw) return Points.Where(Inside).ToList();
+
+        var airborne = new Dictionary<DateTime, TrajectoryPoint>();
+        foreach (var p in Airborne(level).Points.Where(Inside)) airborne[p.TimestampUtc] = p;
+        return Points.Where(p => !p.IsOutlier && Inside(p))
+            .Select(p => !p.OnGround && airborne.TryGetValue(p.TimestampUtc, out var q) ? q : p)
+            .ToList();
+    }
+
     public DateTime                FirstSeenUtc { get; set; }
     public DateTime                LastSeenUtc  { get; set; }
 
@@ -114,7 +144,10 @@ public sealed record InterpolatedPoint(
     double?       AltM,
     double?       HeadingDeg,
     TrackQuality  Quality,
-    PositionTier  Tier = PositionTier.Interpolated
+    PositionTier  Tier = PositionTier.Interpolated,
+    // Only set at the raw level, where nothing can be derived from the next position.
+    double?       SpeedMs = null,
+    double?       VerticalRateMs = null
 );
 
 // ─── Outlier filter options ────────────────────────────────────────────────────

@@ -201,6 +201,9 @@ export class AircraftInterpolationService {
 
   private readonly debug = inject(DebugPanelService);
 
+  /** Raw level: show each position as received until the next one, without any curve. */
+  holdPositions = false;
+
   private readonly snapshots: TimedSnapshot[] = [];
   private static readonly MAX_SNAPSHOTS = 8;
 
@@ -698,7 +701,9 @@ export class AircraftInterpolationService {
         }
 
         // Catmull-Rom interpolation strictly within the series range.
-        const pos = interpolateSeriesAt(series.points, evalMs, 0);
+        const pos = this.holdPositions
+          ? heldPositionAt(series.points, evalMs)
+          : interpolateSeriesAt(series.points, evalMs, 0);
         if (pos) {
           usedSmoothed = true;
           smoothedUsed++;
@@ -722,7 +727,9 @@ export class AircraftInterpolationService {
           const STEP    = AircraftInterpolationService.CHECKPOINT_INTERVAL_MS;
           const prevPos = interpolateSeriesAt(series.points, evalMs - STEP, 0);
           const nextPos = interpolateSeriesAt(series.points, evalMs + STEP, 0);
-          const heading = headingFromTangent(prevPos, pos, nextPos, cps, evalMs, id === selectedIcao24 ? 0 : -1);
+          const heading = this.holdPositions && ac.trueTrack !== null
+            ? ac.trueTrack
+            : headingFromTangent(prevPos, pos, nextPos, cps, evalMs, id === selectedIcao24 ? 0 : -1);
 
           traces.push({
             icao24: id, chosenTier: 3, attemptedTiers: [3],
@@ -1490,6 +1497,18 @@ function bestChainTier(cps: Checkpoint[]): 'smoothInterpolated' | 'interpolated'
  *
  * Returns null outside the series range.
  */
+export function heldPositionAt(
+  pts:    Array<{ wallMs: number; lat: number; lon: number }>,
+  wallMs: number,
+): { lat: number; lon: number } | null {
+  let held: { lat: number; lon: number } | null = null;
+  for (const p of pts) {
+    if (p.wallMs > wallMs) break;
+    held = { lat: p.lat, lon: p.lon };
+  }
+  return held;
+}
+
 function interpolateSeriesAt(
   pts:              Array<{ wallMs: number; lat: number; lon: number }>,
   wallMs:           number,

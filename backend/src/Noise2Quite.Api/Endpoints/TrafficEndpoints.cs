@@ -33,7 +33,7 @@ public static class TrafficEndpoints
              .WithName("GetTrafficSmooth")
              .WithSummary(
                  "Returns a current-time traffic snapshot whose positions are derived from " +
-                 "the Gaussian+Chaikin smoothed track — same quality as /api/tracks/{icao}/interpolated/smooth. " +
+                 "the Gaussian smoothed track — same quality as /api/tracks/{icao}/interpolated/smooth. " +
                  "Aircraft without a usable smoothed track are omitted. " +
                  "Add ?trail=true to include a short trailing polyline per aircraft.");
 
@@ -42,7 +42,7 @@ public static class TrafficEndpoints
              .WithName("GetTrafficDelayedSmooth")
              .WithSummary(
                  "Returns a delayed traffic snapshot whose positions are derived from " +
-                 "the Gaussian+Chaikin smoothed track — same delay semantics as /api/traffic/delayed " +
+                 "the Gaussian smoothed track — same delay semantics as /api/traffic/delayed " +
                  "but with high-quality smoothed coordinates. " +
                  "Add ?trail=true to include a short trailing polyline per aircraft.");
 
@@ -71,6 +71,27 @@ public static class TrafficEndpoints
         })
         .WithName("GetTrafficRevision")
         .WithSummary("Returns the current traffic revision number and the UTC time of the last snapshot ingest.");
+
+        // GET /api/traffic/level
+        group.MapGet("/level", ([FromServices] TrajectoryStoreService store) =>
+                Results.Ok(new TrackLevelDto(store.Level)))
+             .WithName("GetTrackLevel")
+             .WithSummary("Highest trajectory level used by the map and every noise figure.");
+
+        // PUT /api/traffic/level: shared by all visitors and by the noise history.
+        group.MapPut("/level", (
+                [FromBody]     TrackLevelDto                 req,
+                [FromServices] TrajectoryStoreService        store,
+                [FromServices] Tier1InterpolatedCacheService tier1) =>
+             {
+                 if (!Enum.IsDefined(req.Level)) return Results.BadRequest("Unknown level.");
+                 store.Level = req.Level;
+                 tier1.Refresh();
+                 return Results.Ok(new TrackLevelDto(store.Level));
+             })
+             .WithName("SetTrackLevel")
+             .WithSummary("Moves the map and every noise figure to a level: SmoothedInterpolated, Interpolated or Raw.")
+             .RequireAuthorization("AdminPanel");
 
         // ── NEW DETERMINISTIC PIPELINE ────────────────────────────────────────
 
@@ -446,7 +467,8 @@ public static class TrafficEndpoints
             SmoothCount:         aircraft.Count,
             SmoothLatestPointUtc: smoothLatest,
             InterpCount:         tier1.LastAircraftCount,
-            RawCount:            allRaw.Count);
+            RawCount:            allRaw.Count,
+            Level:               trajectoryStore.Level);
 
         return Results.Ok(response);
     }

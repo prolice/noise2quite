@@ -18,10 +18,10 @@ public sealed class NoiseTrafficSampler
     public const double MinRollSpeed_mps = 30.0;
 
     /// <summary>Longest gap between two samples that is still bridged.</summary>
-    private static readonly TimeSpan MaxGap = TimeSpan.FromSeconds(90);
+    private static readonly TimeSpan MaxGap = TrajectoryInterpolationService.MaxGap;
 
     /// <summary>How long an airborne aircraft is carried on after its last sample.</summary>
-    private static readonly TimeSpan MaxExtrapolation = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan MaxExtrapolation = TrajectoryInterpolationService.MaxExtrapolation;
 
     private readonly TrajectoryStoreService         _store;
     private readonly TrajectoryInterpolationService _interpolator;
@@ -51,25 +51,47 @@ public sealed class NoiseTrafficSampler
 
     private List<AircraftState> Sample(DateTime utc, bool departuresOnly)
     {
+        var level  = _store.Level;
         var result = new List<AircraftState>();
         foreach (var (icao24, trajectory) in _store.GetAll())
         {
-            List<TrajectoryPoint> window;
+            IReadOnlyList<TrajectoryPoint> window;
             lock (trajectory)
             {
                 // Enough neighbours on both sides for the curve interpolation.
-                window = trajectory.Points
-                    .Where(p => !p.IsOutlier
-                             && p.TimestampUtc >= utc - 2 * MaxGap
-                             && p.TimestampUtc <= utc + 2 * MaxGap)
-                    .ToList();
+                window = trajectory.WithGround(level, utc - 2 * MaxGap, utc + 2 * MaxGap);
             }
 
-            var state = StateAt(icao24, window, utc, _interpolator, _computer.HeightAboveGround_m, departuresOnly);
+            var state = level == PositionTier.Raw
+                ? RawStateAt(icao24, window, utc, departuresOnly)
+                : StateAt(icao24, window, utc, _interpolator, _computer.HeightAboveGround_m, departuresOnly);
             if (state is not null)
                 result.Add(state with { Callsign = _presence.GetCallsign(icao24) });
         }
         return result;
+    }
+
+    /// <summary>
+    /// Raw level: the last sample exactly as received, until the next one arrives.
+    /// Lift-off and touchdown are not rebuilt.
+    /// </summary>
+    public static AircraftState? RawStateAt(
+        string icao24, IReadOnlyList<TrajectoryPoint> points, DateTime utc, bool departuresOnly = false)
+    {
+        var i = -1;
+        while (i + 1 < points.Count && points[i + 1].TimestampUtc <= utc) i++;
+        if (i < 0) return null;
+
+        var p    = points[i];
+        var next = i + 1 < points.Count && points[i + 1].TimestampUtc - p.TimestampUtc <= MaxGap ? points[i + 1] : null;
+        if (next is null && utc - p.TimestampUtc > MaxExtrapolation) return null;
+
+        var state = State(icao24, p.Lat, p.Lon, p.AltM, p.SpeedMs, p.TrackDeg, p.VerticalRateMs);
+        if (!p.OnGround) return departuresOnly ? null : state;
+
+        var rolling = p.SpeedMs >= MinRollSpeed_mps && next is not null
+                   && (!next.OnGround || next.SpeedMs > p.SpeedMs);
+        return rolling ? state with { BaroAltitude = null, OnGround = true, TakeoffRoll = true } : null;
     }
 
     /// <summary>

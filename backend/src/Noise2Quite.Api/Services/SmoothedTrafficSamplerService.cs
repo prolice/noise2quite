@@ -16,11 +16,14 @@ public interface ITrajectoryStore
 
     /// <summary>Returns the full trajectory for one aircraft, or null if unknown.</summary>
     AircraftTrajectory? GetTrajectory(string icao24);
+
+    /// <summary>Highest level consumers may use.</summary>
+    PositionTier Level => PositionTier.SmoothedInterpolated;
 }
 
 /// <summary>
 /// Provides lightweight traffic snapshots derived entirely from smoothed
-/// (Gaussian + Chaikin pre-processed) track data.
+/// (Gaussian pre-processed) track data.
 ///
 /// <para>
 /// <b>Why this exists</b><br/>
@@ -152,11 +155,7 @@ public sealed class SmoothedTrafficSamplerService
         List<TrajectoryPoint> pts;
         lock (traj)
         {
-            pts = traj.SmoothedPoints is { Count: > 0 }
-                ? traj.SmoothedPoints.ToList()
-                : traj.ValidPoints is { Count: > 0 }
-                    ? traj.ValidPoints.ToList()
-                    : [];
+            pts = traj.Airborne(_store.Level).Points.ToList();
         }
 
         if (pts.Count == 0) return null;
@@ -198,9 +197,7 @@ public sealed class SmoothedTrafficSamplerService
         List<TrajectoryPoint> pts;
         lock (traj)
         {
-            pts = traj.SmoothedPoints is { Count: > 0 }
-                ? traj.SmoothedPoints.ToList()
-                : [];
+            pts = traj.Airborne(_store.Level).Points.ToList();
         }
 
         return pts
@@ -257,22 +254,10 @@ public sealed class SmoothedTrafficSamplerService
             List<TrajectoryPoint> smoothed;
             lock (traj)
             {
-                if (traj.SmoothedPoints is { Count: > 0 })
-                {
-                    smoothed = traj.SmoothedPoints.ToList();
-                    cacheHit++;
-                }
-                else if (traj.ValidPoints is { Count: > 0 })
-                {
-                    // Tier 2 fallback: smoothing not yet run (first ingest cycle)
-                    smoothed = traj.ValidPoints.ToList();
-                    cacheMiss++;
-                }
-                else
-                {
-                    cacheMiss++;
-                    continue;   // no usable data at all
-                }
+                var (points, tier) = traj.Airborne(_store.Level);
+                smoothed = points.ToList();
+                if (tier == _store.Level && smoothed.Count > 0) cacheHit++;
+                else cacheMiss++;
             }
             // Callsign comes from the RawPresenceService below (see result.Add).
             // The previous attempt to read it from traj.Points[^1].TrackDeg was a
