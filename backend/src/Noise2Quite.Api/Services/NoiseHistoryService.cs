@@ -142,6 +142,9 @@ public sealed class NoiseHistoryService
             frame.CapturedAtUtc, frame.Items.Count);
     }
 
+    /// <summary>Called when there is no recent traffic data: no value is live any more.</summary>
+    public void ClearLive() => Interlocked.Exchange(ref _liveFrame, null);
+
     /// <summary>
     /// Per-point write used by <see cref="VirtualNoiseComputerService.ComputeAndStore"/>
     /// (15-second ADS-B cadence) and by POST /api/points/noise/compute (1 Hz client path).

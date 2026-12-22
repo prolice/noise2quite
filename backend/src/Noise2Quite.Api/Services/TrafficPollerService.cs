@@ -7,6 +7,7 @@ public sealed class TrafficPollerService : BackgroundService
     private readonly TrafficBufferService             _buffer;
     private readonly AirportSwitchService             _airportSwitch;
     private readonly TrajectoryStoreService           _trajectoryStore;
+    private readonly AltitudeService                  _altitudes;
     private readonly RawPresenceService               _rawPresence;
     private readonly Tier1InterpolatedCacheService    _tier1Cache;
     private readonly TrafficPollerOptions             _opts;
@@ -18,6 +19,7 @@ public sealed class TrafficPollerService : BackgroundService
         TrafficBufferService              buffer,
         AirportSwitchService              airportSwitch,
         TrajectoryStoreService            trajectoryStore,
+        AltitudeService                   altitudes,
         RawPresenceService                rawPresence,
         Tier1InterpolatedCacheService     tier1Cache,
         IOptions<TrafficPollerOptions>    opts,
@@ -27,6 +29,7 @@ public sealed class TrafficPollerService : BackgroundService
         _buffer          = buffer;
         _airportSwitch   = airportSwitch;
         _trajectoryStore = trajectoryStore;
+        _altitudes       = altitudes;
         _rawPresence     = rawPresence;
         _tier1Cache      = tier1Cache;
         _opts            = opts.Value;
@@ -54,30 +57,26 @@ public sealed class TrafficPollerService : BackgroundService
                 if (response is not null)
                 {
                     var capturedAt = DateTime.UtcNow;
+                    var aircraft   = _altitudes.ToSeaLevel(response.Aircraft, capturedAt);
 
                     // 1. Feed trajectory store (outlier-filters internally, returns valid airborne states)
-                    var validAirborne = _trajectoryStore.Ingest(response.Aircraft, capturedAt);
+                    var validAirborne = _trajectoryStore.Ingest(aircraft, capturedAt);
 
                     // Enrich OpenSky stats with valid/outlier breakdown
-                    var outliers = response.Aircraft.Count(a => !a.OnGround) - validAirborne.Count;
+                    var outliers = aircraft.Count(a => !a.OnGround) - validAirborne.Count;
                     _openSky.RecordValidCounts(validAirborne.Count, Math.Max(0, outliers));
 
                     // 2. Store full raw snapshot in delayed-traffic ring buffer (for 30s delay view)
                     var snapshot = new AircraftSnapshot(
                         CapturedAtUtc: capturedAt,
-                        Aircraft:      response.Aircraft);
+                        Aircraft:      aircraft);
                     _buffer.Push(snapshot);
 
                     // 3. Update raw-presence set so the smoothed sampler can gate
                     //    its output: only aircraft currently visible in the raw feed
                     //    are eligible for smoothed traffic responses.
                     //    Also caches callsigns for use in smoothed traffic items.
-                    _rawPresence.UpdatePresence(response.Aircraft);
-
-                    // 4. Refresh Tier 1 interpolated cache from the updated trajectories.
-                    //    This runs AFTER the trajectory store has processed the new snapshot
-                    //    so the latest smoothed/valid points are available for interpolation.
-                    _tier1Cache.Refresh();
+                    _rawPresence.UpdatePresence(aircraft);
 
                     // NOTE: Noise computation is NOT done here.
                     // The NoiseTickerService (1 Hz) reads the DELAYED snapshot from the buffer
@@ -87,7 +86,7 @@ public sealed class TrafficPollerService : BackgroundService
 
                     _log.LogInformation(
                         "[TrafficPoller] Snapshot stored – {Total} aircraft ({Valid} valid airborne, {Outliers} outliers), buffer depth: {Depth}.",
-                        response.Aircraft.Count, validAirborne.Count, Math.Max(0, outliers), _buffer.Count);
+                        aircraft.Count, validAirborne.Count, Math.Max(0, outliers), _buffer.Count);
                 }
                 else
                 {
@@ -96,6 +95,11 @@ public sealed class TrafficPollerService : BackgroundService
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             catch (Exception ex) { _log.LogError(ex, "[TrafficPoller] Poll error – will retry."); }
+
+            // Refresh the 4 s cache from the updated trajectories. Also when the poll failed:
+            // aircraft we no longer hear from must leave the map.
+            try { _tier1Cache.Refresh(); }
+            catch (Exception ex) { _log.LogError(ex, "[TrafficPoller] Tier 1 refresh failed."); }
             var remaining = _pollInterval - sw.Elapsed;
             if (remaining > TimeSpan.Zero)
                 await Task.Delay(remaining, stoppingToken);

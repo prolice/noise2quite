@@ -118,14 +118,22 @@ public sealed class TrajectoryStoreService : ITrajectoryStore
 
             lock (trajectory)
             {
+                trajectory.LastSeenUtc = capturedAtUtc;
+
+                // Date the sample from when the aircraft was there, not from when we asked.
+                var positionUtc = ac.PositionTimeUtc is { } t && t < capturedAtUtc ? t : capturedAtUtc;
+
+                // OpenSky repeats the last known position until it gets a new one.
+                if (trajectory.Points.Count > 0 && positionUtc <= trajectory.Points[^1].TimestampUtc) continue;
+
                 // Append with a preliminary outlier check (will be corrected in phase 2).
-                // capturedAtUtc is needed so the speed-aware filter can reject teleports
+                // The sample time is needed so the speed-aware filter can reject teleports
                 // while still accepting legitimate transits after coverage gaps.
                 TrajectoryPoint? lastGoodPoint = trajectory.Points.LastOrDefault(p => !p.IsOutlier);
-                var isOutlier = _filter.IsOutlier(ac, lastGoodPoint, capturedAtUtc);
+                var isOutlier = _filter.IsOutlier(ac, lastGoodPoint, positionUtc);
 
                 var point = new TrajectoryPoint(
-                    TimestampUtc: capturedAtUtc,
+                    TimestampUtc: positionUtc,
                     Lat:          ac.Latitude.Value,
                     Lon:          ac.Longitude.Value,
                     AltM:         ac.BaroAltitude,
@@ -136,7 +144,6 @@ public sealed class TrajectoryStoreService : ITrajectoryStore
                     VerticalRateMs: ac.VerticalRate);
 
                 trajectory.Points.Add(point);
-                trajectory.LastSeenUtc = capturedAtUtc;
 
                 // Trim to sliding window
                 var cutoff = capturedAtUtc - TimeSpan.FromMinutes(_opts.WindowMinutes);
@@ -200,10 +207,7 @@ public sealed class TrajectoryStoreService : ITrajectoryStore
 
             lock (traj)
             {
-                // The last point for this aircraft is the one we just added
-                var last = traj.Points.LastOrDefault(p =>
-                    p.TimestampUtc == capturedAtUtc && !p.OnGround);
-                if (last is not null && !last.IsOutlier)
+                if (traj.Points.LastOrDefault() is { OnGround: false, IsOutlier: false })
                     validForNoise.Add(ac);
             }
         }
@@ -337,7 +341,6 @@ public sealed class TrajectoryStoreService : ITrajectoryStore
         // This is a O(N) scan of the in-memory ring buffer — negligible cost
         // at the point counts typical for a 24-hour window (≤ 2 880 pts).
         int altCeiling = 0, speedCeiling = 0, posJump = 0, onGround = 0;
-        TrajectoryPoint? lastValid = null;
         IReadOnlyList<TrajectoryPoint> rawSnapshot;
         lock (trajectory) { rawSnapshot = trajectory.Points.ToList(); }
 
@@ -346,12 +349,7 @@ public sealed class TrajectoryStoreService : ITrajectoryStore
             if (p.OnGround)                                              { onGround++; continue; }
             if (p.AltM   is { } a && a > _filterOpts.MaxAltitudeM)      { altCeiling++;  continue; }
             if (p.SpeedMs is { } s && s > _filterOpts.MaxSpeedMs)        { speedCeiling++; continue; }
-            if (lastValid is not null)
-            {
-                var km = Geo.HaversineKm(lastValid.Lat, lastValid.Lon, p.Lat, p.Lon);
-                if (km > _filterOpts.MaxPositionJumpKm) { posJump++; continue; }
-            }
-            if (!p.IsOutlier) lastValid = p;
+            if (p.IsOutlier)                                             posJump++;
         }
 
         int outliersRejected = rawTotal - validPts.Count - onGround;

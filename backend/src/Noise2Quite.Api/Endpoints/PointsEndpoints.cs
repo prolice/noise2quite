@@ -170,25 +170,32 @@ public static class PointsEndpoints
         NoiseTrafficSampler         sampler,
         IOptions<TrafficPollerOptions> opts,
         NoiseHistoryService         historySvc,
+        TrafficBufferService        buffer,
         CancellationToken           ct)
     {
         if (req is null)
             return Results.BadRequest(new { error = "Request body is required." });
-        if (req.Aircraft is not { Count: > 0 })
-            return Results.Ok(Array.Empty<PointNoiseLiveItem>());
+        // An empty list is valid: the points go back to "no aircraft".
+        var visible = req.Aircraft ?? [];
 
-        var now   = DateTime.UtcNow;
+        // The positions sent are those of the display time.
+        var utcNow     = DateTime.UtcNow;
+        var displayUtc = utcNow - opts.Value.DisplayDelay;
 
         // The map does not draw aircraft that are taking off: add them, at the display time.
-        var sent       = req.Aircraft.Select(a => a.Icao24).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var departures = sampler.DeparturesAt(now - opts.Value.NoiseDelay)
+        var sent       = visible.Select(a => a.Icao24).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var departures = sampler.DeparturesAt(displayUtc)
             .Where(a => !sent.Contains(a.Icao24))
             .Select(a => new VisibleAircraftPosition(
                 a.Icao24, a.Callsign, a.Latitude!.Value, a.Longitude!.Value, a.BaroAltitude,
                 a.TrueTrack, a.Velocity, a.OnGround, a.VerticalRate, a.TakeoffRoll));
 
-        var items = await computerSvc.ComputeFromVisibleAsync(now, [.. req.Aircraft, .. departures], ct)
+        var items = await computerSvc.ComputeFromVisibleAsync(displayUtc, [.. visible, .. departures], ct)
             .ConfigureAwait(false);
+
+        // No aircraft because OpenSky has stopped answering: that is not silence.
+        if (visible.Count == 0 && buffer.GetSnapshotForDelayedView(utcNow, opts.Value.DisplayDelay) is null)
+            return Results.Ok(items);
 
         // ── Persist into history using the same positions that drive the gauge ──
         // We store a LIGHTWEIGHT observation (no contributions) into the history ring
@@ -198,7 +205,7 @@ public static class PointsEndpoints
         foreach (var item in items)
         {
             var obsWithContribs = new NoiseObservation(
-                CapturedAtUtc:  now,
+                CapturedAtUtc:  displayUtc,
                 LpTotal_dB:     item.LpTotal_dB,
                 AircraftCount:  item.AircraftCount,
                 Contributions:  item.Contributions ?? []);
@@ -219,7 +226,7 @@ public static class PointsEndpoints
 
         var result = await computerSvc.ComputeDebugAsync(req.Aircraft, req.PointId, ct)
             .ConfigureAwait(false);
-        return result is not null ? Results.Ok(result) : Results.NotFound($"Point '{req.PointId}' not found.");
+        return result is not null ? Results.Ok(result) : Results.NotFound($"Point '{req.PointId}' not found, or altitude of the aircraft unknown.");
     }
 
     // ── VNP CRUD handlers ─────────────────────────────────────────────────────

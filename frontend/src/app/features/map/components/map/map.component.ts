@@ -659,7 +659,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       map.forEach((response, pointId) => {
         this.refreshNoiseMarkerIcon(
           pointId,
-          response.latest?.lpTotal_dB ?? null,
+          response.latest?.aircraftCount ? response.latest.lpTotal_dB : null,
           response.latest?.aircraftCount ?? 0
         );
       });
@@ -680,11 +680,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         const airborne  = this.noiseTick.lastAirborneCount;
         const computing = !item.hasData && airborne > 0;
 
-        // Persist last known good Lp for the marker refresh
-        if (item.hasData && item.lpTotal_dB !== null) {
-          this.lastKnownLp[pointId] = item.lpTotal_dB;
-        }
-        const displayLp = item.hasData ? item.lpTotal_dB : (this.lastKnownLp[pointId] ?? null);
+        // No old value: a point without aircraft must not look noisy.
+        const displayLp = item.hasData ? item.lpTotal_dB : null;
 
         this.refreshNoiseMarkerIcon(
           pointId,
@@ -2406,7 +2403,6 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         });
         this.lastLpRendered = {};
         this.lastAcCount    = {};
-        this.lastKnownLp    = {};
         collection.features.forEach(f => this.addNoiseMarker(f));
         this.debugSvc.info(
           `[Points] Loaded ${collection.features.length} VNPs for current airport`
@@ -2523,12 +2519,6 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   private lastLpRendered: Record<string, number | null> = {};
 
   /**
-   * Last KNOWN GOOD Lp per VNP — retained across computing/no-data ticks
-   * so the marker keeps showing the most recent value instead of '…' or '–'.
-   */
-  private lastKnownLp: Record<string, number | null> = {};
-
-  /**
    * Cache of last rendered aircraft count per point.
    */
   private lastAcCount: Record<string, number> = {};
@@ -2548,17 +2538,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     const marker = this.noiseMarkers[pointId];
     if (!marker) return;
 
-    // Persist the last good Lp value
-    if (lp !== null && isFinite(lp)) {
-      this.lastKnownLp[pointId] = lp;
-    }
-
-    // If the current tick has no Lp but we have a prior value, use it
-    // (the sensor is still computing or transiently without data)
-    const displayLp = lp !== null ? lp : (this.lastKnownLp[pointId] ?? null);
-
     // Round to integer dB for comparison
-    const rounded = displayLp !== null && isFinite(displayLp) ? Math.round(displayLp) : null;
+    const rounded = lp !== null && isFinite(lp) ? Math.round(lp) : null;
 
     // Skip DOM rebuild if nothing visually changed
     if (rounded   === this.lastLpRendered[pointId]

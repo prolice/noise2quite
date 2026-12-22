@@ -143,6 +143,8 @@ public sealed class AirportSwitchService
             Lon      = lon,
             RadiusKm = Math.Max(10, Math.Min(300, radiusKm)),
             ElevationM = record?.ElevationM ?? 0.0,
+            // airports.dat does not have it. Others use the pressure altitude and the QNH.
+            GeoidUndulationM = icao == "EBCI" ? ActiveAirport.EbciGeoidUndulationM : null,
         };
         next.RecomputeBbox();
 

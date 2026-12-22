@@ -173,10 +173,15 @@ public sealed class OutlierFilterOptions
 
     /// <summary>
     /// Maximum plausible implied speed (km/min) between two consecutive samples.
-    /// 100 km/min ≈ 1 667 m/s ≈ Mach 5 — clearly impossible for civil traffic
-    /// yet generous enough to absorb GPS jitter on short intervals.
+    /// Civil traffic tops out at 15 to 17 km/min over the ground, with a strong tailwind.
     /// </summary>
-    public double MaxImpliedSpeedKmPerMin { get; init; } = 100.0;
+    public double MaxImpliedSpeedKmPerMin { get; init; } = 25.0;
+
+    /// <summary>
+    /// Distance (km) always allowed on top of the speed limit: times are whole seconds, so the
+    /// implied speed means little over a few seconds.
+    /// </summary>
+    public double JumpToleranceKm { get; init; } = 1.0;
 
     /// <summary>When true, aircraft reported as on-ground are silently dropped from noise computation but kept in trajectory.</summary>
     public bool DropOnGroundFromNoise { get; init; } = true;

@@ -334,6 +334,7 @@ builder.Services.AddSingleton<PointsProvenanceService>();
 // can detect when smoothed tracks are stale and need to be reloaded.
 builder.Services.AddSingleton<TrafficRevisionService>();
 
+builder.Services.AddSingleton<AltitudeService>();
 builder.Services.AddSingleton<TrajectoryStoreService>();
 builder.Services.AddSingleton<ITrajectoryStore>(sp =>
     sp.GetRequiredService<TrajectoryStoreService>());

@@ -44,7 +44,7 @@ public sealed class NoiseTickerService : BackgroundService
         _log      = log;
         // Use the same delay as the traffic endpoint so positions are identical
         // to what the frontend receives from GET /api/traffic/delayed.
-        _delay = opts.Value.NoiseDelay;
+        _delay = opts.Value.DisplayDelay;
     }
 
     // ── BackgroundService entry point ─────────────────────────────────────────
@@ -94,19 +94,22 @@ public sealed class NoiseTickerService : BackgroundService
 
         if (snapshot is null)
         {
-            _log.LogDebug("[NoiseTicker] Delayed buffer not yet warm — skipping tick.");
+            // No data is not silence: nothing goes in the history, and no value is live.
+            _history.ClearLive();
+            _log.LogDebug("[NoiseTicker] No recent traffic data — skipping tick.");
             return;
         }
 
-        var aircraft = _sampler.At(utcNow - _delay);
-        if (aircraft.Count == 0) return;
+        // Dated from when the aircraft were there, not from when it is computed.
+        var displayUtc = utcNow - _delay;
+        var aircraft   = _sampler.At(displayUtc);   // may be empty: background level
 
-        var items = await _computer.ComputeAllAsync(utcNow, aircraft, ct)
+        var items = await _computer.ComputeAllAsync(displayUtc, aircraft, ct)
             .ConfigureAwait(false);
 
         _history.PushFrame(new NoiseFrame
         {
-            CapturedAtUtc = utcNow,
+            CapturedAtUtc = displayUtc,
             Items         = items,
         });
 

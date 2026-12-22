@@ -200,8 +200,8 @@ export class TrafficOrchestrationService implements OnDestroy {
           this.interpolation.holdPositions = view.level === 'Raw';
         }
 
-        if (!view?.aircraft?.length) {
-          this.debug.warn('[Orchestration] GET view returned empty or null — skipping frame');
+        if (!view?.aircraft) {
+          this.debug.warn('[Orchestration] GET view returned nothing — skipping frame');
           return;
         }
 

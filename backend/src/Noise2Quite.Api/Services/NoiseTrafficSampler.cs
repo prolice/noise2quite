@@ -103,7 +103,7 @@ public sealed class NoiseTrafficSampler
         IReadOnlyList<TrajectoryPoint> points,
         DateTime                       utc,
         TrajectoryInterpolationService interpolator,
-        Func<double?, double>          heightAboveGround_m,
+        Func<double, double>           heightAboveGround_m,
         bool                           departuresOnly = false)
     {
         var i = -1;
@@ -161,7 +161,7 @@ public sealed class NoiseTrafficSampler
 
     private static AircraftState? Departure(
         string icao24, TrajectoryPoint from, TrajectoryPoint to, DateTime utc,
-        Func<double?, double> heightAboveGround_m)
+        Func<double, double> heightAboveGround_m)
     {
         var (lat, lon, speed, track) = AlongSegment(from, to, utc);
 
@@ -171,7 +171,7 @@ public sealed class NoiseTrafficSampler
             var span  = (to.TimestampUtc - from.TimestampUtc).TotalSeconds;
             var climb = to.VerticalRateMs is > 0.5 and { } rate
                 ? rate
-                : heightAboveGround_m(to.AltM) / span;
+                : to.AltM is { } reached ? heightAboveGround_m(reached) / span : 0;
             var drop  = climb * (to.TimestampUtc - utc).TotalSeconds;
             if (to.AltM is { } altitude && heightAboveGround_m(altitude) - drop > AircraftHeight.Min_m)
                 return State(icao24, lat, lon, altitude - drop, speed, track, climb);
@@ -185,7 +185,7 @@ public sealed class NoiseTrafficSampler
 
     private static AircraftState? Landing(
         string icao24, TrajectoryPoint from, TrajectoryPoint to, DateTime utc,
-        Func<double?, double> heightAboveGround_m)
+        Func<double, double> heightAboveGround_m)
     {
         if (from.AltM is not { } altitude) return null;
 

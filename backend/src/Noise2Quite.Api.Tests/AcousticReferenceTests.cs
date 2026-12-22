@@ -108,9 +108,9 @@ public class AcousticReferenceTests
     [InlineData(487.0, 1023.25, 383.2)]  // high pressure: the aircraft is higher than it reports
     [InlineData(487.0, 1003.25, 216.8)]
     [InlineData(150.0, null,    10.0)]   // never below ground
-    [InlineData(null,  1023.25, 300.0)]  // no altitude reported
-    public void Height_IsAboveGround(double? baro, double? qnh, double expected)
-        => Assert.Equal(expected, AircraftHeight.AboveGround_m(baro, qnh, groundElevation_m: 187), 1);
+    public void Height_IsAboveGround(double baro, double? qnh, double expected)
+        => Assert.Equal(expected, AircraftHeight.AboveGround_m(
+            baro + AircraftHeight.PressureCorrection_m(qnh), groundElevation_m: 187), 1);
 
     [Fact]
     public void Footprint_DoesNotCorrectPressureASecondTime()
