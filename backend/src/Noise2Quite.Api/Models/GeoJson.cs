@@ -209,7 +209,7 @@ public sealed record NoiseDebugResult(
     // ── Aircraft resolution ───────────────────────────────────────────────────
     /// <summary>Callsign prefix tried (e.g. "EZY").</summary>
     string? ResolvedViaPrefix,
-    /// <summary>Canonical aircraft type resolved from planes.dat, null if fallback.</summary>
+    /// <summary>Certified type, or class of aircraft, whose levels are used.</summary>
     string? ResolvedAircraftType,
     /// <summary>True if noise DB lookup succeeded; false = levels of the aircraft's class used.</summary>
     bool    NoiseDbFound,

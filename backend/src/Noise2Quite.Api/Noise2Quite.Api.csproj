@@ -34,7 +34,6 @@
       OpenSkyAircraftCompleteDb/ – split aircraft registration CSV parts
       airports.dat             – OpenFlights airport database (flat file)
       noise_raw.csv            – ICAO/FAA noise certification database
-      planes.dat               – OpenFlights aircraft type dictionary
 
     Two source locations feed the same output folder:
       A) src/Noise2Quite.Api/resources/**  (images, noise_raw, airports, planes, OpenSky)

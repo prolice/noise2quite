@@ -280,9 +280,6 @@ builder.Services.AddSingleton<WikidataAircraftService>();
 // Aircraft enrichment – ties Wikidata metadata to the noise CSV
 builder.Services.AddSingleton<AircraftEnrichmentService>();
 
-// planes.dat – canonical aircraft type name lookup (used before noise DB search)
-builder.Services.AddSingleton<PlanesDatService>();
-
 // Virtual noise point 24h history store
 builder.Services.AddSingleton<NoiseHistoryService>();
 

@@ -102,7 +102,8 @@ public sealed class WikidataAircraftService
     }
 
     /// <summary>
-    /// Fuzzy label search — returns the best matching type by normalised label.
+    /// Looks up a type by its label, ignoring case and punctuation. Near misses are refused:
+    /// one character separates a 737-800 from a 737-900.
     /// Used as last-resort enrichment when no ICAO/IATA code is known.
     /// </summary>
     public async Task<WikidataAircraftType?> GetByLabelAsync(
@@ -113,31 +114,7 @@ public sealed class WikidataAircraftService
 
         var normQuery = Normalise(query);
 
-        // Exact normalised match first
-        if (idx.ByNormLabel.TryGetValue(normQuery, out var exact)) return exact;
-
-        // Levenshtein fallback — only search if reasonably short query
-        if (normQuery.Length > 20) return null;
-
-        WikidataAircraftType? best      = null;
-        var                   bestScore = int.MaxValue;
-
-        foreach (var (normLabel, entry) in idx.ByNormLabel)
-        {
-            // Quick length-difference pruning before full Levenshtein
-            if (Math.Abs(normLabel.Length - normQuery.Length) > bestScore) continue;
-
-            var dist = Levenshtein(normQuery, normLabel);
-            if (dist < bestScore)
-            {
-                bestScore = dist;
-                best      = entry;
-                if (dist == 0) break;
-            }
-        }
-
-        // Only return fuzzy hits that are "close enough"
-        return bestScore <= 4 ? best : null;
+        return idx.ByNormLabel.GetValueOrDefault(normQuery);
     }
 
     /// <summary>Returns all loaded entries (for diagnostics / admin endpoints).</summary>
@@ -248,26 +225,6 @@ public sealed class WikidataAircraftService
     private static string Normalise(string s) =>
         s.ToLowerInvariant()
          .Replace(" ", "").Replace("-", "").Replace(".", "").Replace("_", "");
-
-    private static int Levenshtein(string a, string b)
-    {
-        if (a.Length == 0) return b.Length;
-        if (b.Length == 0) return a.Length;
-        var prev = new int[b.Length + 1];
-        var curr = new int[b.Length + 1];
-        for (var j = 0; j <= b.Length; j++) prev[j] = j;
-        for (var i = 1; i <= a.Length; i++)
-        {
-            curr[0] = i;
-            for (var j = 1; j <= b.Length; j++)
-            {
-                var cost = a[i - 1] == b[j - 1] ? 0 : 1;
-                curr[j]  = Math.Min(Math.Min(curr[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost);
-            }
-            Array.Copy(curr, prev, b.Length + 1);
-        }
-        return prev[b.Length];
-    }
 
     // ── Index ─────────────────────────────────────────────────────────────────
 

@@ -45,14 +45,6 @@ public sealed class ResourcePathResolverTests
             $"noise_raw.csv not found at: {resolver.NoiseRawCsv}");
     }
 
-    [Fact]
-    public void PlanesDat_ResolvedPath_FileExists()
-    {
-        var resolver = CreateResolver();
-        Assert.True(File.Exists(resolver.PlanesDat),
-            $"planes.dat not found at: {resolver.PlanesDat}");
-    }
-
     // ── Required directories ──────────────────────────────────────────────────
 
     [Fact]

@@ -14,7 +14,7 @@ namespace Noise2Quite.Api.Services;
 ///   2. Filter the traffic snapshot: keep only aircraft whose ground position
 ///      is within that influence radius.
 ///   3. For each in-range aircraft: derive <see cref="AircraftAcousticParameters"/>
-///      from the noise DB (via <see cref="NoiseDataService"/> + <see cref="PlanesDatService"/>),
+///      from the noise DB (via <see cref="NoiseDataService"/>),
 ///      run <see cref="AircraftNoiseModel.ComputeVirtualNoiseSnapshot"/>.
 ///   4. Energetically sum all per-aircraft Lp values:
 ///        Lp_total = 10·log₁₀(Σ 10^(Lp_i/10))
@@ -85,7 +85,6 @@ public sealed class VirtualNoiseComputerService
     private readonly PointsDataService                    _points;
     private readonly NoiseHistoryService                  _history;
     private readonly NoiseDataService                     _noise;
-    private readonly PlanesDatService                     _planesDat;
     private readonly AircraftCsvMetadataService           _metadata;
     private readonly AirportReferenceOptions              _airport;
     private readonly MetarService                         _metar;
@@ -103,7 +102,6 @@ public sealed class VirtualNoiseComputerService
         PointsDataService                       points,
         NoiseHistoryService                     history,
         NoiseDataService                        noise,
-        PlanesDatService                        planesDat,
         AircraftCsvMetadataService              metadata,
         IOptions<TrafficPollerOptions>          opts,
         MetarService                            metar,
@@ -113,7 +111,6 @@ public sealed class VirtualNoiseComputerService
         _points    = points;
         _history   = history;
         _noise     = noise;
-        _planesDat = planesDat;
         _metadata  = metadata;
         _airport   = opts.Value.AirportReference;
         _metar     = metar;
@@ -416,9 +413,7 @@ public sealed class VirtualNoiseComputerService
         var passed  = IsAircraftInInfluenceZone(horizKm, alt_m, meta.InfluenceRadiusKm);
 
         // ── Step 2: resolve acoustic parameters (same pipeline as production) ──
-        string? resolvedPrefix = null;
         string? resolvedType   = null;
-        bool    noiseDbFound   = false;
         double? epndbTo        = null;
         double? epndbSl        = null;
         double? epndbAp        = null;
@@ -436,45 +431,18 @@ public sealed class VirtualNoiseComputerService
         };
 
         var openSkyMeta = _metadata.Lookup(ac.Icao24);
-        PlanesDatEntry? entry = null;
-        var reference = FallbackNoiseReference.For(openSkyMeta?.AircraftClass);
-
-        if (openSkyMeta is not null)
-        {
-            if (!string.IsNullOrWhiteSpace(openSkyMeta.Typecode))
-            {
-                entry = _planesDat.Resolve(openSkyMeta.Typecode);
-                if (entry is not null) resolvedPrefix = $"typecode:{openSkyMeta.Typecode}";
-            }
-            if (entry is null && !string.IsNullOrWhiteSpace(openSkyMeta.Model))
-            {
-                entry = _planesDat.Resolve(openSkyMeta.Model);
-                if (entry is not null) resolvedPrefix = $"model:{openSkyMeta.Model}";
-            }
-        }
-        if (entry is null && !string.IsNullOrWhiteSpace(ac.Callsign))
-        {
-            var cs = ac.Callsign.Trim().ToUpperInvariant();
-            for (var len = Math.Min(4, cs.Length); len >= 2; len--)
-            {
-                var prefix = cs[..len];
-                entry = _planesDat.Resolve(prefix);
-                if (entry is not null) { resolvedPrefix = $"callsign-prefix:{prefix}"; break; }
-            }
-        }
-        if (entry is not null)
-        {
-            var noiseRow = _noise.Lookup(entry.FullName) ?? _noise.Lookup(entry.IcaoCode);
-            if (noiseRow is not null)
-            {
-                resolvedType = noiseRow.MatchedType;
-                noiseDbFound = true;
-                reference    = ToReference(noiseRow);
-            }
-        }
+        var noiseRow    = _noise.ForAircraft(openSkyMeta?.Typecode, openSkyMeta?.Model);
+        var reference   = noiseRow is not null
+            ? ToReference(noiseRow)
+            : FallbackNoiseReference.For(openSkyMeta?.AircraftClass, openSkyMeta?.Typecode);
+        var noiseDbFound = noiseRow is not null;
+        var resolvedPrefix = noiseRow is null ? null
+            : noiseRow.MatchedType.Equals(openSkyMeta!.Typecode?.Trim(), StringComparison.OrdinalIgnoreCase)
+                ? $"typecode:{openSkyMeta.Typecode}"
+                : $"model:{openSkyMeta.Model}";
 
         // Shown for the default classes too: these are the levels used.
-        resolvedType ??= reference.AircraftType;
+        resolvedType = reference.AircraftType;
         epndbTo = reference.TakeOff_EPNdB;
         epndbSl = reference.Sideline_EPNdB;
         epndbAp = reference.Approach_EPNdB;
@@ -683,10 +651,10 @@ public sealed class VirtualNoiseComputerService
     ///
     /// Resolution pipeline (mirrors AircraftEnrichmentService Phase 0 / 0b):
     ///   1. Fetch OpenSky metadata for <c>ac.Icao24</c> (1-hour cache — fast after first call).
-    ///   2. Resolve via <c>metadata.Typecode</c> (ICAO designator, e.g. "B738") — most authoritative.
-    ///   3. Resolve via <c>metadata.Model</c>    (raw model string, e.g. "737-8AS").
-    ///   4. Fallback: callsign prefix heuristic  (e.g. "EZY" → strips digits → planes.dat).
-    ///   5. Fallback: the levels of the aircraft's class, see <see cref="FallbackNoiseReference"/>.
+    ///   2. <c>metadata.Typecode</c> (ICAO designator, e.g. "B738"), see <see cref="CertifiedTypes"/>.
+    ///   3. <c>metadata.Model</c>, when it is exactly the name of a certified type.
+    ///   The callsign is never used: it says nothing about the type.
+    ///   4. Fallback: the levels of the aircraft's class, see <see cref="FallbackNoiseReference"/>.
     ///
     /// <paramref name="height_m"/> is the height above ground already computed by the
     /// caller, so all paths agree on the departure thrust.
@@ -696,38 +664,13 @@ public sealed class VirtualNoiseComputerService
         double            height_m,
         CancellationToken ct)
     {
-        PlanesDatEntry? entry = null;
-
-        // ── 1 + 2: CSV metadata → typecode / model ────────────────────────────
         var openSkyMeta = _metadata.Lookup(ac.Icao24);
 
-        if (openSkyMeta is not null)
-        {
-            // Priority 1: ICAO type designator (most authoritative, e.g. "B738")
-            if (!string.IsNullOrWhiteSpace(openSkyMeta.Typecode))
-                entry = _planesDat.Resolve(openSkyMeta.Typecode);
-
-            // Priority 2: model string (e.g. "737-8AS")
-            if (entry is null && !string.IsNullOrWhiteSpace(openSkyMeta.Model))
-                entry = _planesDat.Resolve(openSkyMeta.Model);
-        }
-
-        // ── 3: callsign prefix fallback ───────────────────────────────────────
-        if (entry is null && !string.IsNullOrWhiteSpace(ac.Callsign))
-        {
-            var cs = ac.Callsign.Trim().ToUpperInvariant();
-            for (var len = Math.Min(4, cs.Length); len >= 2; len--)
-            {
-                entry = _planesDat.Resolve(cs[..len]);
-                if (entry is not null) break;
-            }
-        }
-
         // ── Certified levels, or those of the aircraft's class ────────────────
-        var noiseRow = entry is null ? null : _noise.Lookup(entry.FullName) ?? _noise.Lookup(entry.IcaoCode);
+        var noiseRow = _noise.ForAircraft(openSkyMeta?.Typecode, openSkyMeta?.Model);
         var reference = noiseRow is not null
             ? ToReference(noiseRow)
-            : FallbackNoiseReference.For(openSkyMeta?.AircraftClass);
+            : FallbackNoiseReference.For(openSkyMeta?.AircraftClass, openSkyMeta?.Typecode);
 
         _log.LogDebug(
             "[NoiseComputer] {Icao24} (callsign={CS}, typecode={T}) uses the levels of '{Type}'.",

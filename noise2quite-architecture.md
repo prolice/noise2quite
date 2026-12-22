@@ -115,7 +115,7 @@ The Angular app communicates exclusively with the .NET API. The API is the only 
 
 #### Journey 1 — Open the map, see live aircraft
 
-The user opens the app and immediately sees a live map of aircraft in the area around the configured reference airport. Aircraft positions are updated at **~1 Hz** on the frontend, sourced from a smoothed trajectory pipeline (Gaussian + Chaikin interpolation on top of raw OpenSky states polled every 15 seconds). Each aircraft marker includes ICAO, callsign, type, altitude, and speed, enriched from multiple databases (planes.dat, Planespotters, Wikidata, CSV metadata).
+The user opens the app and immediately sees a live map of aircraft in the area around the configured reference airport. Aircraft positions are updated at **~1 Hz** on the frontend, sourced from a smoothed trajectory pipeline (Gaussian + Chaikin interpolation on top of raw OpenSky states polled every 15 seconds). Each aircraft marker includes ICAO, callsign, type, altitude, and speed, enriched from multiple databases (Planespotters, Wikidata, CSV metadata).
 
 #### Journey 2 — Select an aircraft → Noise Footprint overlay
 

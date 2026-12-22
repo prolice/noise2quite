@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Noise2Quite.Api.Models;
 
 namespace Noise2Quite.Api.Services;
@@ -5,13 +6,8 @@ namespace Noise2Quite.Api.Services;
 /// <summary>
 /// Loads noise_raw.csv once at startup and provides fast lookup by aircraft type.
 ///
-/// Lookup strategy
-/// ───────────────
-///   1. Exact match (case-insensitive) on icao_type column.
-///   2. If no exact match → normalise both strings (strip spaces, dashes, dots,
-///      lower-case) and try again.
-///   3. If still no match → compute Levenshtein distance between the query
-///      and every distinct type key, return the closest one.
+/// Only sure matches are accepted: an ICAO designator listed in <see cref="CertifiedTypes"/>,
+/// or a type name equal to one of the file, ignoring case, spaces and punctuation.
 ///
 /// Multiple rows per type (different MTOW variants) are averaged together so the
 /// caller receives a single representative record.
@@ -20,8 +16,8 @@ public sealed class NoiseDataService
 {
     // Aggregated records keyed by normalised type string for O(1) lookup.
     private readonly Dictionary<string, AggregatedEntry> _byNormKey  = new(StringComparer.OrdinalIgnoreCase);
-    // Original (display) type → normalised key reverse map.
-    private readonly Dictionary<string, string>          _origToNorm = new(StringComparer.OrdinalIgnoreCase);
+    // Averages by ICAO designator (A320 → all A320-2xx rows).
+    private readonly Dictionary<string, AggregatedEntry> _byDesignator = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly ILogger<NoiseDataService> _log;
 
@@ -34,41 +30,33 @@ public sealed class NoiseDataService
     // ─── Public API ───────────────────────────────────────────────────────────
 
     /// <summary>
-    /// Look up noise data for <paramref name="aircraftType"/>.
-    /// Returns the best matching record, or <c>null</c> when the database is empty.
+    /// Finds the certified levels of an ICAO designator (B738) or a type name (737-800).
+    /// Null when there is no sure match.
     /// </summary>
-    public NoiseDataResponse? Lookup(string aircraftType)
+    public NoiseDataResponse? Lookup(string? type)
     {
-        if (_byNormKey.Count == 0) return null;
+        if (string.IsNullOrWhiteSpace(type)) return null;
+        var query = type.Trim();
+        var entry = _byDesignator.GetValueOrDefault(query) ?? _byNormKey.GetValueOrDefault(Normalise(query));
+        return entry is null ? null : ToResponse(entry);
+    }
 
-        var normQuery = Normalise(aircraftType);
+    /// <summary>
+    /// Finds the certified levels from the registry: designator first, then model.
+    /// Null when there is no sure match.
+    /// </summary>
+    public NoiseDataResponse? ForAircraft(string? designator, string? model)
+    {
+        if (designator is not null && _byDesignator.TryGetValue(designator.Trim(), out var entry))
+            return ToResponse(entry);
+        if (model is null) return null;
 
-        // ── 1. Exact normalised match ─────────────────────────────────────────
-        if (_byNormKey.TryGetValue(normQuery, out var exact))
-            return ToResponse(exact, matchScore: 0, isExact: true);
+        var name = Normalise(model);
+        foreach (var maker in new[] { "airbus", "boeing", "embraer" })
+            if (name.StartsWith(maker, StringComparison.Ordinal)) name = name[maker.Length..];
 
-        // ── 2. Fuzzy: find the nearest type by Levenshtein distance ───────────
-        var best      = default(AggregatedEntry);
-        var bestScore = int.MaxValue;
-
-        foreach (var (normKey, entry) in _byNormKey)
-        {
-            var dist = Levenshtein(normQuery, normKey);
-            if (dist < bestScore)
-            {
-                bestScore = dist;
-                best      = entry;
-                if (dist == 0) break;   // can't do better
-            }
-        }
-
-        if (best is null) return null;
-
-        _log.LogDebug(
-            "[NoiseData] Fuzzy match: '{Query}' → '{Matched}' (distance={Score})",
-            aircraftType, best.OriginalType, bestScore);
-
-        return ToResponse(best, matchScore: bestScore, isExact: false);
+        // Short names are ambiguous: 500 is a Cessna and a Hughes.
+        return name.Length >= 5 && _byNormKey.TryGetValue(name, out entry) ? ToResponse(entry) : null;
     }
 
     // ─── Private ──────────────────────────────────────────────────────────────
@@ -95,7 +83,8 @@ public sealed class NoiseDataService
 
             // CSV columns: icao_type, manufacturer, model, mtow_t,
             //              epndb_takeoff, epndb_sideline, epndb_approach, cert_source
-            var cols = line.Split(',');
+            // Manufacturer names can hold a comma inside quotes.
+            var cols = Regex.Split(line, ",(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)").Select(c => c.Trim('"')).ToArray();
             if (cols.Length < 8) continue;
 
             var icaoType   = cols[0].Trim();
@@ -132,31 +121,41 @@ public sealed class NoiseDataService
         }
 
         foreach (var (normKey, acc) in accumulator)
+            _byNormKey[normKey] = Average(acc.OriginalType, [acc]);
+
+        var byName = accumulator.Values.ToDictionary(a => a.OriginalType);
+        foreach (var designator in CertifiedTypes.Designators)
         {
-            _byNormKey[normKey] = new AggregatedEntry(
-                OriginalType:     acc.OriginalType,
-                Manufacturer:     acc.Manufacturer,
-                Model:            acc.Model,
-                AvgTakeoff:       acc.TakeoffSum  / acc.Count,
-                AvgSideline:      acc.SidelineSum / acc.Count,
-                AvgApproach:      acc.ApproachSum / acc.Count,
-                MaxMtow:          acc.MtowMax,
-                Count:            acc.Count,
-                CertSource:       acc.CertSource
-            );
-            _origToNorm[acc.OriginalType] = normKey;
+            var family = CertifiedTypes.Matching(designator, byName.Keys).Select(n => byName[n]).ToList();
+            if (family.Count > 0) _byDesignator[designator] = Average(designator, family);
         }
 
         _log.LogInformation("[NoiseData] Loaded {Count} distinct aircraft types from noise_raw.csv.", _byNormKey.Count);
     }
 
-    private static NoiseDataResponse ToResponse(AggregatedEntry e, int matchScore, bool isExact) =>
+    /// <summary>Average over all certificates, so a variant with more of them weighs more.</summary>
+    private static AggregatedEntry Average(string name, IReadOnlyList<AccEntry> variants)
+    {
+        var count = variants.Sum(v => v.Count);
+        return new AggregatedEntry(
+            OriginalType: name,
+            Manufacturer: variants[0].Manufacturer,
+            Model:        variants[0].Model,
+            AvgTakeoff:   variants.Sum(v => v.TakeoffSum)  / count,
+            AvgSideline:  variants.Sum(v => v.SidelineSum) / count,
+            AvgApproach:  variants.Sum(v => v.ApproachSum) / count,
+            MaxMtow:      variants.Max(v => v.MtowMax),
+            Count:        count,
+            CertSource:   variants[0].CertSource);
+    }
+
+    private static NoiseDataResponse ToResponse(AggregatedEntry e) =>
         new(
             MatchedType:       e.OriginalType,
             Manufacturer:      e.Manufacturer,
             Model:             e.Model,
-            IsExactMatch:      isExact,
-            MatchScore:        matchScore,
+            IsExactMatch:      true,
+            MatchScore:        0,
             AvgTakeoffEpndb:   Math.Round(e.AvgTakeoff,  1),
             AvgSidelineEpndb:  Math.Round(e.AvgSideline, 1),
             AvgApproachEpndb:  Math.Round(e.AvgApproach, 1),
@@ -175,33 +174,6 @@ public sealed class NoiseDataService
          .Replace("-", "")
          .Replace(".", "")
          .Replace("_", "");
-
-    /// <summary>Standard iterative Levenshtein distance (O(m*n) time, O(n) space).</summary>
-    private static int Levenshtein(string a, string b)
-    {
-        if (a.Length == 0) return b.Length;
-        if (b.Length == 0) return a.Length;
-
-        var prev = new int[b.Length + 1];
-        var curr = new int[b.Length + 1];
-
-        for (var j = 0; j <= b.Length; j++) prev[j] = j;
-
-        for (var i = 1; i <= a.Length; i++)
-        {
-            curr[0] = i;
-            for (var j = 1; j <= b.Length; j++)
-            {
-                var cost = a[i - 1] == b[j - 1] ? 0 : 1;
-                curr[j] = Math.Min(
-                    Math.Min(curr[j - 1] + 1, prev[j] + 1),
-                    prev[j - 1] + cost);
-            }
-            Array.Copy(curr, prev, b.Length + 1);
-        }
-
-        return prev[b.Length];
-    }
 
     // ─── Inner types ──────────────────────────────────────────────────────────
 

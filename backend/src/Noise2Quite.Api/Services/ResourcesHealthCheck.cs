@@ -31,7 +31,6 @@ public sealed class ResourcesHealthCheck : IHealthCheck
         {
             ("airports.dat",    _resolver.AirportsDat),
             ("noise_raw.csv",   _resolver.NoiseRawCsv),
-            ("planes.dat",      _resolver.PlanesDat),
         };
 
         // Directories that MUST exist (files inside may vary at runtime).
