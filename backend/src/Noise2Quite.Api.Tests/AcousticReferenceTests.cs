@@ -104,6 +104,29 @@ public class AcousticReferenceTests
             Assert.InRange(levels[i], levels[i - 1] - 2.0, levels[i - 1]);
     }
 
+    [Theory]
+    [InlineData(150)]
+    [InlineData(600)]
+    [InlineData(1500)]
+    public void LevellingOffOrClimbing_SourceLevelHasNoJump(double height)
+    {
+        var levels = Enumerable.Range(-50, 151).Select(i => Lp(height, verticalRate: i * 0.1)).ToList();
+        for (var i = 1; i < levels.Count; i++)
+            Assert.InRange(Math.Abs(levels[i] - levels[i - 1]), 0, 0.7);   // per 0.1 m/s
+    }
+
+    [Theory]
+    [InlineData(10)]
+    [InlineData(-3.5)]
+    public void CrossingAnyHeight_SourceLevelHasNoJump(double verticalRate)
+    {
+        // The source alone: levels at a fixed distance, from the ground to 3 000 m.
+        double Source(double height) => AircraftAcousticCalibrator.SelectAndBuild(
+            B738, new AircraftSnapshotState { Alt_m = height, VerticalRate_mps = verticalRate }, "B738").Lw_dB;
+        for (var h = 10; h <= 3000; h += 10)
+            Assert.InRange(Math.Abs(Source(h) - Source(h - 10)), 0, 0.5);
+    }
+
     [Fact]
     public void UnknownVerticalRate_FallsBetweenArrivalAndDeparture()
     {
