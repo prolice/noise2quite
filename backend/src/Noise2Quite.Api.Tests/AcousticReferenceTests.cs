@@ -52,8 +52,9 @@ public class AcousticReferenceTests
     {
         var difference = Lp(height, verticalRate: 10, east) - Lp(height, verticalRate: -3.5, east);
 
-        // Certified levels brought back to the same distance differ by 8.9 dB.
-        Assert.InRange(difference, 7.0, 11.0);
+        // Certified levels brought back to the same distance differ by 11.5 dB: 8.9 dB from the
+        // spreading of the sound, 2.6 dB from the air between 120 m and 450 m.
+        Assert.InRange(difference, 10.0, 13.0);
     }
 
     [Fact]

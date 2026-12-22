@@ -25,12 +25,6 @@ public static class AircraftNoiseModel
     /// <summary>Earth radius used for flat-earth projection (metres).</summary>
     private const double EarthRadius_m = 6_371_000.0;
 
-    /// <summary>
-    /// Maximum absolute value of the meteorological effect (dB).
-    /// Clamps the meteo term to [−MaxMeteo_dB, +MaxMeteo_dB].
-    /// </summary>
-    private const double MaxMeteo_dB = 5.0;
-
     // ── Scalar acoustic functions ─────────────────────────────────────────────
 
     /// <summary>
@@ -53,10 +47,6 @@ public static class AircraftNoiseModel
         return 20.0 * Math.Log10(distance_m) + 11.0;
     }
 
-    /// <summary>Atmospheric absorption attenuation (dB). Returns max(0, α·d).</summary>
-    public static double AtmosphericAbsorption_dB(double distance_m, double alpha_dB_per_m)
-        => Math.Max(0.0, alpha_dB_per_m * distance_m);
-
     /// <summary>
     /// Lateral attenuation over soft ground (dB): ECAC Doc 29, 4th ed., vol. 2, eq. 4-18 and 4-19.
     /// Zero for an aircraft overhead, because the certified levels are measured near the
@@ -73,24 +63,6 @@ public static class AircraftNoiseModel
         return distance * Math.Max(0.0, longRange);
     }
 
-    /// <summary>
-    /// Meteorological (wind) effect on sound propagation (dB).
-    /// Clamped to [−MaxMeteo_dB, +MaxMeteo_dB].
-    /// </summary>
-    public static double MeteoEffect_dB(Vec3 windVector, Vec3 propagationDir, double distance_m)
-    {
-        var u = Vec3.Norm(windVector);
-        if (u <= 0.1) return 0.0;
-        const double Uref = 10.0;
-        const double Cmet = 1.0;
-        var windDir = Vec3.Normalize(windVector);
-        var propDir = Vec3.Normalize(propagationDir);
-        var cosPhi  = Math.Clamp(Vec3.Dot(windDir, propDir), -1.0, 1.0);
-        var dist_km = distance_m / 1000.0;
-        var raw     = -Cmet * cosPhi * (u / Uref) * dist_km;
-        return Math.Clamp(raw, -MaxMeteo_dB, MaxMeteo_dB);
-    }
-
     // ── Core propagation model (single authoritative routine) ────────────────
 
     /// <summary>
@@ -104,7 +76,6 @@ public static class AircraftNoiseModel
         double GeometricSpreading_dB,
         double AtmosphericAbsorption_dB,
         double GroundEffect_dB,
-        double MeteoEffect_dB,
         double TotalAttenuation_dB,
         double Lp_dB
     );
@@ -113,7 +84,9 @@ public static class AircraftNoiseModel
     /// Single authoritative propagation routine.
     /// Returns all intermediate terms AND the final Lp.
     ///
-    /// Formula: Lp = Lw_dB + D(ψ) − (Adiv + Aatm + Aground + Ameteo)
+    /// The wind is left out, as in ECAC Doc 29: its effect on propagation has no agreed formula.
+    ///
+    /// Formula: Lp = Lw_dB + D(ψ) − (Adiv + Aatm + Aground)
     ///
     /// Used for the stations, the footprint and the debug trace, so they always agree.
     /// </summary>
@@ -122,7 +95,7 @@ public static class AircraftNoiseModel
         Vec3   aircraftVel,
         Vec3   receiverPos,
         AircraftAcousticParameters source,
-        Vec3   windVector)
+        AirAbsorption air)
     {
         var propagation = Vec3.Sub(receiverPos, aircraftPos);
         var distance    = Math.Max(Vec3.Norm(propagation), 1.0);
@@ -141,11 +114,12 @@ public static class AircraftNoiseModel
         }
 
         var aDiv    = GeometricSpreading_dB(distance, source.ComputationMode, source.ReferenceDistance_m ?? 1.0);
-        var aAtm    = AtmosphericAbsorption_dB(distance, source.Alpha_dB_per_m);
+        // The certified levels already include the absorption up to their reference distance.
+        var aAtm    = air.Loss_dB(distance) - (source.ComputationMode == NoiseComputationMode.CalibratedEpnDbMode
+            ? AirAbsorption.Certification.Loss_dB(source.ReferenceDistance_m ?? 1.0) : 0.0);
         var aGround = LateralAttenuation_dB(
             Math.Sqrt(propagation.X * propagation.X + propagation.Y * propagation.Y), -propagation.Z);
-        var aMeteo  = MeteoEffect_dB(windVector, propDir, distance);
-        var att     = aDiv + aAtm + aGround + aMeteo;
+        var att     = aDiv + aAtm + aGround;
 
         return new PropagationDetail(
             Distance_m:               distance,
@@ -154,7 +128,6 @@ public static class AircraftNoiseModel
             GeometricSpreading_dB:    aDiv,
             AtmosphericAbsorption_dB: aAtm,
             GroundEffect_dB:          aGround,
-            MeteoEffect_dB:           aMeteo,
             TotalAttenuation_dB:      att,
             Lp_dB:                    source.Lw_dB + d_dB - att
         );
@@ -190,16 +163,8 @@ public static class AircraftNoiseModel
         var vz       = snapshot.VerticalRate_mps ?? 0.0;
         var aircraftVel = new Vec3(vx, vy, vz);
 
-        var windSpeed = meteo?.WindSpeed_mps ?? 0.0;
-        var windDir   = meteo?.WindDir_deg   ?? 0.0;
-        var windToRad = DegToRad((windDir + 180.0) % 360.0);
-        var windVec   = new Vec3(
-            windSpeed * Math.Sin(windToRad),
-            windSpeed * Math.Cos(windToRad),
-            0.0);
-
         var detail = ComputeAircraftNoiseWithDetail(
-            aircraftPos, aircraftVel, receiverPos, aircraft, windVec);
+            aircraftPos, aircraftVel, receiverPos, aircraft, meteo?.Air ?? AirAbsorption.Standard);
 
         return new NoiseAtReceiverResult
         {
@@ -211,8 +176,6 @@ public static class AircraftNoiseModel
             ReceiverLonDeg = receiver.LonDeg,
             SnapshotLatDeg = snapshot.LatDeg,
             SnapshotLonDeg = snapshot.LonDeg,
-            WindSpeed_mps  = windSpeed,
-            WindDir_deg    = windDir,
         };
     }
 

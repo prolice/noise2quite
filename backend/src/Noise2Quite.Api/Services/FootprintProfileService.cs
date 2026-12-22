@@ -144,7 +144,7 @@ public sealed class FootprintProfileService
     /// </summary>
     /// <param name="acParams">Resolved acoustic parameters for the aircraft.</param>
     /// <param name="altitudeFt">Aircraft height above ground (feet), already corrected for pressure.</param>
-    /// <param name="meteo">Current METAR weather snapshot (null = calm).</param>
+    /// <param name="meteo">Current METAR weather snapshot (null = average atmosphere).</param>
     /// <param name="trackDeg">Aircraft true track (used for directivity in the profile).</param>
     /// <param name="groundSpeedMps">Aircraft ground speed (m/s, used for directivity).</param>
     /// <returns>Cached or freshly-computed <see cref="FootprintProfileDto"/>.</returns>
@@ -215,7 +215,6 @@ public sealed class FootprintProfileService
     ///   • Receiver is placed at ground level at body-frame coordinates
     ///     (r·sin(azBody), r·cos(azBody), ReceiverHeight_m) where X=right, Y=forward.
     ///   • Aircraft velocity always points along +Y (forward) in body frame.
-    ///   • Wind from METAR is rotated into body frame.
     ///   • The frontend rotates the profile polygon by the aircraft heading so the
     ///     rear lobe appears behind the direction of travel.
     /// </summary>
@@ -239,19 +238,7 @@ public sealed class FootprintProfileService
         // The aircraft always flies along +Y at the given speed.
         var aircraftVelBodyFrame = new Vec3(0.0, groundSpeedMps, 0.0);
 
-        // ── Wind: rotate world wind into body frame ───────────────────────────
-        // World wind vector (East = +X, North = +Y).
-        // Body forward axis in world = (sin(track), cos(track)).
-        // To convert (wx, wy) to body (x_b = rightward, y_b = forward):
-        //   y_b (fwd)   = wx * sin(track) + wy * cos(track)
-        //   x_b (right) = wx * cos(track) - wy * sin(track)
-        var trackRad    = trackDeg * Math.PI / 180.0;
-        var cosTr       = Math.Cos(trackRad);
-        var sinTr       = Math.Sin(trackRad);
-        var windVecWorld = BuildWindVec(meteo);
-        var windBodyY   = windVecWorld.X * sinTr + windVecWorld.Y * cosTr;
-        var windBodyX   = windVecWorld.X * cosTr - windVecWorld.Y * sinTr;
-        var windVecBody = new Vec3(windBodyX, windBodyY, 0.0);
+        var air = meteo?.Air ?? AirAbsorption.Standard;
 
         // ── Dynamic RMax based on altitude ────────────────────────────────────
         var rMax = ComputeRMax(altM);
@@ -279,7 +266,7 @@ public sealed class FootprintProfileService
 
                 var r = BinarySearchRadius(
                     aircraftPos, aircraftVelBodyFrame, dx, dy,
-                    acParams, windVecBody, targetDb,
+                    acParams, air, targetDb,
                     RMin_m, prevMaxR);
 
                 // Monotonicity repair: r_70 ≤ r_60 ≤ r_50 ≤ r_40
@@ -328,13 +315,13 @@ public sealed class FootprintProfileService
         double                     dx,
         double                     dy,
         AircraftAcousticParameters acParams,
-        Vec3                       windVec,
+        AirAbsorption              air,
         double                     targetDb,
         double                     rMin,
         double                     rMax)
     {
-        var splAtMin = EvalSpl(aircraftPos, aircraftVel, dx, dy, rMin, acParams, windVec);
-        var splAtMax = EvalSpl(aircraftPos, aircraftVel, dx, dy, rMax, acParams, windVec);
+        var splAtMin = EvalSpl(aircraftPos, aircraftVel, dx, dy, rMin, acParams, air);
+        var splAtMax = EvalSpl(aircraftPos, aircraftVel, dx, dy, rMax, acParams, air);
 
         // Early-out: footprint wider than search range
         if (splAtMax >= targetDb) return rMax;
@@ -349,7 +336,7 @@ public sealed class FootprintProfileService
             if (hi - lo < BinarySearchTol_m) break;
 
             var mid    = 0.5 * (lo + hi);
-            var splMid = EvalSpl(aircraftPos, aircraftVel, dx, dy, mid, acParams, windVec);
+            var splMid = EvalSpl(aircraftPos, aircraftVel, dx, dy, mid, acParams, air);
 
             if (splMid >= targetDb)
                 lo = mid;   // too close — SPL still above threshold
@@ -372,11 +359,11 @@ public sealed class FootprintProfileService
         double                     dy,
         double                     r,
         AircraftAcousticParameters acParams,
-        Vec3                       windVec)
+        AirAbsorption              air)
     {
         var receiverPos = new Vec3(r * dx, r * dy, VirtualNoiseComputerService.ReceiverHeight_m);
         return AircraftNoiseModel.ComputeAircraftNoiseWithDetail(
-            aircraftPos, aircraftVel, receiverPos, acParams, windVec).Lp_dB;
+            aircraftPos, aircraftVel, receiverPos, acParams, air).Lp_dB;
     }
 
     // ─── Cache helpers ────────────────────────────────────────────────────────
@@ -417,7 +404,7 @@ public sealed class FootprintProfileService
     {
         // Encode acoustic params as a stable string
         var acKey = FormattableString.Invariant(
-            $"lw{acParams.Lw_dB:F1}_mode{(int)acParams.ComputationMode}_ref{acParams.ReferenceDistance_m?.ToString("F0") ?? "x"}_dmax{acParams.DirectivityMax_dB:F1}_a{acParams.Alpha_dB_per_m:F5}");
+            $"lw{acParams.Lw_dB:F1}_mode{(int)acParams.ComputationMode}_ref{acParams.ReferenceDistance_m?.ToString("F0") ?? "x"}_dmax{acParams.DirectivityMax_dB:F1}");
 
         var raw = $"{acKey}|alt{altBucketFt}|w{weatherKey}";
 
@@ -428,22 +415,9 @@ public sealed class FootprintProfileService
 
     private static string BuildWeatherKey(Meteo? meteo)
     {
-        if (meteo is null) return "calm";
-        // Quantize wind to reduce spurious cache misses (1 m/s, 5°)
-        var spd    = (int)Math.Round(meteo.WindSpeed_mps);
-        var dirBin = (int)Math.Round(meteo.WindDir_deg / 5.0) * 5;
-        return $"s{spd}d{dirBin}";
-    }
-
-    private static Vec3 BuildWindVec(Meteo? meteo)
-    {
-        if (meteo is null) return new Vec3(0.0, 0.0, 0.0);
-        var windSpeed   = meteo.WindSpeed_mps;
-        var windToRad   = ((meteo.WindDir_deg + 180.0) % 360.0) * Math.PI / 180.0;
-        return new Vec3(
-            windSpeed * Math.Sin(windToRad),
-            windSpeed * Math.Cos(windToRad),
-            0.0);
+        // Quantized to reduce spurious cache misses (1 °C, 5 %)
+        if (meteo?.Temperature_C is not { } t || meteo.RelativeHumidity_pct is not { } h) return "standard";
+        return FormattableString.Invariant($"t{Math.Round(t)}h{Math.Round(h / 5.0) * 5}");
     }
 }
 

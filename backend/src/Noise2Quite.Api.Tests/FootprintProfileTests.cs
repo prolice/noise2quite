@@ -40,7 +40,6 @@ public class FootprintProfileTests
             ComputationMode     = NoiseComputationMode.CalibratedEpnDbMode,
             ReferenceDistance_m = AircraftAcousticCalibrator.TakeoffRef_m,
             DirectivityMax_dB   = 6.0,
-            Alpha_dB_per_m      = 0.0005,
         };
 
     /// <summary>
@@ -380,7 +379,6 @@ public class FootprintProfileTests
             ComputationMode     = NoiseComputationMode.CalibratedEpnDbMode,
             ReferenceDistance_m = AircraftAcousticCalibrator.TakeoffRef_m,
             DirectivityMax_dB   = 12.0,    // strong directivity to make the test decisive
-            Alpha_dB_per_m      = 0.0005,
         };
 
         var profile = svc.GetOrCompute(params_, altitudeFt: 3000.0, meteo: null);

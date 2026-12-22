@@ -140,9 +140,8 @@ export interface NoiseDebugResult {
   geometricSpreading_dB:   number;
   atmosphericAbsorption_dB:number;
   groundEffect_dB:         number;
-  meteoEffect_dB:          number;
-  windSpeed_mps:           number | null;
-  windDir_deg:             number | null;
+  temperature_C:           number | null;
+  relativeHumidity_pct:    number | null;
   totalAttenuation_dB:     number;
   lp_dB:                   number;
   computedAtUtc:           string;

@@ -448,7 +448,7 @@ public sealed class VirtualNoiseComputerService
         epndbAp = reference.Approach_EPNdB;
         maxMtow = reference.MaxMtow_Tons;
 
-        var calibrated = AircraftAcousticCalibrator.FromReference(reference, 6.0, 0.5);
+        var calibrated = AircraftAcousticCalibrator.FromReference(reference);
         var phase      = PhaseSelector.SelectPhase(acSnapshot);
         var selectedPhase = phase.ToString();
         var phaseReason = phase switch
@@ -486,17 +486,10 @@ public sealed class VirtualNoiseComputerService
             ac.VerticalRate ?? 0.0);
 
         var meteo            = _metar.CurrentMeteo;
-        var windSpeed        = meteo?.WindSpeed_mps ?? 0.0;
-        var windDir          = meteo?.WindDir_deg   ?? 0.0;
-        var windToRad        = ((windDir + 180.0) % 360.0) * Math.PI / 180.0;
-        var windVec          = new Noise2Quite.Acoustics.Vec3(
-            windSpeed * Math.Sin(windToRad),
-            windSpeed * Math.Cos(windToRad),
-            0.0);
 
         // ── This is the single call to the authoritative routine ──
         var detail = AircraftNoiseModel.ComputeAircraftNoiseWithDetail(
-            aircraftPos, aircraftVel, receiverPos, acParams, windVec);
+            aircraftPos, aircraftVel, receiverPos, acParams, meteo.Air);
 
         return new NoiseDebugResult(
             AircraftIcao24:           ac.Icao24,
@@ -524,9 +517,8 @@ public sealed class VirtualNoiseComputerService
             GeometricSpreading_dB:    detail.GeometricSpreading_dB,
             AtmosphericAbsorption_dB: detail.AtmosphericAbsorption_dB,
             GroundEffect_dB:          detail.GroundEffect_dB,
-            MeteoEffect_dB:           detail.MeteoEffect_dB,
-            WindSpeed_mps:            meteo is not null ? windSpeed : null,
-            WindDir_deg:              meteo is not null ? windDir   : null,
+            Temperature_C:            meteo.Temperature_C,
+            RelativeHumidity_pct:     meteo.RelativeHumidity_pct,
             TotalAttenuation_dB:      detail.TotalAttenuation_dB,
             Lp_dB:                    detail.Lp_dB,
             ComputedAtUtc:            DateTime.UtcNow
@@ -673,10 +665,7 @@ public sealed class VirtualNoiseComputerService
             "[NoiseComputer] {Icao24} (callsign={CS}, typecode={T}) uses the levels of '{Type}'.",
             ac.Icao24, ac.Callsign, openSkyMeta?.Typecode, reference.AircraftType);
 
-        var calibrated = AircraftAcousticCalibrator.FromReference(
-            reference,
-            directivityMax_dB: 6.0,
-            alpha_dB_per_km:   0.5);
+        var calibrated = AircraftAcousticCalibrator.FromReference(reference);
 
         var acSnapshot = new AircraftSnapshotState
         {

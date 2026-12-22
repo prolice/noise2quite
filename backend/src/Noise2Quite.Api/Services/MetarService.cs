@@ -16,8 +16,8 @@ namespace Noise2Quite.Api.Services;
 ///   • Exposes the latest parsed <see cref="MetarObservation"/> via
 ///     <see cref="Current"/> (null until the first successful fetch).
 ///   • Exposes a <see cref="CurrentMeteo"/> property consumed by
-///     <see cref="VirtualNoiseComputerService"/> to inject wind into the
-///     acoustic propagation model.
+///     <see cref="VirtualNoiseComputerService"/> for the absorption of
+///     sound by the air.
 /// </summary>
 public sealed class MetarService : IHostedService, IDisposable
 {
@@ -28,6 +28,7 @@ public sealed class MetarService : IHostedService, IDisposable
 
     private Timer?             _timer;
     private MetarObservation?  _current;
+    private Meteo              _meteo = new();
     private readonly SemaphoreSlim _lock = new(1, 1);
 
     private static readonly JsonSerializerOptions _json = new()
@@ -53,10 +54,9 @@ public sealed class MetarService : IHostedService, IDisposable
     public MetarObservation? Current => _current;
 
     /// <summary>
-    /// Latest wind conditions ready for injection into the noise model.
-    /// Returns a zero-wind meteo when no METAR is available.
+    /// Temperature, humidity and pressure for the noise model. Empty when no METAR is available.
     /// </summary>
-    public Meteo CurrentMeteo => _current?.ToMeteo() ?? new Meteo();
+    public Meteo CurrentMeteo => _meteo;
 
     // ─── IHostedService ───────────────────────────────────────────────────────
 
@@ -126,7 +126,7 @@ public sealed class MetarService : IHostedService, IDisposable
             var obs = MetarObservation.FromApiRow(rows[0]);
 
             await _lock.WaitAsync(ct);
-            try { _current = obs; }
+            try { _current = obs; _meteo = obs.ToMeteo(); }
             finally { _lock.Release(); }
 
             _log.LogInformation(

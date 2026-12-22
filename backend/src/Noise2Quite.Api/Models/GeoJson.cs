@@ -243,11 +243,10 @@ public sealed record NoiseDebugResult(
     double  GeometricSpreading_dB,
     double  AtmosphericAbsorption_dB,
     double  GroundEffect_dB,
-    double  MeteoEffect_dB,
 
     // ── Wind (from METAR) ──────────────────────────────────────────────────────
-    double? WindSpeed_mps,
-    double? WindDir_deg,
+    double? Temperature_C,
+    double? RelativeHumidity_pct,
 
     // ── Final result ───────────────────────────────────────────────────────────
     double  TotalAttenuation_dB,
