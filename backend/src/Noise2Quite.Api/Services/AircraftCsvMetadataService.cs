@@ -281,9 +281,26 @@ public sealed class AircraftCsvMetadataService : IDisposable
             }
         }
 
+        CompleteClasses(db);
+
         log.LogDebug("[CsvMeta] Parsed {Lines} lines across {Files} file(s) – {Loaded} loaded, {Skipped} skipped.",
             total, partFiles.Length, db.Count, skipped);
         return db;
+    }
+
+    /// <summary>
+    /// Gives records without an ICAO class the class of the other aircraft with the same typecode.
+    /// </summary>
+    public static void CompleteClasses(Dictionary<string, CsvAircraftRecord> db)
+    {
+        var classes = db.Values
+            .Where(r => r is { Typecode: not null, AircraftClass.Length: 3 })
+            .GroupBy(r => r.Typecode!, r => r.AircraftClass!)
+            .ToDictionary(g => g.Key, g => g.CountBy(c => c).MaxBy(c => c.Value).Key);
+
+        foreach (var r in db.Values.Where(r => r.AircraftClass is null && r.Typecode is not null).ToList())
+            if (classes.TryGetValue(r.Typecode!, out var known))
+                db[r.Icao24] = r with { AircraftClass = known };
     }
 
     /// <summary>

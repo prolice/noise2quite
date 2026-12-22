@@ -17,7 +17,6 @@ namespace Noise2Quite.Api.Services;
 /// Convention for this project:
 ///   resources/airports.dat                         – OpenFlights airport database
 ///   resources/noise_raw.csv                        – ICAO/FAA certification noise data
-///   resources/planes.dat                           – OpenFlights aircraft type dictionary
 ///   resources/virtualNoisePoints/<icao>.json       – virtual sensor coordinates per airport
 ///   resources/images/<filename>                    – app branding images (served via HTTP)
 ///   resources/OpenSkyAircraftCompleteDb/part_NNN.csv – split aircraft registration DB
@@ -79,8 +78,6 @@ public sealed class ResourcePathResolver
     /// <summary>Absolute path to resources/noise_raw.csv.</summary>
     public string NoiseRawCsv         => Resolve("resources", "noise_raw.csv");
 
-    /// <summary>Absolute path to resources/planes.dat.</summary>
-    public string PlanesDat           => Resolve("resources", "planes.dat");
 
     /// <summary>Absolute directory path for resources/virtualNoisePoints/.</summary>
     public string VirtualNoisePointsDir => ResolveDirectory("resources", "virtualNoisePoints");

@@ -23,12 +23,19 @@ public static class FallbackNoiseReference
     /// </summary>
     public static readonly AircraftNoiseReference Light = Of("Default: light aircraft", 72.0, 72.0, 78.0, 1.2);
 
+    // ICAO designators for whole families, which have no class: balloon, glider, microlight,
+    // parachute, drone, autogyro, ultralight helicopter, airship.
+    private static readonly HashSet<string> LightFamilies = new(StringComparer.OrdinalIgnoreCase)
+        { "BALL", "GLID", "ULAC", "PARA", "DRON", "GYRO", "UHEL", "SHIP" };
+
     /// <param name="icaoClass">
     ///   ICAO aircraft description, such as L2J: airframe, number of engines, engine type
     ///   (J = jet, T = turbine propeller, P = piston, E = electric). Null when unknown.
     /// </param>
-    public static AircraftNoiseReference For(string? icaoClass)
+    /// <param name="designator">ICAO type designator, such as C172 or GLID.</param>
+    public static AircraftNoiseReference For(string? icaoClass, string? designator = null)
     {
+        if (designator is not null && LightFamilies.Contains(designator.Trim())) return Light;
         if (icaoClass is not { Length: 3 }) return NarrowBody;
         return char.ToUpperInvariant(icaoClass[2]) switch
         {

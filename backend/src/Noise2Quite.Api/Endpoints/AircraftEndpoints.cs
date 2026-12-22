@@ -22,7 +22,7 @@ public static class AircraftEndpoints
                 .WithName("GetAircraftNoise")
                 .WithSummary("Returns certified noise levels (EPNdB) for an aircraft type from noise_raw.csv.")
                 .WithDescription(
-                    "Exact match first (normalised), then Levenshtein fuzzy fallback. " +
+                    "Accepts an ICAO designator (A20N) or an exact type name (A320-251N). " +
                     "Values are averaged across all certified MTOW variants.")
                 .Produces<NoiseDataResponse>(200)
                 .Produces(404);
@@ -32,7 +32,7 @@ public static class AircraftEndpoints
                 .WithSummary("Enriches a type hint with Wikidata metadata, noise data and flight route.")
                 .WithDescription(
                     "Phase 0: OpenSky flights/aircraft for route + authoritative callsign. " +
-                    "Phase 1-3: typeHint / callsign / Wikidata / noise DB fallback pipeline.")
+                    "Then typeHint, Wikidata and noise DB, exact matches only.")
                 .Produces<AircraftTypeResponse>(200);
 
         aircraft.MapGet("{icao24}/flightinfo", GetFlightInfo)
@@ -131,7 +131,7 @@ public static class AircraftEndpoints
         var result = noiseSvc.Lookup(aircraftType.Trim());
         return result is not null
             ? Results.Ok(result)
-            : Results.NotFound(new { message = "Noise database is empty or unavailable." });
+            : Results.NotFound(new { message = $"No certified noise level for {aircraftType}." });
     }
 
     private static IResult GetMetadata(
