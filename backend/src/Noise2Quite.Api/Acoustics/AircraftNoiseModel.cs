@@ -57,14 +57,20 @@ public static class AircraftNoiseModel
     public static double AtmosphericAbsorption_dB(double distance_m, double alpha_dB_per_m)
         => Math.Max(0.0, alpha_dB_per_m * distance_m);
 
-    /// <summary>Ground effect attenuation (dB). Exponential saturation model.</summary>
-    public static double GroundEffect_dB(double distance_m, double groundAbsCoeff)
+    /// <summary>
+    /// Lateral attenuation over soft ground (dB): ECAC Doc 29, 4th ed., vol. 2, eq. 4-18 and 4-19.
+    /// Zero for an aircraft overhead, because the certified levels are measured near the
+    /// ground, up to 10.9 dB for one far away on the horizon.
+    /// Doc 29 defines it to the side of the track; this model works instant by instant, so the
+    /// same curve is applied in every direction with the horizontal distance to the aircraft.
+    /// </summary>
+    public static double LateralAttenuation_dB(double horizontal_m, double height_m)
     {
-        groundAbsCoeff = Math.Clamp(groundAbsCoeff, 0.0, 1.0);
-        const double R0 = 200.0;
-        var amax   = 3.0 * groundAbsCoeff;
-        var factor = 1.0 - Math.Exp(-distance_m / R0);
-        return Math.Max(0.0, amax * factor);
+        var elevation = Math.Max(0.0, Math.Atan2(height_m, horizontal_m) * 180.0 / Math.PI);
+        if (elevation > 50.0) return 0.0;
+        var longRange = 1.137 - 0.0229 * elevation + 9.72 * Math.Exp(-0.142 * elevation);
+        var distance  = horizontal_m > 914.0 ? 1.0 : 1.089 * (1.0 - Math.Exp(-0.00274 * horizontal_m));
+        return distance * Math.Max(0.0, longRange);
     }
 
     /// <summary>
@@ -109,21 +115,14 @@ public static class AircraftNoiseModel
     ///
     /// Formula: Lp = Lw_dB + D(ψ) − (Adiv + Aatm + Aground + Ameteo)
     ///
-    /// Used by <see cref="ComputeAircraftNoiseAtReceiver"/> (production) and
-    /// <see cref="VirtualNoiseComputerService.ComputeDebugAsync"/> (debug) so both
-    /// paths are guaranteed to produce identical intermediate values.
+    /// Used for the stations, the footprint and the debug trace, so they always agree.
     /// </summary>
     public static PropagationDetail ComputeAircraftNoiseWithDetail(
         Vec3   aircraftPos,
         Vec3   aircraftVel,
         Vec3   receiverPos,
-        double lw_dB,
-        double alpha_dB_per_m,
-        double groundAbsCoeff,
-        Vec3   windVector,
-        double directivityMax_dB,
-        NoiseComputationMode mode                = NoiseComputationMode.LegacyPhpMode,
-        double               referenceDistance_m = 1.0)
+        AircraftAcousticParameters source,
+        Vec3   windVector)
     {
         var propagation = Vec3.Sub(receiverPos, aircraftPos);
         var distance    = Math.Max(Vec3.Norm(propagation), 1.0);
@@ -138,12 +137,13 @@ public static class AircraftNoiseModel
             var cosPsi   = Math.Clamp(Vec3.Dot(backAxis, propDir), -1.0, 1.0);
             var psi      = Math.Acos(cosPsi);
             psiDeg       = psi * 180.0 / Math.PI;
-            d_dB         = AircraftDirectivity_dB(psi, directivityMax_dB);
+            d_dB         = AircraftDirectivity_dB(psi, source.DirectivityMax_dB);
         }
 
-        var aDiv    = GeometricSpreading_dB(distance, mode, referenceDistance_m);
-        var aAtm    = AtmosphericAbsorption_dB(distance, alpha_dB_per_m);
-        var aGround = GroundEffect_dB(distance, groundAbsCoeff);
+        var aDiv    = GeometricSpreading_dB(distance, source.ComputationMode, source.ReferenceDistance_m ?? 1.0);
+        var aAtm    = AtmosphericAbsorption_dB(distance, source.Alpha_dB_per_m);
+        var aGround = LateralAttenuation_dB(
+            Math.Sqrt(propagation.X * propagation.X + propagation.Y * propagation.Y), -propagation.Z);
         var aMeteo  = MeteoEffect_dB(windVector, propDir, distance);
         var att     = aDiv + aAtm + aGround + aMeteo;
 
@@ -156,30 +156,9 @@ public static class AircraftNoiseModel
             GroundEffect_dB:          aGround,
             MeteoEffect_dB:           aMeteo,
             TotalAttenuation_dB:      att,
-            Lp_dB:                    lw_dB + d_dB - att
+            Lp_dB:                    source.Lw_dB + d_dB - att
         );
     }
-
-    /// <summary>
-    /// Computes Lp at a receiver from one aircraft.
-    /// Thin wrapper around <see cref="ComputeAircraftNoiseWithDetail"/> for callers
-    /// that only need the final scalar.
-    /// </summary>
-    public static double ComputeAircraftNoiseAtReceiver(
-        Vec3   aircraftPos,
-        Vec3   aircraftVel,
-        Vec3   receiverPos,
-        double lw_dB,
-        double alpha_dB_per_m,
-        double groundAbsCoeff,
-        Vec3   windVector,
-        double directivityMax_dB,
-        NoiseComputationMode mode                = NoiseComputationMode.LegacyPhpMode,
-        double               referenceDistance_m = 1.0)
-        => ComputeAircraftNoiseWithDetail(
-               aircraftPos, aircraftVel, receiverPos,
-               lw_dB, alpha_dB_per_m, groundAbsCoeff,
-               windVector, directivityMax_dB, mode, referenceDistance_m).Lp_dB;
 
     // ── High-level snapshot helpers ───────────────────────────────────────────
 
@@ -219,13 +198,8 @@ public static class AircraftNoiseModel
             windSpeed * Math.Cos(windToRad),
             0.0);
 
-        var mode  = aircraft.ComputationMode;
-        var r_ref = aircraft.ReferenceDistance_m ?? 1.0;
-
         var detail = ComputeAircraftNoiseWithDetail(
-            aircraftPos, aircraftVel, receiverPos,
-            aircraft.Lw_dB, aircraft.Alpha_dB_per_m, aircraft.GroundAbsCoeff,
-            windVec, aircraft.DirectivityMax_dB, mode, r_ref);
+            aircraftPos, aircraftVel, receiverPos, aircraft, windVec);
 
         return new NoiseAtReceiverResult
         {

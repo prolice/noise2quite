@@ -121,12 +121,6 @@ public sealed class AircraftAcousticParameters
     /// </summary>
     public double Alpha_dB_per_m { get; init; } = 0.0005;
 
-    /// <summary>
-    /// Ground absorption coefficient [0, 1].
-    /// 0 = hard ground (max reflection), 1 = fully absorbing.
-    /// </summary>
-    public double GroundAbsCoeff { get; init; } = 0.7;
-
     /// <summary>Optional aircraft identifier (ICAO24 or type).</summary>
     public string? AircraftId { get; init; }
 
@@ -171,8 +165,7 @@ public sealed class AircraftAcousticParameters
         string phase             = "takeoff",
         double epndbToLwOffset   = 50.0,
         double directivityMax_dB = 6.0,
-        double alpha_dB_per_m    = 0.0005,
-        double groundAbsCoeff    = 0.7)
+        double alpha_dB_per_m    = 0.0005)
     {
         var epndb = phase.ToLowerInvariant() switch
         {
@@ -189,7 +182,6 @@ public sealed class AircraftAcousticParameters
             ReferenceDistance_m = null,
             DirectivityMax_dB = directivityMax_dB,
             Alpha_dB_per_m    = alpha_dB_per_m,
-            GroundAbsCoeff    = groundAbsCoeff,
         };
     }
 }

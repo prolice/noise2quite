@@ -35,11 +35,6 @@ namespace Noise2Quite.Api.Services;
 ///   Debug: describes how azimuths are expressed.  Value: "body-frame rear-biased".
 ///   Azimuth 0° = nose, 180° = tail.  Frontend must rotate by heading.
 /// </param>
-/// <param name="GroundAbsorptionModelName">Debug: name of ground-absorption model in use.</param>
-/// <param name="GroundAbsorptionD0_m">Debug: ramp distance d0 (metres).</param>
-/// <param name="GroundAbsorptionAmax0_dB">Debug: maximum ground attenuation at sea level (dB).</param>
-/// <param name="GroundAbsorptionP">Debug: altitude exponent p.</param>
-/// <param name="GroundAbsorptionSamples">Debug: attenuation samples at reference distances.</param>
 public sealed record FootprintProfileDto(
     double     AzimuthStepDeg,
     int[]      ThresholdsDb,
@@ -48,12 +43,7 @@ public sealed record FootprintProfileDto(
     DateTime   ComputedAtUtc,
     string     CacheKey,
     // ── Debug / orientation info ──────────────────────────────────────────────
-    string                   OrientationMode              = "body-frame rear-biased",
-    string                   GroundAbsorptionModelName    = "ramped",
-    double                   GroundAbsorptionD0_m         = GroundAbsorptionModel.Default_D0_m,
-    double                   GroundAbsorptionAmax0_dB     = GroundAbsorptionModel.Default_Amax0_dB,
-    double                   GroundAbsorptionP            = GroundAbsorptionModel.Default_P,
-    GroundAbsorptionSamples? GroundAbsorptionSamples      = null
+    string                   OrientationMode              = "body-frame rear-biased"
 );
 
 // ─── Service ──────────────────────────────────────────────────────────────────
@@ -121,16 +111,6 @@ public sealed class FootprintProfileService
     /// Each entry is approximately 180 × 4 × 8 bytes ≈ 5.8 KB → 500 entries ≈ 2.9 MB.
     /// </summary>
     private const int MaxCacheEntries = 500;
-
-    // ── Receiver height for footprint computation (ground level) ──────────────
-    /// <summary>Receiver height (metres) for footprint: standard 1.5 m microphone.</summary>
-    private const double ReceiverHeight_m = 1.5;
-
-    // ── Ground absorption configuration ───────────────────────────────────────
-    /// <summary>
-    /// Ground absorption model configuration (defaults applied; can be injected/overridden).
-    /// </summary>
-    private static readonly GroundAbsorptionConfig DefaultGroundAbsCfg = new();
 
     // ── Dependencies ──────────────────────────────────────────────────────────
 
@@ -300,7 +280,7 @@ public sealed class FootprintProfileService
                 var r = BinarySearchRadius(
                     aircraftPos, aircraftVelBodyFrame, dx, dy,
                     acParams, windVecBody, targetDb,
-                    RMin_m, prevMaxR, altM);
+                    RMin_m, prevMaxR);
 
                 // Monotonicity repair: r_70 ≤ r_60 ≤ r_50 ≤ r_40
                 r = Math.Min(r, prevMaxR);
@@ -310,9 +290,6 @@ public sealed class FootprintProfileService
             }
         }
 
-        // ── Ground absorption debug samples ───────────────────────────────────
-        var gaSamples = GroundAbsorptionModel.SampleAtDistances(altM, DefaultGroundAbsCfg);
-
         return new FootprintProfileDto(
             AzimuthStepDeg:            aziStep,
             ThresholdsDb:              ThresholdsDb,
@@ -320,12 +297,7 @@ public sealed class FootprintProfileService
             ProfileAltitudeFt:         altBucketFt,
             ComputedAtUtc:             DateTime.UtcNow,
             CacheKey:                  cacheKey,
-            OrientationMode:           "body-frame rear-biased",
-            GroundAbsorptionModelName: "ramped",
-            GroundAbsorptionD0_m:      DefaultGroundAbsCfg.D0_m,
-            GroundAbsorptionAmax0_dB:  DefaultGroundAbsCfg.Amax0_dB,
-            GroundAbsorptionP:         DefaultGroundAbsCfg.P,
-            GroundAbsorptionSamples:   gaSamples
+            OrientationMode:           "body-frame rear-biased"
         );
     }
 
@@ -359,11 +331,10 @@ public sealed class FootprintProfileService
         Vec3                       windVec,
         double                     targetDb,
         double                     rMin,
-        double                     rMax,
-        double                     altM)
+        double                     rMax)
     {
-        var splAtMin = EvalSpl(aircraftPos, aircraftVel, dx, dy, rMin, acParams, windVec, altM);
-        var splAtMax = EvalSpl(aircraftPos, aircraftVel, dx, dy, rMax, acParams, windVec, altM);
+        var splAtMin = EvalSpl(aircraftPos, aircraftVel, dx, dy, rMin, acParams, windVec);
+        var splAtMax = EvalSpl(aircraftPos, aircraftVel, dx, dy, rMax, acParams, windVec);
 
         // Early-out: footprint wider than search range
         if (splAtMax >= targetDb) return rMax;
@@ -378,7 +349,7 @@ public sealed class FootprintProfileService
             if (hi - lo < BinarySearchTol_m) break;
 
             var mid    = 0.5 * (lo + hi);
-            var splMid = EvalSpl(aircraftPos, aircraftVel, dx, dy, mid, acParams, windVec, altM);
+            var splMid = EvalSpl(aircraftPos, aircraftVel, dx, dy, mid, acParams, windVec);
 
             if (splMid >= targetDb)
                 lo = mid;   // too close — SPL still above threshold
@@ -391,8 +362,8 @@ public sealed class FootprintProfileService
 
     /// <summary>
     /// Evaluates SPL at a receiver placed at ground distance r in direction (dx, dy).
-    /// Uses the new ramped <see cref="GroundAbsorptionModel"/> instead of the legacy
-    /// <see cref="AircraftNoiseModel.GroundEffect_dB"/>.
+    /// Same receiver height and same routine as the stations, so that a station standing on
+    /// a contour has the level of that contour.
     /// </summary>
     private static double EvalSpl(
         Vec3                       aircraftPos,
@@ -401,40 +372,11 @@ public sealed class FootprintProfileService
         double                     dy,
         double                     r,
         AircraftAcousticParameters acParams,
-        Vec3                       windVec,
-        double                     altM)
+        Vec3                       windVec)
     {
-        var receiverPos = new Vec3(r * dx, r * dy, ReceiverHeight_m);
-
-        // ── Propagation detail (without ground absorption — computed separately) ──
-        var propagation = Vec3.Sub(receiverPos, aircraftPos);
-        var distance    = Math.Max(Vec3.Norm(propagation), 1.0);
-        var propDir     = Vec3.Normalize(propagation);
-
-        // Directivity (rear-biased: backAxis = −vel direction)
-        double d_dB  = 0.0;
-        var speed = Vec3.Norm(aircraftVel);
-        if (speed > 0.1)
-        {
-            var backAxis = Vec3.Scale(Vec3.Normalize(aircraftVel), -1.0);
-            var cosPsi   = Math.Clamp(Vec3.Dot(backAxis, propDir), -1.0, 1.0);
-            var psi      = Math.Acos(cosPsi);
-            d_dB         = AircraftNoiseModel.AircraftDirectivity_dB(psi, acParams.DirectivityMax_dB);
-        }
-
-        var aDiv   = AircraftNoiseModel.GeometricSpreading_dB(distance, acParams.ComputationMode,
-                         acParams.ReferenceDistance_m ?? 1.0);
-        var aAtm   = AircraftNoiseModel.AtmosphericAbsorption_dB(distance, acParams.Alpha_dB_per_m);
-
-        // ── New ramped ground absorption ──────────────────────────────────────
-        // Horizontal ground distance from aircraft nadir to receiver
-        var dHoriz    = Math.Sqrt(r * r);   // r already is horizontal range
-        var aGround   = GroundAbsorptionModel.ComputeAttenuationDb(dHoriz, altM, DefaultGroundAbsCfg);
-
-        var aMeteo = AircraftNoiseModel.MeteoEffect_dB(windVec, propDir, distance);
-        var att    = aDiv + aAtm + aGround + aMeteo;
-
-        return acParams.Lw_dB + d_dB - att;
+        var receiverPos = new Vec3(r * dx, r * dy, VirtualNoiseComputerService.ReceiverHeight_m);
+        return AircraftNoiseModel.ComputeAircraftNoiseWithDetail(
+            aircraftPos, aircraftVel, receiverPos, acParams, windVec).Lp_dB;
     }
 
     // ─── Cache helpers ────────────────────────────────────────────────────────
@@ -475,7 +417,7 @@ public sealed class FootprintProfileService
     {
         // Encode acoustic params as a stable string
         var acKey = FormattableString.Invariant(
-            $"lw{acParams.Lw_dB:F1}_mode{(int)acParams.ComputationMode}_ref{acParams.ReferenceDistance_m?.ToString("F0") ?? "x"}_dmax{acParams.DirectivityMax_dB:F1}_a{acParams.Alpha_dB_per_m:F5}_gr{acParams.GroundAbsCoeff:F2}");
+            $"lw{acParams.Lw_dB:F1}_mode{(int)acParams.ComputationMode}_ref{acParams.ReferenceDistance_m?.ToString("F0") ?? "x"}_dmax{acParams.DirectivityMax_dB:F1}_a{acParams.Alpha_dB_per_m:F5}");
 
         var raw = $"{acKey}|alt{altBucketFt}|w{weatherKey}";
 

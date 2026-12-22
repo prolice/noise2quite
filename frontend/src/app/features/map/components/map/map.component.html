@@ -2036,40 +2036,11 @@
                   </div>
                 </div>
 
-                <!-- Orientation & Ground Absorption -->
-                <h5 class="fp-panel__title">🧭 Orientation &amp; Physics</h5>
+                <!-- Orientation -->
+                <h5 class="fp-panel__title">🧭 Orientation</h5>
                 <div class="fp-grid">
                   <span class="fp-lbl">Frame</span>
                   <span class="fp-val fp-val--mono">{{ fp.orientationMode ?? '—' }}</span>
-
-                  <span class="fp-lbl">Ground model</span>
-                  <span class="fp-val fp-val--mono">{{ fp.groundAbsorptionModel ?? '—' }}</span>
-
-                  <span class="fp-lbl">d₀ (ramp)</span>
-                  <span class="fp-val fp-val--mono">
-                    {{ fp.groundAbsorptionD0M != null ? fp.groundAbsorptionD0M + ' m' : '—' }}
-                  </span>
-
-                  <span class="fp-lbl">Amax₀</span>
-                  <span class="fp-val fp-val--mono">
-                    {{ fp.groundAbsorptionAmax0 != null ? fp.groundAbsorptionAmax0 + ' dB' : '—' }}
-                  </span>
-
-                  <span class="fp-lbl">p (exponent)</span>
-                  <span class="fp-val fp-val--mono">
-                    {{ fp.groundAbsorptionP != null ? fp.groundAbsorptionP : '—' }}
-                  </span>
-
-                  @if (fp.gaSampleAt100m != null) {
-                    <span class="fp-lbl">A&#64;100 m</span>
-                    <span class="fp-val fp-val--mono">{{ fp.gaSampleAt100m | number:'1.2-2' }} dB</span>
-
-                    <span class="fp-lbl">A&#64;1 000 m</span>
-                    <span class="fp-val fp-val--mono">{{ fp.gaSampleAt1000m | number:'1.2-2' }} dB</span>
-
-                    <span class="fp-lbl">A&#64;8 000 m</span>
-                    <span class="fp-val fp-val--mono">{{ fp.gaSampleAt8000m | number:'1.2-2' }} dB</span>
-                  }
                 </div>
 
               </div><!-- /fp-panel--right -->

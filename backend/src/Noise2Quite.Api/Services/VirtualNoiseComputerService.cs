@@ -34,7 +34,7 @@ public sealed class VirtualNoiseComputerService
     /// consistent with ISO 1996-2 community noise monitoring practice.
     /// Applied uniformly across all computation paths to ensure consistency.
     /// </summary>
-    private const double ReceiverHeight_m = 4.0;
+    public const double ReceiverHeight_m = 4.0;
 
     // ── Canonical influence-zone parameters ───────────────────────────────────
     //
@@ -448,7 +448,7 @@ public sealed class VirtualNoiseComputerService
         epndbAp = reference.Approach_EPNdB;
         maxMtow = reference.MaxMtow_Tons;
 
-        var calibrated = AircraftAcousticCalibrator.FromReference(reference, 6.0, 0.5, 0.7);
+        var calibrated = AircraftAcousticCalibrator.FromReference(reference, 6.0, 0.5);
         var phase      = PhaseSelector.SelectPhase(acSnapshot);
         var selectedPhase = phase.ToString();
         var phaseReason = phase switch
@@ -496,14 +496,7 @@ public sealed class VirtualNoiseComputerService
 
         // ── This is the single call to the authoritative routine ──
         var detail = AircraftNoiseModel.ComputeAircraftNoiseWithDetail(
-            aircraftPos, aircraftVel, receiverPos,
-            lw_dB,
-            acParams.Alpha_dB_per_m,
-            acParams.GroundAbsCoeff,
-            windVec,
-            acParams.DirectivityMax_dB,
-            acParams.ComputationMode,
-            acParams.ReferenceDistance_m ?? 1.0);
+            aircraftPos, aircraftVel, receiverPos, acParams, windVec);
 
         return new NoiseDebugResult(
             AircraftIcao24:           ac.Icao24,
@@ -683,8 +676,7 @@ public sealed class VirtualNoiseComputerService
         var calibrated = AircraftAcousticCalibrator.FromReference(
             reference,
             directivityMax_dB: 6.0,
-            alpha_dB_per_km:   0.5,
-            groundAbsCoeff:    0.7);
+            alpha_dB_per_km:   0.5);
 
         var acSnapshot = new AircraftSnapshotState
         {

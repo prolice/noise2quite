@@ -133,7 +133,6 @@ public class AcousticModelTests
             ReferenceDistance_m = AircraftAcousticCalibrator.TakeoffRef_m,
             DirectivityMax_dB   = 6.0,
             Alpha_dB_per_m      = 0.0005,
-            GroundAbsCoeff      = 0.7,
         };
 
         var acPos  = new Vec3(horizDist_m, 0, altM);
@@ -141,15 +140,7 @@ public class AcousticModelTests
         var vel    = new Vec3(240.0, 0, 0);  // flying East
         var wind   = new Vec3(0, 0, 0);
 
-        var lp = AircraftNoiseModel.ComputeAircraftNoiseAtReceiver(
-            acPos, vel, rcvPos,
-            aircraft.Lw_dB,
-            aircraft.Alpha_dB_per_m,
-            aircraft.GroundAbsCoeff,
-            wind,
-            aircraft.DirectivityMax_dB,
-            aircraft.ComputationMode,
-            aircraft.ReferenceDistance_m ?? 1.0);
+        var lp = AircraftNoiseModel.ComputeAircraftNoiseWithDetail(acPos, vel, rcvPos, aircraft, wind).Lp_dB;
 
         lp.Should().BeInRange(minLp, maxLp,
             because: $"Lp at {horizDist_m / 1000.0:F1} km should be in [{minLp}, {maxLp}] dB");

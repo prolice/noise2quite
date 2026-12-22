@@ -65,12 +65,25 @@ public class AcousticReferenceTests
     }
 
     [Fact]
-    public void LateralCertificationPoint_GivesBackCertifiedLevel()
+    public void LateralCertificationDistance_GivesBackCertifiedLevel()
     {
-        // Annex 16: full power, 450 m to the side of the runway axis.
+        // Full power, 450 m away and well above the horizon. The certified lateral level is
+        // the loudest of the climb, so it is not the one of an aircraft near the ground.
         var expected = 93.7 + AircraftAcousticCalibrator.EpndbToLpPeak_Offset;
-        Assert.Equal(expected, Lp(50, verticalRate: 10, east: 450), tolerance: 2.5);
+        Assert.Equal(expected, Lp(290, verticalRate: 10, east: 344), tolerance: 1.0);
     }
+
+    [Theory]
+    // ECAC Doc 29, 4th ed., vol. 2, eq. 4-18 and 4-19, by hand.
+    [InlineData(5000, 0,     10.86)]
+    [InlineData(5000, 5,     5.80)]
+    [InlineData(5000, 20,    1.25)]
+    [InlineData(300,  0,     6.63)]
+    [InlineData(300,  60,    0.0)]
+    [InlineData(0,    90,    0.0)]
+    public void GroundEffect_IsTheLateralAttenuationOfDoc29(double horizontal, double elevation, double expected)
+        => Assert.Equal(expected, AircraftNoiseModel.LateralAttenuation_dB(
+            horizontal, elevation >= 90 ? 300 : horizontal * Math.Tan(elevation * Math.PI / 180)), 1);
 
     [Fact]
     public void Flyover_PeakStaysCloseToOverheadLevel()

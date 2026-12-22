@@ -289,7 +289,6 @@ public static class AircraftAcousticCalibrator
     /// <param name="reference">Raw certification data from noise_raw.csv.</param>
     /// <param name="directivityMax_dB">Maximum rear-arc directivity (dB). Default 6.</param>
     /// <param name="alpha_dB_per_km">Atmospheric absorption (dB/km). Default 0.5.</param>
-    /// <param name="groundAbsCoeff">Ground absorption coefficient [0,1]. Default 0.7.</param>
     /// <param name="actualMtow_tons">
     ///   Actual (or estimated) takeoff weight for this flight (tonnes).
     ///   When null, defaults to <see cref="AircraftNoiseReference.MaxMtow_Tons"/>
@@ -299,7 +298,6 @@ public static class AircraftAcousticCalibrator
         AircraftNoiseReference reference,
         double directivityMax_dB = 6.0,
         double alpha_dB_per_km   = 0.5,
-        double groundAbsCoeff    = 0.7,
         double? actualMtow_tons  = null)
     {
         var actual = actualMtow_tons ?? reference.MaxMtow_Tons;
@@ -322,7 +320,6 @@ public static class AircraftAcousticCalibrator
                                                   MtowScaling_Approach_dBperDecade),
             DirectivityMax_dB = directivityMax_dB,
             Alpha_dB_per_m    = alpha_dB_per_km / 1000.0,
-            GroundAbsCoeff    = groundAbsCoeff,
             MaxMtow_Tons      = reference.MaxMtow_Tons,
             ActualMtow_Tons   = actual,
         };
@@ -374,7 +371,6 @@ public static class AircraftAcousticCalibrator
             ReferenceDistance_m = r_ref,
             DirectivityMax_dB   = calibrated.DirectivityMax_dB,
             Alpha_dB_per_m      = calibrated.Alpha_dB_per_m,
-            GroundAbsCoeff      = calibrated.GroundAbsCoeff,
         };
     }
 
@@ -468,9 +464,6 @@ public sealed class AircraftAcousticParametersV2
 
     /// <summary>Atmospheric absorption coefficient (dB/m).</summary>
     public double Alpha_dB_per_m    { get; init; } = 0.0005;
-
-    /// <summary>Ground absorption coefficient [0, 1].</summary>
-    public double GroundAbsCoeff    { get; init; } = 0.7;
 
     /// <summary>Reference MTOW from the certification database (tonnes).</summary>
     public double MaxMtow_Tons      { get; init; }
