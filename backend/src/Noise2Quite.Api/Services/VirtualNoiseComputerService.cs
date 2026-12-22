@@ -60,7 +60,7 @@ public sealed class VirtualNoiseComputerService
     /// This is the SINGLE authoritative definition — all paths below call it.
     /// </summary>
     /// <param name="horizKm">Horizontal great-circle distance (km).</param>
-    /// <param name="altM">Aircraft geometric altitude above MSL (m).</param>
+    /// <param name="altM">Aircraft height above ground (m).</param>
     /// <param name="influenceRadiusKm">VNP influence radius (km).</param>
     /// <returns>True when the aircraft should contribute to this VNP.</returns>
     private static bool IsAircraftInInfluenceZone(
@@ -101,6 +101,7 @@ public sealed class VirtualNoiseComputerService
     private readonly AircraftCsvMetadataService           _metadata;
     private readonly AirportReferenceOptions              _airport;
     private readonly MetarService                         _metar;
+    private readonly AirportSwitchService                 _airports;
     private readonly ILogger<VirtualNoiseComputerService> _log;
 
     // ── Live point list ───────────────────────────────────────────────────────
@@ -118,6 +119,7 @@ public sealed class VirtualNoiseComputerService
         AircraftCsvMetadataService              metadata,
         IOptions<TrafficPollerOptions>          opts,
         MetarService                            metar,
+        AirportSwitchService                    airports,
         ILogger<VirtualNoiseComputerService>    log)
     {
         _points    = points;
@@ -127,6 +129,7 @@ public sealed class VirtualNoiseComputerService
         _metadata  = metadata;
         _airport   = opts.Value.AirportReference;
         _metar     = metar;
+        _airports  = airports;
         _log       = log;
 
         _log.LogInformation(
@@ -230,15 +233,15 @@ public sealed class VirtualNoiseComputerService
 
             var horizKm = HaversineKm(meta.Lat, meta.Lon, ac.Latitude.Value, ac.Longitude.Value);
             // ── Canonical filter — identical to every other compute path ─────
-            var geoAlt1 = CorrectBaroToGeometric(ac.BaroAltitude ?? 300.0, _metar.CurrentMeteo?.Qnh_hPa);
-            if (!IsAircraftInInfluenceZone(horizKm, geoAlt1, meta.InfluenceRadiusKm)) continue;
+            var height_m = HeightAboveGround_m(ac.BaroAltitude);
+            if (!IsAircraftInInfluenceZone(horizKm, height_m, meta.InfluenceRadiusKm)) continue;
 
-            var acParams  = await ResolveAcousticParamsAsync(ac, geoAlt1, ct);
+            var acParams  = await ResolveAcousticParamsAsync(ac, height_m, ct);
             var acSnapshot = new AircraftSnapshotState
             {
                 LatDeg           = ac.Latitude.Value,
                 LonDeg           = ac.Longitude.Value,
-                Alt_m            = geoAlt1,
+                Alt_m            = height_m,
                 Track_deg        = ac.TrueTrack    ?? 0.0,
                 GroundSpeed_mps  = ac.Velocity     ?? 0.0,
                 VerticalRate_mps = ac.VerticalRate,
@@ -345,7 +348,7 @@ public sealed class VirtualNoiseComputerService
 
             var horizKm = HaversineKm(meta.Lat, meta.Lon, ac.Latitude, ac.Longitude);
             // ── Canonical filter — identical to every other compute path ─────
-            var altM = CorrectBaroToGeometric(ac.BaroAltitude ?? 300.0, _metar.CurrentMeteo?.Qnh_hPa);
+            var altM = HeightAboveGround_m(ac.BaroAltitude);
             if (!IsAircraftInInfluenceZone(horizKm, altM, meta.InfluenceRadiusKm)) continue;
 
             var syntheticState = new AircraftState(
@@ -357,7 +360,8 @@ public sealed class VirtualNoiseComputerService
                 BaroAltitude:  ac.BaroAltitude,
                 Velocity:      ac.Velocity,
                 TrueTrack:     ac.TrueTrack,
-                OnGround:      false);
+                OnGround:      false,
+                VerticalRate:  ac.VerticalRate);
 
             var acParams = await ResolveAcousticParamsAsync(syntheticState, altM, ct);
 
@@ -415,8 +419,8 @@ public sealed class VirtualNoiseComputerService
 
         // ── Step 1: geometry ─────────────────────────────────────────────────
         var horizKm = HaversineKm(meta.Lat, meta.Lon, ac.Latitude, ac.Longitude);
-        // Apply the same QNH baro→geometric correction used in the production paths
-        var alt_m   = CorrectBaroToGeometric(ac.BaroAltitude ?? 300.0, _metar.CurrentMeteo?.Qnh_hPa);
+        // Same height above ground as the production paths
+        var alt_m   = HeightAboveGround_m(ac.BaroAltitude);
         // Use the CANONICAL filter so the debug "passed" flag matches production behaviour
         var passed  = IsAircraftInInfluenceZone(horizKm, alt_m, meta.InfluenceRadiusKm);
 
@@ -496,12 +500,10 @@ public sealed class VirtualNoiseComputerService
                 selectedPhase  = phase.ToString();
                 phaseReason    = phase switch
                 {
-                    CertificationPhase.Approach =>
-                        $"Alt {alt_m:F0} m ≤ {PhaseSelector.AltApproachMax_m} m and descending",
-                    CertificationPhase.Takeoff  =>
-                        $"Alt {alt_m:F0} m ≤ {PhaseSelector.AltLowThreshold_m} m and climbing",
-                    _                           =>
-                        $"Alt {alt_m:F0} m > {PhaseSelector.AltLowThreshold_m} m (en-route / default)",
+                    FlightPhase.Departure => $"Climbing at {ac.VerticalRate:F1} m/s, {alt_m:F0} m above ground",
+                    FlightPhase.Arrival   => $"Descending at {ac.VerticalRate:F1} m/s, {alt_m:F0} m above ground",
+                    FlightPhase.Level     => $"Level flight, {alt_m:F0} m above ground",
+                    _                     => "Vertical rate unknown — mean of departure and arrival",
                 };
                 acParams = AircraftAcousticCalibrator.SelectAndBuild(calibrated, acSnapshot, ac.Icao24, ac.VerticalRate);
                 lw_dB    = acParams.Lw_dB;
@@ -618,11 +620,19 @@ public sealed class VirtualNoiseComputerService
     /// Resolves <see cref="AircraftAcousticParameters"/> for an <see cref="AircraftState"/>
     /// using the same pipeline as the noise-computation paths.
     ///
-    /// <paramref name="geoAlt_m"/> must be the QNH-corrected geometric altitude (metres).
+    /// <paramref name="height_m"/> comes from <see cref="HeightAboveGround_m"/>.
     /// </summary>
     public Task<AircraftAcousticParameters> ResolveAcousticParamsPublicAsync(
-        AircraftState ac, double geoAlt_m, CancellationToken ct = default)
-        => ResolveAcousticParamsAsync(ac, geoAlt_m, ct);
+        AircraftState ac, double height_m, CancellationToken ct = default)
+        => ResolveAcousticParamsAsync(ac, height_m, ct);
+
+    /// <summary>
+    /// Height above the active airport's ground (m) for a reported barometric altitude,
+    /// corrected for the current QNH. Used by every compute path and by the footprint.
+    /// </summary>
+    public double HeightAboveGround_m(double? baroAltitude_m)
+        => AircraftHeight.AboveGround_m(
+            baroAltitude_m, _metar.CurrentMeteo?.Qnh_hPa, _airports.Current.ElevationM);
 
     // ─── Private ──────────────────────────────────────────────────────────────
 
@@ -650,15 +660,15 @@ public sealed class VirtualNoiseComputerService
 
             var horizKm = HaversineKm(meta.Lat, meta.Lon, ac.Latitude.Value, ac.Longitude.Value);
             // ── Canonical filter — identical to every other compute path ─────
-            var geoAlt2 = CorrectBaroToGeometric(ac.BaroAltitude ?? 300.0, _metar.CurrentMeteo?.Qnh_hPa);
-            if (!IsAircraftInInfluenceZone(horizKm, geoAlt2, meta.InfluenceRadiusKm)) continue;
+            var height_m = HeightAboveGround_m(ac.BaroAltitude);
+            if (!IsAircraftInInfluenceZone(horizKm, height_m, meta.InfluenceRadiusKm)) continue;
 
-            var acParams   = await ResolveAcousticParamsAsync(ac, geoAlt2, ct);
+            var acParams   = await ResolveAcousticParamsAsync(ac, height_m, ct);
             var acSnapshot = new AircraftSnapshotState
             {
                 LatDeg           = ac.Latitude.Value,
                 LonDeg           = ac.Longitude.Value,
-                Alt_m            = geoAlt2,
+                Alt_m            = height_m,
                 Track_deg        = ac.TrueTrack    ?? 0.0,
                 GroundSpeed_mps  = ac.Velocity     ?? 0.0,
                 VerticalRate_mps = ac.VerticalRate,
@@ -701,12 +711,12 @@ public sealed class VirtualNoiseComputerService
     ///   4. Fallback: callsign prefix heuristic  (e.g. "EZY" → strips digits → planes.dat).
     ///   5. Fallback: <see cref="DefaultParams"/> (conservative 140 dB Lw).
     ///
-    /// <paramref name="geoAlt_m"/> is the QNH-corrected geometric altitude already computed
-    /// by the caller — it is used for phase selection so all paths agree on the phase.
+    /// <paramref name="height_m"/> is the height above ground already computed by the
+    /// caller, so all paths agree on the departure thrust.
     /// </summary>
     private async Task<AircraftAcousticParameters> ResolveAcousticParamsAsync(
         AircraftState     ac,
-        double            geoAlt_m,
+        double            height_m,
         CancellationToken ct)
     {
         PlanesDatEntry? entry = null;
@@ -758,13 +768,11 @@ public sealed class VirtualNoiseComputerService
                     alpha_dB_per_km:   0.5,
                     groundAbsCoeff:    0.7);
 
-                // Phase selection uses the QNH-corrected geometric altitude (geoAlt_m)
-                // so every path agrees on takeoff / approach / en-route.
                 var acSnapshot = new AircraftSnapshotState
                 {
                     LatDeg           = ac.Latitude!.Value,
                     LonDeg           = ac.Longitude!.Value,
-                    Alt_m            = geoAlt_m,
+                    Alt_m            = height_m,
                     Track_deg        = ac.TrueTrack    ?? 0.0,
                     GroundSpeed_mps  = ac.Velocity     ?? 0.0,
                     VerticalRate_mps = ac.VerticalRate,
@@ -812,28 +820,6 @@ public sealed class VirtualNoiseComputerService
                  * Math.Cos(lat2 * Math.PI / 180.0)
                  * Math.Sin(dLon / 2) * Math.Sin(dLon / 2);
         return r * 2.0 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1 - a));
-    }
-
-    /// <summary>
-    /// Converts a barometric (QNH-referenced) altitude to a geometric (MSL) altitude.
-    ///
-    /// ADS-B "baro_altitude" is pressure altitude corrected to local QNH by the aircraft's
-    /// altimeter setting.  When QNH ≠ 1013.25 hPa there is a systematic offset:
-    ///   ΔZ ≈ (QNH − 1013.25) × 27.3 ft/hPa × 0.3048 m/ft
-    ///       = (QNH − 1013.25) × 8.32 m/hPa    (International Standard Atmosphere approx.)
-    ///
-    /// The correction is bounded to ±300 m to prevent runaway values from bad METAR data.
-    ///
-    /// When QNH is not available the input altitude is returned unchanged.
-    /// </summary>
-    private static double CorrectBaroToGeometric(double baroAlt_m, double? qnh_hPa)
-    {
-        if (!qnh_hPa.HasValue) return baroAlt_m;
-        const double StdQnh    = 1013.25;
-        const double Scale_mPerHPa = 8.32;   // ≈ 27.3 ft/hPa × 0.3048 m/ft
-        var delta = (qnh_hPa.Value - StdQnh) * Scale_mPerHPa;
-        delta = Math.Clamp(delta, -300.0, 300.0);
-        return baroAlt_m + delta;
     }
 
     /// <summary>

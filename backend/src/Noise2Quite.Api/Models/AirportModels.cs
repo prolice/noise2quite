@@ -11,7 +11,9 @@ public sealed record AirportRecord(
     double Lon,
     string Type,
     /// <summary>IANA timezone identifier, e.g. "Europe/Brussels". Empty string if not available.</summary>
-    string Timezone
+    string Timezone,
+    /// <summary>Elevation above mean sea level (m). Null when not available.</summary>
+    double? ElevationM = null
 );
 
 /// <summary>
@@ -28,6 +30,8 @@ public sealed class ActiveAirport
     public double Lat      { get; set; } = 50.4592;
     public double Lon      { get; set; } = 4.4525;
     public double RadiusKm { get; set; } = 70.0;
+    /// <summary>Elevation above mean sea level (m). EBCI: 614 ft.</summary>
+    public double ElevationM { get; set; } = 614 * 0.3048;
     /// <summary>IANA timezone identifier, e.g. "Europe/Brussels".</summary>
     public string Timezone { get; set; } = "Europe/Brussels";
 

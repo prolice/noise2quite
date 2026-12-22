@@ -156,7 +156,7 @@ public sealed record VisibleAircraftPosition(
     string? Callsign,
     double  Latitude,
     double  Longitude,
-    /// <summary>Barometric altitude (metres MSL). Null → defaults to 300 m.</summary>
+    /// <summary>Barometric altitude (metres MSL). Null → 300 m above ground.</summary>
     double? BaroAltitude,
     /// <summary>True track (degrees, 0 = North). Drives directivity angle.</summary>
     double? TrueTrack,

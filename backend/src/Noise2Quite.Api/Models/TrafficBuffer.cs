@@ -154,6 +154,11 @@ public sealed record WindowViewItem(
     /// Falls back to the raw heading stored on p0 when p1 is unavailable.
     /// </summary>
     double?            Heading,
+    /// <summary>Ground speed (m/s) along the displayed track, or null when unknown.</summary>
+    double?            Velocity,
+    /// <summary>Vertical rate (m/s, positive = climbing), or null when unknown.</summary>
+    double?            VerticalRate,
+    bool               OnGround,
     /// <summary>UTC timestamp of p0 — the selected position (≤ Tdisplay).</summary>
     DateTimeOffset     Timestamp,
     string             TierUsed,

@@ -18,7 +18,7 @@ namespace Noise2Quite.Acoustics;
 ///   Origin  = receiver position (lat/lon projected to metres via flat-earth)
 ///   X-axis  = East
 ///   Y-axis  = North
-///   Z-axis  = Up (MSL for aircraft; AGL for receiver)
+///   Z-axis  = Up, above local ground for both aircraft and receiver
 /// </summary>
 public static class AircraftNoiseModel
 {
@@ -33,16 +33,13 @@ public static class AircraftNoiseModel
 
     // ── Scalar acoustic functions ─────────────────────────────────────────────
 
-    /// <summary>Aircraft directivity pattern (dB). Peak at rear arc (ψ = π).</summary>
+    /// <summary>
+    /// Aircraft directivity (dB): +dmax behind (ψ = 0), 0 abeam and overhead (ψ = 90°),
+    /// −dmax ahead (ψ = 180°). Zero at 90° because the certified source levels already
+    /// describe the overhead or lateral pass.
+    /// </summary>
     public static double AircraftDirectivity_dB(double angleRad, double dmax_dB = 6.0)
-    {
-        angleRad = Math.Clamp(angleRad, 0.0, Math.PI);
-        const double Afront = 20.0;
-        const double N_back = 4.0;
-        var cosHalf = Math.Max(0.0, Math.Cos(0.5 * angleRad));
-        var shape   = Math.Pow(cosHalf, N_back);
-        return shape * dmax_dB - (1.0 - shape) * Afront;
-    }
+        => dmax_dB * Math.Cos(Math.Clamp(angleRad, 0.0, Math.PI));
 
     /// <summary>Geometric (spherical) spreading attenuation (dB).</summary>
     public static double GeometricSpreading_dB(

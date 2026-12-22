@@ -126,6 +126,11 @@ public sealed class AirportSwitchService
                 icao, lat, lon);
         }
 
+        if (record?.ElevationM is null)
+            _log.LogWarning(
+                "[AirportSwitch] No elevation known for '{Icao}' — using sea level, noise levels will be too low on high ground.",
+                icao);
+
         // 2. Build the new active airport object
         var next = new ActiveAirport
         {
@@ -137,6 +142,7 @@ public sealed class AirportSwitchService
             Lat      = lat,
             Lon      = lon,
             RadiusKm = Math.Max(10, Math.Min(300, radiusKm)),
+            ElevationM = record?.ElevationM ?? 0.0,
         };
         next.RecomputeBbox();
 

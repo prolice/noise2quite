@@ -151,6 +151,13 @@ public sealed class AirportsDatService
         var timezone = parts.Length > 11 ? Clean(parts[11]) : string.Empty;
         if (timezone == @"\N") timezone = string.Empty;
 
+        // Field 8 is the elevation in feet.
+        double? elevationM = parts.Length > 8 && double.TryParse(parts[8],
+                System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var elevationFt)
+            ? elevationFt * 0.3048
+            : null;
+
         return new AirportRecord(
             Icao:    icao,
             Iata:    iata,
@@ -160,7 +167,8 @@ public sealed class AirportsDatService
             Lat:     lat,
             Lon:     lon,
             Type:    type,
-            Timezone: timezone);
+            Timezone: timezone,
+            ElevationM: elevationM);
     }
 
     /// <summary>Minimal CSV splitter that handles quoted fields.</summary>

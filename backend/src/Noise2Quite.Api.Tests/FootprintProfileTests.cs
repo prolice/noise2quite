@@ -376,7 +376,8 @@ public class FootprintProfileTests
         var params_ = new AircraftAcousticParameters
         {
             AircraftId          = "ORIENT-TEST",
-            Lw_dB               = 155.0,
+            // 737-800 at full power; louder values saturate the search window.
+            Lw_dB               = 71.0,
             ComputationMode     = NoiseComputationMode.CalibratedEpnDbMode,
             ReferenceDistance_m = AircraftAcousticCalibrator.TakeoffRef_m,
             DirectivityMax_dB   = 12.0,    // strong directivity to make the test decisive

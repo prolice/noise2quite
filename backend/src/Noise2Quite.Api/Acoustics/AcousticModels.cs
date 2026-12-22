@@ -103,7 +103,7 @@ public sealed class AircraftAcousticParameters
     ///
     /// Typical values (from ICAO Annex 16):
     ///   450 m — takeoff / sideline microphones
-    ///  2000 m — approach microphone
+    ///   120 m — approach microphone
     /// </summary>
     public double? ReferenceDistance_m { get; init; }
 
@@ -207,15 +207,8 @@ public sealed class AircraftSnapshotState
     public double LonDeg          { get; init; }
 
     /// <summary>
-    /// Barometric altitude above Mean Sea Level (metres, MSL).
-    ///
-    /// ⚠ This is an MSL value.  The receiver is typically modelled at a small
-    /// height above local ground (<see cref="Receiver.Height_m"/>), which is
-    /// treated as AGL.  For flat terrain near the airport the MSL / AGL
-    /// difference is absorbed into the flat-earth approximation.
-    /// The propagation model accounts for receiver height by placing the
-    /// receiver at <c>(0, 0, receiver.Height_m)</c> in local coordinates and
-    /// computing the slant distance to the aircraft at <c>(dx, dy, Alt_m)</c>.
+    /// Height above ground (metres). Not an altitude above sea level: the ground
+    /// elevation must already be subtracted, see <see cref="AircraftHeight"/>.
     /// </summary>
     public double Alt_m           { get; init; }
 
