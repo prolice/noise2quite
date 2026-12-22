@@ -25,6 +25,26 @@ public class OpenSkyDataTests
     private static AircraftState State(double northKm) =>
         new("abc123", "TST1", null, Lon, Lat + northKm / 111.195, 2000, 220, 0, OnGround: false, VerticalRate: 0);
 
+    // ── Aircraft we no longer hear from ───────────────────────────────────────
+
+    [Theory]
+    [InlineData(0,   true)]
+    [InlineData(140, false)]   // still in the 180 s window, but too old to show
+    [InlineData(600, false)]
+    public void AircraftLeavesTheMapWhenItsLastPositionIsTooOld(int lastSeenSecondsAgo, bool shown)
+    {
+        var store = Store();
+        for (var i = 4; i >= 0; i--)
+            store.Ingest([State(-6.6 * i)], DateTime.UtcNow.AddSeconds(-lastSeenSecondsAgo - 30 * i));
+        var tier1 = new Tier1InterpolatedCacheService(store, new TrajectoryInterpolationService(),
+            NullLogger<Tier1InterpolatedCacheService>.Instance);
+        tier1.Refresh();
+        var tier2 = new Tier2SmoothCacheService(tier1, store, NullLogger<Tier2SmoothCacheService>.Instance);
+        tier2.Compute(1);
+
+        (tier2.GetEntry("abc123") is not null).Should().Be(shown);
+    }
+
     // ── Impossible jumps ──────────────────────────────────────────────────────
 
     [Theory]

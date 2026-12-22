@@ -95,6 +95,9 @@ public sealed class Tier2SmoothCacheService
     /// <summary>How far back to include in each aircraft's trail.</summary>
     public static readonly TimeSpan TrailDuration = TimeSpan.FromSeconds(90);
 
+    /// <summary>An older position is no longer shown, even if the feed has stopped.</summary>
+    public static readonly TimeSpan MaxPositionAge = TimeSpan.FromSeconds(90);
+
     /// <summary>Maximum number of trail points per aircraft (guards payload size).</summary>
     public const int MaxTrailPoints = 30;
 
@@ -234,7 +237,7 @@ public sealed class Tier2SmoothCacheService
         if (tier1Snapshot.TryGetValue(key, out var tier1Pts) && tier1Pts.Count > 0)
         {
             var pos = ClosestWithoutExceeding(tier1Pts, tDisplay);
-            if (pos is not null)
+            if (pos is not null && tDisplay - pos.TimestampUtc <= MaxPositionAge)
             {
                 var trail        = BuildTrail(tier1Pts, tDisplay);
                 var nextPoint    = FirstAfter(tier1Pts, pos.TimestampUtc);
@@ -266,7 +269,7 @@ public sealed class Tier2SmoothCacheService
             List<TrajectoryPoint> rawPts;
             lock (traj)
             {
-                rawPts = traj.WithGround(_rawStore.Level, tDisplay - TrailDuration, DateTime.MaxValue)
+                rawPts = traj.WithGround(_rawStore.Level, tDisplay - MaxPositionAge, DateTime.MaxValue)
                     .OrderBy(p => p.TimestampUtc)
                     .ToList();
             }

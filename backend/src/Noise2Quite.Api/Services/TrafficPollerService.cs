@@ -74,11 +74,6 @@ public sealed class TrafficPollerService : BackgroundService
                     //    Also caches callsigns for use in smoothed traffic items.
                     _rawPresence.UpdatePresence(response.Aircraft);
 
-                    // 4. Refresh Tier 1 interpolated cache from the updated trajectories.
-                    //    This runs AFTER the trajectory store has processed the new snapshot
-                    //    so the latest smoothed/valid points are available for interpolation.
-                    _tier1Cache.Refresh();
-
                     // NOTE: Noise computation is NOT done here.
                     // The NoiseTickerService (1 Hz) reads the DELAYED snapshot from the buffer
                     // and computes Lp from those exact positions — same as what the frontend shows.
@@ -96,6 +91,11 @@ public sealed class TrafficPollerService : BackgroundService
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             catch (Exception ex) { _log.LogError(ex, "[TrafficPoller] Poll error – will retry."); }
+
+            // Refresh the 4 s cache from the updated trajectories. Also when the poll failed:
+            // aircraft we no longer hear from must leave the map.
+            try { _tier1Cache.Refresh(); }
+            catch (Exception ex) { _log.LogError(ex, "[TrafficPoller] Tier 1 refresh failed."); }
             var remaining = _pollInterval - sw.Elapsed;
             if (remaining > TimeSpan.Zero)
                 await Task.Delay(remaining, stoppingToken);

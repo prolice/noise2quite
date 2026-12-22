@@ -446,5 +446,17 @@ describe('TrafficOrchestrationService', () => {
       service.disable();
     }
   });
+
+  it('clears the map when the server has no aircraft left', () => {
+    service.enable();
+    for (const view of [mockView, { ...mockView, aircraft: [], aircraftCount: 0 }]) {
+      vi.advanceTimersByTime(4_000);
+      http.match(r => r.url.includes('smooth-cache')).forEach(r => r.flush(mockStats));
+      http.match(r => r.url.includes('window/view')).forEach(r => r.flush(view));
+    }
+    expect(service.aircraft$.value).toEqual([]);
+    expect(mockInterpolation.pushSnapshot).toHaveBeenLastCalledWith(expect.any(Number), []);
+    service.disable();
+  });
 });
 
