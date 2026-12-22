@@ -140,22 +140,21 @@ public sealed class FootprintProfileService
     /// Returns (or computes and caches) the polar footprint profile for the given
     /// aircraft acoustic parameters and altitude.
     ///
+    /// The profile does not depend on the track: it is relative to the nose of the aircraft
+    /// and nothing in the model favours a compass direction. One profile serves every heading.
+    ///
     /// Thread-safe and deterministic for the same input.
     /// </summary>
     /// <param name="acParams">Resolved acoustic parameters for the aircraft.</param>
     /// <param name="altitudeFt">Aircraft height above ground (feet), already corrected for pressure.</param>
     /// <param name="meteo">Current METAR weather snapshot (null = average atmosphere).</param>
-    /// <param name="trackDeg">Aircraft true track (used for directivity in the profile).</param>
-    /// <param name="groundSpeedMps">Aircraft ground speed (m/s, used for directivity).</param>
     /// <returns>Cached or freshly-computed <see cref="FootprintProfileDto"/>.</returns>
 
 
     public FootprintProfileDto GetOrCompute(
         AircraftAcousticParameters acParams,
         double                     altitudeFt,
-        Meteo?                     meteo,
-        double                     trackDeg       = 0.0,
-        double                     groundSpeedMps = 200.0)
+        Meteo?                     meteo)
     {
         // Clamp raw altitude to supported maximum (10 000 ft)
         altitudeFt = Math.Clamp(altitudeFt, 0.0, MaxProfileAltitudeFt);
@@ -177,7 +176,7 @@ public sealed class FootprintProfileService
             return cached;
         }
 
-        var profile = Compute(acParams, altBucketFt, meteo, trackDeg, groundSpeedMps, cacheKey);
+        var profile = Compute(acParams, altBucketFt, meteo, cacheKey);
         AddToCache(cacheKey, profile);
 
         _log.LogInformation(
@@ -222,8 +221,6 @@ public sealed class FootprintProfileService
         AircraftAcousticParameters acParams,
         int                        altBucketFt,
         Meteo?                     meteo,
-        double                     trackDeg,
-        double                     groundSpeedMps,
         string                     cacheKey)
     {
         var altM    = altBucketFt * 0.3048;
@@ -235,8 +232,8 @@ public sealed class FootprintProfileService
 
         // ── Body-frame aircraft velocity ──────────────────────────────────────
         // In body frame: forward = +Y, right = +X, up = +Z.
-        // The aircraft always flies along +Y at the given speed.
-        var aircraftVelBodyFrame = new Vec3(0.0, groundSpeedMps, 0.0);
+        // The aircraft always flies along +Y; only the direction matters.
+        var aircraftVelBodyFrame = new Vec3(0.0, 1.0, 0.0);
 
         var air = meteo?.Air ?? AirAbsorption.Standard;
 

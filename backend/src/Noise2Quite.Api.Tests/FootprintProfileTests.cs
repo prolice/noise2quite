@@ -493,19 +493,22 @@ public class FootprintProfileTests
     // ── 13. Footprint and stations use the same model ─────────────────────────
 
     [Theory]
-    [InlineData(600)]
-    [InlineData(3000)]
-    public void StationOnAContour_HasTheLevelOfThatContour(double heightFt)
+    [InlineData(600,  0)]
+    [InlineData(3000, 0)]
+    [InlineData(3000, 65)]
+    [InlineData(3000, 245)]
+    public void StationOnAContour_HasTheLevelOfThatContour(double heightFt, double track)
     {
         var source  = new AircraftAcousticParameters
         {
             Lw_dB = 73.3, ReferenceDistance_m = 120, ComputationMode = NoiseComputationMode.CalibratedEpnDbMode,
         };
-        var profile = CreateService().GetOrCompute(source, heightFt, meteo: null);
+        var meteo   = new Meteo { Temperature_C = 6, RelativeHumidity_pct = 85 };
+        var profile = CreateService().GetOrCompute(source, heightFt, meteo);
         const double lat = 50.46, lon = 4.45, metresPerDeg = 6_371_000.0 * Math.PI / 180.0;
         var aircraft = new AircraftSnapshotState
         {
-            LatDeg = lat, LonDeg = lon, Alt_m = profile.ProfileAltitudeFt * 0.3048, GroundSpeed_mps = 80,
+            LatDeg = lat, LonDeg = lon, Alt_m = profile.ProfileAltitudeFt * 0.3048, GroundSpeed_mps = 80, Track_deg = track,
         };
 
         for (var az = 0; az < 360; az += 30)
@@ -514,11 +517,11 @@ public class FootprintProfileTests
             var receiver = new Receiver
             {
                 Id       = "R",
-                LatDeg   = lat + r * Math.Cos(az * Math.PI / 180) / metresPerDeg,
-                LonDeg   = lon + r * Math.Sin(az * Math.PI / 180) / (metresPerDeg * Math.Cos(lat * Math.PI / 180)),
+                LatDeg   = lat + r * Math.Cos((az + track) * Math.PI / 180) / metresPerDeg,
+                LonDeg   = lon + r * Math.Sin((az + track) * Math.PI / 180) / (metresPerDeg * Math.Cos(lat * Math.PI / 180)),
                 Height_m = VirtualNoiseComputerService.ReceiverHeight_m,
             };
-            AircraftNoiseModel.ComputeVirtualNoiseSnapshot(source, aircraft, receiver).Lp_dB
+            AircraftNoiseModel.ComputeVirtualNoiseSnapshot(source, aircraft, receiver, meteo).Lp_dB
                 .Should().BeApproximately(profile.ThresholdsDb[0], 0.1, $"azimuth {az}, radius {r:F0} m");
         }
     }
