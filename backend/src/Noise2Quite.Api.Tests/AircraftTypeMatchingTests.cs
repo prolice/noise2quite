@@ -15,13 +15,13 @@ public class AircraftTypeMatchingTests
         new(NullLogger<NoiseDataService>.Instance, new ResourcePathResolver(new Env()));
 
     [Theory]
-    // Values computed from noise_raw.csv outside the application.
-    [InlineData("B738", 93.7)]
+    // Energy means computed from noise_raw.csv outside the application.
+    [InlineData("B738", 93.8)]
     [InlineData("A320", 93.0)]
     [InlineData("A20N", 86.4)]
     [InlineData("A21N", 88.0)]
     [InlineData("A319", 92.2)]
-    [InlineData("A321", 95.9)]
+    [InlineData("A321", 96.1)]
     [InlineData("B38M", 88.1)]
     [InlineData("A359", 91.0)]
     [InlineData("E190", 92.1)]

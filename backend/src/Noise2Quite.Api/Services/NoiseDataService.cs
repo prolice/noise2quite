@@ -9,7 +9,7 @@ namespace Noise2Quite.Api.Services;
 /// Only sure matches are accepted: an ICAO designator listed in <see cref="CertifiedTypes"/>,
 /// or a type name equal to one of the file, ignoring case, spaces and punctuation.
 ///
-/// Multiple rows per type (different MTOW variants) are averaged together so the
+/// Multiple rows per type (different MTOW variants) are averaged in energy, so the
 /// caller receives a single representative record.
 /// </summary>
 public sealed class NoiseDataService
@@ -113,9 +113,9 @@ public sealed class NoiseDataService
                 accumulator[normKey] = acc;
             }
 
-            acc.TakeoffSum  += takeoff;
-            acc.SidelineSum += sideline;
-            acc.ApproachSum += approach;
+            acc.TakeoffSum  += Energy(takeoff);
+            acc.SidelineSum += Energy(sideline);
+            acc.ApproachSum += Energy(approach);
             acc.MtowMax      = Math.Max(acc.MtowMax, mtow);
             acc.Count++;
         }
@@ -133,7 +133,13 @@ public sealed class NoiseDataService
         _log.LogInformation("[NoiseData] Loaded {Count} distinct aircraft types from noise_raw.csv.", _byNormKey.Count);
     }
 
-    /// <summary>Average over all certificates, so a variant with more of them weighs more.</summary>
+    private static double Energy(double level) => Math.Pow(10.0, level / 10.0);
+    private static double Level(double energy) => 10.0 * Math.Log10(energy);
+
+    /// <summary>
+    /// Energy mean over all certificates, so a variant with more of them weighs more.
+    /// The mass and the engine of the aircraft overhead are unknown: no single variant can be chosen.
+    /// </summary>
     private static AggregatedEntry Average(string name, IReadOnlyList<AccEntry> variants)
     {
         var count = variants.Sum(v => v.Count);
@@ -141,9 +147,9 @@ public sealed class NoiseDataService
             OriginalType: name,
             Manufacturer: variants[0].Manufacturer,
             Model:        variants[0].Model,
-            AvgTakeoff:   variants.Sum(v => v.TakeoffSum)  / count,
-            AvgSideline:  variants.Sum(v => v.SidelineSum) / count,
-            AvgApproach:  variants.Sum(v => v.ApproachSum) / count,
+            AvgTakeoff:   Level(variants.Sum(v => v.TakeoffSum)  / count),
+            AvgSideline:  Level(variants.Sum(v => v.SidelineSum) / count),
+            AvgApproach:  Level(variants.Sum(v => v.ApproachSum) / count),
             MaxMtow:      variants.Max(v => v.MtowMax),
             Count:        count,
             CertSource:   variants[0].CertSource);
@@ -183,6 +189,7 @@ public sealed class NoiseDataService
         public string Manufacturer { get; } = manufacturer;
         public string Model        { get; } = model;
         public string CertSource   { get; } = certSource;
+        // Sums of energies, not of decibels.
         public double TakeoffSum;
         public double SidelineSum;
         public double ApproachSum;
