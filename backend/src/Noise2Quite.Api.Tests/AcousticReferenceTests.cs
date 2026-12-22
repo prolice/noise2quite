@@ -141,4 +141,15 @@ public class AcousticReferenceTests
         Assert.Null(Tier2SmoothCacheService.Motion(now, null, [now]).VerticalRate);
         Assert.Null(Tier2SmoothCacheService.Motion(now, At(4, 320, null), []).VerticalRate);
     }
+
+    [Theory]
+    [InlineData("L2J", 92.6)]
+    [InlineData("L4J", 96.0)]
+    [InlineData("L2T", 86.0)]
+    [InlineData("H1T", 86.0)]
+    [InlineData("L1P", 72.0)]
+    [InlineData(null,  92.6)]
+    [InlineData("?",   92.6)]
+    public void UnknownType_UsesTheLevelsOfItsClass(string? icaoClass, double sideline)
+        => Assert.Equal(sideline, FallbackNoiseReference.For(icaoClass).Sideline_EPNdB);
 }

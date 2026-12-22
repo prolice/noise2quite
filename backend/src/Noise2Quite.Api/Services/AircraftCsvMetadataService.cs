@@ -275,7 +275,8 @@ public sealed class AircraftCsvMetadataService : IDisposable
                     Typecode:         Strip(parts[30]),
                     OperatorIcao:     Strip(parts[21]),
                     OperatorName:     Strip(parts[18]),
-                    Country:          Strip(parts[6])
+                    Country:          Strip(parts[6]),
+                    AircraftClass:    Strip(parts[10])
                 );
             }
         }
