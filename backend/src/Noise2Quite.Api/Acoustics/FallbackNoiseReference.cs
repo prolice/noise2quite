@@ -1,0 +1,48 @@
+namespace Noise2Quite.Acoustics;
+
+/// <summary>
+/// Source levels for an aircraft whose type has no certified level. Same formalism as the
+/// known types, so that both can be added up.
+/// </summary>
+public static class FallbackNoiseReference
+{
+    // Medians of noise_raw.csv for the matching rows.
+
+    /// <summary>Jets from 35 to 136 t. Also used when nothing is known: most airliners are in this class.</summary>
+    public static readonly AircraftNoiseReference NarrowBody = Of("Default: narrow-body jet", 84.3, 92.6, 95.6, 70);
+
+    /// <summary>Jets of 136 t and more.</summary>
+    public static readonly AircraftNoiseReference WideBody = Of("Default: wide-body jet", 89.5, 96.0, 98.5, 227);
+
+    /// <summary>Heavy propeller aircraft. Also used for helicopters, by assumption.</summary>
+    public static readonly AircraftNoiseReference Turboprop = Of("Default: turboprop", 82.5, 86.0, 94.2, 20);
+
+    /// <summary>
+    /// Light aircraft. They are not certified in EPNdB, so this is an assumption: about
+    /// 14 dB below a turboprop at full power.
+    /// </summary>
+    public static readonly AircraftNoiseReference Light = Of("Default: light aircraft", 72.0, 72.0, 78.0, 1.2);
+
+    /// <param name="icaoClass">
+    ///   ICAO aircraft description, such as L2J: airframe, number of engines, engine type
+    ///   (J = jet, T = turbine propeller, P = piston, E = electric). Null when unknown.
+    /// </param>
+    public static AircraftNoiseReference For(string? icaoClass)
+    {
+        if (icaoClass is not { Length: 3 }) return NarrowBody;
+        return char.ToUpperInvariant(icaoClass[2]) switch
+        {
+            'P' or 'E' => Light,
+            'T'        => Turboprop,
+            'J' when icaoClass[1] >= '4' => WideBody,
+            _          => NarrowBody,
+        };
+    }
+
+    private static AircraftNoiseReference Of(string name, double takeoff, double sideline, double approach, double mtow)
+        => new()
+        {
+            AircraftType = name, TakeOff_EPNdB = takeoff, Sideline_EPNdB = sideline,
+            Approach_EPNdB = approach, MaxMtow_Tons = mtow,
+        };
+}

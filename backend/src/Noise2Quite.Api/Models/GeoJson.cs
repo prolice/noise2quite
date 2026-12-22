@@ -211,7 +211,7 @@ public sealed record NoiseDebugResult(
     string? ResolvedViaPrefix,
     /// <summary>Canonical aircraft type resolved from planes.dat, null if fallback.</summary>
     string? ResolvedAircraftType,
-    /// <summary>True if noise DB lookup succeeded; false = DefaultParams used.</summary>
+    /// <summary>True if noise DB lookup succeeded; false = levels of the aircraft's class used.</summary>
     bool    NoiseDbFound,
 
     // ── Certification data ────────────────────────────────────────────────────

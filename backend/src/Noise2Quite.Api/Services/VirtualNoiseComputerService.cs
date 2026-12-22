@@ -82,18 +82,6 @@ public sealed class VirtualNoiseComputerService
         return slantKm <= influenceRadiusKm;
     }
 
-    /// <summary>
-    /// Default acoustic parameters used when the aircraft type is not found in the noise DB.
-    /// Lw_dB = 140 dB is a conservative estimate for a commercial jet.
-    /// </summary>
-    private static readonly AircraftAcousticParameters DefaultParams = new()
-    {
-        Lw_dB             = 140.0,
-        DirectivityMax_dB = 6.0,
-        Alpha_dB_per_m    = 0.0005,
-        GroundAbsCoeff    = 0.7,
-    };
-
     private readonly PointsDataService                    _points;
     private readonly NoiseHistoryService                  _history;
     private readonly NoiseDataService                     _noise;
@@ -435,9 +423,6 @@ public sealed class VirtualNoiseComputerService
         double? epndbSl        = null;
         double? epndbAp        = null;
         double? maxMtow        = null;
-        string  selectedPhase  = "Default";
-        string  phaseReason    = "No noise DB match — using DefaultParams (Lw=140 dB)";
-        double  lw_dB          = DefaultParams.Lw_dB;
 
         var acSnapshot = new AircraftSnapshotState
         {
@@ -450,10 +435,9 @@ public sealed class VirtualNoiseComputerService
             TakeoffRoll      = ac.TakeoffRoll,
         };
 
-        AircraftAcousticParameters? acParams = null;
-
         var openSkyMeta = _metadata.Lookup(ac.Icao24);
         PlanesDatEntry? entry = null;
+        var reference = FallbackNoiseReference.For(openSkyMeta?.AircraftClass);
 
         if (openSkyMeta is not null)
         {
@@ -485,45 +469,29 @@ public sealed class VirtualNoiseComputerService
             {
                 resolvedType = noiseRow.MatchedType;
                 noiseDbFound = true;
-                epndbTo      = noiseRow.AvgTakeoffEpndb;
-                epndbSl      = noiseRow.AvgSidelineEpndb;
-                epndbAp      = noiseRow.AvgApproachEpndb;
-                maxMtow      = noiseRow.MaxMtowTonnes;
-
-                var reference = new AircraftNoiseReference
-                {
-                    AircraftType   = noiseRow.MatchedType,
-                    TakeOff_EPNdB  = noiseRow.AvgTakeoffEpndb,
-                    Sideline_EPNdB = noiseRow.AvgSidelineEpndb,
-                    Approach_EPNdB = noiseRow.AvgApproachEpndb,
-                    MaxMtow_Tons   = noiseRow.MaxMtowTonnes,
-                    SamplesCount   = noiseRow.SampleCount,
-                };
-                var calibrated = AircraftAcousticCalibrator.FromReference(reference, 6.0, 0.5, 0.7);
-                var phase      = PhaseSelector.SelectPhase(acSnapshot);
-                selectedPhase  = phase.ToString();
-                phaseReason    = phase switch
-                {
-                    FlightPhase.Departure => $"Climbing at {ac.VerticalRate:F1} m/s, {alt_m:F0} m above ground",
-                    FlightPhase.Arrival   => $"Descending at {ac.VerticalRate:F1} m/s, {alt_m:F0} m above ground",
-                    FlightPhase.Level     => $"Level flight, {alt_m:F0} m above ground",
-                    _                     => "Vertical rate unknown — mean of departure and arrival",
-                };
-                acParams = AircraftAcousticCalibrator.SelectAndBuild(calibrated, acSnapshot, ac.Icao24, ac.VerticalRate);
-                lw_dB    = acParams.Lw_dB;
+                reference    = ToReference(noiseRow);
             }
         }
-        if (acParams is null)
+
+        // Shown for the default classes too: these are the levels used.
+        resolvedType ??= reference.AircraftType;
+        epndbTo = reference.TakeOff_EPNdB;
+        epndbSl = reference.Sideline_EPNdB;
+        epndbAp = reference.Approach_EPNdB;
+        maxMtow = reference.MaxMtow_Tons;
+
+        var calibrated = AircraftAcousticCalibrator.FromReference(reference, 6.0, 0.5, 0.7);
+        var phase      = PhaseSelector.SelectPhase(acSnapshot);
+        var selectedPhase = phase.ToString();
+        var phaseReason = phase switch
         {
-            acParams = new AircraftAcousticParameters
-            {
-                AircraftId        = ac.Icao24,
-                Lw_dB             = DefaultParams.Lw_dB,
-                DirectivityMax_dB = DefaultParams.DirectivityMax_dB,
-                Alpha_dB_per_m    = DefaultParams.Alpha_dB_per_m,
-                GroundAbsCoeff    = DefaultParams.GroundAbsCoeff,
-            };
-        }
+            FlightPhase.Departure => $"Climbing at {ac.VerticalRate:F1} m/s, {alt_m:F0} m above ground",
+            FlightPhase.Arrival   => $"Descending at {ac.VerticalRate:F1} m/s, {alt_m:F0} m above ground",
+            FlightPhase.Level     => $"Level flight, {alt_m:F0} m above ground",
+            _                     => "Vertical rate unknown — mean of departure and arrival",
+        };
+        var acParams = AircraftAcousticCalibrator.SelectAndBuild(calibrated, acSnapshot, ac.Icao24, ac.VerticalRate);
+        var lw_dB = acParams.Lw_dB;
 
         // ── Step 3: propagation — use the SAME authoritative routine as production ──
         // Build the Cartesian frame exactly as ComputeVirtualNoiseSnapshot does.
@@ -718,7 +686,7 @@ public sealed class VirtualNoiseComputerService
     ///   2. Resolve via <c>metadata.Typecode</c> (ICAO designator, e.g. "B738") — most authoritative.
     ///   3. Resolve via <c>metadata.Model</c>    (raw model string, e.g. "737-8AS").
     ///   4. Fallback: callsign prefix heuristic  (e.g. "EZY" → strips digits → planes.dat).
-    ///   5. Fallback: <see cref="DefaultParams"/> (conservative 140 dB Lw).
+    ///   5. Fallback: the levels of the aircraft's class, see <see cref="FallbackNoiseReference"/>.
     ///
     /// <paramref name="height_m"/> is the height above ground already computed by the
     /// caller, so all paths agree on the departure thrust.
@@ -755,63 +723,45 @@ public sealed class VirtualNoiseComputerService
             }
         }
 
-        // ── Noise DB lookup ───────────────────────────────────────────────────
-        if (entry is not null)
-        {
-            var noiseRow = _noise.Lookup(entry.FullName) ?? _noise.Lookup(entry.IcaoCode);
-            if (noiseRow is not null)
-            {
-                var reference = new AircraftNoiseReference
-                {
-                    AircraftType   = noiseRow.MatchedType,
-                    TakeOff_EPNdB  = noiseRow.AvgTakeoffEpndb,
-                    Sideline_EPNdB = noiseRow.AvgSidelineEpndb,
-                    Approach_EPNdB = noiseRow.AvgApproachEpndb,
-                    MaxMtow_Tons   = noiseRow.MaxMtowTonnes,
-                    SamplesCount   = noiseRow.SampleCount,
-                };
+        // ── Certified levels, or those of the aircraft's class ────────────────
+        var noiseRow = entry is null ? null : _noise.Lookup(entry.FullName) ?? _noise.Lookup(entry.IcaoCode);
+        var reference = noiseRow is not null
+            ? ToReference(noiseRow)
+            : FallbackNoiseReference.For(openSkyMeta?.AircraftClass);
 
-                var calibrated = AircraftAcousticCalibrator.FromReference(
-                    reference,
-                    directivityMax_dB: 6.0,
-                    alpha_dB_per_km:   0.5,
-                    groundAbsCoeff:    0.7);
-
-                var acSnapshot = new AircraftSnapshotState
-                {
-                    LatDeg           = ac.Latitude!.Value,
-                    LonDeg           = ac.Longitude!.Value,
-                    Alt_m            = height_m,
-                    Track_deg        = ac.TrueTrack    ?? 0.0,
-                    GroundSpeed_mps  = ac.Velocity     ?? 0.0,
-                    VerticalRate_mps = ac.VerticalRate,
-                    TakeoffRoll      = ac.TakeoffRoll,
-                };
-
-                _log.LogDebug(
-                    "[NoiseComputer] {Icao24} resolved to '{Type}' via planes.dat (typecode={T} model={M})",
-                    ac.Icao24, noiseRow.MatchedType,
-                    openSkyMeta?.Typecode, openSkyMeta?.Model);
-
-                return AircraftAcousticCalibrator.SelectAndBuild(
-                    calibrated, acSnapshot, ac.Icao24, ac.VerticalRate);
-            }
-        }
-
-        // ── 4: DefaultParams ──────────────────────────────────────────────────
         _log.LogDebug(
-            "[NoiseComputer] {Icao24} (callsign={CS}, typecode={T}) — no noise DB match, using DefaultParams.",
-            ac.Icao24, ac.Callsign, openSkyMeta?.Typecode);
+            "[NoiseComputer] {Icao24} (callsign={CS}, typecode={T}) uses the levels of '{Type}'.",
+            ac.Icao24, ac.Callsign, openSkyMeta?.Typecode, reference.AircraftType);
 
-        return new AircraftAcousticParameters
+        var calibrated = AircraftAcousticCalibrator.FromReference(
+            reference,
+            directivityMax_dB: 6.0,
+            alpha_dB_per_km:   0.5,
+            groundAbsCoeff:    0.7);
+
+        var acSnapshot = new AircraftSnapshotState
         {
-            AircraftId        = ac.Icao24,
-            Lw_dB             = DefaultParams.Lw_dB,
-            DirectivityMax_dB = DefaultParams.DirectivityMax_dB,
-            Alpha_dB_per_m    = DefaultParams.Alpha_dB_per_m,
-            GroundAbsCoeff    = DefaultParams.GroundAbsCoeff,
+            LatDeg           = ac.Latitude!.Value,
+            LonDeg           = ac.Longitude!.Value,
+            Alt_m            = height_m,
+            Track_deg        = ac.TrueTrack    ?? 0.0,
+            GroundSpeed_mps  = ac.Velocity     ?? 0.0,
+            VerticalRate_mps = ac.VerticalRate,
+            TakeoffRoll      = ac.TakeoffRoll,
         };
+
+        return AircraftAcousticCalibrator.SelectAndBuild(calibrated, acSnapshot, ac.Icao24, ac.VerticalRate);
     }
+
+    private static AircraftNoiseReference ToReference(NoiseDataResponse row) => new()
+    {
+        AircraftType   = row.MatchedType,
+        TakeOff_EPNdB  = row.AvgTakeoffEpndb,
+        Sideline_EPNdB = row.AvgSidelineEpndb,
+        Approach_EPNdB = row.AvgApproachEpndb,
+        MaxMtow_Tons   = row.MaxMtowTonnes,
+        SamplesCount   = row.SampleCount,
+    };
 
     // ─── Geometry helpers ─────────────────────────────────────────────────────
 

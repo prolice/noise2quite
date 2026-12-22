@@ -15,7 +15,9 @@ public sealed record CsvAircraftRecord(
     string? Typecode,
     string? OperatorIcao,
     string? OperatorName,
-    string? Country
+    string? Country,
+    /// <summary>ICAO aircraft description, such as L2J.</summary>
+    string? AircraftClass = null
 );
 
 // ─── Trajectory / track models ─────────────────────────────────────────────────
