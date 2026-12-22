@@ -37,9 +37,9 @@ public sealed class OutlierFilterService
     /// by the ingest pipeline — used to compute the implied speed between samples.
     ///
     /// <para>
-    /// The position-jump test is <b>speed-aware</b>: a 50 km step in 30 s is a
-    /// Mach-5 teleport, but the same 50 km step after a 5-minute coverage gap
-    /// is a perfectly normal Mach-0.5 transit. The previous flat-distance test
+    /// The position-jump test is <b>speed-aware</b>: a 50 km step in 30 s is
+    /// impossible, but the same 50 km step after a 5-minute coverage gap is a
+    /// perfectly normal transit. The previous flat-distance test
     /// (<c>MaxPositionJumpKm</c>) rejected legitimate positions whenever the
     /// feed had a short outage. We now compare the implied speed
     /// <c>(dist / dt)</c> against <see cref="OutlierFilterOptions.MaxImpliedSpeedKmPerMin"/>
@@ -111,7 +111,7 @@ public sealed class OutlierFilterService
         }
 
         impliedKmPerMin = jumpKm / (dtSec / 60.0);
-        return impliedKmPerMin > _opts.MaxImpliedSpeedKmPerMin;
+        return jumpKm > _opts.MaxImpliedSpeedKmPerMin * dtSec / 60.0 + _opts.JumpToleranceKm;
     }
 
     /// <summary>
@@ -167,26 +167,15 @@ public sealed class OutlierFilterService
         var pts = trajectory.Points;
         if (pts.Count == 0) return;
 
+        var seed = FirstTrustedIndex(pts);
         TrajectoryPoint? lastValid = null;
         for (var i = 0; i < pts.Count; i++)
         {
             var p = pts[i];
 
-            // Hard constraints (altitude, speed, coordinate range)
-            var hardFail = p.Lat < -90 || p.Lat > 90
-                        || p.Lon < -180 || p.Lon > 180
-                        || (p.AltM   is { } a && a > _opts.MaxAltitudeM)
-                        || (p.SpeedMs is { } s && s > _opts.MaxSpeedMs);
-
             // Position jump vs last valid point — speed-aware (km/min)
-            bool jumpFail = false;
-            if (!hardFail && lastValid is not null)
-            {
-                var km = Geo.HaversineKm(lastValid.Lat, lastValid.Lon, p.Lat, p.Lon);
-                jumpFail = IsImpliedSpeedTooHigh(km, lastValid.TimestampUtc, p.TimestampUtc, out _);
-            }
-
-            var isOutlier = hardFail || jumpFail;
+            var isOutlier = i < seed || BreaksHardLimit(p)
+                         || (lastValid is not null && IsJump(lastValid, p));
 
             // Rebuild the record with the updated flag if it changed
             if (isOutlier != p.IsOutlier)
@@ -196,6 +185,34 @@ public sealed class OutlierFilterService
                 lastValid = pts[i];
         }
     }
+
+    /// <summary>
+    /// Index of the point the walk starts from. A wrong first point would reject all the good
+    /// ones after it, so it must agree with the next one; if not, the first two neighbours that
+    /// do agree win. With no agreement yet, the oldest plausible point is kept.
+    /// </summary>
+    private int FirstTrustedIndex(IReadOnlyList<TrajectoryPoint> pts)
+    {
+        const int candidates = 4;
+        var plausible = Enumerable.Range(0, pts.Count)
+            .Where(i => !BreaksHardLimit(pts[i])).Take(candidates).ToList();
+
+        for (var k = 0; k + 1 < plausible.Count; k++)
+            if (!IsJump(pts[plausible[k]], pts[plausible[k + 1]]))
+                return plausible[k];
+        return plausible.Count > 0 ? plausible[0] : 0;
+    }
+
+    /// <summary>Impossible coordinates, altitude or reported speed.</summary>
+    private bool BreaksHardLimit(TrajectoryPoint p)
+        => p.Lat < -90 || p.Lat > 90
+        || p.Lon < -180 || p.Lon > 180
+        || (p.AltM    is { } a && a > _opts.MaxAltitudeM)
+        || (p.SpeedMs is { } s && s > _opts.MaxSpeedMs);
+
+    private bool IsJump(TrajectoryPoint from, TrajectoryPoint to)
+        => IsImpliedSpeedTooHigh(Geo.HaversineKm(from.Lat, from.Lon, to.Lat, to.Lon),
+            from.TimestampUtc, to.TimestampUtc, out _);
 
     /// <summary>
     /// Kept as a stable public entry-point for callers that import this helper

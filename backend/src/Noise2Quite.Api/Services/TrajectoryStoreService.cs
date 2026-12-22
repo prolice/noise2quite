@@ -337,7 +337,6 @@ public sealed class TrajectoryStoreService : ITrajectoryStore
         // This is a O(N) scan of the in-memory ring buffer — negligible cost
         // at the point counts typical for a 24-hour window (≤ 2 880 pts).
         int altCeiling = 0, speedCeiling = 0, posJump = 0, onGround = 0;
-        TrajectoryPoint? lastValid = null;
         IReadOnlyList<TrajectoryPoint> rawSnapshot;
         lock (trajectory) { rawSnapshot = trajectory.Points.ToList(); }
 
@@ -346,12 +345,7 @@ public sealed class TrajectoryStoreService : ITrajectoryStore
             if (p.OnGround)                                              { onGround++; continue; }
             if (p.AltM   is { } a && a > _filterOpts.MaxAltitudeM)      { altCeiling++;  continue; }
             if (p.SpeedMs is { } s && s > _filterOpts.MaxSpeedMs)        { speedCeiling++; continue; }
-            if (lastValid is not null)
-            {
-                var km = Geo.HaversineKm(lastValid.Lat, lastValid.Lon, p.Lat, p.Lon);
-                if (km > _filterOpts.MaxPositionJumpKm) { posJump++; continue; }
-            }
-            if (!p.IsOutlier) lastValid = p;
+            if (p.IsOutlier)                                             posJump++;
         }
 
         int outliersRejected = rawTotal - validPts.Count - onGround;
