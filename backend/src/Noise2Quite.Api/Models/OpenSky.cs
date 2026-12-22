@@ -48,7 +48,9 @@ public sealed record AircraftState(
     /// <summary>Vertical rate (m/s). Positive = climbing, negative = descending. Null when not available.</summary>
     double? VerticalRate = null,
     /// <summary>On the ground at takeoff power. Set by <see cref="Services.NoiseTrafficSampler"/>, never by OpenSky.</summary>
-    bool    TakeoffRoll = false
+    bool    TakeoffRoll = false,
+    /// <summary>When the aircraft was at this position. Null when OpenSky does not say.</summary>
+    DateTime? PositionTimeUtc = null
 )
 {
     /// <summary>Parses one raw state-vector array returned by the OpenSky API.</summary>
@@ -70,7 +72,9 @@ public sealed record AircraftState(
             TrueTrack:    TryDouble(raw[10]),
             OnGround:     raw[8] is System.Text.Json.JsonElement je && je.GetBoolean(),
             // OpenSky index 11 = vertical rate (m/s); present in most responses
-            VerticalRate: raw.Count > 11 ? TryDouble(raw[11]) : null
+            VerticalRate: raw.Count > 11 ? TryDouble(raw[11]) : null,
+            // Index 3 = time of the position. Index 4 is the last message of any kind.
+            PositionTimeUtc: TryDouble(raw[3]) is { } t ? DateTime.UnixEpoch.AddSeconds(t) : null
         );
     }
 

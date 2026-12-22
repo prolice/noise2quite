@@ -44,7 +44,7 @@ public sealed class NoiseTickerService : BackgroundService
         _log      = log;
         // Use the same delay as the traffic endpoint so positions are identical
         // to what the frontend receives from GET /api/traffic/delayed.
-        _delay = opts.Value.NoiseDelay;
+        _delay = opts.Value.DisplayDelay;
     }
 
     // ── BackgroundService entry point ─────────────────────────────────────────
@@ -98,15 +98,17 @@ public sealed class NoiseTickerService : BackgroundService
             return;
         }
 
-        var aircraft = _sampler.At(utcNow - _delay);
+        // Dated from when the aircraft were there, not from when it is computed.
+        var displayUtc = utcNow - _delay;
+        var aircraft   = _sampler.At(displayUtc);
         if (aircraft.Count == 0) return;
 
-        var items = await _computer.ComputeAllAsync(utcNow, aircraft, ct)
+        var items = await _computer.ComputeAllAsync(displayUtc, aircraft, ct)
             .ConfigureAwait(false);
 
         _history.PushFrame(new NoiseFrame
         {
-            CapturedAtUtc = utcNow,
+            CapturedAtUtc = displayUtc,
             Items         = items,
         });
 

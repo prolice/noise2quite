@@ -138,7 +138,7 @@ public static class TrafficEndpoints
         [FromServices] TrafficBufferService           buffer,
         [FromServices] IOptions<TrafficPollerOptions> opts)
     {
-        var delay    = TimeSpan.FromSeconds(Math.Max(1, opts.Value.DelaySeconds));
+        var delay    = opts.Value.DisplayDelay;
         var utcNow   = DateTime.UtcNow;
         var snapshot = buffer.GetSnapshotForDelayedView(utcNow, delay);
 
@@ -181,7 +181,7 @@ public static class TrafficEndpoints
         [FromServices] IOptions<TrafficPollerOptions> opts,
         bool trail = false)
     {
-        var delaySeconds = Math.Max(1, opts.Value.DelaySeconds);
+        var delaySeconds = (int)opts.Value.DisplayDelay.TotalSeconds;
         var aircraft     = sampler.GetDelayedSmoothedSnapshot(delaySeconds, includeTrail: trail);
 
         if (aircraft.Count == 0)

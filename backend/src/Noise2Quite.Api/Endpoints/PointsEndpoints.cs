@@ -177,17 +177,18 @@ public static class PointsEndpoints
         if (req.Aircraft is not { Count: > 0 })
             return Results.Ok(Array.Empty<PointNoiseLiveItem>());
 
-        var now   = DateTime.UtcNow;
+        // The positions sent are those of the display time.
+        var displayUtc = DateTime.UtcNow - opts.Value.DisplayDelay;
 
         // The map does not draw aircraft that are taking off: add them, at the display time.
         var sent       = req.Aircraft.Select(a => a.Icao24).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var departures = sampler.DeparturesAt(now - opts.Value.NoiseDelay)
+        var departures = sampler.DeparturesAt(displayUtc)
             .Where(a => !sent.Contains(a.Icao24))
             .Select(a => new VisibleAircraftPosition(
                 a.Icao24, a.Callsign, a.Latitude!.Value, a.Longitude!.Value, a.BaroAltitude,
                 a.TrueTrack, a.Velocity, a.OnGround, a.VerticalRate, a.TakeoffRoll));
 
-        var items = await computerSvc.ComputeFromVisibleAsync(now, [.. req.Aircraft, .. departures], ct)
+        var items = await computerSvc.ComputeFromVisibleAsync(displayUtc, [.. req.Aircraft, .. departures], ct)
             .ConfigureAwait(false);
 
         // ── Persist into history using the same positions that drive the gauge ──
@@ -198,7 +199,7 @@ public static class PointsEndpoints
         foreach (var item in items)
         {
             var obsWithContribs = new NoiseObservation(
-                CapturedAtUtc:  now,
+                CapturedAtUtc:  displayUtc,
                 LpTotal_dB:     item.LpTotal_dB,
                 AircraftCount:  item.AircraftCount,
                 Contributions:  item.Contributions ?? []);

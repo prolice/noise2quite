@@ -25,6 +25,31 @@ public class OpenSkyDataTests
     private static AircraftState State(double northKm) =>
         new("abc123", "TST1", null, Lon, Lat + northKm / 111.195, 2000, 220, 0, OnGround: false, VerticalRate: 0);
 
+    // ── Time of the position ──────────────────────────────────────────────────
+
+    private static AircraftState Parse(string json) =>
+        AircraftState.TryParse(System.Text.Json.JsonSerializer.Deserialize<List<object?>>(json)!)!;
+
+    [Fact]
+    public void PositionTimeIsReadFromOpenSky()
+    {
+        var state = Parse("""["abc123","TST1 ","Belgium",1767268795,1767268799,4.45,50.46,1000,false,75,245,-3.5,null,1080,null,false,0]""");
+        state.PositionTimeUtc.Should().Be(new DateTime(2026, 1, 1, 11, 59, 55, DateTimeKind.Utc));
+        Parse("""["abc123","TST1","Belgium",null,1767268799,4.45,50.46,1000,false,75,245]""").PositionTimeUtc.Should().BeNull();
+    }
+
+    [Fact]
+    public void SampleIsDatedFromItsPosition_RepeatedOnesAreIgnored()
+    {
+        var store = Store();
+        store.Ingest([State(0) with { PositionTimeUtc = _now.AddSeconds(-5) }], _now);
+        store.Ingest([State(0) with { PositionTimeUtc = _now.AddSeconds(-5) }], _now.AddSeconds(30));
+        store.Ingest([State(9) with { PositionTimeUtc = _now.AddSeconds(90) }], _now.AddSeconds(60));   // clock ahead
+
+        store.GetTrajectory("abc123")!.Points.Select(p => p.TimestampUtc)
+            .Should().Equal(_now.AddSeconds(-5), _now.AddSeconds(60));
+    }
+
     // ── Aircraft we no longer hear from ───────────────────────────────────────
 
     [Theory]

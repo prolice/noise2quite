@@ -5,8 +5,10 @@ public sealed class TrafficPollerOptions
     public int PollIntervalSeconds { get; init; } = 15;
     public int DelaySeconds        { get; init; } = 30;
 
-    /// <summary>How far behind real time the noise is computed: the map's display delay.</summary>
-    public TimeSpan NoiseDelay => TimeSpan.FromSeconds(Math.Max(60, DelaySeconds));
+    /// <summary>
+    /// How far behind real time the map and the noise are. The only value to use for this delay.
+    /// </summary>
+    public TimeSpan DisplayDelay => TimeSpan.FromSeconds(Math.Max(60, DelaySeconds));
     public BoundingBoxOptions      BoundingBox      { get; init; } = new();
     public AirportReferenceOptions AirportReference { get; init; } = new();
 }

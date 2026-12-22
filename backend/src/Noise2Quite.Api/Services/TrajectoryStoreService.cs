@@ -118,14 +118,22 @@ public sealed class TrajectoryStoreService : ITrajectoryStore
 
             lock (trajectory)
             {
+                trajectory.LastSeenUtc = capturedAtUtc;
+
+                // Date the sample from when the aircraft was there, not from when we asked.
+                var positionUtc = ac.PositionTimeUtc is { } t && t < capturedAtUtc ? t : capturedAtUtc;
+
+                // OpenSky repeats the last known position until it gets a new one.
+                if (trajectory.Points.Count > 0 && positionUtc <= trajectory.Points[^1].TimestampUtc) continue;
+
                 // Append with a preliminary outlier check (will be corrected in phase 2).
-                // capturedAtUtc is needed so the speed-aware filter can reject teleports
+                // The sample time is needed so the speed-aware filter can reject teleports
                 // while still accepting legitimate transits after coverage gaps.
                 TrajectoryPoint? lastGoodPoint = trajectory.Points.LastOrDefault(p => !p.IsOutlier);
-                var isOutlier = _filter.IsOutlier(ac, lastGoodPoint, capturedAtUtc);
+                var isOutlier = _filter.IsOutlier(ac, lastGoodPoint, positionUtc);
 
                 var point = new TrajectoryPoint(
-                    TimestampUtc: capturedAtUtc,
+                    TimestampUtc: positionUtc,
                     Lat:          ac.Latitude.Value,
                     Lon:          ac.Longitude.Value,
                     AltM:         ac.BaroAltitude,
@@ -136,7 +144,6 @@ public sealed class TrajectoryStoreService : ITrajectoryStore
                     VerticalRateMs: ac.VerticalRate);
 
                 trajectory.Points.Add(point);
-                trajectory.LastSeenUtc = capturedAtUtc;
 
                 // Trim to sliding window
                 var cutoff = capturedAtUtc - TimeSpan.FromMinutes(_opts.WindowMinutes);
@@ -200,10 +207,7 @@ public sealed class TrajectoryStoreService : ITrajectoryStore
 
             lock (traj)
             {
-                // The last point for this aircraft is the one we just added
-                var last = traj.Points.LastOrDefault(p =>
-                    p.TimestampUtc == capturedAtUtc && !p.OnGround);
-                if (last is not null && !last.IsOutlier)
+                if (traj.Points.LastOrDefault() is { OnGround: false, IsOutlier: false })
                     validForNoise.Add(ac);
             }
         }
