@@ -11,7 +11,7 @@ public static class AircraftHeight
 
     /// <summary>
     /// Lowest height for an airborne aircraft (m). Pressure and rounding errors can
-    /// otherwise put it below the ground on short final.
+    /// otherwise put it below the ground on short final. Also used for a takeoff roll.
     /// </summary>
     public const double Min_m = 10.0;
 

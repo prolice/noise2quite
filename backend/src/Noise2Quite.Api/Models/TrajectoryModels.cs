@@ -61,7 +61,9 @@ public sealed record TrajectoryPoint(
     double?  SpeedMs,
     double?  TrackDeg,
     bool     OnGround,
-    bool     IsOutlier
+    bool     IsOutlier,
+    /// <summary>Reported vertical rate (m/s, positive = climbing), or null.</summary>
+    double?  VerticalRateMs = null
 );
 
 /// <summary>

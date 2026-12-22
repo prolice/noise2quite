@@ -1,0 +1,205 @@
+using Noise2Quite.Acoustics;
+using Noise2Quite.Api.Common;
+using Noise2Quite.Api.Models;
+
+namespace Noise2Quite.Api.Services;
+
+/// <summary>
+/// Gives the state of every noise-emitting aircraft at one instant, between two OpenSky
+/// samples. With one sample every 30 s, a departure would otherwise leave a station's
+/// influence radius before its second sample.
+///
+/// Takeoff rolls are included: on the ground, accelerating, above
+/// <see cref="MinRollSpeed_mps"/>. Taxiing and landing rolls are not.
+/// </summary>
+public sealed class NoiseTrafficSampler
+{
+    /// <summary>Ground speed (m/s) above which an accelerating aircraft is taking off, not taxiing.</summary>
+    public const double MinRollSpeed_mps = 30.0;
+
+    /// <summary>Longest gap between two samples that is still bridged.</summary>
+    private static readonly TimeSpan MaxGap = TimeSpan.FromSeconds(90);
+
+    /// <summary>How long an airborne aircraft is carried on after its last sample.</summary>
+    private static readonly TimeSpan MaxExtrapolation = TimeSpan.FromSeconds(30);
+
+    private readonly TrajectoryStoreService         _store;
+    private readonly TrajectoryInterpolationService _interpolator;
+    private readonly VirtualNoiseComputerService    _computer;
+    private readonly IRawPresenceService            _presence;
+
+    public NoiseTrafficSampler(
+        TrajectoryStoreService         store,
+        TrajectoryInterpolationService interpolator,
+        VirtualNoiseComputerService    computer,
+        IRawPresenceService            presence)
+    {
+        _store        = store;
+        _interpolator = interpolator;
+        _computer     = computer;
+        _presence     = presence;
+    }
+
+    /// <summary>All noise-emitting aircraft at <paramref name="utc"/>.</summary>
+    public IReadOnlyList<AircraftState> At(DateTime utc) => Sample(utc, departuresOnly: false);
+
+    /// <summary>
+    /// Only the aircraft between their last sample on the ground and their first one in the
+    /// air, or rolling. The map does not draw them, so the browser cannot send them.
+    /// </summary>
+    public IReadOnlyList<AircraftState> DeparturesAt(DateTime utc) => Sample(utc, departuresOnly: true);
+
+    private List<AircraftState> Sample(DateTime utc, bool departuresOnly)
+    {
+        var result = new List<AircraftState>();
+        foreach (var (icao24, trajectory) in _store.GetAll())
+        {
+            List<TrajectoryPoint> window;
+            lock (trajectory)
+            {
+                // Enough neighbours on both sides for the curve interpolation.
+                window = trajectory.Points
+                    .Where(p => !p.IsOutlier
+                             && p.TimestampUtc >= utc - 2 * MaxGap
+                             && p.TimestampUtc <= utc + 2 * MaxGap)
+                    .ToList();
+            }
+
+            var state = StateAt(icao24, window, utc, _interpolator, _computer.HeightAboveGround_m, departuresOnly);
+            if (state is not null)
+                result.Add(state with { Callsign = _presence.GetCallsign(icao24) });
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// State of one aircraft at <paramref name="utc"/>, or null when it makes no noise that
+    /// is modelled. <paramref name="points"/> are valid samples in time order.
+    /// </summary>
+    public static AircraftState? StateAt(
+        string                         icao24,
+        IReadOnlyList<TrajectoryPoint> points,
+        DateTime                       utc,
+        TrajectoryInterpolationService interpolator,
+        Func<double?, double>          heightAboveGround_m,
+        bool                           departuresOnly = false)
+    {
+        var i = -1;
+        while (i + 1 < points.Count && points[i + 1].TimestampUtc <= utc) i++;
+        if (i < 0) return null;
+
+        var from = points[i];
+        var to   = i + 1 < points.Count ? points[i + 1] : null;
+        if (to is not null && to.TimestampUtc - from.TimestampUtc > MaxGap) to = null;
+
+        if (from.OnGround)
+            return to is null ? null : Departure(icao24, from, to, utc, heightAboveGround_m);
+        if (departuresOnly)
+            return null;
+        if (to is null && utc - from.TimestampUtc > MaxExtrapolation)
+            return null;
+        if (to is { OnGround: true })
+            return Landing(icao24, from, to, utc, heightAboveGround_m);
+        return Airborne(icao24, points, i, to is not null, utc, interpolator);
+    }
+
+    // ── In the air ────────────────────────────────────────────────────────────
+
+    private static AircraftState? Airborne(
+        string icao24, IReadOnlyList<TrajectoryPoint> points, int i, bool hasNext,
+        DateTime utc, TrajectoryInterpolationService interpolator)
+    {
+        // Only the current flight: neither ground samples nor what lies beyond a long gap.
+        bool Joined(int a) => !points[a].OnGround && !points[a + 1].OnGround
+                           && points[a + 1].TimestampUtc - points[a].TimestampUtc <= MaxGap;
+        var first = i;
+        while (first > 0 && Joined(first - 1)) first--;
+        var last = i;
+        if (hasNext)
+            while (last + 1 < points.Count && Joined(last)) last++;
+
+        var flight = points.Skip(first).Take(last - first + 1).ToList();
+        var second = TimeSpan.FromSeconds(1);
+        var pair   = interpolator.Interpolate(flight, utc, utc + second, second);
+        if (pair.Count == 0) return null;
+
+        var here = pair[0];
+        if (flight.Count == 1 || pair.Count < 2)
+            return State(icao24, here.Lat, here.Lon, here.AltM, points[i].SpeedMs,
+                points[i].TrackDeg, points[i].VerticalRateMs);
+
+        var (speed, verticalRate) = Tier2SmoothCacheService.Motion(here, pair[1], []);
+        var track = speed > 1
+            ? Geo.BearingDeg(here.Lat, here.Lon, pair[1].Lat, pair[1].Lon)
+            : points[i].TrackDeg;
+        return State(icao24, here.Lat, here.Lon, here.AltM, speed, track, verticalRate);
+    }
+
+    // ── Between ground and air ────────────────────────────────────────────────
+
+    private static AircraftState? Departure(
+        string icao24, TrajectoryPoint from, TrajectoryPoint to, DateTime utc,
+        Func<double?, double> heightAboveGround_m)
+    {
+        var (lat, lon, speed, track) = AlongSegment(from, to, utc);
+
+        if (!to.OnGround)
+        {
+            // Climb back from the first airborne sample at its own rate to find lift-off.
+            var span  = (to.TimestampUtc - from.TimestampUtc).TotalSeconds;
+            var climb = to.VerticalRateMs is > 0.5 and { } rate
+                ? rate
+                : heightAboveGround_m(to.AltM) / span;
+            var drop  = climb * (to.TimestampUtc - utc).TotalSeconds;
+            if (to.AltM is { } altitude && heightAboveGround_m(altitude) - drop > AircraftHeight.Min_m)
+                return State(icao24, lat, lon, altitude - drop, speed, track, climb);
+        }
+
+        var accelerating = !to.OnGround || to.SpeedMs > from.SpeedMs;
+        return accelerating && speed >= MinRollSpeed_mps
+            ? State(icao24, lat, lon, null, speed, track, 0) with { OnGround = true, TakeoffRoll = true }
+            : null;
+    }
+
+    private static AircraftState? Landing(
+        string icao24, TrajectoryPoint from, TrajectoryPoint to, DateTime utc,
+        Func<double?, double> heightAboveGround_m)
+    {
+        if (from.AltM is not { } altitude) return null;
+
+        var height  = heightAboveGround_m(altitude);
+        var span    = (to.TimestampUtc - from.TimestampUtc).TotalSeconds;
+        var descent = from.VerticalRateMs is < -0.5 and { } rate ? -rate : height / span;
+        var drop    = descent * (utc - from.TimestampUtc).TotalSeconds;
+        if (height - drop <= 0) return null;   // touched down
+
+        var (lat, lon, speed, track) = AlongSegment(from, to, utc);
+        return State(icao24, lat, lon, altitude - drop, speed, track, -descent);
+    }
+
+    /// <summary>Position and speed on a segment, at constant acceleration when speeds are known.</summary>
+    private static (double Lat, double Lon, double Speed, double? Track) AlongSegment(
+        TrajectoryPoint from, TrajectoryPoint to, DateTime utc)
+    {
+        var span  = (to.TimestampUtc - from.TimestampUtc).TotalSeconds;
+        var t     = (utc - from.TimestampUtc).TotalSeconds / span;
+        var metres = Geo.HaversineM(from.Lat, from.Lon, to.Lat, to.Lon);
+
+        var fraction = t;
+        var speed    = metres / span;
+        if (from.SpeedMs is { } v0 && to.SpeedMs is { } v1)
+        {
+            speed = v0 + t * (v1 - v0);
+            if (v0 + v1 > 0) fraction = (v0 * t + (v1 - v0) * t * t / 2) / ((v0 + v1) / 2);
+        }
+
+        return (from.Lat + fraction * (to.Lat - from.Lat),
+                from.Lon + fraction * (to.Lon - from.Lon),
+                speed,
+                metres > 30 ? Geo.BearingDeg(from.Lat, from.Lon, to.Lat, to.Lon) : from.TrackDeg);
+    }
+
+    private static AircraftState State(
+        string icao24, double lat, double lon, double? altitude, double? speed, double? track, double? verticalRate)
+        => new(icao24, null, null, lon, lat, altitude, speed, track, OnGround: false, verticalRate);
+}

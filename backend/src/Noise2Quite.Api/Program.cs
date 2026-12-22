@@ -289,7 +289,10 @@ builder.Services.AddSingleton<NoiseHistoryService>();
 // Virtual noise computer – energetic aggregation per point on every traffic snapshot
 builder.Services.AddSingleton<VirtualNoiseComputerService>();
 
-// 1-second noise ticker – dead-reckons aircraft positions and recomputes Lp every second
+// Aircraft states between two OpenSky samples, takeoff rolls included
+builder.Services.AddSingleton<NoiseTrafficSampler>();
+
+// 1-second noise ticker – recomputes Lp every second from the interpolated positions
 builder.Services.AddHostedService<NoiseTickerService>();
 
 // OpenSky flight-route lookup (flights/aircraft endpoint, 5-min cache)

@@ -52,7 +52,7 @@ The core data flow is a chain of background `HostedService`s registered in `Prog
 3. **TrajectoryInterpolationService** → Catmull-Rom interpolation at 4s steps → `Tier1InterpolatedCacheService`
 4. **Tier2SmoothCacheService** → freeze-window smoothing for stable display
 5. **VirtualNoiseComputerService** (15s) → per-VNP energetic sum: `Lp_total = 10·log₁₀(Σ 10^(Lp_i/10))` → `NoiseHistoryService` (24h in-memory ring buffer)
-6. **NoiseTickerService** (1 Hz) → pushes latest snapshot to `/api/points/noise/live`
+6. **NoiseTickerService** (1 Hz) → computes noise at the display time from positions interpolated by `NoiseTrafficSampler` (takeoff rolls included) → `/api/points/noise/live`
 
 Acoustic propagation logic lives in `backend/src/Noise2Quite.Api/Acoustics/`.
 

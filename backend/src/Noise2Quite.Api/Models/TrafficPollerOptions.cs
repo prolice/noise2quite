@@ -4,6 +4,9 @@ public sealed class TrafficPollerOptions
     public const string Section = "TrafficPoller";
     public int PollIntervalSeconds { get; init; } = 15;
     public int DelaySeconds        { get; init; } = 30;
+
+    /// <summary>How far behind real time the noise is computed: the map's display delay.</summary>
+    public TimeSpan NoiseDelay => TimeSpan.FromSeconds(Math.Max(60, DelaySeconds));
     public BoundingBoxOptions      BoundingBox      { get; init; } = new();
     public AirportReferenceOptions AirportReference { get; init; } = new();
 }
@@ -13,7 +16,7 @@ public sealed class AirportReferenceOptions
     public double Lon              { get; init; } = 4.4525;
     public double BaseRadiusKm     { get; init; } = 3.0;
     public double MaxRadiusKm      { get; init; } = 5.0;
-    public double MinRadiusKm      { get; init; } = 1.0;
+    public double MinRadiusKm      { get; init; } = 5.0;
     public double NearThresholdKm  { get; init; } = 5.0;
     public double FarThresholdKm   { get; init; } = 30.0;
 }
