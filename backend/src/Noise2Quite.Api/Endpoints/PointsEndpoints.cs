@@ -120,11 +120,13 @@ public static class PointsEndpoints
     {
         var f = pointsSvc.GetById(id);
         if (f is null) return Results.NotFound();
+        var observations = historySvc.GetHistory(id);
         return Results.Ok(new PointNoiseHistoryResponse(
             PointId:           id,
             PointName:         f.Properties.Name,
             InfluenceRadiusKm: f.Properties.InfluenceRadiusKm,
-            Observations:      historySvc.GetHistory(id)));
+            Observations:      observations,
+            Statistics:        NoiseStatistics.From(observations)));
     }
     private static IResult GetAllPointsNoise(
         PointsDataService           pointsSvc,

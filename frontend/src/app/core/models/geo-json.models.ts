@@ -70,6 +70,16 @@ export interface PointNoiseHistoryResponse {
   pointName:         string;
   influenceRadiusKm: number;
   observations:      NoiseObservation[];
+  statistics:        NoiseStatistics;
+}
+
+/** Aircraft noise over the recorded time, computed by the server. */
+export interface NoiseStatistics {
+  /** Energy mean, silent time included. Null when no aircraft was heard. */
+  leq_dB:          number | null;
+  lmax_dB:         number | null;
+  eventCount:      number;
+  recordedMinutes: number;
 }
 
 /** Lightweight DTO from GET /api/points/noise/live — updated every second. */
