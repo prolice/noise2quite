@@ -155,6 +155,11 @@ export interface WindowViewItem {
   altitude:         number | null;
   /** Bearing p0→p1 (or stored heading when p1 unavailable). */
   heading:          number | null;
+  /** Ground speed (m/s), null when unknown. */
+  velocity:         number | null;
+  /** Vertical rate (m/s, positive = climbing), null when unknown. */
+  verticalRate:     number | null;
+  onGround:         boolean;
   /** UTC timestamp of p0 (the selected position ≤ Tdisplay). */
   timestamp:        string;
   tierUsed:         string;

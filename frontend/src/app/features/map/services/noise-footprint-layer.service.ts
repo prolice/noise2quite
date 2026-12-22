@@ -71,7 +71,10 @@ interface AircraftFootprintState {
   bandLayers: BandLayer[];
   /** icao24 → cached profile state (keyed by cacheKey). */
   profileState: ProfileState | null;
-  /** Current altitude (feet) used to determine when to recompute. */
+  /**
+   * Altitude (feet) sent with the last successful request. The profile's own
+   * altitude is a height above ground, so it cannot be compared with it.
+   */
   lastProfileAltFt: number;
   /** Pending HTTP fetch subscription. */
   fetchSub: Subscription | null;
@@ -220,7 +223,7 @@ export class NoiseFootprintLayerService implements OnDestroy {
       selectedIcao24:         icao24,
       footprintToggleEnabled: this.footprintEnabled(),
       currentAltitudeFt:      altFt,
-      profileAltitudeFt:      state?.lastProfileAltFt ?? null,
+      profileAltitudeFt:      state?.profileState?.profile.profileAltitudeFt ?? null,
       absDeltaFt:             state ? Math.abs(altFt - state.lastProfileAltFt) : null,
       needsRecompute:         !state?.profileState ||
                               Math.abs(altFt - (state?.lastProfileAltFt ?? NaN)) >= ALT_RECOMPUTE_THRESHOLD_FT,
@@ -288,7 +291,7 @@ export class NoiseFootprintLayerService implements OnDestroy {
     const state = this.states.get(this.selectedIcao);
     this.debugSvc.patch({
       currentAltitudeFt: altFt,
-      profileAltitudeFt: state?.lastProfileAltFt ?? null,
+      profileAltitudeFt: state?.profileState?.profile.profileAltitudeFt ?? null,
       absDeltaFt:        state ? Math.abs(altFt - state.lastProfileAltFt) : null,
       needsRecompute:    !state?.profileState ||
                          Math.abs(altFt - (state?.lastProfileAltFt ?? NaN)) >= ALT_RECOMPUTE_THRESHOLD_FT,
@@ -453,7 +456,7 @@ export class NoiseFootprintLayerService implements OnDestroy {
         }
 
         state.profileState     = ps;
-        state.lastProfileAltFt = dto.profileAltitudeFt;
+        state.lastProfileAltFt = altFt;
 
         // Profile age
         const profileAgeSeconds = dto.computedAtUtc
@@ -473,7 +476,7 @@ export class NoiseFootprintLayerService implements OnDestroy {
           activeCacheKey:     dto.cacheKey,
           profileAgeSeconds,
           profileAltitudeFt:  dto.profileAltitudeFt,
-          absDeltaFt:         Math.abs(altFt - dto.profileAltitudeFt),
+          absDeltaFt:         0,
           needsRecompute:     false,
           // ── Orientation / physics model info ────────────────────────────
           orientationMode:       dto.orientationMode       ?? 'body-frame rear-biased',

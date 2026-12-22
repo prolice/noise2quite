@@ -208,10 +208,10 @@ export class TrafficOrchestrationService implements OnDestroy {
           longitude:     item.lon,
           latitude:      item.lat,
           baroAltitude:  item.altitude,
-          velocity:      null,
+          velocity:      item.velocity,
           trueTrack:     item.heading,
-          onGround:      false,
-          verticalRate:  null,
+          onGround:      item.onGround,
+          verticalRate:  item.verticalRate,
         }));
         this.aircraft$.next(aircraft);
 

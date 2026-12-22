@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Noise2Quite.Api.Common;
 using Noise2Quite.Api.Models;
 
 namespace Noise2Quite.Api.Services;
@@ -28,7 +29,12 @@ public sealed record Tier2Entry(
     /// has 60 s of look-ahead data beyond the display position.
     /// Empty when no forward data is available.
     /// </summary>
-    IReadOnlyList<InterpolatedPoint>? ForwardTrail = null
+    IReadOnlyList<InterpolatedPoint>? ForwardTrail = null,
+    /// <summary>Ground speed (m/s) at the position, or null when unknown.</summary>
+    double? SpeedMps = null,
+    /// <summary>Vertical rate (m/s, positive = climbing), or null when unknown.</summary>
+    double? VerticalRateMps = null,
+    bool    OnGround = false
 );
 
 /// <summary>Which fallback tier was used to resolve a Tier 2 entry.</summary>
@@ -246,7 +252,10 @@ public sealed class Tier2SmoothCacheService
                     .Take(MaxForwardTrailPoints)
                     .ToList();
 
-                return new Tier2Entry(icao24, posWithHeading, trail, PositionDataTier.Tier1Interpolated, nextPoint, forwardTrail);
+                var (speed, verticalRate) = Motion(pos, nextPoint, tier1Pts);
+
+                return new Tier2Entry(icao24, posWithHeading, trail, PositionDataTier.Tier1Interpolated,
+                    nextPoint, forwardTrail, speed, verticalRate);
             }
         }
 
@@ -311,7 +320,10 @@ public sealed class Tier2SmoothCacheService
                             TrackQuality.Poor, PositionTier.Raw))
                         .ToList();
 
-                    return new Tier2Entry(icao24, fakeInterp, rawTrail, PositionDataTier.RawTrajectory, fakeNextInterp, rawForwardTrail);
+                    var (speed, verticalRate) = Motion(fakeInterp, fakeNextInterp, rawTrail);
+
+                    return new Tier2Entry(icao24, fakeInterp, rawTrail, PositionDataTier.RawTrajectory,
+                        fakeNextInterp, rawForwardTrail, rawPos.SpeedMs ?? speed, verticalRate, rawPos.OnGround);
                 }
             }
         }
@@ -321,6 +333,26 @@ public sealed class Tier2SmoothCacheService
     }
 
     // ─── Helpers ──────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Ground speed and vertical rate (m/s) at <paramref name="p"/>, from the segment to
+    /// the next point, or from the previous point when there is no next one.
+    /// Derived from the displayed track so that they always agree with it.
+    /// </summary>
+    public static (double? Speed, double? VerticalRate) Motion(
+        InterpolatedPoint p, InterpolatedPoint? next, IReadOnlyList<InterpolatedPoint> history)
+    {
+        var (from, to) = next is not null
+            ? (p, next)
+            : (history.LastOrDefault(h => h.TimestampUtc < p.TimestampUtc), p);
+        if (from is null) return (null, null);
+
+        var seconds = (to.TimestampUtc - from.TimestampUtc).TotalSeconds;
+        if (seconds <= 0) return (null, null);
+
+        return (Geo.HaversineM(from.Lat, from.Lon, to.Lat, to.Lon) / seconds,
+                (to.AltM - from.AltM) / seconds);
+    }
 
     /// <summary>
     /// Returns the point with the maximum timestamp that does NOT exceed

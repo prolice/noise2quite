@@ -4,6 +4,8 @@ Date : 22 décembre 2026. Code relu au commit `4d80021` (contenu identique à l'
 Périmètre : `backend/src/Noise2Quite.Api/Acoustics/`, `VirtualNoiseComputerService`, `FootprintProfileService`, `NoiseDataService`, et le chemin de données qui les alimente.
 Méthode : lecture du code et calcul à la main des formules. L'application n'a pas été exécutée et aucune mesure réelle n'a été comparée.
 
+> **État au 22 décembre 2026.** Cette revue décrit le code avant correction. Les points 1, 2 et 4 de l'étape A sont corrigés, ainsi que l'altitude de l'aéroport (point 3) et la transmission de la vitesse et de la vitesse verticale (point 5). Restent à faire : altitude géométrique, calcul uniquement côté serveur, modèle de sol unique, roulage au décollage et échantillonnage des départs.
+
 ## 1. Réponse courte : pourquoi les atterrissages sortent plus forts que les décollages
 
 À distance égale, un avion au décollage est plus bruyant qu'à l'atterrissage. Les niveaux certifiés du Boeing 737-800 présents dans `noise_raw.csv` le montrent une fois ramenés à la même distance de 300 m :

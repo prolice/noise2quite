@@ -88,6 +88,9 @@ describe('TrafficOrchestrationService', () => {
         lon:              4.43,
         altitude:         2000,
         heading:          90,
+        velocity:         80,
+        verticalRate:     12,
+        onGround:         false,
         timestamp:        p0Timestamp,
         tierUsed:         'Tier1Interpolated',
         trail: [
@@ -103,6 +106,9 @@ describe('TrafficOrchestrationService', () => {
         lon:              4.50,
         altitude:         3000,
         heading:          270,
+        velocity:         null,
+        verticalRate:     null,
+        onGround:         true,
         timestamp:        p0Timestamp,
         tierUsed:         'Tier1Interpolated',
         trail: [
@@ -278,6 +284,16 @@ describe('TrafficOrchestrationService', () => {
     http.expectOne(req => req.method === 'GET').flush(mockView);
 
     expect(service.pollCompletedCount$.value).toBe(2);
+  });
+
+  it('keeps velocity, vertical rate and on-ground state for the noise computation', () => {
+    service.enable();
+    vi.advanceTimersByTime(0);
+    http.expectOne(req => req.method === 'POST').flush(mockStats);
+    http.expectOne(req => req.method === 'GET').flush(mockView);
+
+    expect(service.aircraft$.value[0]).toMatchObject({ velocity: 80,   verticalRate: 12,   onGround: false });
+    expect(service.aircraft$.value[1]).toMatchObject({ velocity: null, verticalRate: null, onGround: true });
   });
 
   // ── 8. ROOT CAUSE FIX: pushBackendTrack called with trail data ────────────

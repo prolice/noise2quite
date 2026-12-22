@@ -286,17 +286,15 @@ public static class TrafficEndpoints
 
         // ── 2. Determine altitude ─────────────────────────────────────────────
         // Use caller-supplied altFt if provided; otherwise derive from snapshot.
-        double baroAlt_m = ac.BaroAltitude ?? 300.0;
-        var meteo        = metar.CurrentMeteo;
-        var geoAlt_m     = CorrectBaroToGeometric(baroAlt_m, meteo?.Qnh_hPa);
-
-        double effectiveAltFt = altFt ?? (geoAlt_m / 0.3048);
+        // Both are barometric; the model needs a height above ground.
+        var meteo    = metar.CurrentMeteo;
+        var height_m = noiseComputer.HeightAboveGround_m(altFt * 0.3048 ?? ac.BaroAltitude);
 
         // ── 3. Resolve acoustic parameters ────────────────────────────────────
         AircraftAcousticParameters acParams;
         try
         {
-            acParams = await noiseComputer.ResolveAcousticParamsPublicAsync(ac, geoAlt_m, ct);
+            acParams = await noiseComputer.ResolveAcousticParamsPublicAsync(ac, height_m, ct);
         }
         catch (OperationCanceledException)
         {
@@ -306,26 +304,12 @@ public static class TrafficEndpoints
         // ── 4. Compute / retrieve cached footprint profile ────────────────────
         var profile = footprint.GetOrCompute(
             acParams,
-            effectiveAltFt,
+            height_m / 0.3048,
             meteo,
             trackDeg:       ac.TrueTrack      ?? 0.0,
             groundSpeedMps: ac.Velocity        ?? 200.0);
 
         return Results.Ok(profile);
-    }
-
-    /// <summary>
-    /// Barometric → geometric altitude correction (QNH).
-    /// Mirrors the same helper in <see cref="VirtualNoiseComputerService"/>.
-    /// </summary>
-    private static double CorrectBaroToGeometric(double baroAlt_m, double? qnh_hPa)
-    {
-        if (!qnh_hPa.HasValue) return baroAlt_m;
-        const double StdQnh         = 1013.25;
-        const double Scale_mPerHPa  = 8.32;
-        var delta = (qnh_hPa.Value - StdQnh) * Scale_mPerHPa;
-        delta = Math.Clamp(delta, -300.0, 300.0);
-        return baroAlt_m + delta;
     }
 
     // ── NEW: window pipeline handlers ─────────────────────────────────────────
@@ -423,6 +407,9 @@ public static class TrafficEndpoints
                 Lon:              e.Position.Lon,
                 Altitude:         e.Position.AltM,
                 Heading:          e.Position.HeadingDeg,
+                Velocity:         e.SpeedMps,
+                VerticalRate:     e.VerticalRateMps,
+                OnGround:         e.OnGround,
                 Timestamp:        new DateTimeOffset(e.Position.TimestampUtc, TimeSpan.Zero),
                 TierUsed:         e.TierUsed.ToString(),
                 Trail:            e.Trail

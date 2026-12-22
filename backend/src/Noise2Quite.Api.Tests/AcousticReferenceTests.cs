@@ -1,0 +1,144 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using Noise2Quite.Acoustics;
+using Noise2Quite.Api.Models;
+using Noise2Quite.Api.Services;
+
+namespace Noise2Quite.Api.Tests;
+
+/// <summary>
+/// Reference cases for the source model, using the 737-800 averages of noise_raw.csv.
+/// They pin physical facts, not implementation details: at equal distance a full-power
+/// departure is louder than an arrival, and the certification geometry gives back the
+/// certified level. Heights are above ground.
+/// </summary>
+public class AcousticReferenceTests
+{
+    private const double Lat = 50.46, Lon = 4.45;
+    private const double MetresPerDegLat = 6_371_000.0 * Math.PI / 180.0;
+
+    private static readonly AircraftAcousticParametersV2 B738 =
+        AircraftAcousticCalibrator.FromReference(new AircraftNoiseReference
+        {
+            AircraftType   = "737-800",
+            TakeOff_EPNdB  = 85.1,
+            Sideline_EPNdB = 93.7,
+            Approach_EPNdB = 96.3,
+            MaxMtow_Tons   = 79.0,
+        });
+
+    /// <summary>Level at a receiver for an aircraft flying north, offset in metres from it.</summary>
+    private static double Lp(double height, double? verticalRate, double east = 0, double north = 0)
+    {
+        var snapshot = new AircraftSnapshotState
+        {
+            LatDeg           = Lat + north / MetresPerDegLat,
+            LonDeg           = Lon + east / (MetresPerDegLat * Math.Cos(Lat * Math.PI / 180.0)),
+            Alt_m            = height,
+            Track_deg        = 0,
+            GroundSpeed_mps  = 75,
+            VerticalRate_mps = verticalRate,
+        };
+        var source   = AircraftAcousticCalibrator.SelectAndBuild(B738, snapshot, "B738");
+        var receiver = new Receiver { Id = "R", LatDeg = Lat, LonDeg = Lon, Height_m = 1.2 };
+        return AircraftNoiseModel.ComputeVirtualNoiseSnapshot(source, snapshot, receiver).Lp_dB;
+    }
+
+    [Theory]
+    [InlineData(150, 0)]     // overhead
+    [InlineData(300, 0)]
+    [InlineData(300, 450)]   // to the side
+    [InlineData(100, 1000)]
+    public void Departure_IsLouderThanArrival_AtEqualDistance(double height, double east)
+    {
+        var difference = Lp(height, verticalRate: 10, east) - Lp(height, verticalRate: -3.5, east);
+
+        // Certified levels brought back to the same distance differ by 8.9 dB.
+        Assert.InRange(difference, 7.0, 11.0);
+    }
+
+    [Fact]
+    public void ApproachCertificationPoint_GivesBackCertifiedLevel()
+    {
+        // Annex 16: the aircraft passes 120 m above the microphone.
+        var expected = 96.3 + AircraftAcousticCalibrator.EpndbToLpPeak_Offset;
+        Assert.Equal(expected, Lp(120, verticalRate: -3.5), tolerance: 1.5);
+    }
+
+    [Fact]
+    public void LateralCertificationPoint_GivesBackCertifiedLevel()
+    {
+        // Annex 16: full power, 450 m to the side of the runway axis.
+        var expected = 93.7 + AircraftAcousticCalibrator.EpndbToLpPeak_Offset;
+        Assert.Equal(expected, Lp(50, verticalRate: 10, east: 450), tolerance: 2.5);
+    }
+
+    [Fact]
+    public void Flyover_PeakStaysCloseToOverheadLevel()
+    {
+        // Certified levels are peak levels: directivity must not create a much louder
+        // moment before or after the overhead pass.
+        var overhead = Lp(300, verticalRate: 10);
+        var peak     = Enumerable.Range(-40, 81).Max(i => Lp(300, verticalRate: 10, north: i * 50));
+        Assert.InRange(peak - overhead, 0.0, 2.0);
+    }
+
+    [Fact]
+    public void Climb_SourceLevelHasNoJump()
+    {
+        var levels = Enumerable.Range(10, 191).Select(i => Lp(i * 10, verticalRate: 10)).ToList();
+        for (var i = 1; i < levels.Count; i++)
+            Assert.InRange(levels[i], levels[i - 1] - 2.0, levels[i - 1]);
+    }
+
+    [Fact]
+    public void UnknownVerticalRate_FallsBetweenArrivalAndDeparture()
+    {
+        Assert.InRange(Lp(300, verticalRate: null), Lp(300, verticalRate: -3.5), Lp(300, verticalRate: 10));
+    }
+
+    [Theory]
+    [InlineData(0,   6)]
+    [InlineData(90,  0)]
+    [InlineData(180, -6)]
+    public void Directivity_IsZeroAbeamAndBounded(double degrees, double expected)
+        => Assert.Equal(expected, AircraftNoiseModel.AircraftDirectivity_dB(degrees * Math.PI / 180), 6);
+
+    [Theory]
+    [InlineData(487.0, null,    300.0)]  // 300 m above EBCI (187 m)
+    [InlineData(487.0, 1023.25, 383.2)]  // high pressure: the aircraft is higher than it reports
+    [InlineData(487.0, 1003.25, 216.8)]
+    [InlineData(150.0, null,    10.0)]   // never below ground
+    [InlineData(null,  1023.25, 300.0)]  // no altitude reported
+    public void Height_IsAboveGround(double? baro, double? qnh, double expected)
+        => Assert.Equal(expected, AircraftHeight.AboveGround_m(baro, qnh, groundElevation_m: 187), 1);
+
+    [Fact]
+    public void Footprint_DoesNotCorrectPressureASecondTime()
+    {
+        // The caller passes a corrected height; QNH must not move it again.
+        var source  = new AircraftAcousticParameters { Lw_dB = 70, ReferenceDistance_m = 450, ComputationMode = NoiseComputationMode.CalibratedEpnDbMode };
+        var service = new FootprintProfileService(NullLogger<FootprintProfileService>.Instance);
+        var profile = service.GetOrCompute(source, 3000, new Meteo { Qnh_hPa = 983.25 });
+        Assert.Equal(3000, profile.ProfileAltitudeFt);
+    }
+
+    [Fact]
+    public void Motion_ComesFromTheDisplayedTrack()
+    {
+        var t  = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        InterpolatedPoint At(int s, double north, double? alt) => new(
+            t.AddSeconds(s), Lat + north / MetresPerDegLat, Lon, alt, 0, TrackQuality.Good);
+        InterpolatedPoint before = At(-4, -320, 460), now = At(0, 0, 500), after = At(4, 320, 548);
+
+        var next = Tier2SmoothCacheService.Motion(now, after, [before, now]);
+        Assert.Equal(80, next.Speed!.Value, 0);
+        Assert.Equal(12, next.VerticalRate!.Value, 6);
+
+        // Without a next point, the previous one is used.
+        Assert.Equal(10, Tier2SmoothCacheService.Motion(now, null, [before, now]).VerticalRate!.Value, 6);
+
+        // Nothing to compare with: unknown, not zero.
+        Assert.Null(Tier2SmoothCacheService.Motion(now, null, [now]).VerticalRate);
+        Assert.Null(Tier2SmoothCacheService.Motion(now, At(4, 320, null), []).VerticalRate);
+    }
+}

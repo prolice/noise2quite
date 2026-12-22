@@ -36,11 +36,10 @@ namespace Noise2Quite.Acoustics;
 //
 //  a) TAKEOFF (flyover) microphone
 //     On runway extended centreline, 6 500 m from start-of-roll.
-//     Aircraft altitude at that point ≈ 300–450 m for typical jets
-//     (depends on thrust cutback procedure; we use 400 m as nominal).
-//     Slant distance from aircraft ground track to microphone ≈ 400 m
-//     (vertical distance only when aircraft is directly overhead).
-//     We model this as r_to = 450 m (rounded slant).
+//     The aircraft passes OVERHEAD, after thrust cutback, so the reference
+//     distance is its height at that point. That height is not in the
+//     certification file. We ASSUME r_to = 450 m (order of magnitude for a
+//     twin-jet at maximum weight); it should be calibrated per aircraft class.
 //
 //  b) SIDELINE (lateral) microphone
 //     Parallel to runway, 450 m from runway centreline.
@@ -51,8 +50,17 @@ namespace Noise2Quite.Acoustics;
 //  c) APPROACH microphone
 //     On extended runway centreline, 2 000 m before threshold.
 //     Aircraft on a 3° ILS glideslope → altitude = 2000·tan(3°) ≈ 120 m.
-//     Slant distance from aircraft to microphone ≈ √(2000² + 120²) ≈ 2 004 m
-//     → we approximate r_ap = 2 000 m (the ground distance dominates).
+//     The aircraft passes OVERHEAD the microphone and the certified level is
+//     set by that pass, so r_ap = 120 m, the height. The 2 000 m is the distance
+//     from microphone to threshold, not from aircraft to microphone.
+//
+//  WHICH LEVEL APPLIES WHEN
+//  ────────────────────────
+//  Departure: the lateral level is the full-power level. The flyover level is
+//  measured after cutback, so it only applies once thrust has been reduced.
+//  Arrival: the approach level.
+//  Brought back to the same distance, a 737-800 at full power is about 9 dB
+//  louder than on approach.
 //
 //  EPNdB → Lp_peak CORRECTION
 //  ────────────────────────────
@@ -91,7 +99,7 @@ namespace Noise2Quite.Acoustics;
 //  ─────────────────────────────────────────────────────────────
 //  Takeoff     450      65.1             +65.1
 //  Sideline    450      65.1             +65.1
-//  Approach   2000      77.0             +77.0
+//  Approach    120      52.6             +52.6
 //
 //  TOTAL EPNdB → Lw OFFSETS (per phase)
 //  ──────────────────────────────────────
@@ -101,7 +109,7 @@ namespace Noise2Quite.Acoustics;
 //  ──────────────────────────────────────
 //  Takeoff     450      −23 + 65.1 = +42.1  → rounded to +42
 //  Sideline    450      −23 + 65.1 = +42.1  → rounded to +42
-//  Approach   2000      −23 + 77.0 = +54.0  → rounded to +54
+//  Approach    120      −23 + 52.6 = +29.6  → rounded to +30
 //
 //  MTOW SCALING
 //  ─────────────
@@ -156,9 +164,8 @@ public static class AircraftAcousticCalibrator
 
     /// <summary>
     /// ICAO takeoff microphone: 6 500 m from start-of-roll on centreline.
-    /// Nominal aircraft altitude at that point: 400 m (post-cutback).
-    /// Nominal slant distance: √(0² + 400²) = 400 m vertically;
-    /// we use 450 m to account for slight horizontal offset and path curvature.
+    /// The reference distance is the aircraft height at that point, after cutback.
+    /// 450 m is an assumption, to be calibrated per aircraft class.
     /// </summary>
     public const double TakeoffRef_m = 450.0;
 
@@ -172,9 +179,24 @@ public static class AircraftAcousticCalibrator
     /// <summary>
     /// ICAO approach microphone: 2 000 m before runway threshold on centreline.
     /// Aircraft on 3° ILS glideslope → altitude ≈ 120 m.
-    /// Slant distance ≈ √(2000² + 120²) ≈ 2 004 m → rounded to 2 000 m.
+    /// The aircraft passes overhead, so the reference distance is that height.
     /// </summary>
-    public const double ApproachRef_m = 2_000.0;
+    public const double ApproachRef_m = 120.0;
+
+    // ── Departure thrust profile ──────────────────────────────────────────────
+
+    /// <summary>
+    /// Height above ground (m) up to which a departure is at full power.
+    /// About 1 000 ft, where noise-abatement procedures typically reduce thrust.
+    /// </summary>
+    public const double FullPowerMaxHeight_m = 300.0;
+
+    /// <summary>
+    /// Height above ground (m) from which the post-cutback level applies.
+    /// About 3 000 ft. The level is blended in between because the actual thrust
+    /// is unknown, which also avoids a step in the computed noise.
+    /// </summary>
+    public const double ReducedPowerMinHeight_m = 900.0;
 
     // ── Acoustic conversion offsets ───────────────────────────────────────────
 
@@ -195,7 +217,7 @@ public static class AircraftAcousticCalibrator
     /// Pre-computed for each certification distance.
     ///
     ///   Takeoff/Sideline (r = 450 m): 20·log10(450) + 11 ≈ 65.1 dB → +65
-    ///   Approach         (r = 2000 m): 20·log10(2000)+ 11 ≈ 77.0 dB → +77
+    ///   Approach         (r = 120 m): 20·log10(120) + 11 ≈ 52.6 dB → +53
     /// </summary>
     public static double SpreadingOffset_dB(double refDistance_m)
         => 20.0 * Math.Log10(Math.Max(refDistance_m, 1.0)) + 11.0;
@@ -207,7 +229,7 @@ public static class AircraftAcousticCalibrator
     /// Approximate values:
     ///   Takeoff  : −23 + 65.1 = +42.1 dB
     ///   Sideline : −23 + 65.1 = +42.1 dB
-    ///   Approach : −23 + 77.0 = +54.0 dB
+    ///   Approach : −23 + 52.6 = +29.6 dB
     /// </summary>
     public static double EpndbToLw_Offset(CertificationPhase phase)
     {
@@ -319,8 +341,8 @@ public static class AircraftAcousticCalibrator
     ///     </description></item>
     ///     <item><description>
     ///       <see cref="AircraftAcousticParameters.ReferenceDistance_m"/> set to the
-    ///       ICAO certification distance for the selected phase (450 m for takeoff /
-    ///       sideline; 2000 m for approach).
+    ///       ICAO certification distance for the selected phase (450 m for a
+    ///       departure, 120 m for an arrival).
     ///     </description></item>
     ///   </list>
     ///
@@ -336,11 +358,12 @@ public static class AircraftAcousticCalibrator
             snapshot,
             // Use the explicit parameter if provided; fall back to what's in the snapshot.
             verticalRate_mps ?? snapshot.VerticalRate_mps);
+        var departure = DepartureLevel_dB(calibrated, snapshot.Alt_m);
         var (lw, r_ref) = phase switch
         {
-            CertificationPhase.Approach => (calibrated.Lw_Approach_dB, ApproachRef_m),
-            CertificationPhase.Sideline => (calibrated.Lw_Sideline_dB, SidelineRef_m),
-            _                           => (calibrated.Lw_TakeOff_dB,  TakeoffRef_m),
+            FlightPhase.Departure => (departure, SidelineRef_m),
+            FlightPhase.Unknown   => (EitherDepartureOrArrival_dB(calibrated, departure), SidelineRef_m),
+            _                     => (calibrated.Lw_Approach_dB, ApproachRef_m),
         };
 
         return new AircraftAcousticParameters
@@ -356,6 +379,30 @@ public static class AircraftAcousticCalibrator
     }
 
     // ── Private helpers ───────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Departure source level at 450 m: lateral (full power) near the ground,
+    /// flyover (post-cutback) higher up, linear in dB in between.
+    /// </summary>
+    private static double DepartureLevel_dB(AircraftAcousticParametersV2 c, double height_m)
+    {
+        // Same distance for both ends of the blend.
+        var reduced = c.Lw_TakeOff_dB + 20.0 * Math.Log10(TakeoffRef_m / SidelineRef_m);
+        var t = Math.Clamp(
+            (height_m - FullPowerMaxHeight_m) / (ReducedPowerMinHeight_m - FullPowerMaxHeight_m), 0.0, 1.0);
+        return c.Lw_Sideline_dB + t * (reduced - c.Lw_Sideline_dB);
+    }
+
+    /// <summary>
+    /// Energy mean of departure and arrival at 450 m, for an aircraft whose vertical
+    /// rate is unknown: height alone cannot tell the two apart.
+    /// </summary>
+    private static double EitherDepartureOrArrival_dB(AircraftAcousticParametersV2 c, double departure_dB)
+    {
+        var arrival_dB = c.Lw_Approach_dB + 20.0 * Math.Log10(ApproachRef_m / SidelineRef_m);
+        return 10.0 * Math.Log10(
+            (Math.Pow(10.0, departure_dB / 10.0) + Math.Pow(10.0, arrival_dB / 10.0)) / 2.0);
+    }
 
     /// <summary>
     /// Converts an EPNdB value to the source level stored in
@@ -435,82 +482,44 @@ public sealed class AircraftAcousticParametersV2
     public double ActualMtow_Tons   { get; init; }
 }
 
+/// <summary>What the aircraft is doing, as far as its noise source is concerned.</summary>
+public enum FlightPhase
+{
+    /// <summary>Climbing: takeoff thrust, then climb thrust.</summary>
+    Departure,
+    /// <summary>Descending.</summary>
+    Arrival,
+    /// <summary>
+    /// Level flight. Uses the arrival level: near an airport this is mostly an
+    /// intermediate approach, and at equal distance it is close to the
+    /// post-cutback level (0.3 dB apart for a 737-800).
+    /// </summary>
+    Level,
+    /// <summary>No vertical rate available.</summary>
+    Unknown,
+}
+
 /// <summary>
-/// Rule-based phase selector.
-///
-/// Selects which Lw level (takeoff / sideline / approach) to use for a given
-/// aircraft snapshot, based on altitude and vertical speed.
-///
-/// Decision logic (conservative first-order rules):
-///
-///   ┌────────────────────────────────────────────────────────────────────────┐
-///   │  Alt ≤ AltApproachMax (1 500 m) AND VertSpeed &lt; −1 m/s            │
-///   │  → APPROACH                                                           │
-///   │                                                                        │
-///   │  Alt ≤ AltLowThreshold (900 m) AND VertSpeed ≥ +0.5 m/s             │
-///   │  → TAKEOFF                                                             │
-///   │                                                                        │
-///   │  Alt ≤ AltLowThreshold (900 m) AND |VertSpeed| &lt; 0.5 m/s          │
-///   │  → SIDELINE (rolling takeoff, level low-altitude flight)              │
-///   │                                                                        │
-///   │  Alt > AltLowThreshold                                                │
-///   │  → SIDELINE (en-route cruise; sideline is the "neutral" phase)        │
-///   └────────────────────────────────────────────────────────────────────────┘
-///
-/// Note: ADS-B vertical rate is not always reliable; altitude thresholds alone
-/// give a robust approximation for community noise estimation.
+/// Selects the <see cref="FlightPhase"/> from the vertical rate alone.
+/// Height is deliberately not used: a departure and an arrival cross the same heights.
 /// </summary>
 public static class PhaseSelector
 {
-    /// <summary>Maximum altitude to classify as approach (metres AGL, approximated as MSL here). Default: 1 500 m.</summary>
-    public const double AltApproachMax_m  = 1_500.0;
+    /// <summary>Vertical rate (m/s) beyond which the aircraft is climbing or descending.</summary>
+    public const double VerticalRateThreshold_mps = 0.5;
 
-    /// <summary>Maximum altitude to classify as takeoff / sideline. Default: 900 m.</summary>
-    public const double AltLowThreshold_m = 900.0;
-
-    /// <summary>
-    /// Minimum downward vertical speed to classify as approach (m/s, positive = down).
-    /// ADS-B vertical rate in m/s; negative = climbing, positive = descending.
-    /// We use signed convention: &lt; −0.5 m/s = descending.
-    /// </summary>
-    public const double DescentRateThreshold_mps = -0.5;
-
-    /// <summary>
-    /// Selects <see cref="CertificationPhase"/> for an instantaneous ADS-B snapshot.
-    /// </summary>
     /// <param name="snapshot">Aircraft kinematic state from ADS-B.</param>
     /// <param name="verticalRate_mps">
-    ///   Vertical rate in m/s (positive = climbing, negative = descending).
-    ///   Pass null when not available — falls back to altitude-only logic.
+    ///   Vertical rate in m/s (positive = climbing). Null = use the snapshot's value.
     /// </param>
-    public static CertificationPhase SelectPhase(
+    public static FlightPhase SelectPhase(
         AircraftSnapshotState snapshot,
         double? verticalRate_mps = null)
-    {
-        var alt = snapshot.Alt_m;
-        var vz  = verticalRate_mps;
-
-        // ── Approach: low altitude AND descending ─────────────────────────
-        if (alt <= AltApproachMax_m && vz.HasValue && vz.Value < DescentRateThreshold_mps)
-            return CertificationPhase.Approach;
-
-        // ── Approach altitude only (no vertical rate available) ───────────
-        // Use a tighter altitude gate to avoid misclassifying level flight
-        if (alt <= 600.0 && !vz.HasValue)
-            return CertificationPhase.Approach;
-
-        // ── Takeoff: low altitude AND climbing ────────────────────────────
-        if (alt <= AltLowThreshold_m && vz.HasValue && vz.Value > 0.5)
-            return CertificationPhase.Takeoff;
-
-        // ── Takeoff altitude only (no vertical rate) ─────────────────────
-        if (alt <= AltLowThreshold_m && !vz.HasValue)
-            return CertificationPhase.Takeoff;
-
-        // ── Default: sideline (cruise / en-route) ─────────────────────────
-        // Sideline Lw is the middle-of-the-road value — appropriate for
-        // en-route cruise where neither takeoff thrust nor approach idle applies.
-        return CertificationPhase.Sideline;
-    }
+        => (verticalRate_mps ?? snapshot.VerticalRate_mps) switch
+        {
+            null                          => FlightPhase.Unknown,
+            > VerticalRateThreshold_mps   => FlightPhase.Departure,
+            < -VerticalRateThreshold_mps  => FlightPhase.Arrival,
+            _                             => FlightPhase.Level,
+        };
 }
-

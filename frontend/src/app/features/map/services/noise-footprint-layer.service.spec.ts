@@ -225,6 +225,19 @@ describe('NoiseFootprintLayerService – footprint toggle', () => {
     expect(apiSpy.getFootprintProfile).toHaveBeenCalledOnce();
   });
 
+  it('update() at the same altitude does not refetch when the profile height differs', () => {
+    // The profile is computed at a height above ground: 2400 ft for 3000 ft reported.
+    apiSpy.getFootprintProfile.mockReturnValue(of({ ...makeProfileDto('key-agl'), profileAltitudeFt: 2400 }));
+    svc.setFootprintEnabled(true);
+    svc.select('abc123', 50.0, 4.0, 90, 3000);
+
+    svc.update(50.01, 4.01, 90, 3000);
+    expect(apiSpy.getFootprintProfile).toHaveBeenCalledOnce();
+
+    svc.update(50.02, 4.02, 90, 3300);
+    expect(apiSpy.getFootprintProfile).toHaveBeenCalledTimes(2);
+  });
+
   // ── 11. Switching aircraft resets toggle to OFF ────────────────────────────
 
   it('selecting a different aircraft resets footprintEnabled to OFF', () => {
