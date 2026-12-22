@@ -26,10 +26,6 @@ param appName string = 'noise2quite'
 @description('Azure region for all resources.')
 param location string = resourceGroup().location
 
-// ── METAR settings ───────────────────────────────────────────────────────────
-@description('Default ICAO code for METAR weather fetching.')
-param metarDefaultIcao string = 'EBCI'
-
 // ── Traffic poller ───────────────────────────────────────────────────────────
 @description('Bounding-box centre latitude for the OpenSky traffic poller.')
 param trafficCenterLat string = '50.4592'
@@ -152,7 +148,6 @@ resource apiApp 'Microsoft.Web/sites@2023-01-01' = {
         { name: 'Logging__LogLevel__Default',              value: 'Warning' }
         { name: 'Logging__LogLevel__Microsoft.AspNetCore', value: 'Warning' }
         { name: 'Cors__AllowedOrigins__0',                 value: 'https://${staticWebApp.properties.defaultHostname}' }
-        { name: 'Metar__DefaultIcao',                      value: metarDefaultIcao }
         { name: 'Metar__RefreshIntervalMinutes',           value: '15' }
         { name: 'TrafficPoller__BoundingBox__CenterLat',   value: trafficCenterLat }
         { name: 'TrafficPoller__BoundingBox__CenterLon',   value: trafficCenterLon }

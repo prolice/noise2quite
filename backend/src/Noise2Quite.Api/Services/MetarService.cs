@@ -27,9 +27,9 @@ public sealed class MetarService : IHostedService, IDisposable
     private readonly ILogger<MetarService>      _log;
 
     private Timer?             _timer;
-    private MetarObservation?  _current;
-    private Meteo              _meteo = new();
-    private readonly SemaphoreSlim _lock = new(1, 1);
+    private static readonly Meteo NoWeather = new();
+    private sealed record Report(string Icao, MetarObservation Observation, Meteo Meteo);
+    private volatile Report?   _latest;
 
     private static readonly JsonSerializerOptions _json = new()
     {
@@ -50,13 +50,16 @@ public sealed class MetarService : IHostedService, IDisposable
 
     // ─── Public API ───────────────────────────────────────────────────────────
 
-    /// <summary>Latest parsed METAR observation, or null while not yet fetched.</summary>
-    public MetarObservation? Current => _current;
+    /// <summary>The latest report, only if it is about the active airport.</summary>
+    private Report? Latest => _latest is { } r && r.Icao == _airports.Current.Icao ? r : null;
+
+    /// <summary>Latest parsed METAR of the active airport, or null while not yet fetched.</summary>
+    public MetarObservation? Current => Latest?.Observation;
 
     /// <summary>
     /// Temperature, humidity and pressure for the noise model. Empty when no METAR is available.
     /// </summary>
-    public Meteo CurrentMeteo => _meteo;
+    public Meteo CurrentMeteo => Latest?.Meteo ?? NoWeather;
 
     // ─── IHostedService ───────────────────────────────────────────────────────
 
@@ -86,27 +89,17 @@ public sealed class MetarService : IHostedService, IDisposable
     /// Forces an immediate refresh (e.g. after an airport switch).
     /// Returns the new observation, or null on failure.
     /// </summary>
-    public async Task<MetarObservation?> RefreshAsync(string? icaoOverride = null, CancellationToken ct = default)
+    public async Task<MetarObservation?> RefreshAsync(CancellationToken ct = default)
     {
-        await FetchAsync(ct, icaoOverride);
-        return _current;
+        await FetchAsync(ct);
+        return Current;
     }
 
     // ─── Internal fetch ───────────────────────────────────────────────────────
 
-    private async Task FetchAsync(CancellationToken ct, string? icaoOverride = null)
+    private async Task FetchAsync(CancellationToken ct)
     {
-        // Resolve ICAO: override > config default > active airport
-        var icao = (!string.IsNullOrWhiteSpace(icaoOverride) ? icaoOverride
-                  : !string.IsNullOrWhiteSpace(_opts.DefaultIcao) ? _opts.DefaultIcao
-                  : _airports.Current?.Icao)
-                  ?.Trim().ToUpperInvariant();
-
-        if (string.IsNullOrWhiteSpace(icao))
-        {
-            _log.LogDebug("[METAR] No ICAO configured – skipping fetch.");
-            return;
-        }
+        var icao = _airports.Current.Icao;
 
         var url = $"https://aviationweather.gov/api/data/metar" +
                   $"?ids={Uri.EscapeDataString(icao)}&format=json&hours=2";
@@ -125,9 +118,7 @@ public sealed class MetarService : IHostedService, IDisposable
             // Most recent first (aviationweather returns newest at index 0)
             var obs = MetarObservation.FromApiRow(rows[0]);
 
-            await _lock.WaitAsync(ct);
-            try { _current = obs; _meteo = obs.ToMeteo(); }
-            finally { _lock.Release(); }
+            _latest = new Report(icao, obs, obs.ToMeteo());
 
             _log.LogInformation(
                 "[METAR] {Icao}: {Temp}°C, wind {Wdir}° at {Wspd} kt, {Label}",

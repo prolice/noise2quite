@@ -96,8 +96,7 @@ public static class PointsEndpoints
     private static IResult GetPointNoise(
         string id,
         PointsDataService           pointsSvc,
-        NoiseHistoryService         historySvc,
-        VirtualNoiseComputerService computerSvc)
+        NoiseHistoryService         historySvc)
     {
         var f = pointsSvc.GetById(id);
         if (f is null) return Results.NotFound();
@@ -105,7 +104,7 @@ public static class PointsEndpoints
         // Use the 15s observation that carries full per-aircraft contributions
         // (the 1Hz path stores lightweight frames with empty contributions).
         var latest = historySvc.GetLatestWithContributions(id);
-        var radius = computerSvc.GetInfluenceRadius(id);
+        var radius = f.Properties.InfluenceRadiusKm;
         var response = new PointNoiseResponse(
             PointId:           id,
             PointName:         f.Properties.Name,
@@ -117,21 +116,19 @@ public static class PointsEndpoints
     private static IResult GetPointHistory(
         string id,
         PointsDataService           pointsSvc,
-        NoiseHistoryService         historySvc,
-        VirtualNoiseComputerService computerSvc)
+        NoiseHistoryService         historySvc)
     {
         var f = pointsSvc.GetById(id);
         if (f is null) return Results.NotFound();
         return Results.Ok(new PointNoiseHistoryResponse(
             PointId:           id,
             PointName:         f.Properties.Name,
-            InfluenceRadiusKm: computerSvc.GetInfluenceRadius(id),
+            InfluenceRadiusKm: f.Properties.InfluenceRadiusKm,
             Observations:      historySvc.GetHistory(id)));
     }
     private static IResult GetAllPointsNoise(
         PointsDataService           pointsSvc,
-        NoiseHistoryService         historySvc,
-        VirtualNoiseComputerService computerSvc)
+        NoiseHistoryService         historySvc)
     {
         var fc      = pointsSvc.GetFeatureCollection();
         var results = fc.Features.Select(f =>
@@ -141,7 +138,7 @@ public static class PointsEndpoints
             return new PointNoiseResponse(
                 PointId:           id,
                 PointName:         f.Properties.Name,
-                InfluenceRadiusKm: computerSvc.GetInfluenceRadius(id),
+                InfluenceRadiusKm: f.Properties.InfluenceRadiusKm,
                 Latest:            historySvc.GetLatestWithContributions(id),
                 ObservationCount:  historySvc.GetHistory(id).Count);
         }).ToList();

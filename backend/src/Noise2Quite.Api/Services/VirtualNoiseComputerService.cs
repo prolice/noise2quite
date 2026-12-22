@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Options;
 using Noise2Quite.Acoustics;
 using Noise2Quite.Api.Models;
 
@@ -86,7 +85,6 @@ public sealed class VirtualNoiseComputerService
     private readonly NoiseHistoryService                  _history;
     private readonly NoiseDataService                     _noise;
     private readonly AircraftCsvMetadataService           _metadata;
-    private readonly AirportReferenceOptions              _airport;
     private readonly MetarService                         _metar;
     private readonly AirportSwitchService                 _airports;
     private readonly ILogger<VirtualNoiseComputerService> _log;
@@ -103,7 +101,6 @@ public sealed class VirtualNoiseComputerService
         NoiseHistoryService                     history,
         NoiseDataService                        noise,
         AircraftCsvMetadataService              metadata,
-        IOptions<TrafficPollerOptions>          opts,
         MetarService                            metar,
         AirportSwitchService                    airports,
         ILogger<VirtualNoiseComputerService>    log)
@@ -112,14 +109,10 @@ public sealed class VirtualNoiseComputerService
         _history   = history;
         _noise     = noise;
         _metadata  = metadata;
-        _airport   = opts.Value.AirportReference;
         _metar     = metar;
         _airports  = airports;
         _log       = log;
 
-        _log.LogInformation(
-            "[NoiseComputer] Initialised. Airport ref: ({Lat},{Lon}). Points loaded live from PointsDataService.",
-            _airport.Lat, _airport.Lon);
     }
 
     // ─── Public API ───────────────────────────────────────────────────────────
@@ -525,17 +518,6 @@ public sealed class VirtualNoiseComputerService
         );
     }
 
-    /// <summary>
-    /// Returns the pre-computed influence radius (km) for the given point ID.
-    /// Returns <see cref="AirportReferenceOptions.BaseRadiusKm"/> when the ID is not found.
-    /// </summary>
-    public double GetInfluenceRadius(string pointId)
-    {
-        var meta = _pointMetas.FirstOrDefault(m =>
-            string.Equals(m.Id, pointId, StringComparison.OrdinalIgnoreCase));
-        return meta?.InfluenceRadiusKm ?? _airport.BaseRadiusKm;
-    }
-
     // ─── Public parameter resolution (used by FootprintProfileService) ──────────
 
     /// <summary>
@@ -711,36 +693,11 @@ public sealed class VirtualNoiseComputerService
     }
 
     /// <summary>
-    /// Computes the influence radius (km) for a point at distance
-    /// <paramref name="distToAirportKm"/> from the reference airport.
-    ///
-    /// Radius varies linearly between <see cref="AirportReferenceOptions.MaxRadiusKm"/>
-    /// (at distance ≤ <see cref="AirportReferenceOptions.NearThresholdKm"/>)
-    /// and <see cref="AirportReferenceOptions.MinRadiusKm"/>
-    /// (at distance ≥ <see cref="AirportReferenceOptions.FarThresholdKm"/>).
-    ///
-    /// By default both are 5 km, so every station hears equally far: how far an aircraft
-    /// is audible does not depend on the station's distance to the airport.
-    /// </summary>
-    private double ComputeInfluenceRadius(double distToAirportKm)
-    {
-        var a   = _airport;
-        if (distToAirportKm <= a.NearThresholdKm) return a.MaxRadiusKm;
-        if (distToAirportKm >= a.FarThresholdKm)  return a.MinRadiusKm;
-
-        var t = (distToAirportKm - a.NearThresholdKm)
-              / (a.FarThresholdKm  - a.NearThresholdKm);
-        return a.MaxRadiusKm + t * (a.MinRadiusKm - a.MaxRadiusKm);
-    }
-
-    /// <summary>
     /// Builds the current list of active point metadata directly from
     /// <see cref="PointsDataService"/>.  Called on every noise-computation
     /// cycle so CRUD changes are reflected immediately without restart.
     ///
     /// Only <c>Enabled = true</c> points are included.
-    /// If a point has an explicit <c>InfluenceRadiusKm</c> stored in the JSON
-    /// that value is used; otherwise it is computed from the airport distance.
     /// </summary>
     private IReadOnlyList<PointMeta> BuildPointMetas()
     {
@@ -751,18 +708,12 @@ public sealed class VirtualNoiseComputerService
         {
             if (!p.Enabled) continue;
 
-            var dist   = HaversineKm(p.Lat, p.Lon, _airport.Lat, _airport.Lon);
-            var radius = p.InfluenceRadiusKm > 0
-                ? p.InfluenceRadiusKm
-                : ComputeInfluenceRadius(dist);
-
             list.Add(new PointMeta(
                 Id:               p.Id,
                 Name:             p.Name,
                 Lat:              p.Lat,
                 Lon:              p.Lon,
-                DistToAirport_km: dist,
-                InfluenceRadiusKm: radius));
+                InfluenceRadiusKm: _points.InfluenceRadiusKm(p)));
         }
 
         return list.AsReadOnly();
@@ -775,7 +726,6 @@ public sealed class VirtualNoiseComputerService
         string Name,
         double Lat,
         double Lon,
-        double DistToAirport_km,
         double InfluenceRadiusKm);
 }
 

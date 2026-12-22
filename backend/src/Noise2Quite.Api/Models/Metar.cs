@@ -13,10 +13,6 @@ public sealed class MetarOptions
 {
     public const string Section = "Metar";
 
-    /// <summary>ICAO of the airport for which METAR is fetched.
-    /// If empty, falls back to the active airport ICAO at runtime.</summary>
-    public string DefaultIcao { get; init; } = string.Empty;
-
     /// <summary>How often the background poller refreshes the METAR (minutes).</summary>
     public int RefreshIntervalMinutes { get; init; } = 15;
 }
