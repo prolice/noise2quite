@@ -25,7 +25,7 @@ public class NoiseTrafficSamplerTests
             AircraftType = "737-800", TakeOff_EPNdB = 85.1, Sideline_EPNdB = 93.7, Approach_EPNdB = 96.3, MaxMtow_Tons = 79,
         });
 
-    private static double Height(double? altitude) => AircraftHeight.AboveGround_m(altitude, null, Elevation);
+    private static double Height(double altitude) => AircraftHeight.AboveGround_m(altitude, Elevation);
 
     private static TrajectoryPoint Point(double s, double north, double height, double speed, double vz, bool ground) =>
         new(T0.AddSeconds(s), Lat + north / MetresPerDegLat, Lon, ground ? null : Elevation + height,
@@ -87,14 +87,14 @@ public class NoiseTrafficSamplerTests
             var p = Departing(s);
             var roll = p.OnGround && p.SpeedMs >= NoiseTrafficSampler.MinRollSpeed_mps;
             return p.OnGround && !roll ? null
-                : Lp(p.Lat, p.Lon, roll ? AircraftHeight.Min_m : Height(p.AltM), p.SpeedMs!.Value, p.VerticalRateMs, roll, north, east);
+                : Lp(p.Lat, p.Lon, roll ? AircraftHeight.Min_m : Height(p.AltM!.Value), p.SpeedMs!.Value, p.VerticalRateMs, roll, north, east);
         });
 
         for (var offset = 0; offset < 30; offset++)
         {
             var samples = Samples(Departing, offset);
             var seen = Event(s => At(samples, s) is { } a
-                ? Lp(a.Latitude!.Value, a.Longitude!.Value, a.TakeoffRoll ? AircraftHeight.Min_m : Height(a.BaroAltitude),
+                ? Lp(a.Latitude!.Value, a.Longitude!.Value, a.TakeoffRoll ? AircraftHeight.Min_m : Height(a.BaroAltitude!.Value),
                      a.Velocity!.Value, a.VerticalRate, a.TakeoffRoll, north, east)
                 : null);
 

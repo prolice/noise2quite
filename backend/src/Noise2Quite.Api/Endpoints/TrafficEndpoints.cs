@@ -307,9 +307,14 @@ public static class TrafficEndpoints
 
         // ── 2. Determine altitude ─────────────────────────────────────────────
         // Use caller-supplied altFt if provided; otherwise derive from snapshot.
-        // Both are barometric; the model needs a height above ground.
+        // Both are above sea level; the model needs a height above ground.
         var meteo    = metar.CurrentMeteo;
-        var height_m = noiseComputer.HeightAboveGround_m(altFt * 0.3048 ?? ac.BaroAltitude);
+        if ((altFt * 0.3048 ?? ac.BaroAltitude) is not { } altitude_m)
+            return Results.UnprocessableEntity(new
+            {
+                error = $"Aircraft '{icao24}' reports no altitude — footprint not applicable.",
+            });
+        var height_m = noiseComputer.HeightAboveGround_m(altitude_m);
 
         // ── 3. Resolve acoustic parameters ────────────────────────────────────
         AircraftAcousticParameters acParams;

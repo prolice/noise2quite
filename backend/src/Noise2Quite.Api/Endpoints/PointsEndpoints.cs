@@ -220,7 +220,7 @@ public static class PointsEndpoints
 
         var result = await computerSvc.ComputeDebugAsync(req.Aircraft, req.PointId, ct)
             .ConfigureAwait(false);
-        return result is not null ? Results.Ok(result) : Results.NotFound($"Point '{req.PointId}' not found.");
+        return result is not null ? Results.Ok(result) : Results.NotFound($"Point '{req.PointId}' not found, or altitude of the aircraft unknown.");
     }
 
     // ── VNP CRUD handlers ─────────────────────────────────────────────────────

@@ -41,7 +41,7 @@ public sealed record AircraftState(
     string? OriginCountry,
     double? Longitude,
     double? Latitude,
-    double? BaroAltitude,    // metres MSL
+    double? BaroAltitude,    // metres; pressure altitude as received, above sea level after AltitudeService
     double? Velocity,        // ground speed (m/s)
     double? TrueTrack,       // degrees (heading, 0=North, CW)
     bool    OnGround,
@@ -50,7 +50,9 @@ public sealed record AircraftState(
     /// <summary>On the ground at takeoff power. Set by <see cref="Services.NoiseTrafficSampler"/>, never by OpenSky.</summary>
     bool    TakeoffRoll = false,
     /// <summary>When the aircraft was at this position. Null when OpenSky does not say.</summary>
-    DateTime? PositionTimeUtc = null
+    DateTime? PositionTimeUtc = null,
+    /// <summary>Satellite altitude (m above the WGS-84 ellipsoid), as received.</summary>
+    double? GeoAltitude = null
 )
 {
     /// <summary>Parses one raw state-vector array returned by the OpenSky API.</summary>
@@ -74,7 +76,8 @@ public sealed record AircraftState(
             // OpenSky index 11 = vertical rate (m/s); present in most responses
             VerticalRate: raw.Count > 11 ? TryDouble(raw[11]) : null,
             // Index 3 = time of the position. Index 4 is the last message of any kind.
-            PositionTimeUtc: TryDouble(raw[3]) is { } t ? DateTime.UnixEpoch.AddSeconds(t) : null
+            PositionTimeUtc: TryDouble(raw[3]) is { } t ? DateTime.UnixEpoch.AddSeconds(t) : null,
+            GeoAltitude: raw.Count > 13 ? TryDouble(raw[13]) : null
         );
     }
 

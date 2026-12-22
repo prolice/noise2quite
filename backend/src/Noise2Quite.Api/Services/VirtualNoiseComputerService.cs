@@ -218,7 +218,7 @@ public sealed class VirtualNoiseComputerService
 
             var horizKm = HaversineKm(meta.Lat, meta.Lon, ac.Latitude.Value, ac.Longitude.Value);
             // ── Canonical filter — identical to every other compute path ─────
-            var height_m = SourceHeight_m(ac.BaroAltitude, ac.TakeoffRoll);
+            if (SourceHeight_m(ac.BaroAltitude, ac.TakeoffRoll) is not { } height_m) continue;
             if (!IsAircraftInInfluenceZone(horizKm, height_m, meta.InfluenceRadiusKm)) continue;
 
             var acParams  = await ResolveAcousticParamsAsync(ac, height_m, ct);
@@ -334,7 +334,7 @@ public sealed class VirtualNoiseComputerService
 
             var horizKm = HaversineKm(meta.Lat, meta.Lon, ac.Latitude, ac.Longitude);
             // ── Canonical filter — identical to every other compute path ─────
-            var altM = SourceHeight_m(ac.BaroAltitude, ac.TakeoffRoll);
+            if (SourceHeight_m(ac.BaroAltitude, ac.TakeoffRoll) is not { } altM) continue;
             if (!IsAircraftInInfluenceZone(horizKm, altM, meta.InfluenceRadiusKm)) continue;
 
             var syntheticState = new AircraftState(
@@ -408,7 +408,7 @@ public sealed class VirtualNoiseComputerService
         // ── Step 1: geometry ─────────────────────────────────────────────────
         var horizKm = HaversineKm(meta.Lat, meta.Lon, ac.Latitude, ac.Longitude);
         // Same height above ground as the production paths
-        var alt_m   = HeightAboveGround_m(ac.BaroAltitude);
+        if (SourceHeight_m(ac.BaroAltitude, ac.TakeoffRoll) is not { } alt_m) return null;
         // Use the CANONICAL filter so the debug "passed" flag matches production behaviour
         var passed  = IsAircraftInInfluenceZone(horizKm, alt_m, meta.InfluenceRadiusKm);
 
@@ -566,17 +566,21 @@ public sealed class VirtualNoiseComputerService
         AircraftState ac, double height_m, CancellationToken ct = default)
         => ResolveAcousticParamsAsync(ac, height_m, ct);
 
-    /// <summary>Height of the source: a rolling aircraft reports no usable altitude.</summary>
-    private double SourceHeight_m(double? baroAltitude_m, bool takeoffRoll)
-        => takeoffRoll ? AircraftHeight.Min_m : HeightAboveGround_m(baroAltitude_m);
+    /// <summary>
+    /// Height of the source: a rolling aircraft reports no usable altitude. Null when the
+    /// altitude is unknown: the noise cannot be computed, and a guess would be a false overflight.
+    /// </summary>
+    private double? SourceHeight_m(double? altitude_m, bool takeoffRoll)
+        => takeoffRoll ? AircraftHeight.Min_m
+         : altitude_m is { } altitude ? HeightAboveGround_m(altitude)
+         : null;
 
     /// <summary>
-    /// Height above the active airport's ground (m) for a reported barometric altitude,
-    /// corrected for the current QNH. Used by every compute path and by the footprint.
+    /// Height above the active airport's ground (m) for an altitude above sea level.
+    /// Used by every compute path and by the footprint.
     /// </summary>
-    public double HeightAboveGround_m(double? baroAltitude_m)
-        => AircraftHeight.AboveGround_m(
-            baroAltitude_m, _metar.CurrentMeteo?.Qnh_hPa, _airports.Current.ElevationM);
+    public double HeightAboveGround_m(double altitude_m)
+        => AircraftHeight.AboveGround_m(altitude_m, _airports.Current.ElevationM);
 
     // ─── Private ──────────────────────────────────────────────────────────────
 
@@ -604,7 +608,7 @@ public sealed class VirtualNoiseComputerService
 
             var horizKm = HaversineKm(meta.Lat, meta.Lon, ac.Latitude.Value, ac.Longitude.Value);
             // ── Canonical filter — identical to every other compute path ─────
-            var height_m = SourceHeight_m(ac.BaroAltitude, ac.TakeoffRoll);
+            if (SourceHeight_m(ac.BaroAltitude, ac.TakeoffRoll) is not { } height_m) continue;
             if (!IsAircraftInInfluenceZone(horizKm, height_m, meta.InfluenceRadiusKm)) continue;
 
             var acParams   = await ResolveAcousticParamsAsync(ac, height_m, ct);

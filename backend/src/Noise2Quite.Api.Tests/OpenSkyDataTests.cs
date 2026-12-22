@@ -34,6 +34,7 @@ public class OpenSkyDataTests
     public void PositionTimeIsReadFromOpenSky()
     {
         var state = Parse("""["abc123","TST1 ","Belgium",1767268795,1767268799,4.45,50.46,1000,false,75,245,-3.5,null,1080,null,false,0]""");
+        state.GeoAltitude.Should().Be(1080);
         state.PositionTimeUtc.Should().Be(new DateTime(2026, 1, 1, 11, 59, 55, DateTimeKind.Utc));
         Parse("""["abc123","TST1","Belgium",null,1767268799,4.45,50.46,1000,false,75,245]""").PositionTimeUtc.Should().BeNull();
     }
@@ -48,6 +49,25 @@ public class OpenSkyDataTests
 
         store.GetTrajectory("abc123")!.Points.Select(p => p.TimestampUtc)
             .Should().Equal(_now.AddSeconds(-5), _now.AddSeconds(60));
+    }
+
+    // ── Altitude ──────────────────────────────────────────────────────────────
+
+    [Fact]
+    public void AltitudeIsTheSatelliteOne_AndDoesNotJumpWhenItIsMissing()
+    {
+        var altitudes = new AltitudeService(null!, null!);
+        double? At(int seconds, double? baro, double? geo, double? geoid = 46, string icao = "abc123") =>
+            altitudes.ToSeaLevel([State(0) with { Icao24 = icao, BaroAltitude = baro, GeoAltitude = geo }],
+                _now.AddSeconds(seconds), geoid, qnh_hPa: 1023.25)[0].BaroAltitude;
+
+        At(0,   1000, 1146).Should().Be(1100);                         // satellite, minus the geoid
+        At(30,  1200, null).Should().Be(1300);                         // same gap as before
+        At(60,  1000, 9000).Should().Be(1100);                         // absurd satellite altitude
+        At(600, 1000, null).Should().BeApproximately(1083.2, 0.01);    // gap too old: QNH
+        At(0,   1000, 1146, geoid: null, icao: "def456").Should().BeApproximately(1083.2, 0.01);
+        At(0,   null, 1146, icao: "ghi789").Should().Be(1100);
+        At(0,   null, null, icao: "jkl012").Should().BeNull();
     }
 
     // ── Aircraft we no longer hear from ───────────────────────────────────────

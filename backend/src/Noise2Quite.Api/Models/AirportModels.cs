@@ -32,6 +32,12 @@ public sealed class ActiveAirport
     public double RadiusKm { get; set; } = 70.0;
     /// <summary>Elevation above mean sea level (m). EBCI: 614 ft.</summary>
     public double ElevationM { get; set; } = 614 * 0.3048;
+    /// <summary>
+    /// Height of sea level above the WGS-84 ellipsoid (m), from the AIP. EBCI: 151 ft.
+    /// Null when not known: satellite altitudes are then not used.
+    /// </summary>
+    public double? GeoidUndulationM { get; set; } = EbciGeoidUndulationM;
+    public const double EbciGeoidUndulationM = 151 * 0.3048;
     /// <summary>IANA timezone identifier, e.g. "Europe/Brussels".</summary>
     public string Timezone { get; set; } = "Europe/Brussels";
 

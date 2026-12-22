@@ -91,7 +91,7 @@ public class TrackLevelTests
                 .WithGround(level, p.TimestampUtc.AddSeconds(-180), p.TimestampUtc.AddSeconds(180));
             var noise = level == PositionTier.Raw
                 ? NoiseTrafficSampler.RawStateAt("abc123", window, p.TimestampUtc)
-                : NoiseTrafficSampler.StateAt("abc123", window, p.TimestampUtc, Interpolator, a => (a ?? 187) - 187);
+                : NoiseTrafficSampler.StateAt("abc123", window, p.TimestampUtc, Interpolator, a => a - 187);
 
             p.Tier.Should().Be(level);
             Geo.HaversineM(p.Lat, p.Lon, noise!.Latitude!.Value, noise.Longitude!.Value).Should().BeLessThan(0.01);
