@@ -80,9 +80,11 @@ public sealed class PathSmootherService
                 continue;
             }
 
-            // Gather available neighbours (kernel clamped at boundaries)
-            var iMin = Math.Max(0, i - GaussRadius);
-            var iMax = Math.Min(pts.Count - 1, i + GaussRadius);
+            // As many neighbours before as after: a lopsided kernel would drag the point
+            // along the track, even on a straight line.
+            var radius = Math.Min(GaussRadius, Math.Min(i, pts.Count - 1 - i));
+            var iMin = i - radius;
+            var iMax = i + radius;
 
             var wLat = 0.0; var wLon = 0.0;
             var wAlt = 0.0; var wAltSum = 0.0;
