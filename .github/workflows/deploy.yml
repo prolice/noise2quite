@@ -89,9 +89,6 @@ jobs:
     name: .NET API – Test, Build & Publish
     runs-on: ubuntu-latest
     if: github.event_name != 'schedule'
-    defaults:
-      run:
-        working-directory: backend
 
     steps:
       - uses: actions/checkout@v4
@@ -101,20 +98,20 @@ jobs:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
       - name: Restore (solution)
-        run: dotnet restore
+        run: dotnet restore noise2quite.sln
 
       - name: Build (Release)
-        run: dotnet build --no-restore --configuration Release
+        run: dotnet build noise2quite.sln --no-restore --configuration Release
 
       - name: Test
-        run: dotnet test --no-build --configuration Release --logger "trx;LogFileName=test-results.trx"
+        run: dotnet test noise2quite.sln --no-build --configuration Release --logger "trx;LogFileName=test-results.trx"
 
       - name: Publish API
         run: >
-          dotnet publish src/Noise2Quite.Api/Noise2Quite.Api.csproj
+          dotnet publish backend/src/Noise2Quite.Api/Noise2Quite.Api.csproj
           --no-build
           --configuration Release
-          --output ./publish
+          --output backend/publish
 
       - name: Upload publish artifact
         uses: actions/upload-artifact@v4
