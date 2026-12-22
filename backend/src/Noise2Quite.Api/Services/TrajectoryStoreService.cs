@@ -113,7 +113,8 @@ public sealed class TrajectoryStoreService : ITrajectoryStore
                     SpeedMs:      ac.Velocity,
                     TrackDeg:     ac.TrueTrack,
                     OnGround:     ac.OnGround,
-                    IsOutlier:    isOutlier);
+                    IsOutlier:    isOutlier,
+                    VerticalRateMs: ac.VerticalRate);
 
                 trajectory.Points.Add(point);
                 trajectory.LastSeenUtc = capturedAtUtc;

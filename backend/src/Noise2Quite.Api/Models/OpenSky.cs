@@ -46,7 +46,9 @@ public sealed record AircraftState(
     double? TrueTrack,       // degrees (heading, 0=North, CW)
     bool    OnGround,
     /// <summary>Vertical rate (m/s). Positive = climbing, negative = descending. Null when not available.</summary>
-    double? VerticalRate = null
+    double? VerticalRate = null,
+    /// <summary>On the ground at takeoff power. Set by <see cref="Services.NoiseTrafficSampler"/>, never by OpenSky.</summary>
+    bool    TakeoffRoll = false
 )
 {
     /// <summary>Parses one raw state-vector array returned by the OpenSky API.</summary>

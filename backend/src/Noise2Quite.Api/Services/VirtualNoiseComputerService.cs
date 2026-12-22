@@ -229,11 +229,11 @@ public sealed class VirtualNoiseComputerService
         foreach (var ac in aircraft)
         {
             if (ac.Latitude is null || ac.Longitude is null) continue;
-            if (ac.OnGround) continue;
+            if (ac.OnGround && !ac.TakeoffRoll) continue;
 
             var horizKm = HaversineKm(meta.Lat, meta.Lon, ac.Latitude.Value, ac.Longitude.Value);
             // ── Canonical filter — identical to every other compute path ─────
-            var height_m = HeightAboveGround_m(ac.BaroAltitude);
+            var height_m = SourceHeight_m(ac.BaroAltitude, ac.TakeoffRoll);
             if (!IsAircraftInInfluenceZone(horizKm, height_m, meta.InfluenceRadiusKm)) continue;
 
             var acParams  = await ResolveAcousticParamsAsync(ac, height_m, ct);
@@ -245,6 +245,7 @@ public sealed class VirtualNoiseComputerService
                 Track_deg        = ac.TrueTrack    ?? 0.0,
                 GroundSpeed_mps  = ac.Velocity     ?? 0.0,
                 VerticalRate_mps = ac.VerticalRate,
+                TakeoffRoll      = ac.TakeoffRoll,
             };
 
             var result = AircraftNoiseModel.ComputeVirtualNoiseSnapshot(
@@ -344,11 +345,11 @@ public sealed class VirtualNoiseComputerService
         foreach (var ac in aircraft)
         {
             ct.ThrowIfCancellationRequested();
-            if (ac.OnGround) continue;
+            if (ac.OnGround && !ac.TakeoffRoll) continue;
 
             var horizKm = HaversineKm(meta.Lat, meta.Lon, ac.Latitude, ac.Longitude);
             // ── Canonical filter — identical to every other compute path ─────
-            var altM = HeightAboveGround_m(ac.BaroAltitude);
+            var altM = SourceHeight_m(ac.BaroAltitude, ac.TakeoffRoll);
             if (!IsAircraftInInfluenceZone(horizKm, altM, meta.InfluenceRadiusKm)) continue;
 
             var syntheticState = new AircraftState(
@@ -360,8 +361,9 @@ public sealed class VirtualNoiseComputerService
                 BaroAltitude:  ac.BaroAltitude,
                 Velocity:      ac.Velocity,
                 TrueTrack:     ac.TrueTrack,
-                OnGround:      false,
-                VerticalRate:  ac.VerticalRate);
+                OnGround:      ac.OnGround,
+                VerticalRate:  ac.VerticalRate,
+                TakeoffRoll:   ac.TakeoffRoll);
 
             var acParams = await ResolveAcousticParamsAsync(syntheticState, altM, ct);
 
@@ -373,6 +375,7 @@ public sealed class VirtualNoiseComputerService
                 Track_deg        = ac.TrueTrack      ?? 0.0,
                 GroundSpeed_mps  = ac.Velocity       ?? 0.0,
                 VerticalRate_mps = ac.VerticalRate,
+                TakeoffRoll      = ac.TakeoffRoll,
             };
 
             var result = AircraftNoiseModel.ComputeVirtualNoiseSnapshot(
@@ -444,6 +447,7 @@ public sealed class VirtualNoiseComputerService
             Track_deg        = ac.TrueTrack      ?? 0.0,
             GroundSpeed_mps  = ac.Velocity       ?? 0.0,
             VerticalRate_mps = ac.VerticalRate,
+            TakeoffRoll      = ac.TakeoffRoll,
         };
 
         AircraftAcousticParameters? acParams = null;
@@ -626,6 +630,10 @@ public sealed class VirtualNoiseComputerService
         AircraftState ac, double height_m, CancellationToken ct = default)
         => ResolveAcousticParamsAsync(ac, height_m, ct);
 
+    /// <summary>Height of the source: a rolling aircraft reports no usable altitude.</summary>
+    private double SourceHeight_m(double? baroAltitude_m, bool takeoffRoll)
+        => takeoffRoll ? AircraftHeight.Min_m : HeightAboveGround_m(baroAltitude_m);
+
     /// <summary>
     /// Height above the active airport's ground (m) for a reported barometric altitude,
     /// corrected for the current QNH. Used by every compute path and by the footprint.
@@ -656,11 +664,11 @@ public sealed class VirtualNoiseComputerService
         foreach (var ac in aircraft)
         {
             if (ac.Latitude is null || ac.Longitude is null) continue;
-            if (ac.OnGround) continue;
+            if (ac.OnGround && !ac.TakeoffRoll) continue;
 
             var horizKm = HaversineKm(meta.Lat, meta.Lon, ac.Latitude.Value, ac.Longitude.Value);
             // ── Canonical filter — identical to every other compute path ─────
-            var height_m = HeightAboveGround_m(ac.BaroAltitude);
+            var height_m = SourceHeight_m(ac.BaroAltitude, ac.TakeoffRoll);
             if (!IsAircraftInInfluenceZone(horizKm, height_m, meta.InfluenceRadiusKm)) continue;
 
             var acParams   = await ResolveAcousticParamsAsync(ac, height_m, ct);
@@ -672,6 +680,7 @@ public sealed class VirtualNoiseComputerService
                 Track_deg        = ac.TrueTrack    ?? 0.0,
                 GroundSpeed_mps  = ac.Velocity     ?? 0.0,
                 VerticalRate_mps = ac.VerticalRate,
+                TakeoffRoll      = ac.TakeoffRoll,
             };
 
             var result = AircraftNoiseModel.ComputeVirtualNoiseSnapshot(
@@ -776,6 +785,7 @@ public sealed class VirtualNoiseComputerService
                     Track_deg        = ac.TrueTrack    ?? 0.0,
                     GroundSpeed_mps  = ac.Velocity     ?? 0.0,
                     VerticalRate_mps = ac.VerticalRate,
+                    TakeoffRoll      = ac.TakeoffRoll,
                 };
 
                 _log.LogDebug(
@@ -831,12 +841,8 @@ public sealed class VirtualNoiseComputerService
     /// and <see cref="AirportReferenceOptions.MinRadiusKm"/>
     /// (at distance ≥ <see cref="AirportReferenceOptions.FarThresholdKm"/>).
     ///
-    /// Example with defaults (max=5, min=1, near=5 km, far=30 km):
-    ///   0 km  → 5.0 km
-    ///   5 km  → 5.0 km
-    ///   17 km → 3.0 km  (base)
-    ///   30 km → 1.0 km
-    ///  >30 km → 1.0 km
+    /// By default both are 5 km, so every station hears equally far: how far an aircraft
+    /// is audible does not depend on the station's distance to the airport.
     /// </summary>
     private double ComputeInfluenceRadius(double distToAirportKm)
     {

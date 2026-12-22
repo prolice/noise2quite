@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Options;
 using Noise2Quite.Api.Models;
 using Noise2Quite.Api.Services;
 namespace Noise2Quite.Api.Endpoints;
@@ -166,6 +167,8 @@ public static class PointsEndpoints
     private static async Task<IResult> ComputeFromVisible(
         NoiseComputeRequest         req,
         VirtualNoiseComputerService computerSvc,
+        NoiseTrafficSampler         sampler,
+        IOptions<TrafficPollerOptions> opts,
         NoiseHistoryService         historySvc,
         CancellationToken           ct)
     {
@@ -175,7 +178,16 @@ public static class PointsEndpoints
             return Results.Ok(Array.Empty<PointNoiseLiveItem>());
 
         var now   = DateTime.UtcNow;
-        var items = await computerSvc.ComputeFromVisibleAsync(now, req.Aircraft, ct)
+
+        // The map does not draw aircraft that are taking off: add them, at the display time.
+        var sent       = req.Aircraft.Select(a => a.Icao24).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var departures = sampler.DeparturesAt(now - opts.Value.NoiseDelay)
+            .Where(a => !sent.Contains(a.Icao24))
+            .Select(a => new VisibleAircraftPosition(
+                a.Icao24, a.Callsign, a.Latitude!.Value, a.Longitude!.Value, a.BaroAltitude,
+                a.TrueTrack, a.Velocity, a.OnGround, a.VerticalRate, a.TakeoffRoll));
+
+        var items = await computerSvc.ComputeFromVisibleAsync(now, [.. req.Aircraft, .. departures], ct)
             .ConfigureAwait(false);
 
         // ── Persist into history using the same positions that drive the gauge ──

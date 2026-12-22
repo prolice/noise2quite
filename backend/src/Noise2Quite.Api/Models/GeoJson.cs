@@ -168,7 +168,9 @@ public sealed record VisibleAircraftPosition(
     /// Used by <see cref="AircraftNoiseModel"/> to build the 3-D velocity vector for
     /// correct directivity angle computation during climbs, descents, and overhead passes.
     /// </summary>
-    double? VerticalRate = null
+    double? VerticalRate = null,
+    /// <summary>On the ground at takeoff power. Added by the server, the map does not send it.</summary>
+    bool    TakeoffRoll = false
 );
 
 /// <summary>

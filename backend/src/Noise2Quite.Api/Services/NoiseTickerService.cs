@@ -4,22 +4,14 @@ using Noise2Quite.Api.Models;
 namespace Noise2Quite.Api.Services;
 
 /// <summary>
-/// 1-second background ticker — computes noise from the DELAYED snapshot.
+/// 1-second background ticker — computes noise at the display time.
 ///
-/// DESIGN PRINCIPLE: single source of truth
-/// ════════════════════════════════════════
-/// The frontend shows aircraft positions from the DELAYED ring-buffer
-/// (GET /api/traffic/delayed, ≥ DelaySeconds behind real-time).
-/// The VNP noise value MUST be computed from the SAME positions the user sees.
+/// The map shows traffic with a delay (≥ DelaySeconds behind real time). The noise is
+/// computed for that same instant, so both stay in step.
 ///
-/// Therefore this ticker reads the snapshot that corresponds to the display delay
-/// using <see cref="TrafficBufferService.GetSnapshotForDelayedView"/> — identical
-/// to what the delayed-traffic endpoint returns — and passes those positions
-/// directly to <see cref="VirtualNoiseComputerService.ComputeAll"/>.
-///
-/// No dead-reckoning forward in time.  The delayed snapshot positions are the
-/// display truth.  Any position adjustment (e.g., smoothing) is handled by the
-/// frontend interpolation layer.
+/// Positions come from <see cref="NoiseTrafficSampler"/>, which interpolates between the
+/// OpenSky samples on both sides of the display time. A position held for 30 s would
+/// miss most of a departure, which crosses a station's radius in less than that.
 ///
 /// Storage cadence:
 ///   1 Hz × N points × 86 400 s.  The 24 h retention purge keeps memory bounded.
@@ -32,6 +24,7 @@ public sealed class NoiseTickerService : BackgroundService
 
     private readonly TrafficBufferService          _buffer;
     private readonly VirtualNoiseComputerService   _computer;
+    private readonly NoiseTrafficSampler           _sampler;
     private readonly NoiseHistoryService           _history;
     private readonly TimeSpan                      _delay;
     private readonly ILogger<NoiseTickerService>   _log;
@@ -39,17 +32,19 @@ public sealed class NoiseTickerService : BackgroundService
     public NoiseTickerService(
         TrafficBufferService               buffer,
         VirtualNoiseComputerService        computer,
+        NoiseTrafficSampler                sampler,
         NoiseHistoryService                history,
         IOptions<TrafficPollerOptions>     opts,
         ILogger<NoiseTickerService>        log)
     {
         _buffer   = buffer;
         _computer = computer;
+        _sampler  = sampler;
         _history  = history;
         _log      = log;
         // Use the same delay as the traffic endpoint so positions are identical
         // to what the frontend receives from GET /api/traffic/delayed.
-        _delay = TimeSpan.FromSeconds(Math.Max(60, opts.Value.DelaySeconds));
+        _delay = opts.Value.NoiseDelay;
     }
 
     // ── BackgroundService entry point ─────────────────────────────────────────
@@ -57,7 +52,7 @@ public sealed class NoiseTickerService : BackgroundService
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         _log.LogInformation(
-            "[NoiseTicker] Started – computing noise every 1 s from DELAYED snapshot (delay={Delay}s).",
+            "[NoiseTicker] Started – computing noise every 1 s from interpolated positions (delay={Delay}s).",
             _delay.TotalSeconds);
 
         // Wait for the buffer to warm up: needs at least one snapshot older than _delay.
@@ -94,10 +89,7 @@ public sealed class NoiseTickerService : BackgroundService
 
     private async Task TickAsync(DateTime utcNow, CancellationToken ct)
     {
-        // ── Source of truth: the SAME delayed snapshot served to the frontend ──
-        // GetSnapshotForDelayedView returns the most-recent snapshot whose
-        // CapturedAtUtc ≤ (utcNow − _delay).  This is identical to what
-        // GET /api/traffic/delayed returns, so the map and noise are always in sync.
+        // Without a snapshot this old, there is nothing on the map either.
         var snapshot = _buffer.GetSnapshotForDelayedView(utcNow, _delay);
 
         if (snapshot is null)
@@ -106,14 +98,10 @@ public sealed class NoiseTickerService : BackgroundService
             return;
         }
 
-        if (snapshot.Aircraft.Count == 0) return;
+        var aircraft = _sampler.At(utcNow - _delay);
+        if (aircraft.Count == 0) return;
 
-        // ── No dead-reckoning — use the snapshot positions as-is ──────────────
-        // The frontend shows these exact positions (with smooth interpolation
-        // between successive snapshots, but no forward time-offset).
-        // Computing noise from the same raw positions guarantees the VNP value
-        // corresponds to what is visually displayed on the map.
-        var items = await _computer.ComputeAllAsync(utcNow, snapshot.Aircraft, ct)
+        var items = await _computer.ComputeAllAsync(utcNow, aircraft, ct)
             .ConfigureAwait(false);
 
         _history.PushFrame(new NoiseFrame
@@ -125,7 +113,7 @@ public sealed class NoiseTickerService : BackgroundService
         _log.LogTrace(
             "[NoiseTicker] {Time:HH:mm:ss} — {N} aircraft (snapshot age={Age:F0} s), {P} points.",
             utcNow,
-            snapshot.Aircraft.Count,
+            aircraft.Count,
             (utcNow - snapshot.CapturedAtUtc).TotalSeconds,
             items.Count);
     }

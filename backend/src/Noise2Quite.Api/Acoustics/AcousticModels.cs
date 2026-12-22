@@ -225,6 +225,9 @@ public sealed class AircraftSnapshotState
     /// When null the velocity is treated as purely horizontal.
     /// </summary>
     public double? VerticalRate_mps { get; init; }
+
+    /// <summary>On the runway at takeoff power, before lift-off.</summary>
+    public bool TakeoffRoll { get; init; }
 }
 
 /// <summary>Noise receiver (a monitoring point on the ground).</summary>

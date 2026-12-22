@@ -485,7 +485,7 @@ public sealed class AircraftAcousticParametersV2
 /// <summary>What the aircraft is doing, as far as its noise source is concerned.</summary>
 public enum FlightPhase
 {
-    /// <summary>Climbing: takeoff thrust, then climb thrust.</summary>
+    /// <summary>Takeoff roll or climb: takeoff thrust, then climb thrust.</summary>
     Departure,
     /// <summary>Descending.</summary>
     Arrival,
@@ -500,7 +500,7 @@ public enum FlightPhase
 }
 
 /// <summary>
-/// Selects the <see cref="FlightPhase"/> from the vertical rate alone.
+/// Selects the <see cref="FlightPhase"/> from the vertical rate, or the takeoff roll.
 /// Height is deliberately not used: a departure and an arrival cross the same heights.
 /// </summary>
 public static class PhaseSelector
@@ -515,7 +515,7 @@ public static class PhaseSelector
     public static FlightPhase SelectPhase(
         AircraftSnapshotState snapshot,
         double? verticalRate_mps = null)
-        => (verticalRate_mps ?? snapshot.VerticalRate_mps) switch
+        => snapshot.TakeoffRoll ? FlightPhase.Departure : (verticalRate_mps ?? snapshot.VerticalRate_mps) switch
         {
             null                          => FlightPhase.Unknown,
             > VerticalRateThreshold_mps   => FlightPhase.Departure,
