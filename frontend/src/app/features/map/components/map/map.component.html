@@ -2623,6 +2623,24 @@
           </label>
         </div>
 
+        <div class="cfg-row">
+          <div class="cfg-row__info">
+            <span class="cfg-row__title" id="track-level-title">Track level</span>
+            <span class="cfg-row__desc">
+              Positions used by the map and by every noise figure, for all visitors.
+              {{ canSetTrackLevel() ? '' : 'Only an administrator can change it.' }}
+              @if (trackLevelError()) { <span role="alert">The level could not be changed.</span> }
+            </span>
+          </div>
+          <select class="cfg-select" aria-labelledby="track-level-title"
+                  [disabled]="!canSetTrackLevel()"
+                  (change)="setTrackLevel($any($event.target))">
+            @for (l of trackLevels; track l.value) {
+              <option [value]="l.value" [selected]="l.value === trackLevel()">{{ l.label }}</option>
+            }
+          </select>
+        </div>
+
         <!-- Mandatory delay info row (read-only) -->
         <div class="cfg-row cfg-row--info">
           <div class="cfg-row__info">

@@ -36,9 +36,9 @@ public sealed record IngestDiagnosticsSnapshot(
     // ── Interpolation / smoothing metadata ───────────────────────────────────
     double   InterpolationRatio,   // validPoints / rawTotal
     bool     SmoothingApplied,     // SmoothedPoints was built
-    int      ChaikinIterations,    // always 2 when SmoothingApplied
-    double[] GaussianWeights,      // [0.274, 0.452, 0.274]
-    string   SmoothingAlgorithm,   // "Gaussian + Chaikin"
+    int      ChaikinIterations,    // always 0: Chaikin is no longer used
+    double[] GaussianWeights,      // kernel centred on the sample
+    string   SmoothingAlgorithm,   // readable name
 
     // ── Tier decision ─────────────────────────────────────────────────────────
     int      TierChosen,           // 1/2/3

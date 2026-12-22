@@ -177,6 +177,12 @@ export interface WindowViewItem {
   forwardTrail:     WindowTrailPoint[];
 }
 
+/**
+ * Trajectory level shared by the map and every noise figure, highest first.
+ * Smoothing is the reference; each step down removes one treatment.
+ */
+export type TrackLevel = 'SmoothedInterpolated' | 'Interpolated' | 'Raw';
+
 /** Response envelope from GET /api/traffic/window/view */
 export interface WindowViewResponse {
   displayTimeUtc:      string;
@@ -194,6 +200,8 @@ export interface WindowViewResponse {
   interpCount:         number;
   /** Number of raw tracked aircraft. */
   rawCount:            number;
+  /** Level the server used for these positions. */
+  level:               TrackLevel;
 }
 
 

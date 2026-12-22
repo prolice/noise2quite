@@ -165,7 +165,7 @@ public static class DebugEndpoints
                   details = $"{s.OutliersRejected} outlier(s) filtered (alt={s.OutliersAltCeiling} speed={s.OutliersSpeedCeiling} jump={s.OutliersPositionJump})" },
 
             new { name = "SmoothedAvailable",  pass = s.SmoothedPointsCount >= 2,
-                  details = $"{s.SmoothedPointsCount} Gaussian+Chaikin smoothed point(s) produced (need ≥2)" },
+                  details = $"{s.SmoothedPointsCount} Gaussian smoothed point(s) produced (need ≥2)" },
 
             new { name = "GapAcceptable",      pass = s.GapMaxSec <= 120,
                   details = $"max gap {s.GapMaxSec:F1}s, avg {s.GapAvgSec:F1}s, p90 {s.GapP90Sec:F1}s" },

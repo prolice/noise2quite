@@ -22,7 +22,7 @@ namespace Noise2Quite.Api.Endpoints;
 ///
 ///   Tier 3 – Smooth Interpolated (4 s)  ← preferred for noise computation
 ///     GET /api/tracks/{icao24}/interpolated/smooth
-///       Catmull-Rom spline on Gaussian + Chaikin pre-smoothed points.
+///       Catmull-Rom spline on Gaussian pre-smoothed points.
 ///       Highest physical accuracy; used by the noise pipeline.
 ///
 /// Additional endpoints:
@@ -134,7 +134,7 @@ public static class TracksEndpoints
                     icao24, uc,
                     entryMethod: "GetInterpolatedTrack",
                     route:       "/api/tracks/{icao24}/interpolated",
-                    tierServed:  nameof(PositionTier.Interpolated),
+                    tierServed:  interpolated[0].Tier.ToString(),
                     fallback:    string.Empty,
                     fromUtc, toUtc, stepSeconds,
                     sourceCount, interpolated, sw.ElapsedMilliseconds));
@@ -143,15 +143,15 @@ public static class TracksEndpoints
             return Results.Ok(new
             {
                 Icao24  = icao24.ToUpperInvariant(),
-                Tier    = nameof(PositionTier.Interpolated),
+                Tier    = interpolated[0].Tier.ToString(),
                 Quality = quality,
                 Points  = interpolated,
             });
         })
         .WithName("GetInterpolatedTrack")
-        .WithSummary("Tier 2 – Interpolated (4 s): Catmull-Rom on raw valid (non-smoothed) points.");
+        .WithSummary("Tier 2 – Interpolated (4 s): Hermite curve on valid (non-smoothed) points.");
 
-        // ── Tier 3: Smooth Interpolated (4 s, Gaussian + Chaikin) ────────────
+        // ── Tier 3: Smooth Interpolated (4 s, Gaussian) ────────────
         grp.MapGet("{icao24}/interpolated/smooth", (
             string icao24,
             [FromServices] TrajectoryStoreService store,
@@ -215,7 +215,7 @@ public static class TracksEndpoints
                     icao24, uc,
                     entryMethod: "GetSmoothedInterpolatedTrack",
                     route:       "/api/tracks/{icao24}/interpolated/smooth",
-                    tierServed:  nameof(PositionTier.SmoothedInterpolated),
+                    tierServed:  interpolated[0].Tier.ToString(),
                     fallback:    string.Empty,
                     fromUtc, toUtc, stepSeconds,
                     sourceCount, interpolated, sw.ElapsedMilliseconds));
@@ -224,7 +224,7 @@ public static class TracksEndpoints
             return Results.Ok(new
             {
                 Icao24    = icao24.ToUpperInvariant(),
-                Tier      = nameof(PositionTier.SmoothedInterpolated),
+                Tier      = interpolated[0].Tier.ToString(),
                 Quality   = quality,
                 // Revision number at the time this track was built.
                 // Frontend caches tracks by (icao24, stepSeconds, revision).
@@ -233,7 +233,7 @@ public static class TracksEndpoints
             });
         })
         .WithName("GetSmoothedInterpolatedTrack")
-        .WithSummary("Tier 3 – Smooth Interpolated (4 s): Catmull-Rom on Gaussian+Chaikin pre-smoothed points. Preferred for noise computation.");
+        .WithSummary("Tier 3 – Smooth Interpolated (4 s): Hermite curve on Gaussian pre-smoothed points. Preferred for noise computation.");
 
         // ── Aircraft metadata from CSV ────────────────────────────────────────
         grp.MapGet("{icao24}/metadata", (

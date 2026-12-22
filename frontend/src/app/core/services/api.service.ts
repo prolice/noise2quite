@@ -3,7 +3,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { NoiseMeasurementCollection, NoiseMeasurementFeature, PointNoiseResponse, PointNoiseHistoryResponse, PointNoiseLiveItem, VisibleAircraftPosition, NoiseDebugRequest, NoiseDebugResult } from '../models/geo-json.models';
-import { TrafficResponse, DelayedTrafficResponse, SmoothedTrafficResponse, WindowSmoothCacheRequest, WindowSmoothCacheStats, WindowViewResponse } from '../models/traffic.models';
+import { TrackLevel, TrafficResponse, DelayedTrafficResponse, SmoothedTrafficResponse, WindowSmoothCacheRequest, WindowSmoothCacheStats, WindowViewResponse } from '../models/traffic.models';
 import { NoiseDataResponse } from '../models/noise.models';
 import { AircraftTypeResponse, FlightRouteInfo } from '../models/wikidata.models';
 import { AirportDto, ActiveAirportDto, SetActiveAirportRequest } from '../models/airport.models';
@@ -345,6 +345,11 @@ export class ApiService {
     return this.http.get<WindowViewResponse | null>(
       `${this.base}/api/traffic/window/view`,
       { observe: 'body', params });
+  }
+
+  /** PUT /api/traffic/level: moves the map and every noise figure, for all visitors. */
+  setTrackLevel(level: TrackLevel): Observable<{ level: TrackLevel }> {
+    return this.http.put<{ level: TrackLevel }>(`${this.base}/api/traffic/level`, { level });
   }
 }
 

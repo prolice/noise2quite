@@ -25,7 +25,7 @@ public sealed record DelayedTrafficResponse(
 /// <summary>
 /// A single smoothed-track position sample for one aircraft.
 ///
-/// Positions are derived exclusively from the Gaussian + Chaikin pre-smoothed
+/// Positions are derived exclusively from the Gaussian pre-smoothed
 /// trajectory stored in <see cref="Noise2Quite.Api.Models.AircraftTrajectory.SmoothedPoints"/>,
 /// never from raw ADS-B coordinates.  Aircraft whose smoothed track is missing
 /// or too stale are omitted from the response rather than returned with
@@ -202,8 +202,13 @@ public sealed record WindowViewResponse(
     /// <summary>Number of aircraft in Tier1 interpolated cache.</summary>
     int                           InterpCount,
     /// <summary>Number of aircraft in raw trajectory store.</summary>
-    int                           RawCount
+    int                           RawCount,
+    /// <summary>Trajectory level shared by the map and every noise figure.</summary>
+    PositionTier                  Level
 );
+
+/// <summary>Body and response of <c>/api/traffic/level</c>.</summary>
+public sealed record TrackLevelDto(PositionTier Level);
 
 /// <summary>
 /// Extended stats returned from <c>POST /api/traffic/window/smooth-cache</c>.
