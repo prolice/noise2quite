@@ -71,7 +71,7 @@ public static class TracksEndpoints
 
             return Results.Ok(result);
         })
-        .WithName("GetAllTracks")
+        .WithName("GetAllTracks").AllowAnonymous()
         .WithSummary("Returns the last known position of every active aircraft.");
 
         // ── Tier 1: Full raw trajectory (30 s) ───────────────────────────────
@@ -94,7 +94,7 @@ public static class TracksEndpoints
                 });
             }
         })
-        .WithName("GetTrajectory")
+        .WithName("GetTrajectory").AllowAnonymous()
         .WithSummary("Tier 1 – Raw (30 s): full trajectory history for one aircraft.");
 
         // ── Tier 2: Interpolated (4 s, no pre-smoothing) ─────────────────────
@@ -148,7 +148,7 @@ public static class TracksEndpoints
                 Points  = interpolated,
             });
         })
-        .WithName("GetInterpolatedTrack")
+        .WithName("GetInterpolatedTrack").AllowAnonymous()
         .WithSummary("Tier 2 – Interpolated (4 s): Hermite curve on valid (non-smoothed) points.");
 
         // ── Tier 3: Smooth Interpolated (4 s, Gaussian) ────────────
@@ -232,7 +232,7 @@ public static class TracksEndpoints
                 Points    = interpolated,
             });
         })
-        .WithName("GetSmoothedInterpolatedTrack")
+        .WithName("GetSmoothedInterpolatedTrack").AllowAnonymous()
         .WithSummary("Tier 3 – Smooth Interpolated (4 s): Hermite curve on Gaussian pre-smoothed points. Preferred for noise computation.");
 
         // ── Aircraft metadata from CSV ────────────────────────────────────────
@@ -243,7 +243,7 @@ public static class TracksEndpoints
             var meta = csvMeta.Lookup(icao24);
             return meta is null ? Results.NotFound() : Results.Ok(meta);
         })
-        .WithName("GetAircraftCsvMetadata")
+        .WithName("GetAircraftCsvMetadata").AllowAnonymous()
         .WithSummary("Returns CSV aircraft metadata (typecode, model, operator) — no OpenSky call.");
 
         return app;

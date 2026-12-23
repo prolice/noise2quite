@@ -18,19 +18,14 @@ public static class TrafficEndpoints
         var group = app.MapGroup("/api/traffic")
                        .WithTags("Traffic");
 
-        // GET /api/traffic?lamin=&lomin=&lamax=&lomax=
-        group.MapGet("/", GetTraffic)
-             .WithName("GetTraffic")
-             .WithSummary("Returns live aircraft states for the given bounding box (proxied from OpenSky).");
-
         // GET /api/traffic/delayed  (kept as-is for backward compatibility)
         group.MapGet("/delayed", GetTrafficDelayed)
-             .WithName("GetTrafficDelayed")
+             .WithName("GetTrafficDelayed").AllowAnonymous()
              .WithSummary("Returns aircraft states with a configurable delay (default 60 s) from the in-memory buffer.");
 
         // GET /api/traffic/smooth
         group.MapGet("/smooth", GetTrafficSmooth)
-             .WithName("GetTrafficSmooth")
+             .WithName("GetTrafficSmooth").AllowAnonymous()
              .WithSummary(
                  "Returns a current-time traffic snapshot whose positions are derived from " +
                  "the Gaussian smoothed track — same quality as /api/tracks/{icao}/interpolated/smooth. " +
@@ -39,7 +34,7 @@ public static class TrafficEndpoints
 
         // GET /api/traffic/delayed/smooth
         group.MapGet("/delayed/smooth", GetTrafficDelayedSmooth)
-             .WithName("GetTrafficDelayedSmooth")
+             .WithName("GetTrafficDelayedSmooth").AllowAnonymous()
              .WithSummary(
                  "Returns a delayed traffic snapshot whose positions are derived from " +
                  "the Gaussian smoothed track — same delay semantics as /api/traffic/delayed " +
@@ -48,12 +43,12 @@ public static class TrafficEndpoints
 
         // GET /api/traffic/stats
         group.MapGet("/stats", GetTrafficStats)
-             .WithName("GetTrafficStats")
+             .WithName("GetTrafficStats").AllowAnonymous()
              .WithSummary("Returns OpenSky rate-limit state, poll counters, and trajectory cache size.");
 
         // GET /api/traffic/{icao24}/footprint-profile
         group.MapGet("/{icao24}/footprint-profile", GetFootprintProfile)
-             .WithName("GetFootprintProfile")
+             .WithName("GetFootprintProfile").AllowAnonymous()
              .WithSummary(
                  "Returns the precomputed polar noise footprint profile for a selected aircraft. " +
                  "The profile is cached by altitude bucket (±300 ft) and weather snapshot. " +
@@ -69,13 +64,13 @@ public static class TrafficEndpoints
                 updatedAtUtc = rev.UpdatedAtUtc,
             });
         })
-        .WithName("GetTrafficRevision")
+        .WithName("GetTrafficRevision").AllowAnonymous()
         .WithSummary("Returns the current traffic revision number and the UTC time of the last snapshot ingest.");
 
         // GET /api/traffic/level
         group.MapGet("/level", ([FromServices] TrajectoryStoreService store) =>
                 Results.Ok(new TrackLevelDto(store.Level)))
-             .WithName("GetTrackLevel")
+             .WithName("GetTrackLevel").AllowAnonymous()
              .WithSummary("Highest trajectory level used by the map and every noise figure.");
 
         // PUT /api/traffic/level: shared by all visitors and by the noise history.
@@ -97,24 +92,6 @@ public static class TrafficEndpoints
     }
 
     // ─── Handlers ─────────────────────────────────────────────────────────────
-
-    private static async Task<IResult> GetTraffic(
-        double            lamin,
-        double            lomin,
-        double            lamax,
-        double            lomax,
-        OpenSkyService    svc,
-        CancellationToken ct)
-    {
-        var result = await svc.GetStatesAsync(lamin, lomin, lamax, lomax, ct);
-
-        return result is not null
-            ? Results.Ok(result)
-            : Results.Problem(
-                title:      "OpenSky unavailable",
-                detail:     "Could not retrieve traffic data from OpenSky Network.",
-                statusCode: 502);
-    }
 
     private static IResult GetTrafficDelayed(
         [FromServices] TrafficBufferService           buffer,

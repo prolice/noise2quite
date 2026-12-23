@@ -9,7 +9,7 @@ public static class LiveEndpoints
     {
         app.MapGet("/api/live", GetLive)
            .WithTags("Live")
-           .WithName("GetLive")
+           .WithName("GetLive").AllowAnonymous()
            .WithSummary("Everything the map shows until the next poll: tracks and noise, second by second. " +
                         "?since= version already received; 204 when there is nothing newer.")
            .Produces<LiveView>(200).Produces(204);

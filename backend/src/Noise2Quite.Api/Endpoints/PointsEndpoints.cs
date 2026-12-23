@@ -1,3 +1,4 @@
+using Noise2Quite.Api.Data.Entities;
 using Noise2Quite.Api.Models;
 using Noise2Quite.Api.Services;
 namespace Noise2Quite.Api.Endpoints;
@@ -7,35 +8,35 @@ public static class PointsEndpoints
     {
         var group = app.MapGroup("/api/points").WithTags("Points");
         group.MapGet("/", GetAllPoints)
-             .WithName("GetPoints")
+             .WithName("GetPoints").AllowAnonymous()
              .WithSummary("GeoJSON FeatureCollection of all virtual noise measurement points.");
         group.MapGet("/{id}", GetPointById)
-             .WithName("GetPointById")
+             .WithName("GetPointById").AllowAnonymous()
              .WithSummary("Single point as a GeoJSON Feature.")
              .Produces<GeoJsonFeature<PointProperties>>(200).Produces(404);
         group.MapGet("/{id}/noise", GetPointNoise)
-             .WithName("GetPointNoise")
+             .WithName("GetPointNoise").AllowAnonymous()
              .WithSummary("Latest energetic noise level (Lp dB) at a virtual noise point.")
              .Produces<PointNoiseResponse>(200).Produces(204).Produces(404);
         group.MapGet("/{id}/history", GetPointHistory)
-             .WithName("GetPointNoiseHistory")
+             .WithName("GetPointNoiseHistory").AllowAnonymous()
              .WithSummary("Noise of the last 24 hours at this point: ?from=&to= (UTC), ?resolution= step in seconds (10 to 3600, default 60).")
              .Produces<PointNoiseHistoryResponse>(200).Produces(400).Produces(404);
         group.MapGet("/noise", GetAllPointsNoise)
-             .WithName("GetAllPointsNoise")
+             .WithName("GetAllPointsNoise").AllowAnonymous()
              .WithSummary("Latest noise level for every virtual noise point (dashboard overview).")
              .Produces<IReadOnlyList<PointNoiseResponse>>(200);
 
         // GET /api/points/noise/live
         // Same frame as the map; the map itself reads GET /api/live.
         group.MapGet("/noise/live", GetAllPointsNoiseLive)
-             .WithName("GetAllPointsNoiseLive")
+             .WithName("GetAllPointsNoiseLive").AllowAnonymous()
              .WithSummary("Noise at every point at the time shown on the map.")
              .Produces<IReadOnlyList<PointNoiseLiveItem>>(200);
         // POST /api/points/noise/debug
         // Returns a full step-by-step acoustic trace for one aircraft + one VNP.
         group.MapPost("/noise/debug", ComputeDebugTrace)
-             .WithName("ComputeNoiseDebugTrace")
+             .WithName("ComputeNoiseDebugTrace").RequireAuthorization(Policies.DebugMode)
              .WithSummary("Step-by-step noise calculation trace for one aircraft → one VNP pair.")
              .Produces<NoiseDebugResult>(200)
              .Produces(400).Produces(404);

@@ -17,7 +17,8 @@ public static class AuthEndpoints
     public static IEndpointRouteBuilder MapAuthEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/auth")
-                       .WithTags("Auth");
+                       .WithTags("Auth")
+                       .AllowAnonymous();
 
         group.MapPost("register",         Register).WithName("Register")
              .RequireRateLimiting("auth-sensitive");

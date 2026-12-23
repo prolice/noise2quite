@@ -110,6 +110,8 @@ Key settings that must be changed for production: `Jwt:SecretKey` (must be a lon
 
 ## Authorization Policies
 
+A route that declares nothing requires a login (fallback policy). A public route says `.AllowAnonymous()` on the route itself — never on a group that also holds protected routes, where it would win over their policy — and is listed in `RouteAccessTests`.
+
 Policies defined in `Program.cs` map to `Feature` enum values seeded in `AppDbContext.cs`:
 
 | Policy | Permission |
@@ -118,7 +120,7 @@ Policies defined in `Program.cs` map to `Feature` enum values seeded in `AppDbCo
 | `AdminPanel` | `Feature.ViewAdminPanel` |
 | `ManageUsers` / `ManageRoles` / `ManagePermissions` | Corresponding manage features |
 | `SwitchAirport`, `UploadOverlay`, `CreateVnp`, `EditVnp`, `DeleteVnp` | Feature-specific |
-| `DebugMode` | Dev diagnostics only |
+| `DebugMode` | `/api/debug/*`, `/api/noise/*`, `POST /api/points/noise/debug` |
 
 ## Endpoint Reference
 
@@ -128,7 +130,7 @@ Each file in `backend/src/Noise2Quite.Api/Endpoints/` registers routes as extens
 - `PointsEndpoints` — VNP GeoJSON, noise history, live SSE stream
 - `AirportEndpoints` — airport list, switch active airport
 - `TracksEndpoints` — live trajectory data for map display
-- `AcousticEndpoints` — aircraft noise profile lookups
+- `AcousticEndpoints` — noise computations on demand, `DebugMode` only
 - `OverlayEndpoints` — map image overlay upload (200 MB limit)
 - `MetarEndpoints` — weather data proxy
 - `AdminEndpoints` — user/role/permission management

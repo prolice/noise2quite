@@ -235,7 +235,9 @@ var policyMap = new (string Policy, string Permission)[]
 };
 
 var authBuilderPolicies = builder.Services.AddAuthorizationBuilder()
-    .AddPolicy(Policies.AuthenticatedUser, p => p.RequireAuthenticatedUser());
+    .AddPolicy(Policies.AuthenticatedUser, p => p.RequireAuthenticatedUser())
+    // A route that declares nothing needs a login; public ones say AllowAnonymous.
+    .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
 
 foreach (var (policy, permission) in policyMap)
 {
@@ -494,10 +496,7 @@ app.UseCors(CorsPolicy.Name);
 // BEFORE Authentication (so unauthenticated floods are throttled cheaply).
 app.UseRateLimiter();
 
-// Authentication & Authorization must come AFTER CORS and BEFORE endpoint mapping
-app.UseAuthentication();
-app.UseAuthorization();
-
+// Before authorization: files are no endpoint, so the fallback policy would refuse them.
 // ─── Static image assets ───────────────────────────────────────────────────────
 {
     var imagesPhysicalPath = app.Services
@@ -527,9 +526,13 @@ app.UseAuthorization();
     }
 }
 
+// Authentication & Authorization must come AFTER CORS and BEFORE endpoint mapping
+app.UseAuthentication();
+app.UseAuthorization();
+
 // ─── Endpoints ────────────────────────────────────────────────────────────────
 
-app.MapHealthChecks("/health");
+app.MapHealthChecks("/health").AllowAnonymous();
 app.MapAuthEndpoints();       // /api/auth/...
 app.MapPointsEndpoints();
 app.MapTrafficEndpoints();

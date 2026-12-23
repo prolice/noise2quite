@@ -1,3 +1,4 @@
+using Noise2Quite.Api.Data.Entities;
 using Noise2Quite.Api.Models;
 using Noise2Quite.Api.Services;
 
@@ -13,13 +14,13 @@ public static class AircraftEndpoints
                           .WithTags("Aircraft");
 
         aircraft.MapGet("{icao24}/photo", GetPhoto)
-                .WithName("GetAircraftPhoto")
+                .WithName("GetAircraftPhoto").AllowAnonymous()
                 .WithSummary("Returns the first available photo for an aircraft by ICAO24 hex code.")
                 .Produces<PlanePhotoResponse>(200)
                 .Produces(404);
 
         aircraft.MapGet("noise/{aircraftType}", GetNoiseData)
-                .WithName("GetAircraftNoise")
+                .WithName("GetAircraftNoise").AllowAnonymous()
                 .WithSummary("Returns certified noise levels (EPNdB) for an aircraft type from noise_raw.csv.")
                 .WithDescription(
                     "Accepts an ICAO designator (A20N) or an exact type name (A320-251N). " +
@@ -28,7 +29,7 @@ public static class AircraftEndpoints
                 .Produces(404);
 
         aircraft.MapGet("{icao24}/enrich", EnrichAircraftType)
-                .WithName("EnrichAircraftType")
+                .WithName("EnrichAircraftType").AllowAnonymous()
                 .WithSummary("Enriches a type hint with Wikidata metadata, noise data and flight route.")
                 .WithDescription(
                     "Phase 0: OpenSky flights/aircraft for route + authoritative callsign. " +
@@ -46,7 +47,7 @@ public static class AircraftEndpoints
                 .Produces(204);
 
         aircraft.MapGet("{icao24}/metadata", GetMetadata)
-                .WithName("GetAircraftMetadata")
+                .WithName("GetAircraftMetadata").AllowAnonymous()
                 .WithSummary("Returns aircraft metadata from the local CSV database: typecode, model, operator, registration.")
                 .Produces<CsvAircraftRecord>(200)
                 .Produces(204);
@@ -66,7 +67,7 @@ public static class AircraftEndpoints
                 .DisableAntiforgery();
 
         aircraft.MapGet("db/status", GetAircraftDbStatus)
-                .WithName("GetAircraftDbStatus")
+                .WithName("GetAircraftDbStatus").RequireAuthorization(Policies.AdminPanel)
                 .WithSummary("Returns the current aircraft database status: record count and part file names.")
                 .Produces<AircraftDbStatusResult>(200);
 
@@ -93,13 +94,13 @@ public static class AircraftEndpoints
                            .WithTags("Countries");
 
         countries.MapGet("{country}/flag", GetFlagImage)
-                 .WithName("GetCountryFlagImage")
+                 .WithName("GetCountryFlagImage").AllowAnonymous()
                  .WithSummary("Returns the flag PNG image for a country name.")
                  .Produces(200, contentType: "image/png")
                  .Produces(404);
 
         countries.MapGet("{country}/flag-url", GetFlagUrl)
-                 .WithName("GetCountryFlagUrl")
+                 .WithName("GetCountryFlagUrl").AllowAnonymous()
                  .WithSummary("Returns the resolved ISO-2 code and flag image URL for a country name.")
                  .Produces<FlagUrlResponse>(200)
                  .Produces(404);

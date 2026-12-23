@@ -83,13 +83,13 @@ public static class OverlayEndpoints
              .DisableAntiforgery();
 
         group.MapGet("/uploads", ListUploads)
-             .WithName("ListUploads")
+             .WithName("ListUploads").AllowAnonymous()
              .WithSummary("List uploaded overlays, optionally filtered by ICAO.")
              .WithDescription("Returns all uploads ordered by most-recent first. Pass `icao` to filter to a specific airport.")
              .Produces<IReadOnlyList<OverlayUploadDto>>(200);
 
         group.MapGet("/uploads/{id}/geojson", GetGeoJson)
-             .WithName("GetOverlayGeoJson")
+             .WithName("GetOverlayGeoJson").AllowAnonymous()
              .WithSummary("Returns the raw GeoJSON content for a given upload.")
              .WithDescription("Returns `application/geo+json`. The response body is the exact file that was uploaded. Use this to render the layer in Leaflet.")
              .Produces<string>(200)
@@ -112,7 +112,7 @@ public static class OverlayEndpoints
              .Produces<object>(404);
 
         group.MapGet("/layer-types", GetLayerTypes)
-             .WithName("GetOverlayLayerTypes")
+             .WithName("GetOverlayLayerTypes").AllowAnonymous()
              .WithSummary("Returns the whitelisted overlay layer type names.")
              .WithDescription($"These are the only accepted values for the `layerType` form field.\n\n{LayerTypeDoc}")
              .Produces<string[]>(200);

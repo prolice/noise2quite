@@ -29,9 +29,9 @@ public static class AdminEndpoints
              .RequireAuthorization("ManageUsers");
         group.MapGet("users/{id}/permissions",        GetUserOverrides).WithName("AdminGetUserPermOverrides");
         group.MapPost("users/{id}/permissions",       SetPermissionOverride).WithName("AdminSetPermOverride")
-             .RequireAuthorization("ManageUsers");
+             .RequireAuthorization("ManagePermissions");
         group.MapDelete("users/{id}/permissions/{pid}", RemovePermissionOverride).WithName("AdminRemovePermOverride")
-             .RequireAuthorization("ManageUsers");
+             .RequireAuthorization("ManagePermissions");
         group.MapPost("users/{id}/reset-password",    TriggerPasswordReset).WithName("AdminResetPassword")
              .RequireAuthorization("ManageUsers");
         group.MapDelete("users/{id}",                 DeleteUser).WithName("AdminDeleteUser")
