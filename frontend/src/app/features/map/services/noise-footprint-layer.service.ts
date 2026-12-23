@@ -339,13 +339,15 @@ export class NoiseFootprintLayerService implements OnDestroy {
     });
 
     if (!this.footprintEnabled()) return;
-    if (!state || !state.profileState) return;
+    if (!state) return;
 
     // The current profile stays on screen, and moves, until the answer is there.
-    if (Math.abs(altFt - state.lastProfileAltFt) >= ALT_RECOMPUTE_THRESHOLD_FT
+    // Without one, the last request failed: ask again.
+    if ((!state.profileState || Math.abs(altFt - state.lastProfileAltFt) >= ALT_RECOMPUTE_THRESHOLD_FT)
         && state.fetchSub?.closed !== false && Date.now() - state.lastRequestMs >= MIN_REFETCH_MS) {
       this.fetchProfile(state, this.selectedIcao, lat, lon, headingDeg, altFt);
     }
+    if (!state.profileState) return;
 
     const t0 = performance.now();
     this.applyTransform(state, lat, lon, headingDeg);

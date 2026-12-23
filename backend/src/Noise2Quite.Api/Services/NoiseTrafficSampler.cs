@@ -52,6 +52,12 @@ public sealed class NoiseTrafficSampler
     /// <summary>All noise-emitting aircraft at <paramref name="utc"/>.</summary>
     public IReadOnlyList<AircraftState> At(DateTime utc) => EachSecond(utc, 1)[0];
 
+    /// <summary>One aircraft at <paramref name="utc"/>, null when it makes no noise that is modelled.</summary>
+    public AircraftState? At(string icao24, DateTime utc)
+        => _store.GetTrajectory(icao24) is { } trajectory
+            ? EachSecond(trajectory.Icao24, trajectory, _store.Level, utc, 1)[0]
+            : null;
+
     /// <summary>
     /// Same as <see cref="At"/> for <paramref name="seconds"/> consecutive seconds from
     /// <paramref name="fromUtc"/>. Each trajectory is read only once.
@@ -64,28 +70,38 @@ public sealed class NoiseTrafficSampler
 
         foreach (var (icao24, trajectory) in _store.GetAll())
         {
-            IReadOnlyList<TrajectoryPoint> window;
-            lock (trajectory)
-            {
-                // Enough neighbours on both sides for the curve interpolation.
-                window = trajectory.WithGround(level, fromUtc - 2 * MaxGap, fromUtc.AddSeconds(seconds) + 2 * MaxGap);
-            }
-            if (window.Count == 0) continue;
-            // A fast airport vehicle on the runway would count as a jet taking off.
-            if (!_kinds.IsAircraft(icao24, window[^1].OnGround)) continue;
-
-            var callsign = _presence.GetCallsign(icao24);
-            var ground_m = _computer.GroundElevation_m(window[^1].Lat, window[^1].Lon);
+            var states = EachSecond(icao24, trajectory, level, fromUtc, seconds);
             for (var s = 0; s < seconds; s++)
-            {
-                var utc   = fromUtc.AddSeconds(s);
-                var state = level == PositionTier.Raw
-                    ? RawStateAt(icao24, window, utc)
-                    : StateAt(icao24, window, utc, _interpolator, altitude => AircraftHeight.AboveGround_m(altitude, ground_m));
-                if (state is not null) result[s].Add(state with { Callsign = callsign });
-            }
+                if (states[s] is { } state) result[s].Add(state);
         }
         return result;
+    }
+
+    private AircraftState?[] EachSecond(
+        string icao24, AircraftTrajectory trajectory, PositionTier level, DateTime fromUtc, int seconds)
+    {
+        var states = new AircraftState?[seconds];
+        IReadOnlyList<TrajectoryPoint> window;
+        lock (trajectory)
+        {
+            // Enough neighbours on both sides for the curve interpolation.
+            window = trajectory.WithGround(level, fromUtc - 2 * MaxGap, fromUtc.AddSeconds(seconds) + 2 * MaxGap);
+        }
+        if (window.Count == 0) return states;
+        // A fast airport vehicle on the runway would count as a jet taking off.
+        if (!_kinds.IsAircraft(icao24, window[^1].OnGround)) return states;
+
+        var callsign = _presence.GetCallsign(icao24);
+        var ground_m = _computer.GroundElevation_m(window[^1].Lat, window[^1].Lon);
+        for (var s = 0; s < seconds; s++)
+        {
+            var utc   = fromUtc.AddSeconds(s);
+            var state = level == PositionTier.Raw
+                ? RawStateAt(icao24, window, utc)
+                : StateAt(icao24, window, utc, _interpolator, altitude => AircraftHeight.AboveGround_m(altitude, ground_m));
+            if (state is not null) states[s] = state with { Callsign = callsign };
+        }
+        return states;
     }
 
     /// <summary>

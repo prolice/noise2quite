@@ -25,7 +25,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { createEnvironmentInjector, EnvironmentInjector } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { HttpClient } from '@angular/common/http';
-import { of, NEVER } from 'rxjs';
+import { of, throwError, NEVER } from 'rxjs';
 
 // ── Leaflet mock ──────────────────────────────────────────────────────────────
 // Must be defined before any import that transitively loads Leaflet.
@@ -252,6 +252,22 @@ describe('NoiseFootprintLayerService – footprint toggle', () => {
     for (let frame = 0; frame < 50; frame++) svc.update(50.02, 4.02, 90, 3300 + frame);
     later.mockRestore();
     expect(apiSpy.getFootprintProfile).toHaveBeenCalledTimes(2);
+  });
+
+  it('update() asks again after a failure, but not at every frame', () => {
+    apiSpy.getFootprintProfile
+      .mockReturnValueOnce(throwError(() => new Error('422')))
+      .mockReturnValueOnce(of(makeProfileDto('key-retry')));
+    svc.setFootprintEnabled(true);
+    svc.select('abc123', 50.0, 4.0, 90, 3000);
+    svc.update(50.0, 4.0, 90, 3000);
+    expect(apiSpy.getFootprintProfile).toHaveBeenCalledOnce();
+
+    const later = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 10_000);
+    for (let frame = 0; frame < 5; frame++) svc.update(50.0, 4.0, 90, 3000);
+    later.mockRestore();
+    expect(apiSpy.getFootprintProfile).toHaveBeenCalledTimes(2);
+    expect(injector.get(FootprintDebugService).state().requestState).toBe('success');
   });
 
   // ── 11. Switching aircraft resets toggle to OFF ────────────────────────────

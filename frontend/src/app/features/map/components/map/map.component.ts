@@ -1823,6 +1823,9 @@ export class MapComponent implements AfterViewInit, OnDestroy {
             selState.heading,
             selState.baroAltitude / 0.3048,
           );
+        } else if (selState?.onGround && this.footprint.footprintEnabled()) {
+          // It landed: its last footprint would stay on the map.
+          this.footprint.deselect();
         }
       }
 
