@@ -200,12 +200,15 @@ public static class AuthEndpoints
         return Results.Ok(new { message = "Password has been reset." });
     }
 
+    /// <summary>Claim set by the providers that say whether they verified the address.</summary>
+    public const string EmailVerifiedClaim = "email_verified";
+
     // ── External login (redirect to provider) ─────────────────────────────────
 
-    private static IResult ExternalLogin(
+    private static async Task<IResult> ExternalLogin(
         string provider,
-        IOptions<ExternalAuthSettings> extSettings,
-        HttpContext ctx)
+        IAuthenticationSchemeProvider schemes,
+        IOptions<ExternalAuthSettings> extSettings)
     {
         var scheme = provider.ToLowerInvariant() switch
         {
@@ -215,18 +218,22 @@ public static class AuthEndpoints
             _ => null
         };
 
-        if (scheme is null)
-            return Results.BadRequest(new { error = $"Unknown provider: {provider}" });
+        // Only the providers with a client id are registered.
+        if (scheme is null || await schemes.GetSchemeAsync(scheme) is null)
+            return BackToLogin(extSettings, "error=provider_unavailable");
 
-        var callbackUrl = $"{ctx.Request.Scheme}://{ctx.Request.Host}/api/auth/external/callback";
         var properties = new AuthenticationProperties
         {
-            RedirectUri = callbackUrl,
+            // Relative: the Host header is written by the client.
+            RedirectUri = "/api/auth/external/callback",
             Items       = { ["LoginProvider"] = scheme },
         };
 
         return Results.Challenge(properties, [scheme]);
     }
+
+    private static IResult BackToLogin(IOptions<ExternalAuthSettings> settings, string query)
+        => Results.Redirect($"{settings.Value.FrontendBaseUrl}/#/auth/callback?{query}");
 
     // ── External callback (from OAuth provider) ───────────────────────────────
 
@@ -234,24 +241,25 @@ public static class AuthEndpoints
         HttpContext ctx,
         UserManager<AppUser> userManager,
         SignInManager<AppUser> signInManager,
-        TokenService tokenService,
         AppDbContext db,
         IOptions<ExternalAuthSettings> extSettings,
         ILogger<Program> log)
     {
         var info = await signInManager.GetExternalLoginInfoAsync();
+        // Its cookie has served: nobody must be able to come back here with it.
+        await ctx.SignOutAsync(IdentityConstants.ExternalScheme);
         if (info is null)
         {
             log.LogWarning("[Auth] External login info is null");
-            return Results.Redirect($"{extSettings.Value.FrontendBaseUrl}/#/auth/callback?error=external_login_failed");
+            return BackToLogin(extSettings, "error=external_login_failed");
         }
 
         var provider    = info.LoginProvider;
         var providerKey = info.ProviderKey;
         var email       = info.Principal.FindFirstValue(ClaimTypes.Email);
         var name        = info.Principal.FindFirstValue(ClaimTypes.Name);
-
-        log.LogInformation("[Auth] External callback from {Provider}, email={Email}", provider, email);
+        // Only Google says it. Without it, the address may belong to someone else.
+        var emailVerified = string.Equals(info.Principal.FindFirstValue(EmailVerifiedClaim), "true", StringComparison.OrdinalIgnoreCase);
 
         // 1. Check if this external login is already linked to a user
         var user = await userManager.FindByLoginAsync(provider, providerKey);
@@ -263,9 +271,16 @@ public static class AuthEndpoints
 
             if (user is not null)
             {
-                // Link external login to existing account
-                await userManager.AddLoginAsync(user, info);
-                log.LogInformation("[Auth] Linked {Provider} to existing user {Email}", provider, email);
+                // Both sides must have proved that they own the address. Otherwise a stranger could
+                // enter this account, or could have registered the address before its owner did.
+                if (!emailVerified || !user.EmailConfirmed)
+                {
+                    log.LogWarning("[Auth] {Provider} not linked to {UserId}: address not verified on both sides", provider, user.Id);
+                    return BackToLogin(extSettings, "error=email_already_used");
+                }
+                if (!(await userManager.AddLoginAsync(user, info)).Succeeded)
+                    return BackToLogin(extSettings, "error=external_login_failed");
+                log.LogInformation("[Auth] Linked {Provider} to {UserId}", provider, user.Id);
             }
         }
 
@@ -290,7 +305,7 @@ public static class AuthEndpoints
             {
                 UserName       = username,
                 Email          = email,
-                EmailConfirmed = true,  // Trusted from OAuth provider
+                EmailConfirmed = emailVerified,
                 DisplayName    = name ?? username,
                 AccessLevelId  = 2,     // Member
                 AccountStatus  = AccountStatus.Active,
@@ -302,7 +317,7 @@ public static class AuthEndpoints
             {
                 log.LogError("[Auth] Failed to create external user: {Errors}",
                     string.Join(", ", createResult.Errors.Select(e => e.Description)));
-                return Results.Redirect($"{extSettings.Value.FrontendBaseUrl}/#/auth/callback?error=account_creation_failed");
+                return BackToLogin(extSettings, "error=account_creation_failed");
             }
 
             await userManager.AddLoginAsync(user, info);
@@ -311,7 +326,7 @@ public static class AuthEndpoints
 
         if (user.AccountStatus != AccountStatus.Active)
         {
-            return Results.Redirect($"{extSettings.Value.FrontendBaseUrl}/#/auth/callback?error=account_disabled");
+            return BackToLogin(extSettings, "error=account_disabled");
         }
 
         // Update last login
@@ -329,7 +344,7 @@ public static class AuthEndpoints
         await db.SaveChangesAsync();
 
         // Redirect to Angular with the code
-        return Results.Redirect($"{extSettings.Value.FrontendBaseUrl}/#/auth/callback?code={code}");
+        return BackToLogin(extSettings, $"code={code}");
     }
 
     // ── Exchange code for tokens ──────────────────────────────────────────────
@@ -340,14 +355,17 @@ public static class AuthEndpoints
         UserManager<AppUser> userManager,
         TokenService tokenService)
     {
-        var authCode = await db.ExternalAuthCodes
+        var authCode = await db.ExternalAuthCodes.AsNoTracking()
             .FirstOrDefaultAsync(c => c.Code == req.Code && !c.IsUsed);
 
         if (authCode is null || authCode.ExpiresAt < DateTimeOffset.UtcNow)
             return Results.Unauthorized();
 
-        authCode.IsUsed = true;
-        await db.SaveChangesAsync();
+        // In one statement, so that only one of two simultaneous requests gets the tokens.
+        var taken = await db.ExternalAuthCodes
+            .Where(c => c.Id == authCode.Id && !c.IsUsed)
+            .ExecuteUpdateAsync(c => c.SetProperty(x => x.IsUsed, true));
+        if (taken == 0) return Results.Unauthorized();
 
         var user = await userManager.FindByIdAsync(authCode.UserId);
         if (user is null || user.AccountStatus != AccountStatus.Active)

@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
@@ -165,6 +166,7 @@ if (!string.IsNullOrEmpty(extAuth.Google.ClientId))
         options.ClientId     = extAuth.Google.ClientId;
         options.ClientSecret = extAuth.Google.ClientSecret;
         options.SignInScheme  = IdentityConstants.ExternalScheme;
+        options.ClaimActions.MapJsonKey(AuthEndpoints.EmailVerifiedClaim, "email_verified");
     });
 }
 
