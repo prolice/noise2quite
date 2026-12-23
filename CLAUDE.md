@@ -60,6 +60,11 @@ The core data flow is a chain of background `HostedService`s registered in `Prog
 
 Acoustic propagation logic lives in `backend/src/Noise2Quite.Api/Acoustics/`. The source level comes from the tables of the EU directive when the type has them (`AnpAircraft`), else from its noise certificate (`AircraftAcousticCalibrator`).
 
+### Track History
+`Noise2Quite.TrackAgent` (Azure Functions, 04:30 and 10:30 UTC) saves the past 31 days near EBCI in Cosmos DB. `TrackRecorder` streams the daily archive of adsb.lol (3.5 GB, never stored): the heatmap, at its end or some days at its start, tells which aircraft came near, then only their traces are opened. Downloads can be cut without any error: `ReadsbArchive` compares sizes and resumes. A day is refused when more than a quarter of its aircraft have no trace; below that, their number is kept as `missing` and shown. A day is complete only when its `day` document exists with the current `CosmosTrackStore.Version`; raise it to have every day read again. Try one day without Azure: `dotnet run --project src/Noise2Quite.TrackAgent -- record 2026-12-22 <folder>`. Code shared with the API: `Noise2Quite.Tracks`. Infrastructure: `infra/tracks.bicep`.
+
+The API reads them with `TrackHistoryService` (`TrackHistory` section: `CosmosEndpoint`, or `Folder` for days saved by `record`; neither: 503). Days are saved in UTC and asked in airport time, so flights cut at midnight UTC are joined. An hour without snapshots is a gap, not an empty sky. `HistoryEndpoints` checks how far back a person can go: `GuestDays` (1, yesterday) or `MemberDays` (30, with an account). On a developer's computer the database is read with the account of `az login`, which needs the Cosmos DB data reader role.
+
 ### Aircraft Enrichment Pipeline
 Each tracked aircraft is enriched from multiple sources, merged in `AircraftEnrichmentService`:
 1. `NoiseDataService.ForAircraft` — certified noise levels from the ICAO designator, through the explicit table in `CertifiedTypes` (no name guessing)
@@ -92,6 +97,14 @@ The map uses two tiers of aircraft position data:
 - **Tier 1** (`Tier1InterpolatedCacheService`) — finely interpolated (4s Catmull-Rom) positions; used when fresh
 - **Tier 2** (`Tier2SmoothCacheService`) — freeze-window smoothed snapshot; used when Tier 1 is stale or frozen
 - `tier-decision-aggregator.ts` in `features/map/services/` explains per aircraft which tier is rendered (debug panel). `traffic-orchestration.service.ts` is the only reader of `/api/live` (paused while the page is hidden); `noise-tick.service.ts` picks the second shown from its noise timeline.
+
+### Tracks Mode
+`#/map?mode=tracks&day=2026-12-22` shows every flight of a past period instead of the live traffic, which is stopped meanwhile (`MapComponent.mode`). `TrackHistoryService` holds the period, the filters and the selected flight; `TrackBundleLayer` draws the lines on one canvas and finds the flights under the mouse; `TrackBundleComponent` is the panel, the list and the popups. `AircraftPopupComponent` with a `passage` hides what depends on a position. 
+
+### Replay Mode
+`#/map?mode=replay&t=2026-12-22T12:34&speed=1` plays the same recorded flights again. `ReplayService` holds the time shown (play, speed, jumps) and places each aircraft on its recorded points (`stateAt`); the animation loop of `MapComponent` uses these states instead of those of `AircraftInterpolationService`, so the live pipeline is not involved. `ReplayBarComponent` is the bar and its slider; `PeriodPickerComponent` is shared with the tracks. Altitudes (`seaLevelM`) are corrected by `AltitudeService.OfPast` with the weather of that time. Noise and footprint are not replayed yet: the stations are plain dots.
+
+For both modes, the route comes from `/api/history/route`, checked with the recorded track, never from OpenSky. Days and hours are those of the airport (`airport-time.ts`), not of the browser.
 
 ### Resources
 Static data files in `backend/resources/` and `resources/` (copied to build output):
@@ -141,6 +154,7 @@ Each file in `backend/src/Noise2Quite.Api/Endpoints/` registers routes as extens
 - `OverlayEndpoints` — map image overlay upload (200 MB limit)
 - `MetarEndpoints` — weather data proxy
 - `AdminEndpoints` — user/role/permission management
+- `HistoryEndpoints` — past days, their tracks and the route of one past flight, limited by account
 - `DebugEndpoints` — diagnostics only; registered conditionally when `IsDevelopment()`
 
 ## Testing

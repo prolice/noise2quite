@@ -1,568 +1,226 @@
-# Noise2Quite — Track History Persistence Plan
+# Historique des trajectoires : chevelu et rejeu
 
-> **Goal:** persist all aircraft/flight/track data, expose a UI time-slider to replay up to the last 30 days (configurable), and auto-purge expired flight tracks without losing aircraft metadata.
-> **Generated:** 2026-05-25
-> **Last audit:** 2026-05-26
-> **Reviewed decisions (locked in by user):**
-> - **Storage:** SQLite + aggressive partitioning for now; migrate to Postgres/TimescaleDB later
-> - **Flight segmentation:** gap > 10 min OR on-ground transition
-> - **What to persist:** raw + smoothed points; interpolation rebuilt on read
-> - **Permissions:** view = Member+, configure = SuperAdmin
+> Réécrit le 23 décembre 2026. Remplace entièrement la version de mai 2026, dont aucun choix n'est repris d'office.
+> Maquette interactive : [`docs/plan-rejeu/index.html`](../plan-rejeu/index.html).
+> Les choix marqués **proposé** attendent une validation (voir [Décisions](#décisions-à-prendre)).
 
-> **Update 2026-12-23:** the noise history is stored, in Azure Table Storage and not in SQLite (`TableNoiseArchive`, issue #80):
-> tables `NoiseHours` (one row per station and hour) and `NoisePasses` (one row per aircraft heard). Nothing is purged yet.
-> The plan below, about trajectories, is not implemented; it assumes a smoothing that no longer exists.
+## But
 
----
+1. Enregistrer tous les jours toutes les positions des avions passés à moins de 30 km de l'aéroport, sous 11 000 pieds.
+2. **Chevelu** (mode `Tracks`) : toutes les trajectoires d'une période sur la carte actuelle, chacune cliquable en entier.
+3. **Rejeu** (mode `Replay`) : la carte comme en direct, à partir de la base, la veille par défaut, ancienneté maximale réglable.
+4. Les mêmes popups partout ; dans le chevelu, sans ce qui dépend d'une position.
+5. Un choix de période, un curseur de temps et des vitesses de lecture.
 
-## Implementation Status (audited 2026-05-26)
+Hors de ce plan : export, plusieurs aéroports enregistrés en même temps, chevelu coloré selon le bruit.
 
-**Overall: 0 of 6 phases started.** The entire history/persistence feature is greenfield.
+## Ce qui existe
 
-### Foundation already in place (no work needed)
-- EF Core + SQLite migration system (latest migration: `AddNewFeaturePermissions`, 2026-03-14)
-- Permission/auth infrastructure — IDs 1–18 seeded; history needs IDs 19–22
-- Live trajectory pipeline (`TrajectoryStoreService`, smoothing, Catmull-Rom) — replay will share the interpolation engine
-- `AircraftEnrichmentService` already computes the metadata that needs to be persisted
+Prototype sur la branche `feat/ebci-track-bundle` :
 
-### Phase checklist
-
-| Phase | Scope | Status |
-|---|---|---|
-| **Phase 0** | Seed permissions 19–22 (`ViewHistory`, `ViewHistoryFull`, `ManageHistory`, `ExportHistory`) | ⬜ Not started |
-| **Phase 1** | Entities (`Aircraft`, `Flight`, `TrackPoint` + enums), EF migration `AddTrackHistory`, `FlightSegmenterService`, `FlightPersistenceService`, `FlightRetentionService`, wire into `TrajectoryStoreService.Ingest`, `/api/history/stats` smoke endpoint | ⬜ Not started |
-| **Phase 2** | All `/api/history/*` read endpoints, `HistoryReplayService`, unit + integration tests | ⬜ Not started |
-| **Phase 3** | `HistoryStateService`, `HistoryApiService`, `HistoryReplayAnimationService`, `<n2q-time-slider>` component, map mode-switch, polyline rendering, permission gating | ⬜ Not started |
-| **Phase 4** | Admin "History" tab, `GET/PUT /api/admin/history/config`, `POST /api/admin/history/purge-now`, App Insights metrics | ⬜ Not started |
-| **Phase 5** | Stress tests, weekly partition migration, KML/CSV export, shareable replay URLs | ⬜ Not started |
-
-### Critical path to unblock Phase 1
-1. Define the 5 entities + enums in `Data/Entities/`
-2. Run `dotnet ef migrations add AddTrackHistory`
-3. Seed permissions 19–22 in `AppDbContext.SeedData()` (can be done in a separate migration)
-4. Wire `FlightSegmenterService` into `TrajectoryStoreService.Ingest()`
-
----
-
-## 1. Goals & non-goals
-
-### Goals
-
-1. **Persist** every observed aircraft, every flight, every raw + smoothed track point in a queryable store.
-2. **UI time-slider** at the bottom of the map that lets a Member+ user replay any window within the last `RetentionDays` days (default 30).
-3. **Background purge** that deletes individual *flight tracks* older than `RetentionDays` while keeping the underlying `Aircraft` row alive — same aircraft seen again next week reuses its existing metadata.
-4. **Zero impact on live animation latency** — persistence happens off the hot path of the existing pipeline.
-5. **All retention/segmentation thresholds tunable** at runtime via the admin panel (no redeploy).
-
-### Non-goals
-
-- Multi-region clustering or hot-standby DBs (single-instance App Service for now).
-- Long-term archive / cold storage (retention is a hard cutoff — old data is dropped, not moved).
-- Aircraft identity matching beyond ICAO24 (no MLAT / multi-source de-dup).
-- Per-flight ML analytics (could be a follow-up using the persisted data).
-
----
-
-## 2. Core domain model
-
-The critical distinction the user called out: **aircraft outlive flights**. A 737 with ICAO24 `4ca7b1` may fly past Charleroi 30 times in a year — old flights expire, but the aircraft record (registration, model, operator, photo) stays and is re-attached to new flights for free.
-
-### 2.1 Entities
-
-```
-┌──────────────────────────┐    1   *   ┌─────────────────────────┐    1   *   ┌──────────────────────────┐
-│  Aircraft                │◀───────────│  Flight                 │◀───────────│  TrackPoint              │
-│  (kept indefinitely)     │            │  (purged > retention)   │            │  (cascade-deleted)       │
-├──────────────────────────┤            ├─────────────────────────┤            ├──────────────────────────┤
-│ Icao24       (PK)        │            │ Id              (PK)    │            │ FlightId       (PK,FK)   │
-│ Registration             │            │ AircraftIcao24  (FK)    │            │ TimestampUtc   (PK)      │
-│ ManufacturerCode         │            │ Callsign                │            │ Kind           (PK,enum) │
-│ ManufacturerName         │            │ FirstSeenUtc            │            │   = Raw | Smoothed       │
-│ Model                    │            │ LastSeenUtc             │            │ Lat                      │
-│ Typecode                 │            │ FirstLat / FirstLon     │            │ Lon                      │
-│ OperatorIcao             │            │ LastLat  / LastLon      │            │ AltM           (nullable)│
-│ OperatorName             │            │ MinAltM / MaxAltM       │            │ SpeedMs        (nullable)│
-│ Country                  │            │ DistanceKm              │            │ TrackDeg       (nullable)│
-│ FirstObservedUtc         │            │ DurationSec             │            │ OnGround                 │
-│ LastObservedUtc          │            │ PointCountRaw           │            │ IsOutlier                │
-│ TotalFlightCount         │            │ PointCountSmoothed      │            │                          │
-│ AvatarPhotoUrl  (cache)  │            │ AirportIcao             │            │                          │
-└──────────────────────────┘            │ EndedReason   (enum)    │            └──────────────────────────┘
-                                        │ CreatedAtUtc            │
-                                        └─────────────────────────┘
-```
-
-#### `Aircraft`
-- One row per `Icao24` — the indelible identity.
-- Fields are populated/enriched from the existing `AircraftRegistryService`, `PlanespottersService`. **No new enrichment logic** — we just persist what is already computed in-memory.
-- `FirstObservedUtc` / `LastObservedUtc` updated by the persistence service on every flight closure.
-- `TotalFlightCount` is a denormalised counter for fast "frequent flyer" queries.
-
-#### `Flight`
-- Represents one continuous airborne session of one aircraft.
-- Created when the segmenter detects a session start (see §3.1).
-- Closed (`LastSeenUtc` set, ended-reason recorded) when the segmenter detects session end.
-- Carries denormalised metadata so the slider summary card never needs to join `TrackPoint`.
-- `EndedReason` enum: `LandedDetected`, `Gap_OutOfBbox`, `Gap_FeedDropped`, `Active`, `PurgedAtServerShutdown`.
-
-#### `TrackPoint`
-- Composite PK `(FlightId, TimestampUtc, Kind)` allows raw and smoothed to coexist for the same instant.
-- `Kind = Raw` stored at OpenSky cadence (~30 s).
-- `Kind = Smoothed` stored at the smoother's natural cadence (Chaikin doubles count per iteration → ~7.5 s effective spacing after 2 iterations).
-- `IsOutlier` is preserved on `Raw` rows for re-analysis; `Smoothed` rows are always non-outliers by construction.
-
-### 2.2 Why not store interpolated points
-
-Interpolated (4 s Catmull-Rom grid) points can be reconstructed deterministically from smoothed points at read time via `TrajectoryInterpolationService.Interpolate(smoothedPoints, fromUtc, toUtc, 4s)`. Reconstruction is O(n) and runs in microseconds for a typical flight (~500 smoothed points). Storing them would inflate the table 4× with zero new information.
-
-### 2.3 Sizing estimate
-
-Assumptions: 100 simultaneous airborne aircraft × ~1.5 flights/day each = 150 flights/day.
-Each flight averages 20 min airborne in the bbox → 40 raw points + 80 smoothed points = 120 points/flight.
-
-| Item | Daily | Monthly (30 d) |
-|---|---|---|
-| Aircraft rows | +1–2 new | +50 new |
-| Flight rows | +150 | +4 500 |
-| TrackPoint rows | +18 000 | +540 000 |
-| Disk (avg 80 B/row inc. indexes) | ~1.5 MB | **~45 MB** |
-
-Pessimistic case (Frankfurt-class airport, ~1 000 ac/day): ~300 MB/month. **SQLite handles this easily.**
-
----
-
-## 3. Backend changes
-
-### 3.1 Flight segmentation rules (locked: gap > 10 min OR on-ground)
-
-Implemented in a new `FlightSegmenterService` invoked from `TrajectoryStoreService.Ingest` *after* outlier re-evaluation:
-
-```
-For each aircraft in the ingest batch:
-  let openFlight = currentOpenFlightFor(icao24)            // null when none
-  let last       = openFlight?.LastSeenUtc
-  let curr       = capturedAtUtc
-  let gap        = curr - (last ?? curr)
-
-  case 1: aircraft.OnGround && openFlight is not null
-            → close openFlight with EndedReason = LandedDetected
-
-  case 2: aircraft.OnGround && openFlight is null
-            → no-op (we never open a flight while on-ground)
-
-  case 3: !aircraft.OnGround && openFlight is null
-            → open a new Flight (FirstSeen = curr, FirstLat/Lon = ac pos)
-
-  case 4: !aircraft.OnGround && openFlight is not null && gap > 10 min
-            → close openFlight with EndedReason = Gap_FeedDropped
-            → open a new Flight
-
-  case 5: !aircraft.OnGround && openFlight is not null && gap ≤ 10 min
-            → continue the existing flight (no new row)
-```
-
-Edge cases:
-- **First-ever observation of an aircraft:** insert `Aircraft` row first (or `INSERT OR IGNORE`), then open flight.
-- **Service restart:** all `Active` flights are reopened (the in-memory `currentOpenFlightFor` map is rehydrated from `WHERE EndedReason = 'Active'`). If gap-since-last-point > 10 min on restart, they are closed retroactively.
-- **Airport switch:** all open flights for the *previous* airport are closed with `EndedReason = Gap_OutOfBbox`.
-
-Configurable parameters (all in `appsettings.json` under `FlightSegmenter`):
-
-```json
-"FlightSegmenter": {
-  "MaxAirborneGapMinutes":      10,
-  "RetentionDays":              30,
-  "PurgeIntervalHours":         6,
-  "OpenFlightHydrateOnStartup": true
-}
-```
-
-### 3.2 New services
-
-#### `FlightPersistenceService` (Scoped, EF Core)
-
-Single class responsible for writing to the DB. Called from:
-- `FlightSegmenterService.OpenFlight()` → INSERT `Flight`
-- `FlightSegmenterService.CloseFlight()` → UPDATE `Flight` (set LastSeen, denormalised metrics)
-- `TrajectoryStoreService.Ingest()` (end of each tick) → batch INSERT `TrackPoint` for new raw + smoothed points
-
-Batching: writes are queued in-memory and flushed every 5 s or 500 points (whichever comes first), on a dedicated worker thread, to avoid taxing the ingest path. `INSERT INTO TrackPoint VALUES (...), (...), ...` with `MAX_PARAMS / 4` per batch (SQLite cap 999 params).
-
-#### `FlightSegmenterService` (Singleton)
-
-In-memory state: `Dictionary<string, OpenFlightState>` where `OpenFlightState` is `(FlightId, LastSeenUtc, LastSmoothedHash)`.
-Persists transitions through `FlightPersistenceService`.
-On startup, hydrates from DB:
-```sql
-SELECT * FROM Flight WHERE EndedReason = 'Active';
-```
-
-#### `FlightRetentionService` (HostedService, BackgroundService)
-
-Runs every `PurgeIntervalHours` (default 6 h):
-
-```sql
-DELETE FROM TrackPoint
-  WHERE FlightId IN (
-    SELECT Id FROM Flight WHERE LastSeenUtc < datetime('now', '-30 days')
-  );
-
-DELETE FROM Flight
-  WHERE LastSeenUtc < datetime('now', '-30 days');
-```
-
-`Aircraft` rows are **not** touched here — they outlive their flights. Optional secondary purge (default disabled): aircraft with **zero remaining flights** *AND* `LastObservedUtc < now - 2*RetentionDays` can be deleted to bound the Aircraft table on long-running deployments. Behind a config flag.
-
-Cascading delete is configured at the EF Core level (`OnDelete(DeleteBehavior.Cascade)` on `Flight → TrackPoint`).
-
-#### `HistoryReplayService` (Scoped)
-
-Read-side service exposed to the new endpoints. Implements:
-- `GetFlightsInWindowAsync(t1, t2, bbox?)` — paged
-- `GetFlightTrackAsync(flightId, kind = Smoothed)` — full track for one flight
-- `GetSnapshotAtAsync(timestampUtc)` — all aircraft positions at one instant, derived by interpolating each active flight's smoothed track to that timestamp (re-uses existing `TrajectoryInterpolationService`)
-- `GetFlightSummariesAsync(t1, t2)` — denormalised fields only, for the slider tooltip
-
-### 3.3 EF Core migration & data model
-
-New entities in `Data/Entities/`:
-- `Aircraft.cs`
-- `Flight.cs`
-- `TrackPoint.cs`
-- `FlightEndedReason.cs` (enum)
-- `TrackPointKind.cs` (enum)
-
-Migration command:
-```bash
-dotnet ef migrations add AddTrackHistory --project src/Noise2Quite.Api
-```
-
-Indexes:
-- `Aircraft.LastObservedUtc DESC` — fast "recently seen" queries
-- `Flight (AircraftIcao24, LastSeenUtc DESC)` — fast per-aircraft history
-- `Flight LastSeenUtc DESC` — fast time-window queries
-- `Flight AirportIcao` — multi-airport filter
-- `TrackPoint (FlightId, TimestampUtc)` — natural PK already covers this
-- Covering index on `Flight (LastSeenUtc, AircraftIcao24, AirportIcao) INCLUDE (Callsign, FirstLat, FirstLon, LastLat, LastLon)` — slider tooltips return without joining `TrackPoint`
-
-### 3.4 SQLite partitioning strategy (since we picked option A)
-
-SQLite handles ~10 GB before pragma tuning becomes mandatory. To stay safe up to multiple months × heavy-traffic airports:
-
-1. **WAL mode** + `PRAGMA synchronous = NORMAL` (already on by default with EF Core SQLite).
-2. **One main DB for live state** (`noise2quite.db`) — Users, AccessLevels, VirtualNoisePoints, current `Aircraft`/active `Flight`.
-3. **Weekly attached partition files** for `TrackPoint`:
-   - `noise2quite-tracks-2026W21.db`
-   - `noise2quite-tracks-2026W22.db`
-   - …
-   - `ATTACH DATABASE 'noise2quite-tracks-2026W22.db' AS w22` at startup
-   - `TrackPoint` table replicated in each (same schema, different week range)
-   - A `WeeklyPartitionRouter` decides which partition to write to based on `TimestampUtc`
-4. **Retention = drop the file.** Purging a whole week is a `File.Delete` — instant, no `DELETE` scan.
-5. Reads use `UNION ALL` across attached partitions filtered by date — SQLite query planner pushes the filter into each partition.
-
-This is more complex than a single table but **avoids the SQLite `DELETE … WHERE …` slow-purge problem** at scale.
-
-**Simpler alternative for phase 1:** single `TrackPoint` table, schedule `VACUUM` weekly. Acceptable up to ~5 GB. Promote to partitioned scheme when daily insert rate exceeds 1 M points.
-
-### 3.5 New endpoints
-
-All under `/api/history`, all `RequireAuthorization("ViewHistory")` (new policy mapping `Feature.ViewHistory`):
-
-| Method | Path | Purpose |
-|---|---|---|
-| `GET` | `/api/history/flights?from=&to=&airport=&page=&pageSize=` | Paged list of flight summaries in window |
-| `GET` | `/api/history/flights/{id}` | One flight: metadata + raw + smoothed tracks |
-| `GET` | `/api/history/flights/{id}/track?kind=smoothed&fromUtc=&toUtc=` | Sub-range of track for one flight |
-| `GET` | `/api/history/snapshot?at=2026-05-15T14:23:00Z` | All-aircraft positions at one instant (for slider scrubbing) |
-| `GET` | `/api/history/aircraft/{icao24}/flights?page=&pageSize=` | Flight history for one aircraft |
-| `GET` | `/api/history/stats` | Counts, retention, oldest/newest flight, DB size on disk |
-| `GET` | `/api/admin/history/config` | Current segmenter + retention config (admin) |
-| `PUT` | `/api/admin/history/config` | Update config (`RequireAuthorization("ManageHistory")`) |
-| `POST` | `/api/admin/history/purge-now` | Trigger retention sweep immediately (SuperAdmin only) |
-
-Response shapes are simple JSON; can be auto-generated for the FE later.
-
-### 3.6 Integration with existing services
-
-Touchpoints, in order of the existing flow:
-
-1. **`TrafficPollerService` (no change)** — keeps polling OpenSky.
-2. **`TrajectoryStoreService.Ingest()`** — at end of phase 2 (after outlier re-eval + smoothing), call:
-   ```csharp
-   await _segmenter.HandleIngestAsync(touchedKeys, capturedAtUtc, _tracks);
-   await _persistence.EnqueueAsync(newRawPoints, newSmoothedPoints);
-   ```
-3. **`AirportSwitchService`** — call `_segmenter.CloseAllOpenFlightsAsync(reason: Gap_OutOfBbox)` before clearing trajectory store.
-4. **`Program.cs` graceful shutdown** — register `IHostApplicationLifetime.ApplicationStopping` handler that calls `_segmenter.CloseAllOpenFlightsAsync(reason: PurgedAtServerShutdown)` so flights aren't left stuck `Active` after a crash. (Flight hydrate on startup also reconciles.)
-
-No changes needed to `Tier1InterpolatedCacheService`, `Tier2SmoothCacheService`, or the noise computer. The history feature is **read-side parallel** to the live pipeline — they share data but not code.
-
----
-
-## 4. Frontend changes
-
-### 4.1 UI: the time slider
-
-A new `<n2q-time-slider>` component pinned to the bottom of the map view (full-width).
-
-```
-┌──────────────────────────────────────────────────────────────────────────────────────┐
-│ ⏮ ⏪ ▶ ⏩ ⏭   |◀━━━━━━━━━━━━━━━━━━━━━━━━━━━━●━━━━━━━━━━━━━━━━━━━━━━▶|   1× 5× 30×    │
-│                  2026-04-25            2026-05-15 14:23      2026-05-25  speed     │
-│                  ←——————————— last 30 days ——————————→                   live ◉   │
-└──────────────────────────────────────────────────────────────────────────────────────┘
-```
-
-States:
-- **Live mode** (default): existing animation runs, slider is hidden/collapsed or shows "Live" indicator.
-- **Replay mode**: clicking the slider or "Replay" button enters this state. Live pipeline pauses; map shows historical aircraft from the persisted store.
-  - Playback at 1× / 5× / 30× / 100× speed.
-  - Scrubbing moves the "current time" cursor; map redraws.
-  - Aircraft markers animate from the smoothed history points using the **same interpolation engine** as live (with reconstructed 4 s grid).
-  - A polyline shows each visible flight's full track within the visible window.
-  - Clicking a flight shows its metadata card (callsign, aircraft, duration, etc.).
-
-### 4.2 New frontend services
-
-#### `HistoryStateService` (`features/map/services/`)
-
-```ts
-@Injectable({ providedIn: 'root' })
-export class HistoryStateService {
-  readonly mode      = signal<'live' | 'replay'>('live');
-  readonly cursorUtc = signal<Date | null>(null);   // null in live mode
-  readonly windowMs  = signal<number>(60 * 60 * 1000);  // visible window around cursor
-  readonly playback  = signal<'paused' | 'playing'>('paused');
-  readonly speed     = signal<1 | 5 | 30 | 100>(1);
-  readonly minDate   = signal<Date | null>(null);   // from /api/history/stats
-  readonly maxDate   = signal<Date | null>(null);
-
-  enterReplay(at: Date): void;
-  exitReplay(): void;
-  scrubTo(at: Date): void;
-  setSpeed(x: 1|5|30|100): void;
-  togglePlayback(): void;
-}
-```
-
-#### `HistoryApiService`
-
-Thin wrapper over the new `/api/history/*` endpoints, with caching:
-- Flight summaries cached for the visible window (LRU, max 200 windows).
-- Per-flight tracks cached for 10 min after last access.
-- Snapshot results cached at 1 Hz resolution (matches scrub granularity).
-
-#### `HistoryReplayAnimationService`
-
-Mirrors `AircraftInterpolationService` but reads from `HistoryApiService` instead of live snapshots. Key trick: same `TrackSeries` shape, same `getBestVisibleStates(nowMs)` signature — the map component doesn't need to know which mode it's in. A single feature flag (`mode === 'replay'`) switches the source.
-
-> This is the **single biggest reason to ship the spline refactor from `TRACKS_REVIEW.md` first**: live + replay share one evaluator. Without it we duplicate the 1 400-line interpolation service for history. Plan accordingly (see §7).
-
-### 4.3 Map integration
-
-`MapComponent` already subscribes to `TrafficOrchestrationService.aircraft$`. Replace with:
-
-```ts
-readonly visibleAircraft$ = combineLatest([
-  this.historyState.mode,
-  this.live.aircraft$,
-  this.replay.aircraft$,
-]).pipe(
-  map(([mode, live, replay]) => mode === 'replay' ? replay : live)
-);
-```
-
-Polyline rendering for replay: use Leaflet `L.polyline` per visible flight, coloured by aircraft tier or fade-by-age. Recycle existing `aircraft-noise.service.ts` for the noise gauge — it can run on the replayed positions transparently.
-
-### 4.4 Permissions enforcement
-
-- **Member+** sees the slider with `RetentionDays` set in the JWT payload.
-- **Premium+** gets the full configured retention.
-- **Free Member** gets a clipped slider (configurable `FreeMemberHistoryDays`, default 7) — soft tier gating.
-
-Frontend: `permissionGuard` on `/replay` route + `*ngIf="auth.hasPermission('Feature.ViewHistory')"` on the slider button.
-
----
-
-## 5. New permissions to seed
-
-Update `AppDbContext.SeedData()`:
-
-```csharp
-new Permission { Id = 19, Code = "Feature.ViewHistory",      DisplayName = "View Flight History",    Category = "History" },
-new Permission { Id = 20, Code = "Feature.ViewHistoryFull",  DisplayName = "Full Retention Window",  Category = "History" },
-new Permission { Id = 21, Code = "Feature.ManageHistory",    DisplayName = "Manage History Config",  Category = "History" },
-new Permission { Id = 22, Code = "Feature.ExportHistory",    DisplayName = "Export History CSV/KML", Category = "History" },
-```
-
-AccessLevel mapping:
-- **Guest:** none
-- **Member:** `ViewHistory` (clipped to `FreeMemberHistoryDays`)
-- **Premium:** `ViewHistory` + `ViewHistoryFull` + `ExportHistory`
-- **PowerUser:** same as Premium
-- **Admin / SuperAdmin:** all four, plus `ManageHistory`
-
-Add policies in `Program.cs`:
-```csharp
-.AddPolicy("ViewHistory",    p => p.RequireAuthenticatedUser()
-                                    .AddRequirements(new PermissionRequirement("Feature.ViewHistory")))
-.AddPolicy("ManageHistory",  p => p.RequireAuthenticatedUser()
-                                    .AddRequirements(new PermissionRequirement("Feature.ManageHistory")))
-.AddPolicy("ExportHistory",  p => p.RequireAuthenticatedUser()
-                                    .AddRequirements(new PermissionRequirement("Feature.ExportHistory")))
-```
-
----
-
-## 6. Configuration (single source of truth)
-
-Persisted in `AppDbContext` as a small `AppConfig` table (key/value) **OR** in `appsettings.json` overridable via env var. **Recommendation:** persist in DB so admin panel can edit at runtime.
-
-```sql
-CREATE TABLE AppConfig (
-  Key                  VARCHAR(128) PRIMARY KEY,
-  Value                TEXT,
-  UpdatedAtUtc         DATETIME,
-  UpdatedBy            VARCHAR(64)
-);
-```
-
-Initial seed values:
-
-| Key | Default | Min | Max | Description |
-|---|---|---|---|---|
-| `History.RetentionDays` | 30 | 1 | 365 | How long to keep flight tracks |
-| `History.FreeMemberDays` | 7 | 1 | 30 | Clipped window for Member tier |
-| `History.MaxReplaySpeedX` | 100 | 1 | 1000 | Cap on UI playback speed |
-| `Segmenter.MaxAirborneGapMin` | 10 | 1 | 120 | Gap to close a flight |
-| `Persistence.BatchFlushSec` | 5 | 1 | 60 | TrackPoint batch flush |
-| `Persistence.BatchFlushSize` | 500 | 50 | 5000 | Max rows per insert batch |
-| `Retention.PurgeIntervalHours` | 6 | 1 | 168 | Cadence of purge job |
-| `Retention.PurgeAircraftOrphans` | false | — | — | Also delete aircraft with no flights |
-
-Admin UI exposes these in a new "History" tab under `/admin`, guarded by `Feature.ManageHistory`.
-
----
-
-## 7. Phased delivery
-
-**Recommended sequencing.** Each phase delivers value independently; no phase blocks live animation.
-
-### Phase 0 — Pre-work (1 day)
-- Decide partitioning strategy (start with single table; promote to weekly attached DB at the 5 GB mark).
-- Add new permissions to seed data + migration.
-- Run the quick wins from `TRACKS_REVIEW.md` (I1, I2, I8) so live animation is smoother *before* replay ships — replay will share that smoother engine.
-
-### Phase 1 — Persistence & retention (1 sprint)
-- New entities + EF migration.
-- `FlightSegmenterService`, `FlightPersistenceService`, `FlightRetentionService`.
-- Wire into `TrajectoryStoreService.Ingest`.
-- `/api/history/stats` endpoint (read-only smoke test).
-- Backfill admin UI: list flights, show one flight's track on a debug page (no slider yet).
-- **Exit criteria:** 1 week of real traffic persisted, retention purge runs cleanly, DB stays under 100 MB.
-
-### Phase 2 — History API (½ sprint)
-- All `/api/history/*` read endpoints.
-- `HistoryReplayService`.
-- Unit + integration tests using SQLite in-memory.
-- Postman / `.http` test collection.
-- **Exit criteria:** all replay endpoints respond < 200 ms for a 1-hour window on a 2-month dataset.
-
-### Phase 3 — Time-slider UI & replay mode (1.5 sprints)
-- `HistoryStateService`, `HistoryApiService`, `HistoryReplayAnimationService`.
-- `<n2q-time-slider>` component with scrub + playback controls.
-- Map mode-switch logic.
-- Polyline rendering for replay flights.
-- Permission gating + free-tier clipping.
-- **Exit criteria:** internal QA can replay any window in the last 30 days; live mode unaffected.
-
-### Phase 4 — Admin config & telemetry (½ sprint)
-- Admin "History" tab.
-- `GET/PUT /api/admin/history/config` + `POST /purge-now`.
-- Application Insights metrics: ingest rate, batch flush latency, purge duration, DB size.
-- **Exit criteria:** SuperAdmin can change retention without redeploy; metrics visible in Azure Portal.
-
-### Phase 5 — Hardening (½ sprint)
-- Stress test: replay 6 windows simultaneously × 10 users.
-- Weekly partition migration script (if data growth dictates).
-- KML / CSV export endpoints (`Feature.ExportHistory`).
-- Public shareable replay URL (tokenized, time-limited).
-
-**Total estimate: ~5 sprints (10 weeks) for a 2-engineer team.**
-
----
-
-## 8. Performance & scaling guardrails
-
-| Threshold | Action |
+| Élément | Rôle |
 |---|---|
-| DB file > 5 GB | Switch to weekly attached partitions (§3.4). |
-| Insert latency p95 > 50 ms | Increase batch size; consider WAL checkpointing. |
-| Purge duration > 5 min | Promote to partition-drop strategy. |
-| Query latency p95 > 500 ms for 1-hour window | Add covering indexes; precompute hourly summaries. |
-| App Service CPU sustained > 70% | Pre-aggregate "flights per hour per airport" into a summary table. |
-| User count > 50 concurrent replays | Add a `ResponseCacheAttribute` with 60 s TTL on `/api/history/snapshot`. |
+| `TrackHistoryService` | Note les avions vus près de l'aéroport, puis demande leur trace à adsb.lol 90 min après le dernier passage |
+| `AdsbLolService.GetTraceAsync` | `GET /1/trace/full/{hex}` : les 24 dernières heures d'un avion en une requête |
+| `PassageFinder` | Coupe une trace en passages : arrivée, départ, survol |
+| `TrackPoints` | Écrit et lit les points, compressés ; simplifie une ligne pour l'affichage |
+| Tables `FlightTracks`, `NearbyAircraft` | Une ligne par passage ; les avions dont la trace reste à demander |
+| `GET /api/tracks/history` | Chevelu simplifié, public, à remplacer par les routes ci-dessous |
 
-These thresholds get a Grafana / App Insights alert each.
+Mesures (22 et 23 décembre 2026) :
 
----
+| Mesure | Valeur |
+|---|---|
+| Avions distincts par jour, passages par jour | 90, environ 220 |
+| Intervalle médian entre deux points, à moins de 30 km | 2,7 s |
+| Taille d'un passage dans la base | 2,5 Ko, soit environ 17 Mo pour 30 jours |
+| 24 h de trajectoires pour le navigateur | environ 0,5 Mo compressé |
 
-## 9. Storage migration path (when SQLite outgrows)
+Un seul jour d'hiver a été compté. À refaire un jour d'été.
 
-When daily ingest > 1 M points OR file > 10 GB, switch to PostgreSQL + TimescaleDB:
+## Hébergement
 
-1. Add `Npgsql.EntityFrameworkCore.PostgreSQL` provider alongside SQLite (DI selects via config).
-2. Create matching schema on Postgres + `SELECT create_hypertable('TrackPoint', 'TimestampUtc')`.
-3. Configure compression policy: `ALTER TABLE TrackPoint SET (timescaledb.compress); SELECT add_compression_policy('TrackPoint', INTERVAL '7 days')` — 10× compression on data > 1 week old.
-4. Dual-write for 1 week; verify counts match.
-5. Cutover read path; tear down SQLite partitions.
+Rien ne tourne en permanence. L'agent travaille quelques minutes par jour ; le site s'endort sans visiteur.
 
-No application code changes required other than the connection string — EF Core handles dialect differences.
+```
+ Une fois par jour                                    Visiteur
+          |                                              |
+ Agent : Azure Functions (Flex Consumption)     Site : Static Web Apps (Free)
+          | écrit, seul                                  |
+          v                                              v
+ Cosmos DB (offre gratuite) <-------lit------- API : App Service F1 (Free)
+```
 
----
-
-## 10. Risk register
-
-| Risk | Likelihood | Impact | Mitigation |
+| Élément | Offre | Consommation prévue | Coût par mois |
 |---|---|---|---|
-| Ingest write contention pauses live animation | Medium | High | Persistence runs on a dedicated worker thread + bounded queue; if queue saturates, drop oldest raw points (smoothed always wins). |
-| Flight segmenter mis-identifies a single flight as N flights at coverage gaps | High | Medium | Tunable `MaxAirborneGapMin`. Manual flight-merge endpoint in admin (Phase 5). |
-| Retention purge runs during peak traffic and stalls inserts | Low | High | Purge runs at 03:00 local airport TZ by default (configurable cron). Use `DELETE … LIMIT 10000` loop with `WAL_CHECKPOINT(TRUNCATE)` between iterations. |
-| User scrubs across 30-day boundary and triggers heavy queries | Medium | Medium | API uses paged responses + max-window cap (`maxWindowDays = 7` in a single call); slider chunks larger windows automatically. |
-| Persistence service crashes mid-batch → data loss | Medium | Low | EF Core SaveChanges is transactional; partial batch is rolled back. WAL recovery on restart handles power loss. |
-| GDPR: VNP-shaped queries can identify users from track patterns | Low | High | History endpoints never accept user-supplied lat/lon coordinates; only ICAO airport + time window. Don't add geo-radius queries until legal review. |
-| In-memory `OpenFlightState` map grows unbounded if hydrate logic breaks | Low | Medium | Bounded `Dictionary<>`. On reaching `MaxOpenFlights` (default 5 000) trigger an alarm and force-close the oldest by `LastSeenUtc`. |
-| Free-tier "clipped" history can be bypassed by hand-crafted API calls | High | Low | Enforce `FreeMemberDays` server-side in `HistoryReplayService`, not just on the slider. JWT carries the tier; query reject if window > allowed. |
+| Site | Static Web Apps Free | 100 Go de trafic inclus | 0 $ |
+| API et direct | App Service F1 Linux | 60 min de processeur par jour incluses | 0 $ |
+| Agent | Functions Flex, 512 Mo | 1 à 2 exécutions par jour ; environ 10 000 Go-s sur 100 000 gratuites (11 min par jour sur un quart de processeur, à mesurer) | 0 $ |
+| Trajectoires | Cosmos DB, offre gratuite | 17 Mo sur 25 Go ; débit limité à 1 000 RU/s pour tout le compte | 0 $ |
+| Code et état de l'agent | Blob Storage LRS | Moins de 1 Go, quelques écritures par jour | quelques centimes |
+| Journaux | Log Analytics | 5 Go gratuits, plafond à 0,1 Go par jour | 0 $ |
 
----
+Prix publics d'Europe de l'Ouest, relevés le 23 décembre 2026, hors taxes. La part gratuite de Flex exige un abonnement à l'usage et vaut pour tout l'abonnement. Le trafic entrant dans Azure est gratuit. Pour comparer : App Service B1 Linux, 0,018 $ de l'heure, soit environ 13 $ par mois.
 
-## 11. Open questions
+Ce que F1 permet : mesuré sur un PC, un soir calme et pendant 90 s, le direct demande 0,25 s de processeur par relevé de 30 s, 20 s au démarrage et 360 Mo de mémoire sur 1 024. À vérifier sur Azure, dont les processeurs partagés sont plus lents.
 
-1. **Should we persist `Tier1InterpolatedCacheService` snapshots** (the 4 s grid) for hot replay of recent (< 6 h) windows? It would speed up the most-common replay range but doubles ingest write rate. Default: **no**, reconstruct on read.
-2. **Multi-airport replay** — when an admin switches airports, the current design closes all open flights for the old airport. Should we keep them open and use the airport-bbox as a filter at read time? Decision: **close on switch** for simplicity; revisit if multi-airport viewing becomes a feature.
-3. **VNP-noise replay** — should the noise gauge replay alongside the flight tracks? Logical: yes, the user wants to know "what was the dB at my house at 14:23?". Phase 3 stretch goal: have the noise computer drive its output from `HistoryReplayService` when mode === 'replay'.
-4. **Public shareable replay** — security review needed (tokenized URLs, signed JWT, rate-limited). Phase 5.
-5. **CSV/KML export size cap** — at 540 k points × 30 days, full-export of one airport for one month is ~20 MB CSV. Acceptable; gate behind `Feature.ExportHistory`.
-6. **Should the Aircraft table also be tier-purged?** Default no. If left untouched, after 5 years at 50 new aircraft/month you have ~3 000 rows — negligible. The optional `Retention.PurgeAircraftOrphans` flag handles edge cases.
+Conséquence acceptée : le premier visiteur attend le réveil de l'API, puis 2 à 3 minutes avant de voir les avions en direct.
 
----
+### Stockage : Cosmos DB
 
-## 12. Acceptance criteria
+**Décidé** : un nouveau compte gratuit dans l'abonnement « Azure Noise2Quite ». L'offre gratuite est unique par abonnement et ne se choisit qu'à la création ; elle exclut le mode « serverless ».
 
-- A user logs in as Member, opens the map, clicks "Replay", scrubs to 2026-05-10 14:00 UTC → sees the same aircraft positions that were live on that day, animated smoothly.
-- Closing the browser and reopening 2 days later still shows the replay window.
-- An admin sets `History.RetentionDays = 7` → within `Retention.PurgeIntervalHours` all flights older than 7 days are deleted; `Aircraft` rows for those flights remain if the aircraft was seen in the last 7 days.
-- An aircraft that flew on 2026-04-15, 2026-05-01, and 2026-05-25:
-  - Has **one** `Aircraft` row throughout.
-  - After 30-day retention runs on 2026-05-25, the 2026-04-15 flight is purged; the 2026-05-01 and 2026-05-25 flights remain.
-- Live animation latency unchanged (no regression in existing `pipelinesMismatch` rate or `tickStats.fallbackUsedCount`).
-- DB file growth ≤ 50 MB/month under typical load.
+- Une partition par aéroport et par jour UTC (`EBCI_2026-12-22`) : une journée se lit en une requête.
+- Un document par passage, puis un document `day` avec la météo et les heures reçues. Il est écrit en dernier : sans lui, le jour est à refaire.
+- Chaque document porte sa durée de vie (`ttl`), comptée depuis le jour des vols et non depuis l'enregistrement. Les jours récupérés au lancement disparaissent donc à la bonne date.
+- Aucune clé : l'agent et l'API ouvrent la base avec leur identité Azure.
+- Les comptes utilisateurs restent dans la base SQLite de l'API, hors du dossier de déploiement (`/home/data`).
 
----
+## Enregistrement
 
-## 13. Companion document references
+**Décidé : l'agent tourne une fois par jour et récupère la veille au complet.**
 
-- `TRACKS_REVIEW.md` — explains why shipping the spline refactor *before* history persistence makes replay drop in for ~0 extra cost. If skipped, expect another ~600 LOC of replay-specific animation code.
-- `CODE_REVIEW.md` — flags the JWT placeholder, secret-in-git, no-tests-in-CI issues that should be resolved before adding more surface area to the API.
-- `CLAUDE.md` — keep updated as the persistence services land (new background services, new endpoint module, new permissions).
+Source : l'archive quotidienne d'adsb.lol, publiée sur GitHub vers 03:30 UTC (`globe_history_AAAA`, version `prod-0`, licence ODbL). Elle contient tous les avions du monde captés pendant un jour UTC. Ni clé, ni quota de l'API.
+
+L'agent démarre à 04:30 UTC (05:30 en hiver, 06:30 en été à Charleroi) :
+
+1. Il cherche les jours absents parmi les 31 derniers. S'il n'en manque aucun, il s'arrête. Le premier lancement les remplit donc tous.
+2. Il lit `heatmap/` (0,84 Go), à la fin de l'archive ou, certains jours, au début : la position de chaque avion toutes les 20 à 30 s. Il en tire la liste des avions passés à moins de 35 km et sous 12 500 pieds.
+3. Il lit `traces/` au fil du téléchargement (2,7 Go) et n'ouvre que les fichiers de ces avions.
+4. Il garde les passages à moins de 30 km et sous 11 000 pieds, avec tous leurs points.
+5. Il écrit la journée dans la base. La météo est demandée avant la lecture de l'archive : si elle manque, l'essai échoue tout de suite et reprend au réveil suivant.
+
+Un second réveil à 10:30 UTC rattrape une archive en retard. Il ne fait rien si le jour est déjà là.
+
+### Essai réel, archive du 22 décembre 2026
+
+| Mesure | Valeur |
+|---|---|
+| Archive lue | 3,54 Go, 63 905 avions |
+| Avions retenus, passages | 89, 216 (98 arrivées, 96 départs, 22 survols) |
+| Avions attendus d'après `heatmap/` et sans trace | 0 sur 90 |
+| Points gardés, intervalle médian | 27 279, 2,9 s |
+| Durée, processeur, mémoire de l'agent | 5 à 8 min, 120 à 160 s, 160 Mo (sur un PC ; la durée dépend de la connexion) |
+
+La première lecture s'est coupée à 1,9 Go **sans erreur**. L'agent doit donc comparer la taille reçue à la taille annoncée et reprendre avec `Range`.
+
+### Au lancement : les 30 derniers jours
+
+Rien de spécial à lancer : le premier réveil trouve 31 jours absents et les traite un par un, le plus récent d'abord. Interrompu, il reprend au réveil suivant. Les 31 archives existent (106 Go), et la météo aussi (48 bulletins par jour).
+
+### Conséquences
+
+- Le jour en cours n'apparaît que le lendemain matin. Le rejeu commence à la veille.
+- Un jour manqué se récupère plus tard, et l'on peut remonter avant la mise en service : les archives existent depuis 2023.
+- L'archive suit le jour UTC. La journée belge du 22 décembre commence dans l'archive du 21 : l'API lit deux fichiers et assemble les passages coupés à minuit UTC.
+- Aucun point au sol n'a été reçu à Charleroi dans cet essai.
+
+Règles :
+
+- **Aucun point n'est simplifié dans la base.** Seul l'affichage du chevelu l'est.
+- **Pas de trafic n'est pas un trou.** Un jour absent et une heure sans relevé doivent se voir à l'écran.
+
+### Code
+
+| Projet | Rôle |
+|---|---|
+| `Noise2Quite.Tracks` | `ReadsbArchive` (lecture et reprise), `Heatmap`, `TraceFile`, `PassageFinder`, `TrackPoints`, `TrackRecorder`, `CosmosTrackStore`. Commun à l'agent et à l'API |
+| `Noise2Quite.TrackAgent` | La fonction `RecordTracks`, à 04:30 et 10:30 UTC. Sans Azure : `dotnet run -- record 2026-12-22 <dossier>` |
+| `infra/tracks.bicep` | Base, agent, droits, journaux plafonnés, alerte de budget |
+
+L'enregistrement du prototype (SQLite) est retiré : `TrackHistoryService` lit maintenant Cosmos DB. Les points au sol ne sont pas gardés.
+
+## Routes
+
+| Route | Réponse |
+|---|---|
+| `GET /api/history/days` | Par jour : nombre de passages, part enregistrée. Donne aussi la limite permise à l'utilisateur |
+| `GET /api/history/tracks?from=&to=` | Passages avec tous leurs points et la liste des trous. 48 h au plus par appel |
+| `GET /api/history/noise?from=&minutes=10` | `NoiseTimeline`, le même format que `/api/live` |
+
+- La limite d'ancienneté est contrôlée par le serveur, pas seulement par l'écran : `TrackHistory:GuestDays` (1) et `MemberDays` (30). Visiteur au-delà : 401. Compte au-delà : 403.
+- Mesuré sur ce PC avec la vraie base : la veille complète en 0,6 s la première fois, 0,1 s ensuite, 831 Ko transmis.
+- `RateLimits.Expensive` sur les trois. Les résultats d'une période passée et définitive peuvent rester en cache.
+- Les routes publiques s'ajoutent à `RouteAccessTests`.
+
+### Bruit rejoué
+
+Un seul calcul, sur le serveur, comme pour le direct. `NoiseTrafficSampler` lit aujourd'hui `TrajectoryStoreService` : il doit accepter une autre source de trajectoires. `VirtualNoiseComputerService.Compute` reçoit déjà des instants et des avions ; il faut lui donner aussi la météo de l'époque. Les stations sont celles d'aujourd'hui.
+
+Le même calcul, lancé une fois par jour par l'agent, pourra remplir les nuits qui manquent aujourd'hui à Lnight et Lden.
+
+Le résultat peut différer du chiffre affiché en direct ce jour-là, car la trajectoire est plus fine.
+
+## Écran
+
+### L'heure du rejeu
+
+`ReplayService` tient l'heure affichée (départ, vitesse, pause, saut) et place chaque avion directement sur ses points enregistrés. La boucle d'affichage de la carte reçoit ces positions à la place de celles du direct : icônes, traînées et popups sont donc les mêmes.
+
+Le premier plan était de partager une horloge `MapClock` avec le direct. Ce n'est pas fait : `AircraftInterpolationService` estime, attend et recale ce que le direct ne sait pas encore, ce dont un vol déjà connu n'a pas besoin. Le direct n'a pas été touché.
+
+- Entre deux points : courbe selon les vitesses et les caps reçus. Plus de 60 s sans point : l'avion n'est pas affiché.
+- Traînée : les 90 dernières secondes de l'enregistrement, quelle que soit la vitesse et même après un saut.
+- Altitude : `seaLevelM`, corrigée par le serveur comme en direct, avec la météo de l'heure du vol.
+- Page cachée : le rejeu se met en pause.
+
+Tout le chargement de 24 h se fait en une fois : le curseur répond sans requête. Seul le bruit arrivera par tranches de 10 min, demandées en avance selon la vitesse.
+
+### Nouveaux composants
+
+Hors de `map.component.ts`, déjà très long :
+
+| Composant | Contenu |
+|---|---|
+| Sélecteur `Live / Replay / Tracks` | Dans la barre du haut, avec une étiquette qui dit la date et la vitesse |
+| `period-picker` | Hier par défaut, ou un autre jour ; barres du nombre de vols ; heures de début et de fin |
+| `replay-bar` | Lecture, −1 et +1 min, vol précédent et suivant, heure à saisir, 0,5× à 60×, curseur de 24 h, 6 h ou 1 h avec densité du trafic et trous |
+| `track-bundle` | Chevelu, filtres, couleur, liste et recherche des vols, choix quand plusieurs vols se superposent |
+
+L'état est dans l'adresse : `#/map?mode=replay&t=2026-12-22T12:34&speed=1`.
+
+### Popups
+
+`aircraft-popup` reçoit un mode `position` (direct et rejeu, identiques) ou `track` (chevelu).
+
+| Contenu | `position` | `track` |
+|---|---|---|
+| Photo, fiche, compagnie, origine et destination, bruit certifié | oui | oui |
+| Altitude, vitesse, cap, qualité, onglet Position, empreinte au sol | oui | non |
+| Heures d'entrée et de sortie, altitude la plus basse, `Replay this flight` | non | oui (ajout proposé) |
+
+Popup des stations : en rejeu, tout suit l'heure affichée, `History` compris. Dans le chevelu, pas de niveau instantané.
+
+## Étapes
+
+L'agent passe en premier : le reste a besoin de ses fichiers.
+
+| # | Étape | Terminée quand |
+|---|---|---|
+| 1 | **Agent** : projet commun, fonction, fichiers par jour, modèle Bicep, alerte de budget | Le 22 décembre redonne 216 passages ; une coupure en cours de lecture ne perd rien ; trois jours enregistrés seuls sur Azure ; coût relevé |
+| 2 | **Ouvrir l'historique** : jours et trajectoires, droits | 24 h chargées en moins d'une seconde en local ; accès refusé au-delà de la limite |
+| 3 | **Chevelu** : mode, période, filtres, liste, popup `track` | Chaque vol s'ouvre d'un clic, sur la carte et dans la liste |
+| 4 | **Rejeu** : `Replay this flight` dans le popup du chevelu, positions prises dans l'enregistrement, barre et curseur | À 12:34, chaque avion est où la base le place, à toutes les vitesses ; les tests du direct passent |
+| 5 | **Bruit rejoué** : stations et avions entendus | Une heure récente redonne les niveaux du direct, aux écarts de trajectoire près |
+| 6 | **Vraie journée** : essai complet en ligne | Nombre de vols comparé à l'archive d'adsb.lol du même jour |
+
+## Risques
+
+| Risque | Réponse |
+|---|---|
+| Des avions manquent dans l'archive (18 décembre : 21 sur 191) | Jour gardé jusqu'à un quart d'avions manquants, avec leur nombre à l'écran ; refusé au-delà |
+| L'archive est en retard ou incomplète | Second réveil, rattrapage sur 31 jours, contrôle de la taille et des 48 fichiers de `heatmap/` |
+| F1 dépasse 60 min de processeur : l'API s'arrête jusqu'au lendemain | L'enregistrement continue ; mesurer, puis passer à B1 si les visites le justifient |
+| La base des comptes est aujourd'hui dans le dossier de déploiement, qu'une mise en ligne peut vider | La placer dans `/home/data`, avec une copie par jour |
+| Arrivées coupées vers 1 100 pieds, départs connus vers 950 pieds | Prolonger jusqu'à la piste ; le bruit y est moins sûr |
+| adsb.lol cesse de publier ses archives | Revenir au prototype, qui demande les traces avion par avion |
+| Usage commercial | L'API d'adsb.lol demande un parrainage ; les données sont sous ODbL, source à citer |
+| Avions privés reconnaissables sur une longue période | À examiner avant d'ouvrir plus de 24 h au public |
+
+## Décisions à prendre
+
+| Question | Proposé |
+|---|---|
+| Où tourne l'enregistrement ? | **Décidé** : une fonction Azure, une fois par jour. Quelques centimes par mois |
+| Qui voit l'historique ? | La veille pour tous ; au-delà, compte obligatoire. Réglages réservés aux administrateurs |
+| Combien de temps garder les vols ? | 30 jours, réglable jusqu'à un an (environ 200 Mo) |
