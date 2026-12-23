@@ -592,7 +592,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     const topbarH  = isMobile ? 88 : 48;
     this.hudPos.set({ top: topbarH + 10, left: 55 });
 
-    // Start METAR polling (fetches immediately, then every 15 min)
+    // Start METAR polling (fetches immediately, then every 5 min)
     this.metar.start();
     // UTC + local airport clock – tick every second
     this._clockTimer = setInterval(() => {

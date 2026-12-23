@@ -12,21 +12,26 @@ namespace Noise2Quite.Api.Services;
 /// aviationweather.gov and makes it available to the rest of the application.
 ///
 /// This service:
-///   • Runs as an <see cref="IHostedService"/> background loop.
+///   • Runs as a <see cref="BackgroundService"/> loop, and asks again sooner after a failure.
+///   • Forgets a report older than <see cref="MetarOptions.MaxAgeMinutes"/> minutes.
 ///   • Exposes the latest parsed <see cref="MetarObservation"/> via
 ///     <see cref="Current"/> (null until the first successful fetch).
 ///   • Exposes a <see cref="CurrentMeteo"/> property consumed by
 ///     <see cref="VirtualNoiseComputerService"/> for the absorption of
 ///     sound by the air.
 /// </summary>
-public sealed class MetarService : IHostedService, IDisposable
+public sealed class MetarService : BackgroundService
 {
     private readonly IHttpClientFactory         _clients;
     private readonly MetarOptions               _opts;
     private readonly AirportSwitchService       _airports;
     private readonly ILogger<MetarService>      _log;
 
-    private Timer?             _timer;
+    private readonly TimeProvider               _clock;
+
+    private static readonly TimeSpan CheckInterval = TimeSpan.FromMinutes(1);
+    private long               _dueTicks;   // UTC
+    private int                _failures;
     private static readonly Meteo NoWeather = new();
     private sealed record Report(string Icao, MetarObservation Observation, Meteo Meteo);
     private volatile Report?   _latest;
@@ -40,48 +45,55 @@ public sealed class MetarService : IHostedService, IDisposable
         IHttpClientFactory      clients,
         IOptions<MetarOptions>  opts,
         AirportSwitchService    airports,
-        ILogger<MetarService>   log)
+        ILogger<MetarService>   log,
+        TimeProvider?           clock = null)
     {
         _clients     = clients;
         _opts     = opts.Value;
         _airports = airports;
         _log      = log;
+        _clock    = clock ?? TimeProvider.System;
     }
 
     // ─── Public API ───────────────────────────────────────────────────────────
 
-    /// <summary>The latest report, only if it is about the active airport.</summary>
-    private Report? Latest => _latest is { } r && r.Icao == _airports.Current.Icao ? r : null;
+    /// <summary>The latest report, only if it is about the active airport and still recent.</summary>
+    private Report? Latest => _latest is { } r && r.Icao == _airports.Current.Icao
+        && _clock.GetUtcNow() - r.Observation.ObservedAtUtc <= TimeSpan.FromMinutes(_opts.MaxAgeMinutes) ? r : null;
 
-    /// <summary>Latest parsed METAR of the active airport, or null while not yet fetched.</summary>
+    /// <summary>Latest parsed METAR of the active airport, or null while there is no recent one.</summary>
     public MetarObservation? Current => Latest?.Observation;
 
     /// <summary>
-    /// Temperature, humidity and pressure for the noise model. Empty when no METAR is available.
+    /// Temperature, humidity and pressure for the noise model. Empty when no recent METAR is available.
     /// </summary>
     public Meteo CurrentMeteo => Latest?.Meteo ?? NoWeather;
 
-    // ─── IHostedService ───────────────────────────────────────────────────────
+    // ─── Background loop ──────────────────────────────────────────────────────
 
-    public Task StartAsync(CancellationToken ct)
+    /// <summary>Asks as soon as a report is due, until the application stops.</summary>
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var intervalMs = (int)TimeSpan.FromMinutes(_opts.RefreshIntervalMinutes).TotalMilliseconds;
-        // Fetch immediately on startup (dueTime = 0), then repeat every N minutes.
-        _timer = new Timer(
-            state => { _ = FetchAsync(CancellationToken.None); },
-            null,
-            dueTime:  0,
-            period:   intervalMs);
-        return Task.CompletedTask;
+        using var timer = new PeriodicTimer(CheckInterval, _clock);
+        try
+        {
+            do
+            {
+                if (_clock.GetUtcNow().UtcTicks >= Volatile.Read(ref _dueTicks)) await FetchAsync(stoppingToken);
+            }
+            while (await timer.WaitForNextTickAsync(stoppingToken));
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
     }
 
-    public Task StopAsync(CancellationToken ct)
+    /// <summary>1, 2, 4, 8 minutes after a failure, never longer than the normal interval.</summary>
+    private void ScheduleNext(bool succeeded)
     {
-        _timer?.Change(Timeout.Infinite, 0);
-        return Task.CompletedTask;
+        _failures = succeeded ? 0 : _failures + 1;
+        var normal = TimeSpan.FromMinutes(_opts.RefreshIntervalMinutes);
+        var wait   = succeeded ? normal : TimeSpan.FromMinutes(Math.Pow(2, Math.Min(_failures - 1, 10)));
+        Volatile.Write(ref _dueTicks, (_clock.GetUtcNow() + (wait < normal ? wait : normal)).UtcTicks);
     }
-
-    public void Dispose() => _timer?.Dispose();
 
     // ─── Manual refresh ───────────────────────────────────────────────────────
 
@@ -112,21 +124,28 @@ public sealed class MetarService : IHostedService, IDisposable
             if (rows is null || rows.Count == 0)
             {
                 _log.LogWarning("[METAR] No data returned for {Icao}.", icao);
+                ScheduleNext(succeeded: false);
                 return;
             }
 
+            // The airport changed while waiting: its own request decides what comes next.
+            if (icao != _airports.Current.Icao) return;
+
             // Most recent first (aviationweather returns newest at index 0)
-            var obs = MetarObservation.FromApiRow(rows[0]);
+            var obs = MetarObservation.FromApiRow(rows[0], _clock.GetUtcNow());
 
             _latest = new Report(icao, obs, obs.ToMeteo());
+            ScheduleNext(succeeded: true);
 
             _log.LogInformation(
                 "[METAR] {Icao}: {Temp}°C, wind {Wdir}° at {Wspd} kt, {Label}",
                 icao, obs.Temp, obs.Wdir, obs.Wspd, obs.WeatherLabel);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
             _log.LogWarning(ex, "[METAR] Fetch failed for {Icao}.", icao);
+            ScheduleNext(succeeded: false);
         }
     }
 }

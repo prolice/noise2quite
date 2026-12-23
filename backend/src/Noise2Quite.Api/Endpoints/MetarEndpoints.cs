@@ -21,7 +21,7 @@ public static class MetarEndpoints
         .WithSummary("Returns the latest METAR observation for the active airport.")
         .WithDescription(
             "Cached in-memory and refreshed every 15 minutes. " +
-            "Returns 204 when no data has been fetched yet.")
+            "Returns 204 when there is no observation, or only one older than 90 minutes.")
         .Produces<MetarObservation>(200)
         .Produces(204);
     }

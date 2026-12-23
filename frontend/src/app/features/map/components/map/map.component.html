@@ -331,9 +331,9 @@
             {{ m.flightCategory ?? '' }}
           </span>
         }
-        @if (metar.lastFetchedAt(); as t) {
-          <span class="metar-hud__age" [title]="'Last fetched: ' + t.toLocaleTimeString()">
-            {{ t.toLocaleTimeString('en-GB', { hour:'2-digit', minute:'2-digit' }) }}
+        @if (metar.current(); as m) {
+          <span class="metar-hud__age" title="Time of the observation (UTC)">
+            {{ m.observedAtUtc | date:'HH:mm' : 'UTC' }}Z
           </span>
         }
       </div>
@@ -425,7 +425,7 @@
           }
         </div>
       } @else if (!metar.loading()) {
-        <div class="metar-hud__empty">No METAR data available</div>
+        <div class="metar-hud__empty">No METAR from the last 90 minutes</div>
       }
     </div>
 
