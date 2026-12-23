@@ -86,10 +86,3 @@ public sealed record AircraftState(
             ? e.GetDouble()
             : null;
 }
-
-/// <summary>Response DTO returned by GET /api/traffic.</summary>
-public sealed record TrafficResponse(
-    int                  Timestamp,
-    IReadOnlyList<AircraftState> Aircraft
-);
-

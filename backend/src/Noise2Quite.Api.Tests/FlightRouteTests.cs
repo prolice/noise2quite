@@ -95,7 +95,7 @@ public class FlightRouteTests(ApiFactory api) : IClassFixture<ApiFactory>
         var service = new FlightRouteService(
             api.Services.GetRequiredService<RouteTableService>(), Airports,
             api.Services.GetRequiredService<TrajectoryStoreService>(),
-            ActivatorUtilities.CreateInstance<OpenSkyFlightInfoService>(api.Services, web, openSky));
+            ActivatorUtilities.CreateInstance<OpenSkyFlightInfoService>(api.Services, openSky));
 
         void Fly(string icao24, double climb) => api.Services.GetRequiredService<TrajectoryStoreService>().Ingest(
             [new AircraftState(icao24, "RYR1055", null, 4.40, 50.45, 700, 90, 245, OnGround: false, VerticalRate: climb)], DateTime.UtcNow);

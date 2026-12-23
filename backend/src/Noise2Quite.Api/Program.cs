@@ -268,17 +268,13 @@ builder.Services.AddSingleton<NoiseTrafficSampler>();
 builder.Services.AddSingleton<LiveNoiseService>();
 
 // OpenSky flight-route lookup (flights/aircraft endpoint, 5-min cache)
-builder.Services.AddHttpClient(nameof(OpenSkyFlightInfoService), c =>
-{
-    c.Timeout = TimeSpan.FromSeconds(20);
-});
 builder.Services.AddSingleton<OpenSkyFlightInfoService>();
 
 // Routes: usual one of the callsign when the track agrees, otherwise OpenSky
 builder.Services.AddSingleton<RouteTableService>();
 builder.Services.AddSingleton<FlightRouteService>();
 
-// ── Aircraft CSV metadata (replaces OpenSkyMetadataService) ──────────────────
+// ── Aircraft CSV metadata ──────────────────
 builder.Services.AddSingleton<AircraftCsvMetadataService>();
 
 // Allow large file uploads for the aircraft DB endpoint (up to 200 MB raw body)
@@ -344,11 +340,22 @@ builder.Services.Configure<OpenSkyOptions>(
 builder.Services.Configure<TrafficPollerOptions>(
     builder.Configuration.GetSection(TrafficPollerOptions.Section));
 
-builder.Services.AddHttpClient("OpenSkyService", c =>
+builder.Services.AddHttpClient(nameof(OpenSkyService), c =>
 {
     c.Timeout = TimeSpan.FromSeconds(15);
 });
 builder.Services.AddSingleton<OpenSkyService>();
+
+// adsb.lol – takes over when OpenSky does not answer
+builder.Services.Configure<AdsbLolOptions>(
+    builder.Configuration.GetSection(AdsbLolOptions.Section));
+builder.Services.AddHttpClient(nameof(AdsbLolService), c =>
+{
+    c.Timeout = TimeSpan.FromSeconds(10);
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("Noise2Quite/1.0");
+});
+builder.Services.AddSingleton<AdsbLolService>();
+builder.Services.AddSingleton<TrafficSourceService>();
 
 // Named HttpClient for Planespotters photo proxy
 // ToS requires a descriptive User-Agent that identifies the app and includes a contact.

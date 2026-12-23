@@ -1,55 +1,29 @@
-using System.Net.Http.Headers;
-using System.Text.Json;
 using System.Text.Json.Serialization;
-using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Caching.Memory;
 using Noise2Quite.Api.Models;
 
 namespace Noise2Quite.Api.Services;
 
 /// <summary>
-/// Queries the OpenSky Network flights/aircraft endpoint to resolve the flight
-/// route (origin → destination airports) for a specific aircraft.
-///
-/// Mirrors the PHP fetchFlightRouteFromOpenSky() function:
-///   GET https://opensky-network.org/api/flights/aircraft
-///       ?icao24={icao24}&begin={now-7200}&end={now+7200}
-///
-/// Authentication reuses the same Bearer token as <see cref="OpenSkyService"/>
-/// (injected, so the token cache is shared).
-///
-/// Results are cached in-memory per icao24 for 5 minutes to avoid hammering
-/// the OpenSky API on repeated popup opens.
+/// Origin and destination of an aircraft as estimated by OpenSky (/flights/aircraft, 30 credits).
+/// Kept 5 minutes per aircraft, also when OpenSky knows nothing.
 /// </summary>
 public sealed class OpenSkyFlightInfoService
 {
-    private readonly IHttpClientFactory      _clients;
-    private readonly OpenSkyService          _openSky;   // used only for token acquisition
-    private readonly OpenSkyOptions          _opts;
+    private readonly OpenSkyService          _openSky;
     private readonly AirportsDatService      _airports;
     private readonly ILogger<OpenSkyFlightInfoService> _log;
 
-    // Per-icao24 cache entry
-    private record CacheEntry(FlightRouteInfo? Route, DateTimeOffset ExpiresAt);
-    private readonly Dictionary<string, CacheEntry> _cache = new(StringComparer.OrdinalIgnoreCase);
-    private readonly SemaphoreSlim _cacheLock = new(1, 1);
+    /// <summary>icao24 and callsign → route, or null when there is none.</summary>
+    private readonly MemoryCache _cache = new(new MemoryCacheOptions { SizeLimit = 2000 });
     private static readonly TimeSpan CacheTtl = TimeSpan.FromMinutes(5);
 
-    private static readonly JsonSerializerOptions _json = new()
-    {
-        PropertyNameCaseInsensitive = true,
-        DefaultIgnoreCondition      = JsonIgnoreCondition.WhenWritingNull,
-    };
-
     public OpenSkyFlightInfoService(
-        IHttpClientFactory              clients,
         OpenSkyService                  openSky,
-        IOptions<OpenSkyOptions>        opts,
         AirportsDatService              airports,
         ILogger<OpenSkyFlightInfoService> log)
     {
-        _clients    = clients;
         _openSky = openSky;
-        _opts    = opts.Value;
         _airports = airports;
         _log     = log;
     }
@@ -69,27 +43,13 @@ public sealed class OpenSkyFlightInfoService
         icao24 = icao24.Trim().ToLowerInvariant();
         if (string.IsNullOrEmpty(icao24)) return null;
 
-        // ── Cache check ───────────────────────────────────────────────────────
-        await _cacheLock.WaitAsync(ct);
-        try
-        {
-            if (_cache.TryGetValue(icao24, out var cached) &&
-                DateTimeOffset.UtcNow < cached.ExpiresAt)
-            {
-                _log.LogDebug("[FlightInfo] Cache hit for {Icao24}.", icao24);
-                return cached.Route;
-            }
-        }
-        finally { _cacheLock.Release(); }
+        // The same aircraft comes back under another callsign for its next flight.
+        var key = $"{icao24}/{callsignHint}";
+        if (_cache.TryGetValue(key, out FlightRouteInfo? known)) return known;
+        if (_openSky.FlightsQuota.IsLimited) return null;   // not kept: it is not an answer
 
-        // ── Fetch from OpenSky ────────────────────────────────────────────────
         var route = await FetchAsync(icao24, callsignHint, ct);
-
-        await _cacheLock.WaitAsync(ct);
-        try { _cache[icao24] = new CacheEntry(route, DateTimeOffset.UtcNow.Add(CacheTtl)); }
-        finally { _cacheLock.Release(); }
-
-        return route;
+        return _cache.Set(key, route, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = CacheTtl });
     }
 
     // ─── Private ──────────────────────────────────────────────────────────────
@@ -97,58 +57,10 @@ public sealed class OpenSkyFlightInfoService
     private async Task<FlightRouteInfo?> FetchAsync(
         string icao24, string? callsignHint, CancellationToken ct)
     {
-        await _openSky.FlightsQuota.WaitAsync(ct);
-
-        var now   = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        var begin = now - 7200;
-        var end   = now + 7200;
-
-        var url = $"{_opts.ApiBaseUrl.TrimEnd('/')}/flights/aircraft" +
-                  $"?icao24={Uri.EscapeDataString(icao24)}&begin={begin}&end={end}";
-
-        _log.LogDebug("[FlightInfo] GET {Url}", url);
-
-        using var request = new HttpRequestMessage(HttpMethod.Get, url);
-
-        // Reuse the shared token from OpenSkyService
-        var token = await _openSky.TryGetTokenAsync(ct);
-        if (token is not null)
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        else
-            _log.LogDebug("[FlightInfo] No token – trying unauthenticated.");
-
-        HttpResponseMessage response;
-        try
-        {
-            response = await _clients.CreateClient(nameof(OpenSkyFlightInfoService)).SendAsync(request, ct);
-        }
-        catch (Exception ex)
-        {
-            _log.LogWarning(ex, "[FlightInfo] HTTP request failed for {Icao24}.", icao24);
-            return null;
-        }
-
-        _openSky.FlightsQuota.Record(response);
-
-        if (!response.IsSuccessStatusCode)
-        {
-            var body = await response.Content.ReadAsStringAsync(ct);
-            _log.LogWarning("[FlightInfo] OpenSky returned {Status} for {Icao24}: {Body}",
-                response.StatusCode, icao24, body);
-            return null;
-        }
-
-        List<OpenSkyFlightRecord>? flights;
-        try
-        {
-            flights = await response.Content
-                .ReadFromJsonAsync<List<OpenSkyFlightRecord>>(_json, ct);
-        }
-        catch (Exception ex)
-        {
-            _log.LogWarning(ex, "[FlightInfo] Failed to deserialize flights for {Icao24}.", icao24);
-            return null;
-        }
+        var now     = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var flights = await _openSky.GetAsync<List<OpenSkyFlightRecord>>(
+            $"/flights/aircraft?icao24={Uri.EscapeDataString(icao24)}&begin={now - 7200}&end={now + 7200}",
+            _openSky.FlightsQuota, ct);
 
         if (flights is null || flights.Count == 0)
         {

@@ -47,7 +47,7 @@ SQLite in development — DB file created automatically at `backend/src/Noise2Qu
 ### Backend Pipeline (background services)
 The core data flow is a chain of background `HostedService`s registered in `Program.cs`:
 
-1. **TrafficPollerService** (30 s) → polls OpenSky API → raw positions in `TrajectoryStoreService` (60 min window), then calls `LiveSnapshotService.Refresh()` once, also when the poll failed
+1. **TrafficPollerService** (30 s) → `TrafficSourceService`: OpenSky, or adsb.lol when it does not answer or has no credits left → raw positions in `TrajectoryStoreService` (60 min window), then calls `LiveSnapshotService.Refresh()` once, also when the poll failed
 2. **OutlierFilterService** → **PathSmootherService** (Gaussian, per flight) → cleaned trajectories
 3. **TrajectoryInterpolationService** → Hermite curve through the samples (speed, track, vertical rate; Catmull-Rom when missing) at 4s steps → `Tier1InterpolatedCacheService`
 4. **Tier2SmoothCacheService** → aircraft to show, each with its track from 90 s before the display time (now − 60 s) up to the last poll
