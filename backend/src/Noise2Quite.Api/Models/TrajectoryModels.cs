@@ -1,6 +1,6 @@
 namespace Noise2Quite.Api.Models;
 
-// ─── CSV aircraft record (replaces OpenSkyAircraftMetadata for local lookup) ──
+// ─── Aircraft registry ────────────────────────────────────────────────────────
 
 /// <summary>
 /// A single row from aircraft-database-complete-2025-08.csv (OpenSky full DB).
