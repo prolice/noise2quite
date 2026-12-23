@@ -177,6 +177,10 @@ public static class AircraftNoiseModel
         // The certified levels already include the absorption up to their reference distance.
         var aAtm    = air.Loss_dB(distance) - (source.ComputationMode == NoiseComputationMode.CalibratedEpnDbMode
             ? AirAbsorption.Certification.Loss_dB(source.ReferenceDistance_m ?? 1.0) : 0.0);
+        // The tables hold spreading and absorption together, for the average atmosphere: what they
+        // lose beyond the spreading is absorption, then corrected for the weather of the day.
+        if (source.Curve is { } curve)
+            aAtm = source.Lw_dB - curve.Level_dB(distance) - aDiv + air.Loss_dB(distance) - AirAbsorption.Standard.Loss_dB(distance);
         var horizontal = Math.Sqrt(propagation.X * propagation.X + propagation.Y * propagation.Y);
         var aGround = LateralAttenuation_dB(horizontal, -propagation.Z);
         var att     = aDiv + aAtm + aGround;

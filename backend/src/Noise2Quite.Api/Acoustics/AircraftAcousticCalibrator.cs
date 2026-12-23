@@ -66,6 +66,11 @@ namespace Noise2Quite.Acoustics;
 //  Brought back to the same distance, a 737-800 at full power is about 9 dB
 //  louder than on approach.
 //
+//  TABLES OF THE DIRECTIVE
+//  ───────────────────────
+//  Types listed in AnpAircraft do not use any of this: their level comes from the thrust and
+//  distance tables of Directive (EU) 2015/996. The certified levels are for all the others.
+//
 //  EPNdB → LAmax
 //  ─────────────
 //  There is no exact conversion: it depends on the spectrum and on the pass. We use
@@ -242,6 +247,7 @@ public static class AircraftAcousticCalibrator
     /// <see cref="PhaseSelector.SelectPhase"/>.
     /// </summary>
     /// <param name="reference">Raw certification data from noise_raw.csv.</param>
+    /// <param name="anp">Tables of the directive for this type, used instead of the certified levels.</param>
     /// <param name="actualMtow_tons">
     ///   Actual (or estimated) takeoff weight for this flight (tonnes).
     ///   When null, defaults to <see cref="AircraftNoiseReference.MaxMtow_Tons"/>
@@ -249,7 +255,8 @@ public static class AircraftAcousticCalibrator
     /// </param>
     public static AircraftAcousticParametersV2 FromReference(
         AircraftNoiseReference reference,
-        double? actualMtow_tons  = null)
+        double? actualMtow_tons  = null,
+        AnpAircraft? anp         = null)
     {
         var actual = actualMtow_tons ?? reference.MaxMtow_Tons;
         var wRef   = Math.Max(reference.MaxMtow_Tons, 1.0);  // guard division-by-zero
@@ -272,6 +279,7 @@ public static class AircraftAcousticCalibrator
             MaxMtow_Tons      = reference.MaxMtow_Tons,
             ActualMtow_Tons   = actual,
             IsPropeller       = reference.IsPropeller,
+            Anp               = anp,
         };
     }
 
@@ -300,6 +308,7 @@ public static class AircraftAcousticCalibrator
         string                       aircraftId,
         double?                      verticalRate_mps = null)
     {
+        var curve = calibrated.Anp is { } anp ? DirectiveCurve(anp, snapshot, verticalRate_mps ?? snapshot.VerticalRate_mps) : null;
         // Every level is taken at the same distance, so that they can be blended.
         var departure = DepartureLevel_dB(calibrated, snapshot.Alt_m);
         var arrival   = At450m_dB(calibrated.Lw_Approach_dB, ApproachRef_m);
@@ -320,7 +329,8 @@ public static class AircraftAcousticCalibrator
         return new AircraftAcousticParameters
         {
             AircraftId          = aircraftId,
-            Lw_dB               = lw,
+            Lw_dB               = curve?.Level_dB(SidelineRef_m) ?? lw,
+            Curve               = curve,
             ComputationMode     = NoiseComputationMode.CalibratedEpnDbMode,
             ReferenceDistance_m = SidelineRef_m,
             RollDirectivity     = roll,
@@ -329,6 +339,31 @@ public static class AircraftAcousticCalibrator
     }
 
     // ── Private helpers ───────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Noise by distance from the tables, at the thrust the track needs. Same steps as with the
+    /// certified levels: approach, then departure as the aircraft starts to climb.
+    /// </summary>
+    private static NoiseCurve DirectiveCurve(AnpAircraft anp, AircraftSnapshotState s, double? verticalRate_mps)
+    {
+        // Typical speeds when it is unknown: 140 kt on approach, 160 kt after takeoff.
+        var landing = s.GroundSpeed_mps > 0 ? s.GroundSpeed_mps : 72.0;
+        var leaving = s.GroundSpeed_mps > 0 ? s.GroundSpeed_mps : 82.0;
+        NoiseCurve Departure(double rate, double height)
+            => anp.DepartureNoise(anp.DepartureThrust_lb(leaving, rate, height));
+        NoiseCurve Approach(double rate)
+            => anp.ApproachNoise(anp.ApproachThrust_lb(landing, rate, s.Alt_m));
+
+        if (s.TakeoffRoll) return Departure(0, 0);
+        if (verticalRate_mps is not { } vz)
+            return NoiseCurve.Mean(Approach(-0.052 * landing), Departure(0.1 * leaving, s.Alt_m));
+        return ClimbShare(vz) switch
+        {
+            0.0       => Approach(vz),
+            1.0       => Departure(vz, s.Alt_m),
+            var share => NoiseCurve.Blend(Approach(vz), Departure(vz, s.Alt_m), share),
+        };
+    }
 
     private static double Blend(double from, double to, double share) => from + share * (to - from);
 
@@ -432,6 +467,9 @@ public sealed class AircraftAcousticParametersV2
 
     /// <inheritdoc cref="AircraftNoiseReference.IsPropeller"/>
     public bool IsPropeller         { get; init; }
+
+    /// <summary>Tables of the directive for this type. Null: the certified levels are used.</summary>
+    public AnpAircraft? Anp         { get; init; }
 }
 
 /// <summary>What the aircraft is doing, as far as its noise source is concerned.</summary>

@@ -110,6 +110,14 @@ public sealed class AircraftAcousticParameters
     /// </summary>
     public double? ReferenceDistance_m { get; init; }
 
+    /// <summary>
+    /// Level by distance from the tables of the directive, at the current thrust. When set, it
+    /// replaces the spreading and the average absorption computed from <see cref="Lw_dB"/>, which
+    /// is then the level it gives at <see cref="ReferenceDistance_m"/>.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public NoiseCurve? Curve { get; init; }
+
     // ── Propagation parameters ─────────────────────────────────────────────────
 
     /// <summary>

@@ -413,7 +413,7 @@ public sealed class FootprintProfileService
     {
         // Encode acoustic params as a stable string
         var acKey = FormattableString.Invariant(
-            $"lw{acParams.Lw_dB:F1}_mode{(int)acParams.ComputationMode}_ref{acParams.ReferenceDistance_m?.ToString("F0") ?? "x"}_roll{acParams.RollDirectivity:F1}_climb{acParams.ClimbDirectivity:F1}");
+            $"lw{acParams.Lw_dB:F1}_mode{(int)acParams.ComputationMode}_ref{acParams.ReferenceDistance_m?.ToString("F0") ?? "x"}_roll{acParams.RollDirectivity:F1}_climb{acParams.ClimbDirectivity:F1}_far{acParams.Curve?.Level_dB(3000):F1}");
 
         var raw = FormattableString.Invariant($"{acKey}|alt{altBucketFt}|v{speed_mps:F0}|vz{verticalRate_mps:F0}|w{weatherKey}");
 
