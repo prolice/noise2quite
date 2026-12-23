@@ -22,6 +22,7 @@ public class LiveNoiseTests
     private readonly TrafficBufferService   _buffer;
     private readonly NoiseHistoryService    _history = new(NullLogger<NoiseHistoryService>.Instance);
     private readonly LiveNoiseService       _live;
+    private readonly RawPresenceService     _presence = new(NullLogger<RawPresenceService>.Instance);
 
     public LiveNoiseTests()
     {
@@ -33,12 +34,13 @@ public class LiveNoiseTests
         _buffer = new(poller, NullLogger<TrafficBufferService>.Instance);
 
         var points = new PointsDataService(NullLogger<PointsDataService>.Instance, poller, Files);
-        var airports = new AirportSwitchService(new(NullLogger<AirportsDatService>.Instance, Files), points,
+        var allAirports = new AirportsDatService(NullLogger<AirportsDatService>.Instance, Files);
+        var airports = new AirportSwitchService(allAirports, points,
             _history, NullLogger<AirportSwitchService>.Instance, Files);
         var metar = new MetarService(new FakeWeb(_ => new(System.Net.HttpStatusCode.NotFound)), Options.Create(new MetarOptions()), airports, NullLogger<MetarService>.Instance);
-        var computer = new VirtualNoiseComputerService(points, Certified, Aircraft, metar, airports,
+        var computer = new VirtualNoiseComputerService(points, Certified, Aircraft, metar, airports, allAirports,
             NullLogger<VirtualNoiseComputerService>.Instance);
-        _live = new(_buffer, new(_store, interpolator, computer, new RawPresenceService(NullLogger<RawPresenceService>.Instance)),
+        _live = new(_buffer, new(_store, interpolator, computer, _presence, new(Aircraft, _presence)),
             computer, _history, poller, NullLogger<LiveNoiseService>.Instance);
 
         Station = points.GetAllRaw().First(p => p.Enabled);
@@ -47,14 +49,15 @@ public class LiveNoiseTests
     private VirtualNoisePoint Station { get; }
 
     /// <summary>An aircraft that flies north over the station, right above it 200 s after T0.</summary>
-    private void Poll(int second)
+    private void Poll(int second, string? category = null)
     {
         var at     = T0.AddSeconds(second);
         var north  = Speed * (second - 200) / 111_195.0;
         var states = new List<AircraftState>
         {
-            new("abc123", "TST1", null, Station.Lon, Station.Lat + north, 700, Speed, 0, OnGround: false, VerticalRate: 0),
+            new("abc123", "TST1", null, Station.Lon, Station.Lat + north, 700, Speed, 0, OnGround: false, VerticalRate: 0, Category: category),
         };
+        _presence.UpdatePresence(states);
         _store.Ingest(states, at);
         _buffer.Push(new AircraftSnapshot(at, states));
         _live.Refresh(at);
@@ -88,6 +91,13 @@ public class LiveNoiseTests
             heard.Distance_m[s - heard.First].Should().Be((int)Math.Round(item.Contributions[0].Distance_m));
         }
         station.Total_dB.Should().Contain(l => l > 40);
+    }
+
+    [Fact]
+    public void AnAirportVehicleMakesNoAircraftNoise()
+    {
+        for (var s = 0; s <= 210; s += 30) Poll(s, "C2");
+        _live.Timeline.Should().NotBeEmpty().And.OnlyContain(f => f.Items.All(i => !i.HasData));
     }
 
     [Fact]

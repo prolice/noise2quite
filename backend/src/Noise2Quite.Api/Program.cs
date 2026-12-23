@@ -321,6 +321,7 @@ builder.Services.AddSingleton<ITrajectoryStore>(sp =>
 builder.Services.AddSingleton<RawPresenceService>();
 builder.Services.AddSingleton<IRawPresenceService>(sp =>
     sp.GetRequiredService<RawPresenceService>());
+builder.Services.AddSingleton<TrafficKindService>();
 builder.Services.AddSingleton<SmoothedTrafficSamplerService>();
 
 // ── Trajectory interpolation (Catmull-Rom, 4-second steps) ───────────────────

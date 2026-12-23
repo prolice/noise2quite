@@ -107,10 +107,16 @@ export interface LiveTrackPoint {
   onGround?:     boolean;
 }
 
+/** What is moving: the last four are not aircraft. */
+export type TrafficKind =
+  | 'Jet' | 'Propeller' | 'Helicopter' | 'Glider' | 'Balloon'
+  | 'FireVehicle' | 'BirdControl' | 'ServiceVehicle' | 'Beacon';
+
 /** A single aircraft entry from GET /api/live */
 export interface LiveAircraft {
   icao24:           string;
   callsign:         string | null;
+  kind:             TrafficKind;
   lat:              number;
   lon:              number;
   altitude:         number | null;

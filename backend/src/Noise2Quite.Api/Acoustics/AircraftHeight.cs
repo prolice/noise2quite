@@ -18,7 +18,7 @@ public static class AircraftHeight
 
     /// <param name="altitude_m">Altitude above sea level.</param>
     /// <param name="groundElevation_m">
-    ///   Airport elevation above sea level. Terrain around the airport is taken as flat.
+    ///   Elevation of the nearest airport. The terrain around it is taken as flat.
     /// </param>
     public static double AboveGround_m(double altitude_m, double groundElevation_m)
         => Math.Max(altitude_m - groundElevation_m, Min_m);

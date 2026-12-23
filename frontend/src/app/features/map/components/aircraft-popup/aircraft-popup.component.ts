@@ -1,5 +1,5 @@
 import {
-  Component, Input, OnInit, inject, signal, ChangeDetectionStrategy, WritableSignal,
+  Component, Input, OnInit, inject, signal, computed, ChangeDetectionStrategy, WritableSignal,
   Output, EventEmitter
 } from '@angular/core';
 import { CommonModule, DecimalPipe, DatePipe } from '@angular/common';
@@ -8,6 +8,8 @@ import { AircraftNoiseService } from '../../services/aircraft-noise.service';
 import { InterpolatedAircraft } from '../../services/aircraft-interpolation.service';
 import { NoiseDataResponse } from '../../../../core/models/noise.models';
 import { AircraftTypeResponse } from '../../../../core/models/aircraft.models';
+import { TrafficKind } from '../../../../core/models/traffic.models';
+import { TRAFFIC_KINDS, isAircraft } from '../map/traffic-icon';
 import { countryFlag, getFlagImageUrl } from '../../../../core/utils/country-flag';
 import { environment } from '../../../../../environments/environment';
 import { NoiseFootprintLayerService } from '../../services/noise-footprint-layer.service';
@@ -34,7 +36,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
       <!-- ══ COMPACT VIEW ══════════════════════════════════════════════════ -->
       @if (compact()) {
         <div class="acp__compact">
-          <span class="acp__compact-icon">✈</span>
+          <span class="acp__compact-icon" [title]="kindLabel()">{{ kindSign() }}</span>
           <div class="acp__compact-info">
             <span class="acp__compact-callsign">{{ _aircraft().callsign?.trim() || _aircraft().icao24.toUpperCase() }}</span>
             @if (_aircraft().baroAltitude != null) {
@@ -56,7 +58,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
       <!-- ── Header ──────────────────────────────────────────────────────── -->
       <div class="acp__header">
         <div class="acp__header-left">
-          <span class="acp__plane-icon">✈</span>
+          <span class="acp__plane-icon">{{ kindSign() }}</span>
           <div class="acp__titles">
             <span class="acp__callsign">{{ _aircraft().callsign?.trim() || '—' }}</span>
             <span class="acp__icao">
@@ -68,7 +70,9 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
           </div>
         </div>
         <div class="acp__header-right">
-          @if (photo()?.aircraftType) {
+          @if (!isAircraft()) {
+            <span class="acp__type-badge">{{ kindLabel() }}</span>
+          } @else if (photo()?.aircraftType) {
             <span class="acp__type-badge">{{ photo()!.aircraftType }}</span>
           }
           <span class="acp__status" [class.acp__status--ground]="_aircraft().onGround">
@@ -85,31 +89,36 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
                 [class.acp__tab--active]="activeTab() === 'info'"
                 (click)="activeTab.set('info')"
                 aria-label="Aircraft information">
-          ✈ Info
+          {{ kindSign() }} Info
         </button>
+        @if (isAircraft()) {
         <button class="acp__tab" role="tab"
                 [class.acp__tab--active]="activeTab() === 'aircraft'"
                 (click)="activeTab.set('aircraft')"
                 aria-label="Aircraft record and flight route">
           🛩 Aircraft
         </button>
+        }
         <button class="acp__tab" role="tab"
                 [class.acp__tab--active]="activeTab() === 'position'"
                 (click)="activeTab.set('position')"
                 aria-label="Position (WGS84)">
           📍 Position
         </button>
+        @if (isAircraft()) {
         <button class="acp__tab" role="tab"
                 [class.acp__tab--active]="activeTab() === 'noise'"
                 (click)="onNoiseTabClick()"
                 aria-label="Noise certification data">
           🔊 Noise
         </button>
+        }
       </div>
 
       <!-- ══ TAB 1: Info ═══════════════════════════════════════════════════ -->
       @if (activeTab() === 'info') {
 
+        @if (isAircraft()) {
         <div class="acp__photo-zone">
           @if (photoLoading()) {
             <div class="acp__skeleton"><div class="acp__skeleton-shine"></div></div>
@@ -131,6 +140,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
             </div>
           }
         </div>
+        }
 
         <div class="acp__body">
           @if (photo()?.aircraftReg) {
@@ -1321,6 +1331,13 @@ export class AircraftPopupComponent implements OnInit {
   @Input() set aircraft(a: InterpolatedAircraft) { this._aircraft.set(a); }
   get aircraft(): InterpolatedAircraft { return this._aircraft(); }
 
+  /** Set once, before the first display. */
+  @Input() set kind(kind: TrafficKind) { this._kind.set(kind); }
+  private readonly _kind = signal<TrafficKind>('Jet');
+  readonly isAircraft    = computed(() => isAircraft(this._kind()));
+  readonly kindLabel     = computed(() => TRAFFIC_KINDS[this._kind()].label);
+  readonly kindSign      = computed(() => TRAFFIC_KINDS[this._kind()].sign);
+
   /** Emitted when the user clicks the close button in compact mode. */
   @Output() closeRequested = new EventEmitter<void>();
 
@@ -1359,6 +1376,8 @@ export class AircraftPopupComponent implements OnInit {
   } | null>(null);
 
   ngOnInit(): void {
+    if (!this.isAircraft()) return;   // nobody has a photo, a route or a certificate for it
+
     this.spotters.getPhoto(this._aircraft().icao24).subscribe(p => {
       if (p) {
         this.photo.set({

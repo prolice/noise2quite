@@ -7,6 +7,8 @@ namespace Noise2Quite.Api.Models;
 public sealed record LiveAircraft(
     string             Icao24,
     string?            Callsign,
+    /// <summary>Aircraft or airport vehicle, for its picture on the map.</summary>
+    TrafficKind        Kind,
     double             Lat,
     double             Lon,
     double?            Altitude,

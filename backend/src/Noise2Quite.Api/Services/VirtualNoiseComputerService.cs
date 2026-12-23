@@ -29,6 +29,7 @@ public sealed class VirtualNoiseComputerService
     private readonly AircraftRegistryService           _metadata;
     private readonly MetarService                         _metar;
     private readonly AirportSwitchService                 _airports;
+    private readonly AirportsDatService                   _allAirports;
     private readonly ILogger<VirtualNoiseComputerService> _log;
 
     public VirtualNoiseComputerService(
@@ -37,6 +38,7 @@ public sealed class VirtualNoiseComputerService
         AircraftRegistryService              metadata,
         MetarService                            metar,
         AirportSwitchService                    airports,
+        AirportsDatService                      allAirports,
         ILogger<VirtualNoiseComputerService>    log)
     {
         _points    = points;
@@ -44,6 +46,7 @@ public sealed class VirtualNoiseComputerService
         _metadata  = metadata;
         _metar     = metar;
         _airports  = airports;
+        _allAirports = allAirports;
         _log       = log;
     }
 
@@ -68,8 +71,8 @@ public sealed class VirtualNoiseComputerService
             {
                 if (ac.Latitude is not { } lat || ac.Longitude is not { } lon) continue;
                 if (ac.OnGround && !ac.TakeoffRoll) continue;
-                if (SourceHeight_m(ac.BaroAltitude, ac.TakeoffRoll) is not { } height_m) continue;
-                sources.Add(new Source(ac, lat, lon, height_m));
+                if (ac.BaroAltitude is null && !ac.TakeoffRoll) continue;
+                sources.Add(new Source(ac, lat, lon));
             }
             return new NoiseFrame
             {
@@ -90,13 +93,14 @@ public sealed class VirtualNoiseComputerService
         foreach (var source in sources)
         {
             var horizKm = HaversineKm(meta.Lat, meta.Lon, source.Lat, source.Lon);
-            if (!meta.Cone.MayHear(horizKm * 1000.0, source.Height_m)) continue;
+            var ac      = source.Aircraft;
+            if (SourceHeight_m(ac, meta.Ground_m) is not { } height_m) continue;
+            if (!meta.Cone.MayHear(horizKm * 1000.0, height_m)) continue;
 
-            var ac = source.Aircraft;
             if (!levels.TryGetValue(ac.Icao24, out var profile))
                 levels[ac.Icao24] = profile = ProfileOf(ac.Icao24);
 
-            var state  = Snapshot(ac, source.Height_m);
+            var state  = Snapshot(ac, height_m);
             var result = AircraftNoiseModel.ComputeVirtualNoiseSnapshot(
                 AircraftAcousticCalibrator.SelectAndBuild(profile, state, ac.Icao24, ac.VerticalRate),
                 state, receiver, meteo: meteo);
@@ -136,7 +140,7 @@ public sealed class VirtualNoiseComputerService
         // ── Step 1: geometry ─────────────────────────────────────────────────
         var horizKm = HaversineKm(meta.Lat, meta.Lon, ac.Latitude, ac.Longitude);
         // Same height above ground as the production paths
-        if (SourceHeight_m(ac.BaroAltitude, ac.TakeoffRoll) is not { } alt_m) return null;
+        if (SourceHeight_m(ac.BaroAltitude, ac.TakeoffRoll, meta.Ground_m) is not { } alt_m) return null;
 
         // ── Step 2: resolve acoustic parameters (same pipeline as production) ──
         string? resolvedType   = null;
@@ -263,7 +267,7 @@ public sealed class VirtualNoiseComputerService
 
     /// <summary>
     /// Acoustic parameters of an aircraft for the footprint, resolved as for the points.
-    /// <paramref name="height_m"/> comes from <see cref="HeightAboveGround_m"/>.
+    /// <paramref name="height_m"/> comes from <see cref="GroundElevation_m"/>.
     /// </summary>
     public AircraftAcousticParameters ResolveAcousticParams(AircraftState ac, double height_m)
         => AircraftAcousticCalibrator.SelectAndBuild(
@@ -273,17 +277,20 @@ public sealed class VirtualNoiseComputerService
     /// Height of the source: a rolling aircraft reports no usable altitude. Null when the
     /// altitude is unknown: the noise cannot be computed, and a guess would be a false overflight.
     /// </summary>
-    private double? SourceHeight_m(double? altitude_m, bool takeoffRoll)
+    private static double? SourceHeight_m(double? altitude_m, bool takeoffRoll, double ground_m)
         => takeoffRoll ? AircraftHeight.Min_m
-         : altitude_m is { } altitude ? HeightAboveGround_m(altitude)
+         : altitude_m is { } altitude ? AircraftHeight.AboveGround_m(altitude, ground_m)
          : null;
 
+    private static double? SourceHeight_m(AircraftState ac, double ground_m)
+        => SourceHeight_m(ac.BaroAltitude, ac.TakeoffRoll, ground_m);
+
     /// <summary>
-    /// Height above the active airport's ground (m) for an altitude above sea level.
-    /// Used by every compute path and by the footprint.
+    /// Ground (m above sea level) around a place: that of the airport nearest to it, which need not
+    /// be the one shown.
     /// </summary>
-    public double HeightAboveGround_m(double altitude_m)
-        => AircraftHeight.AboveGround_m(altitude_m, _airports.Current.ElevationM);
+    public double GroundElevation_m(double lat, double lon)
+        => _allAirports.NearestElevation_m(lat, lon) ?? _airports.Current.ElevationM;
 
     // ─── Private ──────────────────────────────────────────────────────────────
 
@@ -368,6 +375,7 @@ public sealed class VirtualNoiseComputerService
                 Name:             p.Name,
                 Lat:              p.Lat,
                 Lon:              p.Lon,
+                Ground_m:         GroundElevation_m(p.Lat, p.Lon),
                 Cone:             cone,
                 Series:           NoiseSeries.Of(icao, p, cone)));
         }
@@ -378,13 +386,14 @@ public sealed class VirtualNoiseComputerService
     // ─── Inner types ──────────────────────────────────────────────────────────
 
     /// <summary>An aircraft that makes noise, with its height above ground.</summary>
-    private readonly record struct Source(AircraftState Aircraft, double Lat, double Lon, double Height_m);
+    private readonly record struct Source(AircraftState Aircraft, double Lat, double Lon);
 
     private sealed record PointMeta(
         string Id,
         string Name,
         double Lat,
         double Lon,
+        double Ground_m,
         ListeningCone Cone,
         string Series);
 }

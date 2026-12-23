@@ -15,11 +15,13 @@ import {
 import { CommonModule, DatePipe } from '@angular/common';
 import { FormsModule }  from '@angular/forms';
 import * as L from 'leaflet';
+import { DomSanitizer } from '@angular/platform-browser';
 import { Subscription, of } from 'rxjs';
 import { catchError, filter, first } from 'rxjs/operators';
 
 import { MapDataService }  from '../../services/map-data.service';
 import { TrafficService }  from '../../services/traffic.service';
+import { TRAFFIC_KINDS, buildTrafficIcon, trafficSvg } from './traffic-icon';
 import { TrafficOrchestrationService } from '../../services/traffic-orchestration.service';
 import { sampleSmoothedTrackAt, nextPointInSeries } from '../../services/smooth-track-sampler';
 import { AircraftInterpolationService, InterpolatedAircraft, TrailPoint, FuturePosition, TrackSeries, TrackSourceInfo } from '../../services/aircraft-interpolation.service';
@@ -151,49 +153,6 @@ interface VnpNoiseStatus {
   reason:        string;
 }
 
-// ── B738 SVG icon ─────────────────────────────────────────────────────────────
-function buildAircraftIcon(headingDeg: number, onGround: boolean): L.DivIcon {
-  const body   = onGround ? '#94a3b8' : '#1d4ed8';
-  const dark   = onGround ? '#64748b' : '#1e3a8a';
-  const wnglet = onGround ? '#78909c' : '#1e40af';
-
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 100 100" width="44" height="44"
-      style="transform:rotate(${headingDeg}deg);display:block;overflow:visible;
-             filter:drop-shadow(0 1px 3px rgba(0,0,0,.6))">
-    <polygon points="50,36  12,62  13,66  50,52  87,66  88,62"
-      fill="${body}" stroke="${dark}" stroke-width="1" stroke-linejoin="round"/>
-    <polygon points="12,62  10,60  9,64  13,66"
-      fill="${wnglet}" stroke="${dark}" stroke-width="0.8"/>
-    <polygon points="88,62  91,60  91,64  87,66"
-      fill="${wnglet}" stroke="${dark}" stroke-width="0.8"/>
-    <ellipse cx="27" cy="57" rx="4.5" ry="7.5"
-      fill="${dark}" stroke="${dark}" stroke-width="0.5" transform="rotate(-22,27,57)"/>
-    <ellipse cx="27" cy="56" rx="3" ry="5.5"
-      fill="${body}" stroke="none" transform="rotate(-22,27,56)"/>
-    <ellipse cx="73" cy="57" rx="4.5" ry="7.5"
-      fill="${dark}" stroke="${dark}" stroke-width="0.5" transform="rotate(22,73,57)"/>
-    <ellipse cx="73" cy="56" rx="3" ry="5.5"
-      fill="${body}" stroke="none" transform="rotate(22,73,56)"/>
-    <ellipse cx="50" cy="51" rx="4" ry="37"
-      fill="${body}" stroke="${dark}" stroke-width="1.2"/>
-    <ellipse cx="50" cy="16" rx="3" ry="4.5" fill="${dark}"/>
-    <ellipse cx="50" cy="21" rx="2" ry="1.5" fill="${wnglet}" opacity="0.7"/>
-    <polygon points="50,76  33,86  34,89  50,82  66,89  67,86"
-      fill="${body}" stroke="${dark}" stroke-width="0.9" stroke-linejoin="round"/>
-    <rect x="48.2" y="74" width="3.6" height="12" rx="1.5" fill="${dark}"/>
-  </svg>`;
-
-  return L.divIcon({
-    className:   '',
-    html:        `<div class="aircraft-icon">${svg}</div>`,
-    iconSize:    [44, 44],
-    iconAnchor:  [22, 22],
-    popupAnchor: [0, -24],
-  });
-}
-
-
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── VNP config types ──────────────────────────────────────────────────────────
@@ -321,6 +280,13 @@ export class MapComponent implements AfterViewInit, OnDestroy {
    * unnecessarily replacing DOM nodes on every frame.
    */
   private lastHeading: Record<string, number> = {};
+  /** What else the icon of each aircraft depends on. */
+  private lastLook: Record<string, string> = {};
+  /** Airport vehicles of the legend. */
+  readonly vehicleLegend = (['FireVehicle', 'BirdControl', 'ServiceVehicle'] as const).map(kind => ({
+    label: TRAFFIC_KINDS[kind].label,
+    svg:   inject(DomSanitizer).bypassSecurityTrustHtml(trafficSvg(kind, 0, true, 22)),   // constant
+  }));
 
   /** `requestAnimationFrame` handle for the traffic animation loop. */
   private animFrameId: number | null = null;
@@ -1944,6 +1910,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       seen.add(a.icao24);
       const latlng: L.LatLngExpression = [a.lat, a.lon];
       const existing = this.aircraftMarkers[a.icao24];
+      const kind     = this.orchestration.kindOf(a.icao24);
 
       if (existing) {
         // ── Update position (always) ─────────────────────────────────────
@@ -1957,15 +1924,17 @@ export class MapComponent implements AfterViewInit, OnDestroy {
           }
         }
 
-        // ── Update icon only when heading changed meaningfully ───────────
-        const prev = this.lastHeading[a.icao24] ?? -999;
-        if (Math.abs(a.heading - prev) > 1) {
-          existing.setIcon(buildAircraftIcon(a.heading, a.onGround));
+        // ── Update icon only when it would look different ───────────────
+        const prev  = this.lastHeading[a.icao24] ?? -999;
+        const look  = `${kind}${a.onGround}`;
+        if (Math.abs(a.heading - prev) > 1 || this.lastLook[a.icao24] !== look) {
+          existing.setIcon(buildTrafficIcon(kind, a.heading, a.onGround));
           this.lastHeading[a.icao24] = a.heading;
+          this.lastLook[a.icao24]    = look;
         }
       } else {
         // ── Create new marker ────────────────────────────────────────────
-        const icon   = buildAircraftIcon(a.heading, a.onGround);
+        const icon   = buildTrafficIcon(kind, a.heading, a.onGround);
 
         // Popup – no fixed min/maxWidth so compact mode can shrink freely.
         // autoPanPadding: extra bottom padding so the popup stays above the topbar.
@@ -2011,6 +1980,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
             hostElement:         host,
           });
           ref.instance.aircraft = a;
+          ref.instance.kind     = this.orchestration.kindOf(a.icao24);
           // ── Apply remembered compact preference ──────────────────────────
           ref.instance.compact.set(this._aircraftPopupCompact);
           this.appRef.attachView(ref.hostView);
@@ -2056,6 +2026,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
         this.aircraftMarkers[a.icao24] = marker;
         this.lastHeading[a.icao24]     = a.heading;
+        this.lastLook[a.icao24]        = `${kind}${a.onGround}`;
       }
     }
 
@@ -2066,6 +2037,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         this.destroyPopupRef(icao24);
         delete this.aircraftMarkers[icao24];
         delete this.lastHeading[icao24];
+        delete this.lastLook[icao24];
         // ── Remove footprint for vanished aircraft ──────────────────────────
         this.footprint.removeAircraft(icao24);
       }
@@ -2578,6 +2550,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     });
     this.aircraftMarkers = {};
     this.lastHeading     = {};
+    this.lastLook        = {};
 
     // Also clear all flight trail segments
     for (const segs of Object.values(this.trailPolylines)) {

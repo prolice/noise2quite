@@ -67,11 +67,48 @@ interface BandLayer {
   stroke: L.Polyline | null;
 }
 
+// ─── Reach ahead of and behind the aircraft ───────────────────────────────────
+
+/** How far one level reaches along the axis of the aircraft (metres). */
+export interface FootprintReach {
+  thresholdDb: number;
+  ahead_m:     number;
+  behind_m:    number;
+}
+
+/** Below this radius the level does not reach the ground: the server answers its smallest radius. */
+const MIN_REACH_M = 50;
+
+/** Reach of 50 dB, or of 40 dB for an aircraft too quiet for 50. Null when neither is heard. */
+export function footprintReach(profile: FootprintProfileDto): FootprintReach | null {
+  for (const level of [50, 40]) {
+    const radii = profile.radiiMetersByThresh[profile.thresholdsDb.indexOf(level)];
+    if (!radii) continue;
+    const ahead_m  = radii[0];
+    const behind_m = radii[Math.round(180 / profile.azimuthStepDeg)];
+    if (ahead_m >= MIN_REACH_M && behind_m >= MIN_REACH_M) return { thresholdDb: level, ahead_m, behind_m };
+  }
+  return null;
+}
+
+/** "850 m", "2.4 km". */
+export function formatReach(metres: number): string {
+  return metres < 950 ? `${Math.round(metres / 50) * 50} m` : `${(metres / 1000).toFixed(1)} km`;
+}
+
+interface ReachLayer {
+  reach:  FootprintReach;
+  line:   L.Polyline;
+  ahead:  L.Marker;
+  behind: L.Marker;
+}
+
 // ─── Per-aircraft layer state ──────────────────────────────────────────────────
 
 interface AircraftFootprintState {
   icao24:    string;
   bandLayers: BandLayer[];
+  reachLayer: ReachLayer | null;
   /** icao24 → cached profile state (keyed by cacheKey). */
   profileState: ProfileState | null;
   /**
@@ -240,7 +277,7 @@ export class NoiseFootprintLayerService implements OnDestroy {
 
     let st = this.states.get(icao24);
     if (!st) {
-      st = { icao24, bandLayers: [], profileState: null, lastProfileAltFt: NaN, lastRequestMs: 0, fetchSub: null };
+      st = { icao24, bandLayers: [], reachLayer: null, profileState: null, lastProfileAltFt: NaN, lastRequestMs: 0, fetchSub: null };
       this.states.set(icao24, st);
     }
 
@@ -380,6 +417,7 @@ export class NoiseFootprintLayerService implements OnDestroy {
       band.stroke?.remove();
     }
     state.bandLayers = [];
+    this.removeReach(state);
     state.fetchSub?.unsubscribe();
     state.fetchSub = null;
     this.debugSvc.patch({ polygonsCount: 0 });
@@ -520,6 +558,7 @@ export class NoiseFootprintLayerService implements OnDestroy {
       band.stroke?.remove();
     }
     state.bandLayers = [];
+    this.removeReach(state);
 
     const { profile, azCount } = state.profileState;
     const N = FOOTPRINT_GRADIENT_STEPS_PER_BAND;
@@ -587,6 +626,7 @@ export class NoiseFootprintLayerService implements OnDestroy {
 
       state.bandLayers.push({ polygons, stroke });
     }
+    state.reachLayer = this.createReach(profile);
 
     this.debugSvc.patch({
       polygonsCount:       totalPolygons,
@@ -678,8 +718,44 @@ export class NoiseFootprintLayerService implements OnDestroy {
       }
     }
 
+    if (state.reachLayer) {
+      const { reach, line, ahead, behind } = state.reachLayer;
+      const at = (metres: number): L.LatLngTuple => [lat + cosH * metres / mPerDegLat, lon + sinH * metres / mPerDegLon];
+      const front = at(reach.ahead_m), rear = at(-reach.behind_m);
+      line.setLatLngs([front, rear]);
+      ahead.setLatLng(front);
+      behind.setLatLng(rear);
+    }
+
     // Report rotation applied in debug panel
     this.debugSvc.patch({ rotationDegApplied: headingDeg });
+  }
+
+  /** Line along the axis of the aircraft, with the distance written at both ends. */
+  private createReach(profile: FootprintProfileDto): ReachLayer | null {
+    const reach = footprintReach(profile);
+    if (!reach || !this.map) return null;
+
+    const line = L.polyline([[0, 0], [0, 0]], {
+      color: '#fff', weight: 2, opacity: 0.9, dashArray: '5 5', interactive: false,
+      pane: 'footprintPane', renderer: this.footprintRenderer ?? undefined,
+    }).addTo(this.map);
+    const label = (side: string, metres: number) => L.marker([0, 0], {
+      interactive: false, keyboard: false, pane: 'footprintPane',
+      icon: L.divIcon({
+        className: 'footprint-reach', iconSize: [0, 0],
+        html: `<span><b>${formatReach(metres)}</b> ${side} · ${reach.thresholdDb} dB</span>`,
+      }),
+    }).addTo(this.map!);
+    return { reach, line, ahead: label('ahead', reach.ahead_m), behind: label('behind', reach.behind_m) };
+  }
+
+  private removeReach(state: AircraftFootprintState): void {
+    const layer = state.reachLayer;
+    layer?.line.remove();
+    layer?.ahead.remove();
+    layer?.behind.remove();
+    state.reachLayer = null;
   }
 
   /**
@@ -693,6 +769,7 @@ export class NoiseFootprintLayerService implements OnDestroy {
       for (const poly of band.polygons) poly.remove();
       band.stroke?.remove();
     }
+    this.removeReach(state);
     state.fetchSub?.unsubscribe();
     state.fetchSub   = null;
     state.bandLayers = [];

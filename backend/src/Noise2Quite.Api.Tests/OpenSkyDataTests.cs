@@ -91,6 +91,8 @@ public class OpenSkyDataTests
 
     [Theory]
     [InlineData(0,   true)]
+    [InlineData(25,  true)]    // carried on for a while
+    [InlineData(60,  false)]   // it stood still in the air for up to 90 s
     [InlineData(140, false)]   // still in the 180 s window, but too old to show
     [InlineData(600, false)]
     public void AircraftLeavesTheMapWhenItsLastPositionIsTooOld(int lastSeenSecondsAgo, bool shown)

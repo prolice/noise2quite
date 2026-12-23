@@ -67,9 +67,8 @@ public sealed class AdsbLolService(
 
     private static AircraftState? ToState(Aircraft a, DateTime utc)
     {
-        // "~" marks an address that is not the one of the aircraft; C categories are vehicles.
-        if (a.Hex is not { Length: 6 } hex || hex[0] == '~' || a.Lat is null || a.Lon is null
-            || a.Category?.StartsWith('C') == true) return null;
+        // "~" marks an address that is not the one of the aircraft.
+        if (a.Hex is not { Length: 6 } hex || hex[0] == '~' || a.Lat is null || a.Lon is null) return null;
 
         var onGround = a.AltBaro is { ValueKind: JsonValueKind.String } s && s.GetString() == "ground";
         double? baroFt = a.AltBaro is { ValueKind: JsonValueKind.Number } n ? n.GetDouble() : null;
@@ -85,7 +84,9 @@ public sealed class AdsbLolService(
             OnGround:        onGround,
             VerticalRate:    (a.BaroRate ?? a.GeomRate) * FootM / 60,
             PositionTimeUtc: utc.AddSeconds(-(a.SeenPos ?? 0)),
-            GeoAltitude:     a.AltGeom * FootM);
+            GeoAltitude:     a.AltGeom * FootM,
+            // A0, B0 and C0 mean that there is no information.
+            Category:        a.Category is { Length: 2 } c && c[1] != '0' ? c : null);
     }
 
     private sealed record Answer(
