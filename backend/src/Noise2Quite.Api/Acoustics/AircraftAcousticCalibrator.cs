@@ -61,7 +61,8 @@ namespace Noise2Quite.Acoustics;
 //  to climb thrust, about 1.5 dB quieter. The flyover level is quieter still: it is measured
 //  after a cutback to the lowest thrust the certification allows, which airliners do not
 //  climb with. Used for the climb, it gave 5 to 7 dB less than the ANP levels.
-//  Arrival: the approach level.
+//  Arrival and level flight: the approach level, plus what the thrust adds. Level flight
+//  needs more thrust than a descent, see ThrustEstimate.
 //  Brought back to the same distance, a 737-800 at full power is about 9 dB
 //  louder than on approach.
 //
@@ -306,7 +307,7 @@ public static class AircraftAcousticCalibrator
         var vz = verticalRate_mps ?? snapshot.VerticalRate_mps;
         var lw = snapshot.TakeoffRoll ? departure
             : vz is { } rate
-                ? arrival + ClimbShare(rate) * (departure - arrival)
+                ? Blend(NotClimbing_dB(calibrated, snapshot, rate, arrival, departure), departure, ClimbShare(rate))
                 // Unknown vertical rate: height alone cannot tell the two apart, so energy mean.
                 : 10.0 * Math.Log10((Math.Pow(10.0, departure / 10.0) + Math.Pow(10.0, arrival / 10.0)) / 2.0);
 
@@ -328,6 +329,21 @@ public static class AircraftAcousticCalibrator
     }
 
     // ── Private helpers ───────────────────────────────────────────────────────
+
+    private static double Blend(double from, double to, double share) => from + share * (to - from);
+
+    /// <summary>
+    /// Level at 450 m of an aircraft that descends or flies level: the approach level, plus the
+    /// gain of its estimated thrust. Never above the departure level. The thrust data are those of
+    /// jets, so propeller aircraft keep the approach level; so does an unknown speed.
+    /// </summary>
+    private static double NotClimbing_dB(
+        AircraftAcousticParametersV2 c, AircraftSnapshotState snapshot, double verticalRate_mps, double arrival, double departure)
+    {
+        if (c.IsPropeller || snapshot.GroundSpeed_mps <= 0) return arrival;
+        var share = ThrustEstimate.Share(snapshot.GroundSpeed_mps, verticalRate_mps, snapshot.Alt_m);
+        return Math.Min(arrival + ThrustEstimate.Gain_dB(share), Math.Max(arrival, departure));
+    }
 
     /// <summary>
     /// Departure source level at 450 m: lateral (full power) near the ground, climb thrust
@@ -426,9 +442,8 @@ public enum FlightPhase
     /// <summary>Descending.</summary>
     Arrival,
     /// <summary>
-    /// Level flight. Uses the arrival level: near an airport this is mostly an
-    /// intermediate approach, and at equal distance it is close to the
-    /// certified flyover level (0.3 dB apart for a 737-800).
+    /// Level flight: the arrival level plus what its thrust adds, usually 1 to 3 dB near an
+    /// airport. See <see cref="ThrustEstimate"/>.
     /// </summary>
     Level,
     /// <summary>No vertical rate available.</summary>

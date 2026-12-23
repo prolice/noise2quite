@@ -51,6 +51,9 @@ public class InputValidationTests(ApiFactory api) : IClassFixture<ApiFactory>
         using var server = new ApiFactory();
         server.UseKestrel(0);
         var client = await server.SignInAsync("admin", AdminSeeder.DevelopmentPassword);
+        // Wait for the server's go-ahead: it refuses from the size alone and closes the connection,
+        // which broke the sending from time to time.
+        client.DefaultRequestHeaders.ExpectContinue = true;
 
         Task<HttpResponseMessage> SendAsync(string path, int size)
             => client.PostAsync(path, new MultipartFormDataContent { { new ByteArrayContent(new byte[size]), "file", "a.json" } });

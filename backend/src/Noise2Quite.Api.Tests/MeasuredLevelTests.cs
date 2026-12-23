@@ -6,8 +6,8 @@ namespace Noise2Quite.Api.Tests;
 /// The model against published levels: the loudest moment (LAmax, dB(A)) of an aircraft passing
 /// overhead. Each type uses its own certified averages from noise_raw.csv.
 ///
-/// Known gap, not covered here: level flight is treated as an arrival, and gives about 52 dB(A)
-/// for a 737-800 at 1 830 m where 57 to 59 were measured.
+/// Known gap, not covered here: one Dutch test flight of a 737-800, level at 1 830 m, was measured
+/// 3 to 4 dB above the official method, so above this model too.
 /// </summary>
 public class MeasuredLevelTests
 {
@@ -40,6 +40,41 @@ public class MeasuredLevelTests
             new Vec3(0, i * 20, height), new Vec3(0, 85, verticalRate), new Vec3(0, 0, 1.2), source, AirAbsorption.Standard).Lp_dB);
 
         Assert.InRange(peak, expected - 3, expected + 3);
+    }
+
+    [Theory]
+    // LAmax of Directive (EU) 2015/996, appendix I, table I-9, at the thrust given by its eq. B-12
+    // for 90 % of the maximum landing weight: 5° of flaps up to 1 830 m, none at 3 000 m.
+    [InlineData("737-800",  85.1, 93.7, 96.3, 600,  93,  69.7)]
+    [InlineData("737-800",  85.1, 93.7, 96.3, 1830, 93,  55.7)]
+    [InlineData("737-800",  85.1, 93.7, 96.3, 3000, 118, 48.3)]
+    [InlineData("A320-211", 84.4, 93.9, 96.0, 600,  93,  67.5)]
+    [InlineData("A320-211", 84.4, 93.9, 96.0, 1830, 93,  53.3)]
+    [InlineData("A320-211", 84.4, 93.9, 96.0, 3000, 118, 45.7)]
+    [InlineData("A321-232", 86.0, 94.2, 95.5, 600,  93,  68.0)]
+    [InlineData("A321-232", 86.0, 94.2, 95.5, 1830, 93,  53.2)]
+    [InlineData("A321-232", 86.0, 94.2, 95.5, 3000, 118, 45.0)]
+    [InlineData("ERJ-190",  83.4, 92.2, 92.3, 600,  93,  67.6)]
+    [InlineData("ERJ-190",  83.4, 92.2, 92.3, 1830, 93,  54.1)]
+    [InlineData("ERJ-190",  83.4, 92.2, 92.3, 3000, 118, 46.6)]
+    [InlineData("A330-343", 89.0, 97.3, 97.0, 600,  93,  72.3)]
+    [InlineData("A330-343", 89.0, 97.3, 97.0, 1830, 93,  58.6)]
+    [InlineData("A330-343", 89.0, 97.3, 97.0, 3000, 118, 50.6)]
+    public void LevelFlight_StaysJustBelowTheOfficialMethod(
+        string type, double flyover, double lateral, double approach, double height, double speed, double expected)
+    {
+        var profile = AircraftAcousticCalibrator.FromReference(new AircraftNoiseReference
+        {
+            AircraftType = type, TakeOff_EPNdB = flyover, Sideline_EPNdB = lateral, Approach_EPNdB = approach, MaxMtow_Tons = 79,
+        });
+        var state  = new AircraftSnapshotState { Alt_m = height, GroundSpeed_mps = speed, VerticalRate_mps = 0 };
+        var source = AircraftAcousticCalibrator.SelectAndBuild(profile, state, type);
+        var peak   = Enumerable.Range(-150, 301).Max(i => AircraftNoiseModel.ComputeAircraftNoiseWithDetail(
+            new Vec3(0, i * 20, height), new Vec3(0, speed, 0), new Vec3(0, 0, 1.2), source, AirAbsorption.Standard).Lp_dB);
+
+        // The model stays 0.5 to 5.5 dB lower, by the same amount at every height: this comes from
+        // the approach level it starts from, not from the thrust.
+        Assert.InRange(peak, expected - 5.5, expected);
     }
 
     [Fact]
