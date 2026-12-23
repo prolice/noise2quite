@@ -2538,8 +2538,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       : '';
 
     const title = lp !== null
-      ? `Lp = ${lp} dB${computing ? ' (computing…)' : ''}`
-      : (computing ? 'Computing… no prior value yet' : 'Lp = no data');
+      ? `${lp} dB(A)${computing ? ' (computing…)' : ''}`
+      : (computing ? 'Computing… no prior value yet' : 'No data');
 
     return L.divIcon({
       className: '',
