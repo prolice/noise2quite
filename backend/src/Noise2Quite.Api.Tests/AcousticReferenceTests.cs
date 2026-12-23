@@ -43,6 +43,10 @@ public class AcousticReferenceTests
         return AircraftNoiseModel.ComputeVirtualNoiseSnapshot(source, snapshot, receiver).Lp_dB;
     }
 
+    /// <summary>Loudest moment of the pass, which is what a certified level describes.</summary>
+    private static double Peak(double height, double? verticalRate, double east = 0)
+        => Enumerable.Range(-100, 201).Max(i => Lp(height, verticalRate, east, i * 20));
+
     [Theory]
     [InlineData(150, 0)]     // overhead
     [InlineData(300, 0)]
@@ -50,11 +54,12 @@ public class AcousticReferenceTests
     [InlineData(100, 1000)]
     public void Departure_IsLouderThanArrival_AtEqualDistance(double height, double east)
     {
-        var difference = Lp(height, verticalRate: 10, east) - Lp(height, verticalRate: -3.5, east);
+        var difference = Peak(height, verticalRate: 10, east) - Peak(height, verticalRate: -3.5, east);
 
         // Certified levels brought back to the same distance differ by 11.5 dB: 8.9 dB from the
-        // spreading of the sound, 2.6 dB from the air between 120 m and 450 m.
-        Assert.InRange(difference, 10.0, 13.0);
+        // spreading of the sound, 2.6 dB from the air between 120 m and 450 m. The last case is
+        // a little lower: the sound is heard 3 s late, when the climbing aircraft was 30 m lower.
+        Assert.InRange(difference, 9.5, 13.0);
     }
 
     [Fact]
@@ -62,7 +67,7 @@ public class AcousticReferenceTests
     {
         // Annex 16: the aircraft passes 120 m above the microphone.
         var expected = 96.3 + AircraftAcousticCalibrator.EpndbToLpPeak_Offset;
-        Assert.Equal(expected, Lp(120, verticalRate: -3.5), tolerance: 1.5);
+        Assert.Equal(expected, Peak(120, verticalRate: -3.5), tolerance: 1.5);
     }
 
     [Fact]
@@ -71,7 +76,7 @@ public class AcousticReferenceTests
         // Full power, 450 m away and well above the horizon. The certified lateral level is
         // the loudest of the climb, so it is not the one of an aircraft near the ground.
         var expected = 93.7 + AircraftAcousticCalibrator.EpndbToLpPeak_Offset;
-        Assert.Equal(expected, Lp(290, verticalRate: 10, east: 344), tolerance: 1.0);
+        Assert.Equal(expected, Peak(290, verticalRate: 10, east: 344), tolerance: 1.0);
     }
 
     [Theory]
@@ -143,9 +148,68 @@ public class AcousticReferenceTests
     public void RollDirectivity_IsTheOneOfDoc29(double degreesFromTail, double distance, double expected)
         => Assert.Equal(expected, AircraftNoiseModel.RollDirectivity_dB(degreesFromTail * Math.PI / 180, distance), 0.15);
 
+    [Theory]
+    // AzB 2008, eq. 33 and 34 with the factors {1, -1, 1}, by hand. Angles from the tail.
+    [InlineData(74,  0.0)]     // loudest 106° from the nose
+    [InlineData(90,  -0.9)]    // abeam
+    [InlineData(60,  -0.9)]
+    [InlineData(45,  -3.9)]
+    [InlineData(0,   -12.9)]
+    [InlineData(127, -4.1)]
+    [InlineData(180, -4.1)]    // held ahead of the aircraft
+    public void ClimbDirectivity_IsTheOneOfAzB(double degreesFromTail, double expected)
+        => Assert.Equal(expected, AircraftNoiseModel.ClimbDirectivity_dB(degreesFromTail * Math.PI / 180), 0.1);
+
+    /// <summary>Position (m) of the loudest moment of a pass, positive once the aircraft has passed.</summary>
+    private static int LoudestAt(double height, double verticalRate)
+        => Enumerable.Range(-400, 801).Select(i => i * 10).MaxBy(y => Lp(height, verticalRate, north: y));
+
+    [Theory]
+    [InlineData(300)]
+    [InlineData(600)]
+    [InlineData(1500)]   // just under 5 000 ft
+    public void Climb_IsLoudestOnceTheAircraftHasPassed(double height)
+    {
+        Assert.InRange(LoudestAt(height, 10), 0.2 * height, 0.7 * height);
+        // And stays louder: same distance to the station, before and after.
+        Assert.InRange(Lp(height, 10, north: height) - Lp(height, 10, north: -height), 3.0, 8.0);
+    }
+
     [Fact]
-    public void InFlight_AheadAndBehindAreEquallyLoud()
-        => Assert.Equal(Lp(600, verticalRate: 0, north: 1800), Lp(600, verticalRate: 0, north: -1800), 6);
+    public void Arrival_IsHeardLateOnly()
+    {
+        // No directivity, but the sound takes 1 s from 300 m: 75 m of flight.
+        Assert.InRange(LoudestAt(300, -3.5), 40, 100);
+    }
+
+    [Fact]
+    public void ClimbDirectivity_FadesAbove5000Feet_AndIsForJetsInAClimb()
+    {
+        double Share(double height, double? vz, bool propeller = false) => AircraftAcousticCalibrator.SelectAndBuild(
+            AircraftAcousticCalibrator.FromReference(new AircraftNoiseReference
+                { AircraftType = "X", TakeOff_EPNdB = 85, Sideline_EPNdB = 93, Approach_EPNdB = 96, MaxMtow_Tons = 70, IsPropeller = propeller }),
+            new AircraftSnapshotState { Alt_m = height, VerticalRate_mps = vz }, "X").ClimbDirectivity;
+
+        Assert.Equal(1.0, Share(1500, 10));
+        Assert.Equal(0.5, Share(2286, 10), 2);
+        Assert.Equal(0.0, Share(3048, 10));
+        Assert.Equal(0.0, Share(600, 0));
+        Assert.Equal(0.0, Share(600, -3.5));
+        Assert.Equal(0.0, Share(600, null));
+        Assert.Equal(0.0, Share(600, 10, propeller: true));
+        Assert.Equal(0.5, Share(150, 10), 2);   // the other half is still the one of the roll
+    }
+
+    [Fact]
+    public void SoundDelay_IsTheTimeToReachTheReceiver()
+    {
+        Vec3 toReceiver = new(300, -900, -600), velocity = new(0, 90, 8);
+        var t       = AircraftNoiseModel.SoundDelay_s(toReceiver, velocity);
+        var emitted = Vec3.Norm(Vec3.Sub(toReceiver, Vec3.Scale(velocity, -t)));
+        Assert.Equal(AircraftNoiseModel.SpeedOfSound_mps * t, emitted, 6);
+        Assert.Equal(600 / 340.0, AircraftNoiseModel.SoundDelay_s(new Vec3(0, 0, -600), default), 6);
+        Assert.Equal(0, AircraftNoiseModel.SoundDelay_s(toReceiver, new Vec3(0, 400, 0)));   // bad data
+    }
 
     [Theory]
     [InlineData(1500)]    // the station is behind

@@ -204,6 +204,8 @@ public sealed record NoiseDebugResult(
     // ── Geometry ───────────────────────────────────────────────────────────────
     double  HorizDistance_km,
     double  SlantDistance_m,
+    double  SoundDelay_s,         // time the sound took to arrive
+    double  EmissionDistance_m,   // from where the aircraft was then; used for the level
     double  AircraftAlt_m,
     double  ReceiverHeight_m,
 

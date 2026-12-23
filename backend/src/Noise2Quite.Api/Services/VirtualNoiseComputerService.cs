@@ -206,7 +206,7 @@ public sealed class VirtualNoiseComputerService
         var openSkyMeta = _metadata.Lookup(ac.Icao24);
         var noiseRow    = _noise.ForAircraft(openSkyMeta?.Typecode, openSkyMeta?.Model);
         var reference   = noiseRow is not null
-            ? ToReference(noiseRow)
+            ? ToReference(noiseRow, openSkyMeta?.AircraftClass)
             : FallbackNoiseReference.For(openSkyMeta?.AircraftClass, openSkyMeta?.Typecode);
         var noiseDbFound = noiseRow is not null;
         var resolvedPrefix = noiseRow is null ? null
@@ -280,7 +280,9 @@ public sealed class VirtualNoiseComputerService
             PhaseReason:              phaseReason,
             Lw_dB:                    lw_dB,
             HorizDistance_km:         horizKm,
-            SlantDistance_m:          detail.Distance_m,
+            SlantDistance_m:          Vec3.Norm(Vec3.Sub(receiverPos, aircraftPos)),
+            SoundDelay_s:             detail.SoundDelay_s,
+            EmissionDistance_m:       detail.Distance_m,
             AircraftAlt_m:            alt_m,
             ReceiverHeight_m:         ReceiverHeight_m,
             InfluenceRadiusKm:        meta.InfluenceRadiusKm,
@@ -335,7 +337,7 @@ public sealed class VirtualNoiseComputerService
     {
         var meta      = _metadata.Lookup(icao24);
         var row       = _noise.ForAircraft(meta?.Typecode, meta?.Model);
-        var reference = row is not null ? ToReference(row) : FallbackNoiseReference.For(meta?.AircraftClass, meta?.Typecode);
+        var reference = row is not null ? ToReference(row, meta?.AircraftClass) : FallbackNoiseReference.For(meta?.AircraftClass, meta?.Typecode);
 
         _log.LogDebug("[NoiseComputer] {Icao24} (typecode={T}) uses the levels of '{Type}'.",
             icao24, meta?.Typecode, reference.AircraftType);
@@ -353,7 +355,7 @@ public sealed class VirtualNoiseComputerService
         TakeoffRoll      = ac.TakeoffRoll,
     };
 
-    private static AircraftNoiseReference ToReference(NoiseDataResponse row) => new()
+    private static AircraftNoiseReference ToReference(NoiseDataResponse row, string? icaoClass) => new()
     {
         AircraftType   = row.MatchedType,
         TakeOff_EPNdB  = row.AvgTakeoffEpndb,
@@ -361,6 +363,7 @@ public sealed class VirtualNoiseComputerService
         Approach_EPNdB = row.AvgApproachEpndb,
         MaxMtow_Tons   = row.MaxMtowTonnes,
         SamplesCount   = row.SampleCount,
+        IsPropeller    = FallbackNoiseReference.IsPropeller(icaoClass),
     };
 
     // ─── Geometry helpers ─────────────────────────────────────────────────────

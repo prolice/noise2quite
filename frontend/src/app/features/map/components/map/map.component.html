@@ -628,6 +628,10 @@
               <!-- Propagation -->
               <div class="noise-trace__section">PROPAGATION COMPONENTS</div>
               <div class="noise-trace__row">
+                <span class="noise-trace__lbl">Sound emitted</span>
+                <span class="noise-trace__val">{{ r.soundDelay_s | number:'1.1-1' }} s ago, from {{ r.emissionDistance_m | number:'1.0-0' }} m</span>
+              </div>
+              <div class="noise-trace__row">
                 <span class="noise-trace__lbl">Directivity angle</span>
                 <span class="noise-trace__val">{{ r.directivityAngle_deg | number:'1.1-1' }}°</span>
               </div>
@@ -2185,7 +2189,7 @@
             <li><span class="disclaimer__list-icon">🛫</span> Aircraft altitude, speed &amp; heading</li>
             <li><span class="disclaimer__list-icon">🌡️</span> Air temperature &amp; humidity (from METAR)</li>
             <li><span class="disclaimer__list-icon">🔊</span> Acoustic power based on aircraft type (noise DB)</li>
-            <li><span class="disclaimer__list-icon">👂</span> Result in dB(A): the level at this instant, whose highest value during a pass is the L<sub>Amax</sub></li>
+            <li><span class="disclaimer__list-icon">👂</span> Result in dB(A): the level at this instant, whose highest value during a pass is the LAmax</li>
           </ul>
 
           <!-- Warning block -->

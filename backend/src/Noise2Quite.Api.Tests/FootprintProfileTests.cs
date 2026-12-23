@@ -492,22 +492,23 @@ public class FootprintProfileTests
     // ── 13. Footprint and stations use the same model ─────────────────────────
 
     [Theory]
-    [InlineData(600,  0)]
-    [InlineData(3000, 0)]
-    [InlineData(3000, 65)]
-    [InlineData(3000, 245)]
-    public void StationOnAContour_HasTheLevelOfThatContour(double heightFt, double track)
+    [InlineData(600,  0,   false)]
+    [InlineData(3000, 0,   false)]
+    [InlineData(3000, 65,  false)]
+    [InlineData(3000, 245, true)]
+    public void StationOnAContour_HasTheLevelOfThatContour(double heightFt, double track, bool climb)
     {
         var source  = new AircraftAcousticParameters
         {
             Lw_dB = 73.3, ReferenceDistance_m = 120, ComputationMode = NoiseComputationMode.CalibratedEpnDbMode,
+            ClimbDirectivity = climb ? 1 : 0,
         };
         var meteo   = new Meteo { Temperature_C = 6, RelativeHumidity_pct = 85 };
-        var profile = CreateService().GetOrCompute(source, heightFt, meteo);
+        var profile = CreateService().GetOrCompute(source, heightFt, meteo, speed_mps: 80, verticalRate_mps: 8);
         const double lat = 50.46, lon = 4.45, metresPerDeg = 6_371_000.0 * Math.PI / 180.0;
         var aircraft = new AircraftSnapshotState
         {
-            LatDeg = lat, LonDeg = lon, Alt_m = profile.ProfileAltitudeFt * 0.3048, GroundSpeed_mps = 80, Track_deg = track,
+            LatDeg = lat, LonDeg = lon, Alt_m = profile.ProfileAltitudeFt * 0.3048, GroundSpeed_mps = 80, Track_deg = track, VerticalRate_mps = 8,
         };
 
         for (var az = 0; az < 360; az += 30)

@@ -148,14 +148,22 @@ public sealed class FootprintProfileService
     /// <param name="acParams">Resolved acoustic parameters for the aircraft.</param>
     /// <param name="altitudeFt">Aircraft height above ground (feet), already corrected for pressure.</param>
     /// <param name="meteo">Current METAR weather snapshot (null = average atmosphere).</param>
+    /// <param name="speed_mps">Ground speed: the sound heard now was emitted further back.</param>
+    /// <param name="verticalRate_mps">Vertical rate, 0 when unknown.</param>
     /// <returns>Cached or freshly-computed <see cref="FootprintProfileDto"/>.</returns>
 
 
     public FootprintProfileDto GetOrCompute(
         AircraftAcousticParameters acParams,
         double                     altitudeFt,
-        Meteo?                     meteo)
+        Meteo?                     meteo,
+        double                     speed_mps        = 0.0,
+        double                     verticalRate_mps = 0.0)
     {
+        // Rounded so that profiles can be reused: 10 m/s moves a contour by 3 % of its distance.
+        speed_mps        = Math.Round(speed_mps / 10.0) * 10.0;
+        verticalRate_mps = Math.Round(verticalRate_mps / 2.0) * 2.0;
+
         // Clamp raw altitude to supported maximum (10 000 ft)
         altitudeFt = Math.Clamp(altitudeFt, 0.0, MaxProfileAltitudeFt);
 
@@ -168,7 +176,7 @@ public sealed class FootprintProfileService
             MidpointRounding.AwayFromZero) * AltitudeBucketFt;
         var altBucketFt = Math.Min(rawBucketFt, MaxProfileAltitudeFt);
         var weatherKey  = BuildWeatherKey(meteo);
-        var cacheKey    = BuildCacheKey(acParams, altBucketFt, weatherKey);
+        var cacheKey    = BuildCacheKey(acParams, altBucketFt, weatherKey, speed_mps, verticalRate_mps);
 
         if (_cache.TryGetValue(cacheKey, out var cached))
         {
@@ -176,7 +184,7 @@ public sealed class FootprintProfileService
             return cached;
         }
 
-        var profile = Compute(acParams, altBucketFt, meteo, cacheKey);
+        var profile = Compute(acParams, altBucketFt, meteo, cacheKey, speed_mps, verticalRate_mps);
         AddToCache(cacheKey, profile);
 
         _log.LogInformation(
@@ -221,7 +229,9 @@ public sealed class FootprintProfileService
         AircraftAcousticParameters acParams,
         int                        altBucketFt,
         Meteo?                     meteo,
-        string                     cacheKey)
+        string                     cacheKey,
+        double                     speed_mps,
+        double                     verticalRate_mps)
     {
         var altM    = altBucketFt * 0.3048;
         var aziStep = AzimuthStepDeg;
@@ -232,8 +242,8 @@ public sealed class FootprintProfileService
 
         // ── Body-frame aircraft velocity ──────────────────────────────────────
         // In body frame: forward = +Y, right = +X, up = +Z.
-        // The aircraft always flies along +Y; only the direction matters.
-        var aircraftVelBodyFrame = new Vec3(0.0, 1.0, 0.0);
+        // The aircraft always flies along +Y. Without a speed, only the direction is known.
+        var aircraftVelBodyFrame = new Vec3(0.0, Math.Max(speed_mps, 1.0), verticalRate_mps);
 
         var air = meteo?.Air ?? AirAbsorption.Standard;
 
@@ -397,13 +407,15 @@ public sealed class FootprintProfileService
     private static string BuildCacheKey(
         AircraftAcousticParameters acParams,
         int                        altBucketFt,
-        string                     weatherKey)
+        string                     weatherKey,
+        double                     speed_mps,
+        double                     verticalRate_mps)
     {
         // Encode acoustic params as a stable string
         var acKey = FormattableString.Invariant(
-            $"lw{acParams.Lw_dB:F1}_mode{(int)acParams.ComputationMode}_ref{acParams.ReferenceDistance_m?.ToString("F0") ?? "x"}_roll{acParams.RollDirectivity:F1}");
+            $"lw{acParams.Lw_dB:F1}_mode{(int)acParams.ComputationMode}_ref{acParams.ReferenceDistance_m?.ToString("F0") ?? "x"}_roll{acParams.RollDirectivity:F1}_climb{acParams.ClimbDirectivity:F1}");
 
-        var raw = $"{acKey}|alt{altBucketFt}|w{weatherKey}";
+        var raw = FormattableString.Invariant($"{acKey}|alt{altBucketFt}|v{speed_mps:F0}|vz{verticalRate_mps:F0}|w{weatherKey}");
 
         // Produce a short hash so the key stays URL-safe
         var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(raw));
