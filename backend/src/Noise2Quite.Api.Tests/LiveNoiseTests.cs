@@ -64,6 +64,45 @@ public class LiveNoiseTests
         _history.GetHistory(Station.Id, T0.AddHours(-1), T0.AddHours(1), resolution).Steps;
 
     [Fact]
+    public void WhatTheMapReceives_SaysTheSameAsTheFrames()
+    {
+        for (var s = 0; s <= 210; s += 30) Poll(s);
+
+        var frames   = _live.Timeline;
+        var timeline = NoiseTimeline.From(frames)!;
+
+        timeline.StartUtc.Should().Be(T0.AddSeconds(150));
+        timeline.Known.Should().HaveCount(61).And.OnlyContain(known => known);
+        timeline.Points.Select(p => p.PointId).Should().Equal(frames[0].Items.Select(i => i.PointId));
+        var station = timeline.Points.Single(p => p.PointId == Station.Id);
+        for (var s = 0; s < frames.Count; s++)
+        {
+            var item = frames[s].Items.Single(i => i.PointId == Station.Id);
+            var sent = station.Total_dB[s];
+            sent.HasValue.Should().Be(item.HasData);
+            if (sent is null) continue;
+            sent.Should().BeApproximately(item.LpTotal_dB, 0.051);
+            var heard = station.Aircraft.Should().ContainSingle().Subject;
+            heard.Callsign.Should().Be(item.Contributions![0].Callsign);
+            heard.Lp_dB[s - heard.First].Should().Be(sent);
+            heard.Distance_m[s - heard.First].Should().Be((int)Math.Round(item.Contributions[0].Distance_m));
+        }
+        station.Total_dB.Should().Contain(l => l > 40);
+    }
+
+    [Fact]
+    public void ASecondWithoutData_IsNotSentAsSilence()
+    {
+        NoiseFrame At(int s) => new() { CapturedAtUtc = T0.AddSeconds(s), Items = [new("p", 0, 0, T0, false)] };
+
+        var timeline = NoiseTimeline.From([At(0), At(3)])!;
+
+        timeline.Known.Should().Equal(true, false, false, true);
+        timeline.Points.Should().ContainSingle().Which.Total_dB.Should().BeEmpty();
+        NoiseTimeline.From([]).Should().BeNull();
+    }
+
+    [Fact]
     public void EachSecondIsRecordedOnce_WhateverTheNumberOfRefreshes()
     {
         for (var s = 0; s <= 600; s += 30)

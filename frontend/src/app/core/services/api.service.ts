@@ -2,8 +2,8 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import { NoiseMeasurementCollection, NoiseMeasurementFeature, PointNoiseResponse, PointNoiseHistoryResponse, PointNoiseLiveItem, VisibleAircraftPosition, NoiseDebugRequest, NoiseDebugResult } from '../models/geo-json.models';
-import { TrackLevel, TrafficResponse, DelayedTrafficResponse, SmoothedTrafficResponse, WindowViewResponse } from '../models/traffic.models';
+import { NoiseMeasurementCollection, NoiseMeasurementFeature, PointNoiseResponse, PointNoiseHistoryResponse, NoiseDebugRequest, NoiseDebugResult } from '../models/geo-json.models';
+import { TrackLevel, TrafficResponse, DelayedTrafficResponse, SmoothedTrafficResponse, LiveView } from '../models/traffic.models';
 import { NoiseDataResponse } from '../models/noise.models';
 import { AircraftTypeResponse, FlightRouteInfo } from '../models/wikidata.models';
 import { AirportDto, ActiveAirportDto, SetActiveAirportRequest } from '../models/airport.models';
@@ -133,11 +133,6 @@ export class ApiService {
     return this.http.get<FlightRouteInfo | null>(url, { observe: 'body' });
   }
 
-  /** GET /api/points/noise – latest computed Lp for ALL virtual noise points. */
-  getAllPointsNoise(): Observable<PointNoiseResponse[]> {
-    return this.http.get<PointNoiseResponse[]>(`${this.base}/api/points/noise`);
-  }
-
   /** GET /api/points/{id}/noise – latest Lp for a single point (204 → null). */
   getPointNoise(id: string): Observable<PointNoiseResponse | null> {
     return this.http.get<PointNoiseResponse | null>(
@@ -148,19 +143,6 @@ export class ApiService {
   getPointNoiseHistory(id: string, resolution: number): Observable<PointNoiseHistoryResponse> {
     return this.http.get<PointNoiseHistoryResponse>(
       `${this.base}/api/points/${encodeURIComponent(id)}/history`, { params: { resolution } });
-  }
-
-  /**
-   * POST /api/points/noise/compute
-   * Client-driven: send exact visible aircraft positions, get per-point Lp back.
-   * This ensures noise is computed from the same positions shown on screen,
-   * regardless of live/delayed mode.
-   */
-  computeNoiseFromVisible(aircraft: VisibleAircraftPosition[]): Observable<PointNoiseLiveItem[]> {
-    return this.http.post<PointNoiseLiveItem[]>(
-      `${this.base}/api/points/noise/compute`,
-      { aircraft }
-    );
   }
 
   /**
@@ -319,9 +301,9 @@ export class ApiService {
 
   // ── Window pipeline (deterministic traffic pipeline) ─────────────────────
 
-  /** GET /api/traffic/window/view – aircraft to show, computed once per poll. Null before the first one (204). */
-  getWindowView(): Observable<WindowViewResponse | null> {
-    return this.http.get<WindowViewResponse | null>(`${this.base}/api/traffic/window/view`);
+  /** GET /api/live – everything the map shows until the next poll. Null (204) when nothing is newer than `since`. */
+  getLive(since: number): Observable<LiveView | null> {
+    return this.http.get<LiveView | null>(`${this.base}/api/live`, { params: { since } });
   }
 
   /** PUT /api/traffic/level: moves the map and every noise figure, for all visitors. */

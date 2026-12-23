@@ -1,4 +1,3 @@
-using System.Text.Json.Serialization;
 namespace Noise2Quite.Api.Models;
 
 // ─── Buffer DTOs ──────────────────────────────────────────────────────────────
@@ -127,84 +126,6 @@ public sealed record SmoothedTrafficResponse(
     int                              DelaySeconds,
     int                              AircraftCount,
     IReadOnlyList<TrafficSmoothItem> Aircraft
-);
-
-// ─── Window pipeline DTOs (new deterministic pipeline) ───────────────────────
-
-/// <summary>
-/// A single aircraft entry returned by
-/// <c>GET /api/traffic/window/view</c>.
-/// </summary>
-public sealed record WindowViewItem(
-    string             Icao24,
-    string?            Callsign,
-    double             Lat,
-    double             Lon,
-    double?            Altitude,
-    /// <summary>
-    /// Bearing from p0 to p1 (the first point after Tdisplay, i.e. > p0.t).
-    /// Falls back to the raw heading stored on p0 when p1 is unavailable.
-    /// </summary>
-    double?            Heading,
-    /// <summary>Ground speed (m/s) along the displayed track, or null when unknown.</summary>
-    double?            Velocity,
-    /// <summary>Vertical rate (m/s, positive = climbing), or null when unknown.</summary>
-    double?            VerticalRate,
-    bool               OnGround,
-    /// <summary>
-    /// UTC timestamp of p0: the last position before Tdisplay, or the first one after it for an
-    /// aircraft that is about to appear.
-    /// </summary>
-    DateTimeOffset     Timestamp,
-    string             TierUsed,
-    WindowTrailPoint[] Trail,
-    /// <summary>UTC timestamp of p0 (alias for Timestamp — explicit for clarity).</summary>
-    DateTimeOffset?    SelectedPointUtc,
-    /// <summary>UTC timestamp of p1 (first point after p0), or null if unavailable.</summary>
-    DateTimeOffset?    NextPointUtc,
-    /// <summary>
-    /// Look-ahead points strictly after p0, ordered ascending by time.
-    /// Covers the 60 s display-lag window so the frontend animation loop can
-    /// interpolate smoothly within the series instead of extrapolating.
-    /// Empty array when no forward data is available (e.g. aircraft just appeared).
-    /// </summary>
-    WindowTrailPoint[] ForwardTrail
-);
-
-/// <summary>A single trail point in a <see cref="WindowViewItem"/>.</summary>
-public sealed record WindowTrailPoint(
-    DateTimeOffset T,
-    double         Lat,
-    double         Lon,
-    double?        Alt,
-    /// <summary>As received; only for raw samples, otherwise they follow from the track.</summary>
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? Heading = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? Velocity = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? VerticalRate = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool OnGround = false
-);
-
-/// <summary>
-/// Response envelope for <c>GET /api/traffic/window/view</c>.
-/// </summary>
-public sealed record WindowViewResponse(
-    DateTimeOffset                DisplayTimeUtc,
-    int                           DisplayLagSeconds,
-    int                           AircraftCount,
-    IReadOnlyList<WindowViewItem> Aircraft,
-    DateTimeOffset?               CacheComputedAtUtc,
-    /// <summary>Server UTC now at the time of the GET call: the reference for all the other times.</summary>
-    DateTimeOffset                ServerNowUtc,
-    /// <summary>Number of aircraft in Tier2 smooth cache.</summary>
-    int                           SmoothCount,
-    /// <summary>UTC of the newest point across all cached aircraft, or null.</summary>
-    DateTimeOffset?               SmoothLatestPointUtc,
-    /// <summary>Number of aircraft in Tier1 interpolated cache.</summary>
-    int                           InterpCount,
-    /// <summary>Number of aircraft in raw trajectory store.</summary>
-    int                           RawCount,
-    /// <summary>Trajectory level shared by the map and every noise figure.</summary>
-    PositionTier                  Level
 );
 
 /// <summary>Body and response of <c>/api/traffic/level</c>.</summary>

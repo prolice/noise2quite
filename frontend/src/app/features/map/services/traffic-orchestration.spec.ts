@@ -1,4 +1,4 @@
-/** TrafficOrchestrationService: one timer, one GET per tick, tracks handed to the animation. */
+/** TrafficOrchestrationService: one GET every 15 s, tracks handed to the animation. */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { TestBed } from '@angular/core/testing';
@@ -8,7 +8,7 @@ import { TrafficOrchestrationService } from './traffic-orchestration.service';
 import { ApiService } from '../../../core/services/api.service';
 import { AircraftInterpolationService } from './aircraft-interpolation.service';
 import { DebugPanelService } from '../../../core/services/debug-panel.service';
-import { WindowViewResponse } from '../../../core/models/traffic.models';
+import { LiveView } from '../../../core/models/traffic.models';
 
 // ─── Minimal mock for AircraftInterpolationService ────────────────────────────
 
@@ -38,7 +38,10 @@ describe('TrafficOrchestrationService', () => {
   const trailTimestamp = new Date(Date.now() - 68_000).toISOString();
   const p0Timestamp    = new Date(Date.now() - 64_000).toISOString();
 
-  const mockView: WindowViewResponse = {
+  const mockView: LiveView = {
+    version:             7,
+    noise:               null,
+    rateLimitedUntilUtc: null,
     displayTimeUtc:      new Date(Date.now() - 60_000).toISOString(),
     displayLagSeconds:   60,
     aircraftCount:       2,
@@ -58,7 +61,6 @@ describe('TrafficOrchestrationService', () => {
         trail: [
           { t: trailTimestamp, lat: 50.44, lon: 4.42, alt: 1950 },
         ],
-        selectedPointUtc: p0Timestamp,
         nextPointUtc:     new Date(Date.now() - 60_000).toISOString(),
         forwardTrail:     [],
       },
@@ -77,14 +79,12 @@ describe('TrafficOrchestrationService', () => {
         trail: [
           { t: trailTimestamp, lat: 50.49, lon: 4.49, alt: 2950 },
         ],
-        selectedPointUtc: p0Timestamp,
         nextPointUtc:     null,
         forwardTrail:     [],
       },
     ],
     cacheComputedAtUtc:  new Date().toISOString(),
     serverNowUtc:        new Date().toISOString(),
-    smoothCount:         2,
     smoothLatestPointUtc: new Date(Date.now() - 58_000).toISOString(),
     interpCount:         2,
     rawCount:            3,
@@ -116,7 +116,7 @@ describe('TrafficOrchestrationService', () => {
 
   afterEach(() => {
     service.disable();
-    http.verify();
+    http.verify({ ignoreCancelled: true });
     vi.useRealTimers();
   });
 
@@ -132,43 +132,63 @@ describe('TrafficOrchestrationService', () => {
     service.enable();
     service.enable();
     vi.advanceTimersByTime(0);
-    http.expectOne(req => req.url.includes('window/view')).flush(mockView);
+    http.expectOne(req => req.url.includes('/api/live')).flush(mockView);
   });
 
-  it('only reads: one GET without parameters at once, then one every 4 s', () => {
+  it('reads at once, then every 15 s, and says what it already has', () => {
     service.enable();
-    for (const wait of [0, 4_000]) {
-      vi.advanceTimersByTime(wait);
-      const req = http.expectOne(() => true);
-      expect(req.request.method).toBe('GET');
-      expect(req.request.urlWithParams).toMatch(/\/api\/traffic\/window\/view$/);
-      req.flush(mockView);
-    }
+    http.expectOne(req => req.urlWithParams.endsWith('/api/live?since=0')).flush(mockView);
+
+    vi.advanceTimersByTime(14_900);
+    http.expectNone(() => true);
+    vi.advanceTimersByTime(100);
+    const second = http.expectOne(req => req.urlWithParams.endsWith('/api/live?since=7'));
+    expect(second.request.method).toBe('GET');
+
+    // Slow answer: no other request meanwhile.
+    vi.advanceTimersByTime(60_000);
+    http.expectNone(() => true);
+    second.flush(null, { status: 204, statusText: 'No Content' });
+    expect(service.view$.value?.version).toBe(7);
+    expect(service.aircraft$.value).toHaveLength(2);
   });
 
-  // ── 3. 500ms timer does NOT call backend ─────────────────────────────────
-
-  it('500ms interval does NOT trigger any HTTP call', () => {
+  it('comes back sooner while the server has nothing to show yet', () => {
     service.enable();
-    vi.advanceTimersByTime(0); // first read
-    http.expectOne(req => req.method === 'GET').flush(mockView);
-
-    // Now advance by 500ms (animation tick only — no backend call expected)
-    vi.advanceTimersByTime(500);
-    // No new requests should have been made
-    http.expectNone(() => true);
+    http.expectOne(() => true).flush(null, { status: 204, statusText: 'No Content' });
+    vi.advanceTimersByTime(5_000);
+    http.expectOne(() => true).flush(mockView);
   });
 
-  it('no HTTP call between 500ms and 4s', () => {
+  it('reads nothing while the page is hidden, and at once when it is back', () => {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
     service.enable();
-    vi.advanceTimersByTime(0); // drain first cycle
-    http.expectOne(req => req.method === 'GET').flush(mockView);
+    http.expectOne(() => true).flush(mockView);
 
-    // 1.5s, 2s, 3s — all animation ticks only
-    vi.advanceTimersByTime(1_500);
+    hidden.mockReturnValue(true);
+    document.dispatchEvent(new Event('visibilitychange'));
+    vi.advanceTimersByTime(600_000);
     http.expectNone(() => true);
-    vi.advanceTimersByTime(1_000);
-    http.expectNone(() => true);
+
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    http.expectOne(() => true).flush(mockView);
+    hidden.mockRestore();
+  });
+
+  it('refresh() reads without waiting', () => {
+    service.enable();
+    http.expectOne(() => true).flush(mockView);
+    service.refresh();
+    http.expectOne(() => true).flush(mockView);
+  });
+
+  it('gives the display time on the clock of the server', () => {
+    service.enable();
+    const server = Date.now() + 3_600_000;   // this computer is one hour late
+    http.expectOne(() => true).flush({ ...mockView, serverNowUtc: new Date(server).toISOString() });
+    vi.advanceTimersByTime(2_000);
+    expect(service.displayTimeMs()).toBe(server + 2_000 - 60_000);
   });
 
   // ── 5. disable() stops all timers ────────────────────────────────────────
@@ -181,14 +201,14 @@ describe('TrafficOrchestrationService', () => {
     service.disable();
     expect(service.enabled).toBe(false);
 
-    // Advance well past a 4s tick — no more HTTP calls expected
-    vi.advanceTimersByTime(8_000);
+    // Advance well past the next read — no more HTTP calls expected
+    vi.advanceTimersByTime(40_000);
     http.expectNone(() => true);
   });
 
   // ── 6. aircraft$ is populated from GET response ───────────────────────────
 
-  it('aircraft$ emits the aircraft from GET window/view', () => {
+  it('aircraft$ emits the aircraft from the answer', () => {
     service.enable();
     vi.advanceTimersByTime(0);
     http.expectOne(req => req.method === 'GET').flush(mockView);
@@ -210,7 +230,7 @@ describe('TrafficOrchestrationService', () => {
 
     expect(service.pollCompletedCount$.value).toBe(1);
 
-    vi.advanceTimersByTime(4_000);
+    vi.advanceTimersByTime(15_000);
     http.expectOne(req => req.method === 'GET').flush(mockView);
 
     expect(service.pollCompletedCount$.value).toBe(2);
@@ -258,7 +278,7 @@ describe('TrafficOrchestrationService', () => {
   });
 
   it('pushBackendTrack uses interpolated tier for RawTrajectory aircraft', () => {
-    const rawView: WindowViewResponse = {
+    const rawView: LiveView = {
       ...mockView,
       aircraft: [
         {
@@ -278,7 +298,7 @@ describe('TrafficOrchestrationService', () => {
 
   // ── 9. An error does NOT stop the interval ──
 
-  it('GET error is caught and does not stop the 4s interval', () => {
+  it('GET error is caught and does not stop the reads', () => {
     service.enable();
 
     // First cycle: GET fails
@@ -292,7 +312,7 @@ describe('TrafficOrchestrationService', () => {
     expect(service.pollCompletedCount$.value).toBe(1);
 
     // Second cycle fires
-    vi.advanceTimersByTime(4_000);
+    vi.advanceTimersByTime(5_000);
     http.expectOne(req => req.method === 'GET').flush(mockView);
 
     expect(service.pollCompletedCount$.value).toBe(2);
@@ -301,7 +321,7 @@ describe('TrafficOrchestrationService', () => {
   // ── 10. No duplicate calls from multiple subscribers ─────────────────────
 
   it('no duplicate HTTP calls from multiple subscribers to aircraft$', () => {
-    const getSpy  = vi.spyOn(apiService, 'getWindowView');
+    const getSpy  = vi.spyOn(apiService, 'getLive');
 
     // Subscribe twice (simulates map + debug panel both subscribing)
     const sub1 = service.aircraft$.subscribe();
@@ -319,7 +339,7 @@ describe('TrafficOrchestrationService', () => {
 
   // ── Aircraft$ cleared on disable ─────────────────────────────────────────
 
-  it('disable() clears aircraft$ and windowView$', () => {
+  it('disable() clears aircraft$ and view$', () => {
     service.enable();
     vi.advanceTimersByTime(0);
     http.expectOne(req => req.method === 'GET').flush(mockView);
@@ -327,14 +347,14 @@ describe('TrafficOrchestrationService', () => {
     expect(service.aircraft$.value).toHaveLength(2);
     service.disable();
     expect(service.aircraft$.value).toHaveLength(0);
-    expect(service.windowView$.value).toBeNull();
+    expect(service.view$.value).toBeNull();
   });
 
   it('follows the track level of the server, and holds positions only at the raw one', () => {
     for (const [level, held] of [['Raw', true], ['Interpolated', false]] as const) {
       service.enable();
       vi.advanceTimersByTime(0);
-      http.expectOne(r => r.url.includes('window/view')).flush({ ...mockView, level });
+      http.expectOne(r => r.url.includes('/api/live')).flush({ ...mockView, level });
 
       expect(service.level()).toBe(level);
       expect(mockInterpolation.holdPositions).toBe(held);
@@ -345,8 +365,8 @@ describe('TrafficOrchestrationService', () => {
   it('clears the map when the server has no aircraft left', () => {
     service.enable();
     for (const view of [mockView, { ...mockView, aircraft: [], aircraftCount: 0 }]) {
-      vi.advanceTimersByTime(4_000);
-      http.match(r => r.url.includes('window/view')).forEach(r => r.flush(view));
+      vi.advanceTimersByTime(15_000);
+      http.match(r => r.url.includes('/api/live')).forEach(r => r.flush(view));
     }
     expect(service.aircraft$.value).toEqual([]);
     expect(mockInterpolation.pushSnapshot).toHaveBeenLastCalledWith(expect.any(Number), []);

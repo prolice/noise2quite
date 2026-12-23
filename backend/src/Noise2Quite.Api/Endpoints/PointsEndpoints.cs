@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Options;
 using Noise2Quite.Api.Models;
 using Noise2Quite.Api.Services;
 namespace Noise2Quite.Api.Endpoints;
@@ -28,23 +27,11 @@ public static class PointsEndpoints
              .Produces<IReadOnlyList<PointNoiseResponse>>(200);
 
         // GET /api/points/noise/live
-        // Lightweight endpoint for 1-second frontend polling.
-        // Returns only pointId + lpTotal_dB + aircraftCount + capturedAtUtc.
-        // No contribution detail — keeps payload tiny (~500 bytes for 19 points).
+        // Same frame as the map; the map itself reads GET /api/live.
         group.MapGet("/noise/live", GetAllPointsNoiseLive)
              .WithName("GetAllPointsNoiseLive")
-             .WithSummary("Sub-second live Lp snapshot for all points — optimised for 1 s frontend polling.")
+             .WithSummary("Noise at every point at the time shown on the map.")
              .Produces<IReadOnlyList<PointNoiseLiveItem>>(200);
-        // POST /api/points/noise/compute
-        // Client-driven: frontend sends exact visible aircraft positions,
-        // backend computes noise from those positions and returns immediately.
-        // No state stored — pure compute, synchronised with what the user sees.
-        group.MapPost("/noise/compute", ComputeFromVisible)
-             .WithName("ComputeNoiseFromVisible")
-             .WithSummary("Compute per-point noise from exact visible aircraft positions (client-driven, 1 Hz).")
-             .Produces<IReadOnlyList<PointNoiseLiveItem>>(200)
-             .Produces(400);
-
         // POST /api/points/noise/debug
         // Returns a full step-by-step acoustic trace for one aircraft + one VNP.
         group.MapPost("/noise/debug", ComputeDebugTrace)
@@ -143,35 +130,6 @@ public static class PointsEndpoints
         if (frame is null || frame.Items.Count == 0)
             return Results.NoContent();
         return Results.Ok(frame.Items);
-    }
-
-    /// <summary>POST /api/points/noise/compute — client-driven exact-position compute.</summary>
-    private static IResult ComputeFromVisible(
-        NoiseComputeRequest         req,
-        VirtualNoiseComputerService computerSvc,
-        NoiseTrafficSampler         sampler,
-        IOptions<TrafficPollerOptions> opts)
-    {
-        if (req is null)
-            return Results.BadRequest(new { error = "Request body is required." });
-        // An empty list is valid: the points go back to "no aircraft".
-        var visible = req.Aircraft ?? [];
-
-        // The positions sent are those of the display time.
-        var utcNow     = DateTime.UtcNow;
-        var displayUtc = utcNow - opts.Value.DisplayDelay;
-
-        // The map does not draw aircraft that are taking off: add them, at the display time.
-        var sent       = visible.Select(a => a.Icao24).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var departures = sampler.DeparturesAt(displayUtc)
-            .Where(a => !sent.Contains(a.Icao24))
-            .Concat(visible.Select(a => new AircraftState(
-                a.Icao24, a.Callsign, null, a.Longitude, a.Latitude, a.BaroAltitude,
-                a.Velocity, a.TrueTrack, a.OnGround, a.VerticalRate, TakeoffRoll: a.TakeoffRoll)));
-
-        var items = computerSvc.Compute([(displayUtc, departures.ToList())])[0].Items;
-
-        return Results.Ok(items);
     }
 
     /// <summary>POST /api/points/noise/debug — full step-by-step trace for one aircraft + one VNP.</summary>

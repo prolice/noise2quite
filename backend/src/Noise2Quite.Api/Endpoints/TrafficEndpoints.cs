@@ -93,13 +93,6 @@ public static class TrafficEndpoints
              .WithSummary("Moves the map and every noise figure to a level: SmoothedInterpolated, Interpolated or Raw.")
              .RequireAuthorization("AdminPanel");
 
-        // GET /api/traffic/window/view
-        group.MapGet("/window/view", GetWindowView)
-             .WithName("GetWindowView")
-             .WithSummary(
-                 "Returns the aircraft to show with their track around the display time. " +
-                 "Computed once per poll, the same for every visitor.");
-
         return app;
     }
 
@@ -323,70 +316,5 @@ public static class TrafficEndpoints
             meteo);
 
         return Results.Ok(profile);
-    }
-
-    /// <summary>
-    /// GET /api/traffic/window/view: reads what <see cref="LiveSnapshotService"/> prepared after
-    /// the last poll. Each track goes on to that poll, so it covers the display time until the next.
-    /// </summary>
-    private static IResult GetWindowView(
-        [FromServices] Tier2SmoothCacheService        tier2,
-        [FromServices] Tier1InterpolatedCacheService  tier1,
-        [FromServices] TrajectoryStoreService         trajectoryStore,
-        [FromServices] IRawPresenceService            rawPresence)
-    {
-        var snapshot = tier2.GetCurrentSnapshot();
-
-        if (snapshot is null)
-            return Results.NoContent();   // 204 — cache not yet warm
-
-        var aircraft = snapshot.Entries.Values
-            .Select(e => new WindowViewItem(
-                Icao24:           e.Icao24,
-                Callsign:         rawPresence.GetCallsign(e.Icao24),
-                Lat:              e.Position.Lat,
-                Lon:              e.Position.Lon,
-                Altitude:         e.Position.AltM,
-                Heading:          e.Position.HeadingDeg,
-                Velocity:         e.SpeedMps,
-                VerticalRate:     e.VerticalRateMps,
-                OnGround:         e.OnGround,
-                Timestamp:        new DateTimeOffset(e.Position.TimestampUtc, TimeSpan.Zero),
-                TierUsed:         e.TierUsed.ToString(),
-                Trail:            e.Trail.Select(ToTrailPoint).ToArray(),
-                SelectedPointUtc: new DateTimeOffset(e.Position.TimestampUtc, TimeSpan.Zero),
-                NextPointUtc:     e.NextPoint is null
-                    ? null
-                    : new DateTimeOffset(e.NextPoint.TimestampUtc, TimeSpan.Zero),
-                ForwardTrail:     (e.ForwardTrail ?? []).Select(ToTrailPoint).ToArray()))
-            .ToList();
-
-        // Compute aggregate stats for the debug window
-        var smoothLatest = tier2.GetLatestPositionUtc();
-        var allRaw       = trajectoryStore.GetAll();
-
-        var response = new WindowViewResponse(
-            DisplayTimeUtc:      snapshot.DisplayTimeUtc,
-            DisplayLagSeconds:   snapshot.DisplayLagSeconds,
-            AircraftCount:       aircraft.Count,
-            Aircraft:            aircraft,
-            CacheComputedAtUtc:  snapshot.ComputedAtUtc,
-            ServerNowUtc:        DateTimeOffset.UtcNow,
-            SmoothCount:         aircraft.Count,
-            SmoothLatestPointUtc: smoothLatest,
-            InterpCount:         tier1.LastAircraftCount,
-            RawCount:            allRaw.Count,
-            Level:               trajectoryStore.Level);
-
-        return Results.Ok(response);
-    }
-
-    private static WindowTrailPoint ToTrailPoint(InterpolatedPoint p)
-    {
-        // Between smoothed or filtered positions, speed and heading follow from the track itself.
-        var sample = p.Tier == PositionTier.Raw;
-        return new WindowTrailPoint(
-            new DateTimeOffset(p.TimestampUtc, TimeSpan.Zero), p.Lat, p.Lon, p.AltM,
-            sample ? p.HeadingDeg : null, sample ? p.SpeedMs : null, sample ? p.VerticalRateMs : null, p.OnGround);
     }
 }

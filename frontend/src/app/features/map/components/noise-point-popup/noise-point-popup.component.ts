@@ -5,7 +5,6 @@ import {
 import { CommonModule, DecimalPipe, DatePipe } from '@angular/common';
 import { Subscription } from 'rxjs';
 import { PointProperties, NoiseHistoryStep, NoiseStatistics, AircraftNoiseContribution, PointNoiseLiveItem } from '../../../../core/models/geo-json.models';
-import { NoisePointPollingService } from '../../services/noise-point-polling.service';
 import { NoiseTickService } from '../../services/noise-tick.service';
 import { ApiService } from '../../../../core/services/api.service';
 
@@ -667,7 +666,6 @@ export class NoisePointPopupComponent implements OnInit, OnDestroy {
   /** Emitted when the user clicks the close button in compact mode. */
   @Output() closeRequested = new EventEmitter<void>();
 
-  private readonly polling   = inject(NoisePointPollingService);
   private readonly noiseTick = inject(NoiseTickService);
   private readonly api       = inject(ApiService);
   private readonly cdr       = inject(ChangeDetectorRef);
@@ -691,7 +689,6 @@ export class NoisePointPopupComponent implements OnInit, OnDestroy {
 
   readonly historyStats = signal<NoiseStatistics | null>(null);
 
-  private _pollSub?:  Subscription;
   private _histSub?:  Subscription;
   private _tickSub?:  Subscription;
 
@@ -714,15 +711,6 @@ export class NoisePointPopupComponent implements OnInit, OnDestroy {
       this.loading.set(false);
     }
 
-    // Subscribe to the shared 15s polling map only to resolve the initial loading state
-    // when the tick snapshot has no entry yet (e.g. very first open).
-    this._pollSub = this.polling.data$.subscribe(map => {
-      if (this.loading()) {
-        if (map.size > 0) this.loading.set(false);
-      }
-      this.cdr.markForCheck();
-    });
-
     // ── SINGLE SOURCE OF TRUTH: 1-second tick from NoiseTickService ──────────
     // Drives the gauge, aircraft count, timestamp AND the contributions list.
     // Identical source as the map marker icon → popup and marker always agree.
@@ -742,7 +730,6 @@ export class NoisePointPopupComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
-    this._pollSub?.unsubscribe();
     this._histSub?.unsubscribe();
     this._tickSub?.unsubscribe();
   }

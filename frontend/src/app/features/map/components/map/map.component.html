@@ -445,13 +445,12 @@
     }
 
     <!-- Rate-limit alert banner -->
-    @if (trafficStats.stats()?.isRateLimited) {
+    @if (liveView?.rateLimitedUntilUtc; as until) {
       <div class="map-overlay map-overlay--rate-limit" role="alert" aria-live="assertive">
         <span class="rate-limit-icon">🚫</span>
         <span class="rate-limit-text">
           <strong>OpenSky rate limit reached</strong> — traffic data unavailable.
-          Retrying in <strong>{{ trafficStats.stats()!.retryAfterSeconds }}s</strong>
-          (until {{ trafficStats.stats()!.rateLimitRetryAfterUtc | date:'HH:mm:ss' }} UTC)
+          Retrying at <strong>{{ until | date:'HH:mm:ss' : 'UTC' }} UTC</strong>
         </span>
       </div>
     }
@@ -845,17 +844,17 @@
 
                 <!-- Card 4 – Window Pipeline (new deterministic pipeline) -->
                 @if (useNewPipeline) {
-                  <div class="dstats-card" [class.dstats-card--ok]="!!windowView">
+                  <div class="dstats-card" [class.dstats-card--ok]="!!liveView">
                     <div class="dstats-card__head">
                       <span class="dstats-card__icon">🔒</span>
                       <span class="dstats-card__title">Window Pipeline</span>
                       <span class="dstats-card__badge"
-                            [class.dstats-card__badge--ok]="!!windowView"
-                            [class.dstats-card__badge--warn]="!windowView">
-                        {{ windowView ? 'ACTIVE' : 'WARMING UP' }}
+                            [class.dstats-card__badge--ok]="!!liveView"
+                            [class.dstats-card__badge--warn]="!liveView">
+                        {{ liveView ? 'ACTIVE' : 'WARMING UP' }}
                       </span>
                     </div>
-                    @if (windowView; as w) {
+                    @if (liveView; as w) {
                       <div class="dstats-big">
                         <span class="dstats-big__num">{{ w.aircraftCount }}</span>
                         <span class="dstats-big__unit">aircraft<br>at Tdisplay</span>
@@ -883,7 +882,7 @@
                         </div>
                         <div class="dstats-row">
                           <span class="dstats-lbl">Smooth (T2) aircraft</span>
-                          <span class="dstats-val">{{ w.smoothCount }}</span>
+                          <span class="dstats-val">{{ w.aircraftCount }}</span>
                         </div>
                         <div class="dstats-row">
                           <span class="dstats-lbl">SmoothLatest</span>
@@ -899,7 +898,7 @@
                               <span class="dstats-lbl">{{ s.icao24.toUpperCase() }}</span>
                               <span class="dstats-val" style="font-size:10px">
                                 {{ s.tierUsed.slice(0,4) }}
-                                p0={{ s.selectedPointUtc | date:'HH:mm:ss' : 'UTC' }}
+                                p0={{ s.timestamp | date:'HH:mm:ss' : 'UTC' }}
                                 @if (s.nextPointUtc) { p1={{ s.nextPointUtc | date:'HH:mm:ss' : 'UTC' }} }
                               </span>
                             </div>

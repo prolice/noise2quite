@@ -123,39 +123,22 @@ public sealed record NoiseHistoryStep(
 /// <param name="RecordedMinutes">Time actually covered by observations.</param>
 public sealed record NoiseStatistics(double? Leq_dB, double? Lmax_dB, int EventCount, double RecordedMinutes);
 
-/// <summary>
-/// DTO for GET /api/points/noise/live and POST /api/points/noise/compute.
-/// The live endpoint omits per-aircraft contributions (empty list) to keep
-/// the payload tiny.  The client-driven compute endpoint always populates
-/// <see cref="Contributions"/> so the popup Aircraft tab always shows the
-/// aircraft that match the exact positions rendered on screen.
-/// </summary>
+/// <summary>Noise at one point during one second.</summary>
 public sealed record PointNoiseLiveItem(
     string   PointId,
     /// <summary>Energetic sum Lp (dB). 0.0 when no aircraft in range.</summary>
     double   LpTotal_dB,
     /// <summary>Number of aircraft that contributed to this value.</summary>
     int      AircraftCount,
-    /// <summary>UTC timestamp of the dead-reckoned calculation.</summary>
+    /// <summary>When the aircraft were there.</summary>
     DateTime CapturedAtUtc,
     /// <summary>True when at least one aircraft was in range (LpTotal_dB > 0).</summary>
     bool     HasData,
-    /// <summary>
-    /// Per-aircraft contributions.  Populated by the client-driven compute
-    /// path (POST /api/points/noise/compute) so the popup Aircraft tab is
-    /// always consistent with the live gauge.  Empty for the server-side
-    /// 1 Hz ticker path (keeps the live-endpoint payload small).
-    /// </summary>
+    /// <summary>What each aircraft adds.</summary>
     IReadOnlyList<AircraftNoiseContribution>? Contributions = null
 );
 
-// ─── Client-driven real-time noise compute ────────────────────────────────────
-
-/// <summary>
-/// One aircraft as currently rendered on the frontend map.
-/// The client sends exact interpolated positions so the noise model uses
-/// the same 3-D geometry the user sees — not a server-side estimate.
-/// </summary>
+/// <summary>One aircraft as shown on the map, sent for the step-by-step trace.</summary>
 public sealed record VisibleAircraftPosition(
     string  Icao24,
     string? Callsign,
@@ -176,20 +159,6 @@ public sealed record VisibleAircraftPosition(
     double? VerticalRate = null,
     /// <summary>On the ground at takeoff power. Added by the server, the map does not send it.</summary>
     bool    TakeoffRoll = false
-);
-
-/// <summary>
-/// Request body for POST /api/points/noise/compute.
-/// Sent by the Angular client once per second with the exact positions
-/// currently rendered on screen (interpolated or dead-reckoned by the frontend).
-/// </summary>
-public sealed record NoiseComputeRequest(
-    /// <summary>
-    /// Visible aircraft positions as rendered right now.
-    /// In delayed mode: 60 s behind ADS-B, interpolated between two snapshots.
-    /// In live mode: dead-reckoned forward from the latest snapshot.
-    /// </summary>
-    IReadOnlyList<VisibleAircraftPosition> Aircraft
 );
 
 // ─── Noise Debug (step-by-step) ───────────────────────────────────────────────

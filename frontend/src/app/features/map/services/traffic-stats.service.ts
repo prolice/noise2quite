@@ -55,6 +55,7 @@ export class TrafficStatsService implements OnDestroy {
   ngOnDestroy(): void { this.stop(); }
 
   private fetch(): void {
+    if (document.hidden) return;
     this.http.get<TrafficStats>(`${environment.apiBaseUrl}/api/traffic/stats`)
       .subscribe({
         next:  s  => { this.stats.set(s); this.error.set(null); },

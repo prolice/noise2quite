@@ -348,7 +348,7 @@ builder.Services.AddSingleton<SmoothedTrafficSamplerService>();
 // ── Trajectory interpolation (Catmull-Rom, 4-second steps) ───────────────────
 builder.Services.AddSingleton<TrajectoryInterpolationService>();
 
-// ── Tier 1 interpolated cache (4 s steps, refreshed after every 15 s poll) ───
+// ── Tier 1 interpolated cache (4 s steps, refreshed after every poll) ───
 builder.Services.AddSingleton<Tier1InterpolatedCacheService>();
 
 // ── Tier 2 smooth cache (freeze-window cache, source of truth for viewport) ──
@@ -533,6 +533,7 @@ app.MapHealthChecks("/health");
 app.MapAuthEndpoints();       // /api/auth/...
 app.MapPointsEndpoints();
 app.MapTrafficEndpoints();
+app.MapLiveEndpoints();
 app.MapAircraftEndpoints();
 app.MapAirportEndpoints();
 app.MapUserEndpoints();       // /api/user/...
