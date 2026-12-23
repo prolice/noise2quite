@@ -83,6 +83,12 @@ public sealed class Tier2SmoothCacheService
     /// <summary>An older position is no longer shown, even if the feed has stopped.</summary>
     public static readonly TimeSpan MaxPositionAge = TimeSpan.FromSeconds(90);
 
+    /// <summary>
+    /// An aircraft in the air cannot stand still. When its track ends this long before the display
+    /// time it is not drawn any more, unless it is heard again, for instance on the ground.
+    /// </summary>
+    private static readonly TimeSpan MaxStandstill = TimeSpan.FromSeconds(10);
+
     /// <summary>Maximum number of trail points per aircraft (guards payload size).</summary>
     public const int MaxTrailPoints = 30;
 
@@ -222,7 +228,7 @@ public sealed class Tier2SmoothCacheService
         if (tier1Snapshot.TryGetValue(key, out var tier1Pts) && tier1Pts.Count > 0)
         {
             var pos = ClosestWithoutExceeding(tier1Pts, tDisplay);
-            if (pos is not null && tDisplay - pos.TimestampUtc <= MaxPositionAge)
+            if (pos is not null && tDisplay - pos.TimestampUtc <= MaxStandstill)
             {
                 var trail        = BuildTrail(tier1Pts, tDisplay);
                 var nextPoint    = FirstAfter(tier1Pts, pos.TimestampUtc);
@@ -269,9 +275,12 @@ public sealed class Tier2SmoothCacheService
 
             var track = raw.Concat(upcoming).ToList();
             var pos   = ClosestWithoutExceeding(track, tDisplay) ?? track.FirstOrDefault();
+            var next  = pos is null ? null : FirstAfter(track, pos.TimestampUtc);
+            // The track went on without samples for a while, and has ended since.
+            if (pos is { OnGround: false } && next is null
+                && tDisplay - pos.TimestampUtc > TrajectoryInterpolationService.MaxExtrapolation + MaxStandstill) return null;
             if (pos is not null)
             {
-                var next    = FirstAfter(track, pos.TimestampUtc);
                 var trail   = track.Where(p => p.TimestampUtc <= tDisplay).TakeLast(MaxTrailPoints).ToList();
                 var forward = track.Where(p => p.TimestampUtc > pos.TimestampUtc).Take(MaxForwardTrailPoints).ToList();
                 var heading = next is not null && _rawStore.Level != PositionTier.Raw
