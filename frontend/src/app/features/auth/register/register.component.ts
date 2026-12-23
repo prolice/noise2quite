@@ -95,7 +95,7 @@ import { refusalMessage } from '../../../core/services/refusal-message';
         </div>
 
         <div class="auth-card__links">
-          <a routerLink="/login">Already have an account? Sign In</a>
+          <a routerLink="/login" queryParamsHandling="preserve">Already have an account? Sign In</a>
         </div>
 
         <div class="auth-card__back">

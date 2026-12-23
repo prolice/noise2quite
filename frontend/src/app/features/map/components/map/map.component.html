@@ -2338,9 +2338,11 @@
       <div class="vnp-modal__body">
         <div class="vnp-modal__toolbar">
           <span class="vnp-modal__count">{{ vnpPoints().length }} point(s)</span>
-          <button class="vnp-modal__btn vnp-modal__btn--primary" (click)="startPlace()">
-            📍 Place on map
-          </button>
+          @if (canCreateVnp()) {
+            <button class="vnp-modal__btn vnp-modal__btn--primary" (click)="startPlace()">
+              📍 Place on map
+            </button>
+          }
         </div>
 
         <!-- Points list -->
@@ -2357,14 +2359,18 @@
                 </span>
               </div>
               <div class="vnp-modal__row-actions">
-                <button class="vnp-modal__icon-btn" title="Edit" (click)="vnpEdit(p)">✏️</button>
-                <button class="vnp-modal__icon-btn vnp-modal__icon-btn--danger"
-                        title="Delete" (click)="vnpDelete(p.id)">🗑</button>
+                @if (canEditVnp()) {
+                  <button class="vnp-modal__icon-btn" title="Edit" (click)="vnpEdit(p)">✏️</button>
+                }
+                @if (canDeleteVnp()) {
+                  <button class="vnp-modal__icon-btn vnp-modal__icon-btn--danger"
+                          title="Delete" (click)="vnpDelete(p.id)">🗑</button>
+                }
               </div>
             </div>
           }
           @if (vnpPoints().length === 0) {
-            <div class="vnp-modal__empty">No noise points — click "Place on map" to add one.</div>
+            <div class="vnp-modal__empty">No noise points{{ canCreateVnp() ? ' — click "Place on map" to add one' : '' }}.</div>
           }
         </div>
       </div>

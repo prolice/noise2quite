@@ -1,5 +1,5 @@
 import { Injectable, inject, signal, computed, OnDestroy } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { environment } from '../../../environments/environment';
@@ -17,6 +17,7 @@ import {
 const ACCESS_TOKEN_KEY  = 'n2q_access_token';
 const REFRESH_TOKEN_KEY = 'n2q_refresh_token';
 const TOKEN_EXPIRY_KEY  = 'n2q_token_expiry';
+const RETURN_URL_KEY    = 'n2q_return_url';
 
 /**
  * AuthService – manages JWT-based authentication.
@@ -37,9 +38,13 @@ export class AuthService implements OnDestroy {
   readonly permissions   = computed(() => this._user()?.permissions ?? []);
 
   private refreshTimer: ReturnType<typeof setTimeout> | null = null;
+  private refreshing: Promise<boolean> | null = null;
+
+  /** Resolved once it is known whether the visitor is still signed in. */
+  readonly ready: Promise<void>;
 
   constructor() {
-    this.restoreSession();
+    this.ready = this.restoreSession();
   }
 
   // ── Public API ──────────────────────────────────────────────────────────────
@@ -51,7 +56,19 @@ export class AuthService implements OnDestroy {
       this.http.post<TokenResponse>(`${this.base}/api/auth/login`, body)
     );
     this.handleTokens(tokens);
-    this.router.navigate([this.currentUser()?.mustChangePassword ? '/account' : '/map']);
+    this.openRequestedPage();
+  }
+
+  /** After signing in: the page that asked for it, otherwise the map. */
+  openRequestedPage(): void {
+    const asked = this.requestedPage() ?? sessionStorage.getItem(RETURN_URL_KEY);
+    sessionStorage.removeItem(RETURN_URL_KEY);
+    this.router.navigateByUrl(
+      this.currentUser()?.mustChangePassword ? '/account' : asked?.startsWith('/') ? asked : '/map');
+  }
+
+  private requestedPage(): string | null {
+    return this.router.parseUrl(this.router.url).queryParamMap.get('returnUrl');
   }
 
   /** Register a new local account. */
@@ -61,11 +78,15 @@ export class AuthService implements OnDestroy {
       this.http.post<TokenResponse>(`${this.base}/api/auth/register`, body)
     );
     this.handleTokens(tokens);
-    this.router.navigate(['/map']);
+    this.openRequestedPage();
   }
 
   /** Redirect to backend OAuth flow for a social provider. */
   loginWithProvider(provider: 'google' | 'facebook' | 'twitter'): void {
+    // The browser leaves the application: the requested page has to survive that.
+    const asked = this.requestedPage();
+    if (asked) sessionStorage.setItem(RETURN_URL_KEY, asked);
+    else sessionStorage.removeItem(RETURN_URL_KEY);
     window.location.href = `${this.base}/api/auth/external/${provider}`;
   }
 
@@ -120,8 +141,12 @@ export class AuthService implements OnDestroy {
     return localStorage.getItem(ACCESS_TOKEN_KEY);
   }
 
-  /** Attempt to refresh the access token. Returns true on success. */
-  async refreshAccessToken(): Promise<boolean> {
+  /** Attempt to refresh the access token. Returns true on success. Demands at the same time share one request. */
+  refreshAccessToken(): Promise<boolean> {
+    return this.refreshing ??= this.askNewTokens().finally(() => this.refreshing = null);
+  }
+
+  private async askNewTokens(): Promise<boolean> {
     const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
     if (!refreshToken) return false;
 
@@ -131,8 +156,9 @@ export class AuthService implements OnDestroy {
       );
       this.handleTokens(tokens);
       return true;
-    } catch {
-      this.clearSession();
+    } catch (err) {
+      // Only a refusal ends the session: a server that is down, slow or busy says nothing about it.
+      if ([400, 401, 403].includes((err as HttpErrorResponse).status)) this.clearSession();
       return false;
     }
   }
@@ -156,7 +182,7 @@ export class AuthService implements OnDestroy {
     this.scheduleRefresh(tokens.expiresAt);
   }
 
-  private restoreSession(): void {
+  private async restoreSession(): Promise<void> {
     const token = localStorage.getItem(ACCESS_TOKEN_KEY);
     if (!token) return;
 
@@ -170,7 +196,7 @@ export class AuthService implements OnDestroy {
     const expMs = payload.exp * 1000;
     if (Date.now() >= expMs) {
       // Token expired – try refresh
-      this.refreshAccessToken();
+      await this.refreshAccessToken();
       return;
     }
 

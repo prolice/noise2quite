@@ -19,9 +19,7 @@ const PUBLIC_URLS = [
  * 2. On 401 response, attempts token refresh and retries the request once.
  */
 export const authInterceptor: HttpInterceptorFn = (req, next) => {
-  const auth = inject(AuthService);
-
-  // Skip public auth endpoints
+  // First, without AuthService: it renews an expired token while it is being created.
   if (PUBLIC_URLS.some(url => req.url.includes(url))) {
     return next(req);
   }
@@ -31,6 +29,7 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
     return next(req);
   }
 
+  const auth  = inject(AuthService);
   const token = auth.getAccessToken();
   const authedReq = token
     ? req.clone({ setHeaders: { Authorization: `Bearer ${token}` } })
@@ -49,7 +48,7 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
               });
               return next(retryReq);
             }
-            auth.logout();
+            if (!auth.getAccessToken()) auth.logout();   // refused, not merely unanswered
             return throwError(() => error);
           }),
         );

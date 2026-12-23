@@ -438,6 +438,10 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   // ── Tools submenu permission guards ──────────────────────────────────────
   /** Sensors panel: requires Feature.ViewVnp (standard users and above). */
   readonly canUseSensors  = computed(() => this.authSvc.hasPermission('Feature.ViewVnp'));
+  /** Its three actions each have their own permission, as on the server. */
+  readonly canCreateVnp   = computed(() => this.authSvc.hasPermission('Feature.CreateVnp'));
+  readonly canEditVnp     = computed(() => this.authSvc.hasPermission('Feature.EditVnp'));
+  readonly canDeleteVnp   = computed(() => this.authSvc.hasPermission('Feature.DeleteVnp'));
   /** Layers panel: requires Feature.UploadOverlay (admin/premium). */
   readonly canUseLayers   = computed(() => this.authSvc.hasPermission('Feature.UploadOverlay'));
   /** Settings panel: requires Feature.SavePersonalConfig (standard users and above). */

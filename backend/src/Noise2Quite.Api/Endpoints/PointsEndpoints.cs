@@ -51,8 +51,8 @@ public static class PointsEndpoints
 
         admin.MapGet("/", GetAllRaw)
              .WithName("GetAllPointsAdmin")
-             .RequireAuthorization("AdminPanel")
-             .WithSummary("All virtual noise points including disabled ones (for admin CRUD).")
+             .RequireAuthorization(Policies.ViewVnp)
+             .WithSummary("All virtual noise points including disabled ones (list of the Sensors panel).")
              .Produces<IReadOnlyList<VirtualNoisePoint>>(200);
 
         admin.MapPost("/", CreatePoint)

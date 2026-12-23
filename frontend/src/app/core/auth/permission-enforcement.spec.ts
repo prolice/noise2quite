@@ -14,30 +14,30 @@ import { routes } from '../../app.routes';
 
 describe('Route guard configuration — auth guard', () => {
 
-  it('/account must have canActivate defined', () => {
+  it('/account must have canMatch defined', () => {
     const route = routes.find(r => r.path === 'account');
-    expect(route?.canActivate).toBeDefined();
-    expect(route?.canActivate?.length).toBeGreaterThan(0);
+    expect(route?.canMatch).toBeDefined();
+    expect(route?.canMatch?.length).toBeGreaterThan(0);
   });
 
-  it('/admin must have canActivate defined', () => {
+  it('/admin must have canMatch defined', () => {
     const route = routes.find(r => r.path === 'admin');
-    expect(route?.canActivate).toBeDefined();
+    expect(route?.canMatch).toBeDefined();
   });
 
   it('/map must NOT require authentication (public route)', () => {
     const route = routes.find(r => r.path === 'map');
-    expect(route?.canActivate).toBeUndefined();
+    expect(route?.canMatch).toBeUndefined();
   });
 
   it('/login must NOT require authentication (public route)', () => {
     const route = routes.find(r => r.path === 'login');
-    expect(route?.canActivate).toBeUndefined();
+    expect(route?.canMatch).toBeUndefined();
   });
 
   it('/register must NOT require authentication (public route)', () => {
     const route = routes.find(r => r.path === 'register');
-    expect(route?.canActivate).toBeUndefined();
+    expect(route?.canMatch).toBeUndefined();
   });
 });
 
@@ -51,17 +51,17 @@ describe('Route guard configuration — permission guard on admin routes', () =>
   it('/admin uses permissionGuard (not just authGuard)', () => {
     // permissionGuard also checks isLoggedIn internally, so it subsumes authGuard
     const route = routes.find(r => r.path === 'admin');
-    expect(route?.canActivate?.length).toBeGreaterThan(0);
+    expect(route?.canMatch?.length).toBeGreaterThan(0);
   });
 });
 
 describe('Admin sub-route permission guard — access-levels requires ManageRoles', () => {
 
-  it('access-levels sub-route must declare canActivate', async () => {
+  it('access-levels sub-route must declare canMatch', async () => {
     const { ADMIN_ROUTES } = await import('../../features/admin/admin.routes');
     const route = ADMIN_ROUTES.find(r => r.path === 'access-levels');
     expect(route).toBeTruthy();
-    expect(route?.canActivate).toBeDefined();
+    expect(route?.canMatch).toBeDefined();
   });
 
   it('access-levels sub-route must require Feature.ManageRoles', async () => {
@@ -76,64 +76,6 @@ describe('Admin sub-route permission guard — access-levels requires ManageRole
     // The user-list route has no explicit permission guard — it relies on the
     // parent /admin route's Feature.ViewAdminPanel check.
     expect(route?.data?.['permission']).toBeUndefined();
-  });
-});
-
-// ── Permission guard logic ─────────────────────────────────────────────────────
-
-describe('permissionGuard logic', () => {
-
-  /**
-   * Pure logic simulation of permissionGuard without DI/TestBed.
-   * The real guard delegates to AuthService.hasPermission — we test
-   * the decision logic by simulating the hasPermission result.
-   */
-  function runGuard(isLoggedIn: boolean, userPermissions: string[], requiredPermission?: string): boolean | 'redirect-login' | 'redirect-unauthorized' {
-    if (!isLoggedIn) return 'redirect-login';
-    if (!requiredPermission) return true;
-    return userPermissions.includes(requiredPermission) ? true : 'redirect-unauthorized';
-  }
-
-  it('redirects to /login when user is not authenticated', () => {
-    expect(runGuard(false, [], 'Feature.ViewAdminPanel')).toBe('redirect-login');
-  });
-
-  it('allows access when user has the required permission', () => {
-    expect(runGuard(true, ['Feature.ViewAdminPanel'], 'Feature.ViewAdminPanel')).toBe(true);
-  });
-
-  it('redirects to /unauthorized when user is authenticated but lacks permission', () => {
-    expect(runGuard(true, ['Feature.ViewMap'], 'Feature.ViewAdminPanel')).toBe('redirect-unauthorized');
-  });
-
-  it('allows access when no specific permission is required', () => {
-    expect(runGuard(true, [], undefined)).toBe(true);
-  });
-
-  it('standard user cannot access admin panel', () => {
-    const standardPerms = ['Feature.ViewMap', 'Feature.ViewVnp', 'Feature.SavePersonalConfig'];
-    expect(runGuard(true, standardPerms, 'Feature.ViewAdminPanel')).toBe('redirect-unauthorized');
-  });
-
-  it('standard user cannot access access-levels (ManageRoles)', () => {
-    const standardPerms = ['Feature.ViewMap', 'Feature.ViewVnp', 'Feature.SavePersonalConfig'];
-    expect(runGuard(true, standardPerms, 'Feature.ManageRoles')).toBe('redirect-unauthorized');
-  });
-
-  it('admin user can access admin panel', () => {
-    const adminPerms = ['Feature.ViewAdminPanel', 'Feature.ManageUsers', 'Feature.ManageRoles'];
-    expect(runGuard(true, adminPerms, 'Feature.ViewAdminPanel')).toBe(true);
-  });
-
-  it('admin with ManageRoles can access access-levels', () => {
-    const adminPerms = ['Feature.ViewAdminPanel', 'Feature.ManageUsers', 'Feature.ManageRoles'];
-    expect(runGuard(true, adminPerms, 'Feature.ManageRoles')).toBe(true);
-  });
-
-  it('admin without ManageRoles CANNOT access access-levels', () => {
-    // Edge case: user has ViewAdminPanel but ManageRoles was explicitly denied
-    const limitedAdmin = ['Feature.ViewAdminPanel', 'Feature.ManageUsers'];
-    expect(runGuard(true, limitedAdmin, 'Feature.ManageRoles')).toBe('redirect-unauthorized');
   });
 });
 

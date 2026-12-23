@@ -61,7 +61,7 @@ export class AuthCallbackComponent implements OnInit {
 
     try {
       await this.auth.handleAuthCallback(code);
-      this.router.navigate(['/map']);
+      this.auth.openRequestedPage();
     } catch {
       this.error.set('Failed to complete authentication. Please try again.');
     }

@@ -66,7 +66,7 @@ import { AuthService } from '../../../core/auth/auth.service';
         <div class="auth-card__links">
           <a routerLink="/forgot-password">Forgot password?</a>
           <span>·</span>
-          <a routerLink="/register">Create account</a>
+          <a routerLink="/register" queryParamsHandling="preserve">Create account</a>
         </div>
 
         <div class="auth-card__back">

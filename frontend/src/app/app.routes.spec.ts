@@ -45,14 +45,14 @@ describe('Application Routes', () => {
   it('should have /account route (protected)', () => {
     const accountRoute = routes.find(r => r.path === 'account');
     expect(accountRoute).toBeTruthy();
-    expect(accountRoute?.canActivate).toBeDefined();
-    expect(accountRoute!.canActivate!.length).toBeGreaterThan(0);
+    expect(accountRoute?.canMatch).toBeDefined();
+    expect(accountRoute!.canMatch!.length).toBeGreaterThan(0);
   });
 
   it('should have /admin route (protected with permission)', () => {
     const adminRoute = routes.find(r => r.path === 'admin');
     expect(adminRoute).toBeTruthy();
-    expect(adminRoute?.canActivate).toBeDefined();
+    expect(adminRoute?.canMatch).toBeDefined();
     expect(adminRoute?.data?.['permission']).toBe('Feature.ViewAdminPanel');
   });
 
