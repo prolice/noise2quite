@@ -117,7 +117,7 @@ Depuis le 23 décembre 2026, chaque station du logiciel a un cône (`ListeningCo
 - l'angle est celui d'où le son arrive, donc de l'endroit où l'avion était quand il l'a émis ;
 - un avion hors du cône n'est pas compté ; le niveau d'un avion dans le cône ne change pas.
 
-Limite connue : la station F119 (Ransart) est à 360 m de l'axe de la piste. Avec le trafic simulé, les avions y passent à moins de 7° au-dessus de l'horizon, hors du cône par défaut. Elle n'entend alors plus rien, alors que le modèle y donne jusqu'à 69 dB(A).
+Exception : la station F119 (Ransart) a un cône de 90°. Elle est à 360 m de l'axe de la piste ; avec le trafic simulé, les avions y passent à moins de 7° au-dessus de l'horizon, jusqu'à 69 dB(A). Avec 70°, elle n'entendrait plus rien.
 
 ## 5. Changements proposés
 
