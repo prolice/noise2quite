@@ -174,7 +174,8 @@ public sealed class VirtualNoiseComputerService
         epndbAp = reference.Approach_EPNdB;
         maxMtow = reference.MaxMtow_Tons;
 
-        var calibrated = AircraftAcousticCalibrator.FromReference(reference);
+        var anp        = AnpAircraft.Find(openSkyMeta?.Typecode);
+        var calibrated = AircraftAcousticCalibrator.FromReference(reference, anp: anp);
         var phase      = PhaseSelector.SelectPhase(acSnapshot);
         var selectedPhase = phase.ToString();
         var phaseReason = phase switch
@@ -227,6 +228,7 @@ public sealed class VirtualNoiseComputerService
             ResolvedViaPrefix:        resolvedPrefix,
             ResolvedAircraftType:     resolvedType,
             NoiseDbFound:             noiseDbFound,
+            DirectiveType:            anp?.Id,
             Epndb_TakeOff:            epndbTo,
             Epndb_Sideline:           epndbSl,
             Epndb_Approach:           epndbAp,
@@ -286,7 +288,8 @@ public sealed class VirtualNoiseComputerService
     // ─── Private ──────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// Certified levels of the aircraft, from its ICAO designator (see <see cref="CertifiedTypes"/>)
+    /// Noise of the aircraft: the tables of the directive when it has them (<see cref="AnpAircraft"/>),
+    /// else certified levels, from its ICAO designator (see <see cref="CertifiedTypes"/>)
     /// or its exact model name, else those of its class (<see cref="FallbackNoiseReference"/>).
     /// The callsign is never used: it says nothing about the type.
     /// </summary>
@@ -298,7 +301,7 @@ public sealed class VirtualNoiseComputerService
 
         _log.LogDebug("[NoiseComputer] {Icao24} (typecode={T}) uses the levels of '{Type}'.",
             icao24, meta?.Typecode, reference.AircraftType);
-        return AircraftAcousticCalibrator.FromReference(reference);
+        return AircraftAcousticCalibrator.FromReference(reference, anp: AnpAircraft.Find(meta?.Typecode));
     }
 
     private static AircraftSnapshotState Snapshot(AircraftState ac, double height_m) => new()

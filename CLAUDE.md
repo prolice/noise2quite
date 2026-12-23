@@ -58,7 +58,7 @@ The core data flow is a chain of background `HostedService`s registered in `Prog
 
 **One track for everything.** `TrajectoryStoreService.Level` is the single reference for the map and every noise figure: `SmoothedInterpolated` (default, authoritative) → `Interpolated` (filtered) → `Raw`. Read points through `AircraftTrajectory.Airborne(level)` / `WithGround(level, …)`, never straight from `SmoothedPoints` or `ValidPoints`. Startup value: `TrajectoryStore:Level`; at runtime `PUT /api/traffic/level` (AdminPanel), kept in memory only.
 
-Acoustic propagation logic lives in `backend/src/Noise2Quite.Api/Acoustics/`.
+Acoustic propagation logic lives in `backend/src/Noise2Quite.Api/Acoustics/`. The source level comes from the tables of the EU directive when the type has them (`AnpAircraft`), else from its noise certificate (`AircraftAcousticCalibrator`).
 
 ### Aircraft Enrichment Pipeline
 Each tracked aircraft is enriched from multiple sources, merged in `AircraftEnrichmentService`:
@@ -96,7 +96,8 @@ The map uses two tiers of aircraft position data:
 ### Resources
 Static data files in `backend/resources/` and `resources/` (copied to build output):
 - `virtualNoisePoints/` — VNP definitions per airport (JSON, keyed by ICAO)
-- `noise_raw.csv` — ICAO/FAA noise certification data
+- `noise_raw.csv` — ICAO/FAA noise certification data, for the types without a noise table
+- `backend/src/Noise2Quite.Api/Acoustics/Anp/*.csv` — thrust and noise tables of Directive (EU) 2015/996 for 62 types (embedded, see its README)
 - `airports.dat` — OpenFlights airport database
 
 ## Configuration

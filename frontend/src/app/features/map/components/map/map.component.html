@@ -568,6 +568,11 @@
                 </div>
               }
 
+              <div class="noise-trace__row">
+                <span class="noise-trace__lbl">Level from</span>
+                <span class="noise-trace__val">{{ r.directiveType ? 'EU 2015/996 tables, ' + r.directiveType : 'Noise certificate' }}</span>
+              </div>
+
               <!-- Certification data -->
               @if (r.noiseDbFound) {
                 <div class="noise-trace__section">CERTIFICATION DATA (EPNdB)</div>

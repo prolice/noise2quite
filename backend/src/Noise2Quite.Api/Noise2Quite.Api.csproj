@@ -45,6 +45,9 @@
     are present after `dotnet build`, `dotnet run`, AND `dotnet publish` (Docker).
   -->
   <ItemGroup>
+    <!-- Noise tables of the directive, read by AnpAircraft -->
+    <EmbeddedResource Include="Acoustics\Anp\*.csv" LogicalName="%(Filename)%(Extension)" />
+
     <!-- A) Project-local resources: images, data files -->
     <Content Include="resources\**\*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

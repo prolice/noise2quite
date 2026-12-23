@@ -174,6 +174,8 @@ export interface NoiseDebugResult {
   resolvedViaPrefix:       string | null;
   resolvedAircraftType:    string | null;
   noiseDbFound:            boolean;
+  /** Aircraft of the EU directive whose noise tables are used; null = certified levels. */
+  directiveType:           string | null;
   epndb_TakeOff:           number | null;
   epndb_Sideline:          number | null;
   epndb_Approach:          number | null;
