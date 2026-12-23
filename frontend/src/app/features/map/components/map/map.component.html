@@ -6,7 +6,7 @@
        [style.--panel-h]="debugEnabled() ? (noiseDebugMode() && noiseDbg.result() ? '520px' : activeDebugTab() === 'stats' ? '420px' : activeDebugTab() === 'diagnostics' ? '500px' : activeDebugTab() === 'footprint' ? '540px' : '220px') : '0px'">
 
     <!-- ── Map toolbar — the one and only navigation bar ── -->
-    <header class="topbar" role="banner">
+    <header class="topbar" [class.topbar--full]="canSwitchAirport()" role="banner">
 
       <!-- ── Brand ─────────────────────────────────────────────────────────── -->
       <a class="topbar__brand" (click)="$event.stopPropagation()" href="/map"
@@ -90,7 +90,21 @@
       <!-- Centre: control groups -->
       <nav class="topbar__controls" aria-label="Map controls">
 
+        <!-- ── Live, or past flights ─────────────────────────────────────── -->
+        <div class="topbar__modes" role="group" aria-label="What the map shows">
+          <button type="button" [attr.aria-pressed]="mode() === 'live'" (click)="setMode('live')">● Live</button>
+          <button type="button" [attr.aria-pressed]="mode() === 'replay'" (click)="setMode('replay')"
+                  title="A past day, played again">⏪ Replay</button>
+          <button type="button" [attr.aria-pressed]="mode() === 'tracks'" (click)="setMode('tracks')"
+                  title="Whole flights of a past day">〰 Tracks</button>
+        </div>
+
         <!-- ── Traffic group ──────────────────────────────────────────────── -->
+        @if (mode() !== 'live') {
+          @if (trackDate(); as date) {
+            <span class="tb-badge topbar__past">{{ dayLabel(date) }}{{ mode() === 'replay' && replay.speed() !== 1 ? ' · ' + replay.speed() + '×' : '' }}</span>
+          }
+        } @else {
         <div class="topbar__group" aria-label="Traffic controls">
           <span class="topbar__group-label">✈ Traffic</span>
 
@@ -117,6 +131,7 @@
             <span class="tb-badge">{{ aircraftCount() }}</span>
           }
         </div>
+        }
 
         <div class="topbar__divider" aria-hidden="true"></div>
 
@@ -279,6 +294,14 @@
       </div>
     </header>
 
+    @if (mode() === 'tracks' && leafletMap(); as theMap) {
+      <app-track-bundle [map]="theMap" [date]="trackDate()" (dateShown)="onTrackDate($event)" (signIn)="login()"
+                        (replay)="replayFlight($event)"/>
+    }
+    @if (mode() === 'replay' && leafletMap(); as theMap) {
+      <app-replay-bar [map]="theMap" [date]="trackDate()" (moment)="onReplayMoment($event)" (signIn)="login()"/>
+    }
+
     <!-- ── Coordinate HUD (draggable) ──────────────────────────────────── -->
     <div class="coord-hud"
          [style.top.px]="hudPos().top"
@@ -310,7 +333,7 @@
     </div>
 
     <!-- ── METAR HUD (bottom-right, draggable) ──────────────────────────── -->
-    <div class="metar-hud"
+    <div class="metar-hud" [hidden]="mode() !== 'live'"
          [class.metar-hud--dragged]="metarHudPos().top > 0"
          [style.top.px]="metarHudPos().top || null"
          [style.left.px]="metarHudPos().left || null"
@@ -2053,7 +2076,7 @@
     }
 
     <!-- Legend (bottom-right, above debug panel when open) -->
-    <div class="map-legend" [class.map-legend--collapsed]="legendCollapsed()" aria-label="Noise level legend">
+    <div class="map-legend" [hidden]="mode() !== 'live'" [class.map-legend--collapsed]="legendCollapsed()" aria-label="Noise level legend">
 
       <!-- Header -->
       <div class="map-legend__header">
@@ -2190,7 +2213,7 @@
     </div><!-- /.map-legend -->
 
     <!-- ── Disclaimer (bottom-left, collapsible) ─────────────────────────── -->
-    <div class="disclaimer" [class.disclaimer--collapsed]="disclaimerCollapsed()" aria-label="Virtual station disclaimer">
+    <div class="disclaimer" [hidden]="mode() !== 'live'" [class.disclaimer--collapsed]="disclaimerCollapsed()" aria-label="Virtual station disclaimer">
 
       <!-- Always-visible header -->
       <div class="disclaimer__header">

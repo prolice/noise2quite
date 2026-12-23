@@ -6,6 +6,9 @@ import { CommonModule, DecimalPipe, DatePipe } from '@angular/common';
 import { PlanespottersService } from '../../../../core/services/planespotters.service';
 import { AircraftNoiseService } from '../../services/aircraft-noise.service';
 import { InterpolatedAircraft } from '../../services/aircraft-interpolation.service';
+import { HistoryTrack, lowestFt } from '../../../../core/models/history.models';
+import { airportTime } from '../../services/airport-time';
+import { PASSAGES } from '../../services/track-history.service';
 import { NoiseDataResponse } from '../../../../core/models/noise.models';
 import { AircraftTypeResponse } from '../../../../core/models/aircraft.models';
 import { TrafficKind } from '../../../../core/models/traffic.models';
@@ -45,7 +48,11 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
             @if (_aircraft().velocity != null) {
               <span class="acp__compact-spd">{{ (_aircraft().velocity! * 1.94384) | number:'1.0-0' }}&thinsp;kt</span>
             }
+            @if (passageInfo(); as p) {
+              <span class="acp__compact-alt">{{ p.label }} · {{ p.times }}</span>
+            } @else {
             <span class="acp__compact-hdg">{{ _aircraft().heading | number:'1.0-0' }}°</span>
+            }
           </div>
           <button class="acp__compact-expand" (click)="compact.set(false)" title="Expand popup">⤢</button>
           <button class="acp__compact-close"  (click)="closeRequested.emit()" title="Close popup">✕</button>
@@ -82,9 +89,13 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
         } @else if (kindLabel() !== 'Aircraft') {
           <span class="acp__type-badge">{{ kindLabel() }}</span>
         }
+        @if (passageInfo(); as p) {
+          <span class="acp__status">{{ p.label }} · full track</span>
+        } @else {
         <span class="acp__status" [class.acp__status--ground]="_aircraft().onGround">
           {{ _aircraft().onGround ? '🅿 Ground' : '▲ Airborne' }}
         </span>
+        }
         </div>
       </div>
 
@@ -104,12 +115,14 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
           🛩 Aircraft
         </button>
         }
+        @if (!passageInfo()) {
         <button class="acp__tab" role="tab"
                 [class.acp__tab--active]="activeTab() === 'position'"
                 (click)="activeTab.set('position')"
                 aria-label="Position (WGS84)">
           📍 Position
         </button>
+        }
         @if (isAircraft()) {
         <button class="acp__tab" role="tab"
                 [class.acp__tab--active]="activeTab() === 'noise'"
@@ -192,6 +205,24 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
               </span>
             </div>
           }
+          @if (passageInfo(); as p) {
+          <div class="acp__row">
+            <span class="acp__row-icon">🕑</span>
+            <span class="acp__row-label">In the area</span>
+            <span class="acp__row-value">{{ p.times }}</span>
+          </div>
+          @if (p.lowestFt !== null) {
+          <div class="acp__row">
+            <span class="acp__row-icon">📡</span>
+            <span class="acp__row-label">Lowest</span>
+            <span class="acp__row-value">
+              {{ p.lowestFt * 0.3048 | number:'1.0-0' }}&nbsp;m
+              <em class="acp__row-sub">({{ p.lowestFt | number:'1.0-0' }} ft)</em>
+            </span>
+          </div>
+          }
+          <button type="button" class="acp__replay" (click)="replayRequested.emit()">▶ Replay this flight</button>
+          } @else {
           <div class="acp__row">
             <span class="acp__row-icon">🧭</span>
             <span class="acp__row-label">Heading</span>
@@ -220,6 +251,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
               }
             </span>
           </div>
+          }
         </div>
 
         <!-- ── Registry card ─────────────────────────────────────────────── -->
@@ -504,7 +536,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
         <div class="acp__noise-body">
 
           <!-- ── Footprint toggle ───────────────────────────────────────────── -->
-          @if (!_aircraft().onGround) {
+          @if (!_aircraft().onGround && !passageInfo() && _pastStart() === null) {
             <div class="acp__fp-toggle-row">
               <div class="acp__fp-toggle-label-group">
                 <span class="acp__fp-toggle-icon">🗺</span>
@@ -1247,6 +1279,12 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
       font-family: 'Cascadia Code', 'Fira Code', monospace; color: #6366f1; font-weight: 600;
     }
 
+    .acp__replay {
+      display: block; width: calc(100% - 28px); min-height: 36px; margin: 8px 14px; border: 0; border-radius: 7px;
+      background: #1d4ed8; color: #fff; font: inherit; font-weight: 600; cursor: pointer;
+    }
+    .acp__replay:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 2px; }
+
     /* ── Footprint toggle ─────────────────────────────────────────────────── */
     .acp__fp-toggle-row {
       display: flex;
@@ -1349,6 +1387,25 @@ export class AircraftPopupComponent implements OnInit {
   readonly kindLabel     = computed(() => TRAFFIC_KINDS[this._kind()].label);
   readonly kindSign      = computed(() => TRAFFIC_KINDS[this._kind()].sign);
 
+  /** Set for a whole past flight: what depends on one position is then left out. */
+  @Input() set passage(passage: { track: HistoryTrack; timezone: string } | null) { this._passage.set(passage); }
+  private readonly _passage = signal<{ track: HistoryTrack; timezone: string } | null>(null);
+  readonly passageInfo      = computed(() => {
+    const p = this._passage();
+    return p && {
+      label:    PASSAGES[p.track.kind].label,
+      times:    `${airportTime(p.track.startUtc, p.timezone)} → ${airportTime(p.track.endUtc, p.timezone)}`,
+      lowestFt: lowestFt(p.track),
+    };
+  });
+
+  /** Set for an aircraft of the replay: when its flight started. Its route is then the one of that flight. */
+  @Input() set pastStart(utc: number | null) { this._pastStart.set(utc); }
+  readonly _pastStart = signal<number | null>(null);
+
+  /** The user wants to see this past flight move. */
+  @Output() replayRequested = new EventEmitter<void>();
+
   /** Emitted when the user clicks the close button. */
   @Output() closeRequested = new EventEmitter<void>();
 
@@ -1414,7 +1471,9 @@ export class AircraftPopupComponent implements OnInit {
         const callsign      = a.callsign?.trim()       || undefined;
         this.noiseQueried.set(typeHint ?? callsign ?? a.icao24);
 
-        this.noiseSvc.getEnriched(a.icao24, typeHint, callsign)
+        const past = this._passage()?.track.startUtc ?? this._pastStart();
+        (past !== null ? this.noiseSvc.getEnrichedPast(a.icao24, past, typeHint)
+              : this.noiseSvc.getEnriched(a.icao24, typeHint, callsign))
           .subscribe(enrich => {
             this.enrichData.set(enrich);
             this.noiseData.set(enrich?.noiseData ?? null);
@@ -1438,6 +1497,7 @@ export class AircraftPopupComponent implements OnInit {
 
   // ── Track tier helpers ─────────────────────────────────────────────────────
   trackTierLabel(): string {
+    if (this._pastStart() !== null) return 'Recorded';
     switch (this._aircraft().trackTier) {
       case 'smoothInterpolated': return 'Smooth 4 s';
       case 'interpolated':       return 'Interp 4 s';

@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
-import { Observable, of } from 'rxjs';
-import { tap, catchError } from 'rxjs/operators';
+import { Observable, forkJoin, of } from 'rxjs';
+import { map, tap, catchError } from 'rxjs/operators';
 import { ApiService } from '../../../core/services/api.service';
 import { NoiseDataResponse } from '../../../core/models/noise.models';
 import { AircraftTypeResponse } from '../../../core/models/aircraft.models';
@@ -43,6 +43,21 @@ export class AircraftNoiseService {
         this.enrichCache.set(key, null);
         return of(null);
       })
+    );
+  }
+
+  /** The same for a past flight, with the route it had that day. */
+  getEnrichedPast(icao24: string, startUtc: number, typeHint?: string | null): Observable<AircraftTypeResponse | null> {
+    const key = `${icao24}|${typeHint ?? ''}|@${startUtc}`.toLowerCase();
+    if (this.enrichCache.has(key)) return of(this.enrichCache.get(key) ?? null);
+
+    return forkJoin({
+      card:  this.api.getAircraftEnrich(icao24, typeHint ?? undefined, undefined, false),
+      route: this.api.getHistoryRoute(icao24, startUtc).pipe(catchError(() => of(null))),
+    }).pipe(
+      map(({ card, route }) => ({ ...card, flightRoute: route })),
+      tap(data => this.enrichCache.set(key, data)),
+      catchError(() => of(null)),
     );
   }
 

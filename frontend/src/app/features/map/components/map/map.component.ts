@@ -22,6 +22,12 @@ import { catchError, filter, first } from 'rxjs/operators';
 import { MapDataService }  from '../../services/map-data.service';
 import { TrafficService }  from '../../services/traffic.service';
 import { TRAFFIC_KINDS, buildTrafficIcon, trafficSvg } from './traffic-icon';
+import { airportUtc, dayLabel } from '../../services/airport-time';
+import { ReplayService } from '../../services/replay.service';
+import { TrackHistoryService } from '../../services/track-history.service';
+import { HistoryTrack } from '../../../../core/models/history.models';
+import { ReplayBarComponent } from '../replay-bar/replay-bar.component';
+import { TrafficKind } from '../../../../core/models/traffic.models';
 import { keepPopupFitted } from '../../services/popup-fit';
 import { TrafficOrchestrationService } from '../../services/traffic-orchestration.service';
 import { sampleSmoothedTrackAt, nextPointInSeries } from '../../services/smooth-track-sampler';
@@ -32,6 +38,7 @@ import { DebugPanelService, LogEntry } from '../../../../core/services/debug-pan
 import { NoiseMeasurementFeature, PointProperties } from '../../../../core/models/geo-json.models';
 import { AircraftPopupComponent } from '../aircraft-popup/aircraft-popup.component';
 import { CONE_HEIGHTS_M, DEFAULT_CONE, ListeningConeComponent, MAIN_CONE_HEIGHT_M, coneReachM } from '../listening-cone/listening-cone';
+import { TrackBundleComponent } from '../track-bundle/track-bundle.component';
 import { NoisePointPopupComponent } from '../noise-point-popup/noise-point-popup.component';
 import { NoiseTickService } from '../../services/noise-tick.service';
 import { AuthService } from '../../../../core/auth/auth.service';
@@ -41,7 +48,7 @@ import { AirportService } from '../../../../core/services/airport.service';
 import { MetarService } from '../../../../core/services/metar.service';
 import { NoiseDebugService } from '../../../../core/services/noise-debug.service';
 import { AirportDto, ActiveAirportDto } from '../../../../core/models/airport.models';
-import { Router } from '@angular/router';
+import { Params, Router } from '@angular/router';
 import { TrafficStatsService } from '../../services/traffic-stats.service';
 import { TrackDiagnosticsService } from '../../../../core/services/track-diagnostics.service';
 import { BasemapService } from '../../../../core/services/basemap.service';
@@ -166,7 +173,7 @@ interface VnpFormState extends VnpFormPoint { isNew: boolean; }
 @Component({
   selector: 'app-map',
   standalone: true,
-  imports: [CommonModule, FormsModule, DatePipe, ListeningConeComponent],
+  imports: [CommonModule, FormsModule, DatePipe, ListeningConeComponent, TrackBundleComponent, ReplayBarComponent],
   templateUrl: './map.component.html',
   styleUrl: './map.component.scss',
 })
@@ -311,6 +318,73 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   private authSub?:       Subscription;
   private airportSub?:    Subscription;
   private airportSearchTimer: ReturnType<typeof setTimeout> | null = null;
+
+  // ── Live, or whole flights of a past day ───────────────────────────────────
+  readonly mode       = signal<'live' | 'replay' | 'tracks'>('live');
+  readonly replay     = inject(ReplayService);
+  private readonly history = inject(TrackHistoryService);
+  /** The map once it exists, for the components that draw on it. */
+  readonly leafletMap = signal<L.Map | null>(null);
+  /** Day asked by the address, then the one shown. */
+  readonly trackDate  = signal<string | null>(null);
+  readonly dayLabel   = dayLabel;
+  /** What to start again when Live comes back. */
+  private _trafficBefore = true;
+
+  setMode(mode: 'live' | 'replay' | 'tracks'): void {
+    const before = this.mode();
+    if (mode === before) return;
+    this.map.closePopup();
+    if (before === 'live') {
+      this._trafficBefore = this.trafficEnabled();
+      this.toggleTraffic(false);
+      this.noiseTick.stop();
+      this.hideSplash();   // it waits for the live traffic
+    } else if (before === 'replay') {
+      this.replay.stop();
+      this.stopAnimationLoop();
+      this.clearAircraftMarkers();
+    }
+    this.mode.set(mode);
+    if (mode === 'replay') this.startAnimationLoop();
+    if (mode === 'live') {
+      this.history.stop();
+      this.trackDate.set(null);
+      this.toggleTraffic(this._trafficBefore);
+      if (this.noiseCalcEnabled()) this.noiseTick.start();
+      this.setAddress(null);
+    }
+    // The stations lose their level, or wait for the next one.
+    this.lastLpRendered = {};
+    Object.keys(this.noiseMarkers).forEach(id => this.refreshNoiseMarkerIcon(id, null));
+  }
+
+  onTrackDate(date: string): void {
+    this.trackDate.set(date);
+    this.setAddress({ mode: 'tracks', day: date });
+  }
+
+  onReplayMoment(m: { date: string; time: string; speed: number }): void {
+    this.trackDate.set(m.date);
+    this.setAddress({ mode: 'replay', t: `${m.date}T${m.time}`, speed: m.speed });
+  }
+
+  /** From the tracks to the replay, a few seconds after this flight comes in, with its popup open. */
+  replayFlight(flight: HistoryTrack): void {
+    this.replay.ask(flight.startUtc + 5, flight.icao24);
+    this.map.panTo([flight.points[0][1], flight.points[0][2]]);
+    this.setMode('replay');
+  }
+
+  /** Keeps the mode and the moment in the address, so that a link or a refresh finds them again. */
+  private setAddress(queryParams: Params | null): void {
+    void this.router.navigate(['/map'], { queryParams: queryParams ?? {}, replaceUrl: true });
+  }
+
+  private hideSplash(): void {
+    const hide = (window as unknown as Record<string, unknown>)['n2qHideSplash'];
+    if (typeof hide === 'function') (hide as () => void)();
+  }
 
   // ── Template signals ───────────────────────────────────────────────────────
   readonly version        = environment.version;
@@ -614,6 +688,21 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     this.trafficSvc.enable();
     this.startAnimationLoop();
 
+    this.leafletMap.set(this.map);
+    const asked = this.router.parseUrl(this.router.url).queryParamMap;
+    if (asked.get('mode') === 'tracks') {
+      this.trackDate.set(/^\d{4}-\d\d-\d\d$/.test(asked.get('day') ?? '') ? asked.get('day') : null);
+      this.setMode('tracks');
+    }
+    if (asked.get('mode') === 'replay') {
+      const [, date, time] = /^(\d{4}-\d\d-\d\d)T(\d\d:\d\d)$/.exec(asked.get('t') ?? '') ?? [];
+      this.trackDate.set(date ?? null);
+      // The time zone of the airport is not known yet: this one is right for Charleroi.
+      this.replay.ask(date ? airportUtc(date, time, this.airportSvc.active()?.timezone || 'Europe/Brussels') : null);
+      this.replay.setSpeed(+(asked.get('speed') ?? 1));
+      this.setMode('replay');
+    }
+
     // ── Airport: load active from backend, then react to changes ────────────
     this.airportSvc.loadActive();
     this.airportSub = this.airportSvc.airportChanged$.subscribe(dto => {
@@ -633,7 +722,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
     // ── Noise marker icon updates ───────────────────────────────────────────
     // Every second, from the timeline sent by the server.
-    this.noiseTick.start();
+    if (this.mode() === 'live') this.noiseTick.start();
     this.noiseTickSub = this.noiseTick.data$.subscribe(map => {
       const statuses: VnpNoiseStatus[] = [];
       map.forEach((item, pointId) => {
@@ -701,6 +790,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     if (this.airportSearchTimer) clearTimeout(this.airportSearchTimer);
     Object.keys(this.popupRefs).forEach(id => this.destroyPopupRef(id));
     Object.keys(this.noisePopupRefs).forEach(id => this.destroyNoisePopupRef(id));
+    this.replay.stop();
+    this.history.stop();
     this.noiseTick.stop();
     this.metar.stop();
     this.traffic.disable();
@@ -1327,7 +1418,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
     // 5. Restart noise services after a short delay (allow points to render)
     setTimeout(() => {
-      if (this.noiseCalcEnabled()) this.noiseTick.start();
+      if (this.noiseCalcEnabled() && this.mode() === 'live') this.noiseTick.start();
     }, 500);
 
     // 6. Restart traffic polling so it picks up the new bbox immediately
@@ -1390,7 +1481,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
    */
   toggleNoiseCalc(enabled: boolean): void {
     this.noiseCalcEnabled.set(enabled);
-    if (enabled) {
+    if (enabled && this.mode() === 'live') {
       this.noiseTick.start();
     } else {
       this.noiseTick.stop();
@@ -1766,10 +1857,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         filter(count => count >= 1),
         first(),
       )
-      .subscribe(() => {
-        const hide = (window as unknown as Record<string, unknown>)['n2qHideSplash'];
-        if (typeof hide === 'function') (hide as () => void)();
-      });
+      .subscribe(() => this.hideSplash());
 
     this.delaySub = this.traffic.delayedMode$.subscribe(_d => {
       // delay is always true — no-op, kept to avoid breaking the subscription chain
@@ -1812,11 +1900,17 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     const tick = () => {
       const nowMs = this._monoNow();
 
-      const states = this.interpolation.getBestVisibleStates(
+      const replayed = this.mode() === 'replay';
+      const states = replayed ? this.replay.frame() : this.interpolation.getBestVisibleStates(
         nowMs,
         this.debugEnabled() ? this.selectedIcao24() : null,
       );
       this.applyInterpolatedStates(states);
+      if (replayed) {
+        this.updateTrails(states, nowMs);
+        this.animFrameId = window.requestAnimationFrame(tick) as unknown as number;
+        return;
+      }
 
       // ── Footprint: update position + heading for selected aircraft ────────
       const selIcao = this.selectedIcao24();
@@ -1919,7 +2013,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       seen.add(a.icao24);
       const latlng: L.LatLngExpression = [a.lat, a.lon];
       const existing = this.aircraftMarkers[a.icao24];
-      const kind     = this.orchestration.kindOf(a.icao24);
+      const kind     = this.kindOf(a.icao24);
 
       if (existing) {
         // ── Update position (always) ─────────────────────────────────────
@@ -1953,6 +2047,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
           minWidth:       0,
           autoPan:        true,
           autoPanPadding: [20, 60],
+          // Clear of the coordinates and of the replay bar
+          ...(this.mode() === 'replay' ? { autoPanPaddingTopLeft: [60, 110], autoPanPaddingBottomRight: [20, 40] } as L.PopupOptions : {}),
           className:      'aircraft-leaflet-popup',
         });
 
@@ -1979,7 +2075,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
           }
 
           // ── Noise footprint: start rendering ─────────────────────────────
-          if (!a.onGround && a.baroAltitude !== null) {
+          if (this.mode() === 'live' && !a.onGround && a.baroAltitude !== null) {
             const altFt = (a.baroAltitude / 0.3048);
             this.footprint.select(a.icao24, a.lat, a.lon, a.heading, altFt);
           }
@@ -1990,7 +2086,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
             hostElement:         host,
           });
           ref.instance.aircraft = a;
-          ref.instance.kind     = this.orchestration.kindOf(a.icao24);
+          ref.instance.kind     = this.kindOf(a.icao24);
+          if (this.mode() === 'replay') ref.instance.pastStart = this.replay.flightOf(a.icao24)?.startUtc ?? null;
           // ── Apply remembered compact preference ──────────────────────────
           ref.instance.compact.set(this._aircraftPopupCompact);
           this.appRef.attachView(ref.hostView);
@@ -2039,6 +2136,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         this.aircraftMarkers[a.icao24] = marker;
         this.lastHeading[a.icao24]     = a.heading;
         this.lastLook[a.icao24]        = `${kind}${a.onGround}`;
+        if (this.mode() === 'replay' && this.replay.takeSelection(a.icao24)) marker.openPopup();
       }
     }
 
@@ -2054,6 +2152,11 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         this.footprint.removeAircraft(icao24);
       }
     }
+  }
+
+  /** What it is, for its picture. */
+  private kindOf(icao24: string): TrafficKind {
+    return this.mode() === 'replay' ? this.replay.flightOf(icao24)?.traffic ?? 'Jet' : this.orchestration.kindOf(icao24);
   }
 
   /** Destroys the Angular ComponentRef for a popup if one exists. */
@@ -2094,7 +2197,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       visible.add(a.icao24);
 
       // Fetch trail points (oldest → newest + current interpolated head)
-      const pts = this.interpolation.getTrailPoints(a.icao24, nowMs, a.lat, a.lon);
+      const pts = this.mode() === 'replay' ? this.replay.trail(a) : this.interpolation.getTrailPoints(a.icao24, nowMs, a.lat, a.lon);
       if (pts.length < 2) continue;
 
       // ── Split points into N equal buckets ─────────────────────────────────
@@ -2382,6 +2485,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         hostElement:         host,
       });
       ref.instance.point = props;
+      ref.instance.live  = this.mode() === 'live';
       // ── Apply remembered compact preference ────────────────────────────
       ref.instance.compact.set(this._vnpPopupCompact);
       this.appRef.attachView(ref.hostView);
@@ -2500,6 +2604,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     hasAircraft = false,
     computing   = false,
   ): L.DivIcon {
+    if (this.mode() !== 'live') return L.divIcon({ className: 'vnp-dot', html: '', iconSize: [14, 14], popupAnchor: [0, -8] });
+
     let cat    = 'none';
     let colour = '#6b7280';
     let label  = '–';

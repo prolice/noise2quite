@@ -77,6 +77,12 @@ function barPct(lp: number): number {
         </div>
       </div>
 
+      @if (!live) {
+        <div class="npp__body">
+          <div class="npp__empty"><span>Noise levels are shown in Live.</span></div>
+          <app-listening-cone class="npp__cone" [halfAngleDeg]="point.coneHalfAngleDeg" [lengthKm]="point.influenceRadiusKm"/>
+        </div>
+      } @else {
       <!-- ── Tab bar ─────────────────────────────────────────────────────── -->
       <div class="npp__tabs">
         <button class="npp__tab" [class.npp__tab--active]="activeTab() === 'noise'"
@@ -293,6 +299,8 @@ function barPct(lp: number): number {
           }
         </div>
       }
+
+      } <!-- /live -->
 
       } <!-- /full view -->
 
@@ -734,6 +742,8 @@ function barPct(lp: number): number {
 })
 export class NoisePointPopupComponent implements OnInit, OnDestroy {
   @Input({ required: true }) point!: PointProperties;
+  /** False when the map shows whole past flights: no level of now, then. Set before the first display. */
+  @Input() live = true;
 
   /** Emitted when the user clicks the close button in compact mode. */
   @Output() closeRequested = new EventEmitter<void>();
@@ -774,6 +784,7 @@ export class NoisePointPopupComponent implements OnInit, OnDestroy {
   readonly barPct        = barPct;
 
   ngOnInit(): void {
+    if (!this.live) return;
     // ── Seed immediately from the current snapshot ────────────────────────────
     // NoiseTickService holds a BehaviorSubject so data$ replays the latest value
     // on subscribe — liveItem is populated before the first tick arrives.

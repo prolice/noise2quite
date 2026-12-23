@@ -1270,6 +1270,19 @@ $attrib-h:    26px;   // Leaflet attribution bar
     &::-webkit-scrollbar { display: none; }
   }
 
+  // ── Live / Tracks ─────────────────────────────────────────────────────────
+  &__modes {
+    display: flex; flex-shrink: 0; margin: 0 0.4rem; padding: 2px;
+    border-radius: 8px; background: rgba(15, 23, 42, 0.35);
+    button {
+      min-height: 28px; padding: 0 0.6rem; border: 0; border-radius: 6px; background: none;
+      color: #e2e8f0; font: 600 0.75rem/1 inherit; font-family: inherit; white-space: nowrap; cursor: pointer;
+      &[aria-pressed='true'] { background: #fff; color: #1e3a8a; }
+      &:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+    }
+  }
+  &__past { white-space: nowrap; }
+
   // ── Individual control group (Traffic / Area / Tools) ──────────────────
   &__group {
     display:     flex;
@@ -3513,6 +3526,29 @@ $cfg-cyan:   #06b6d4;
   .tb-clock--local { display: none; }
   .tb-clock__sep   { display: none; }
 }
+
+// Room for Live / Replay / Tracks. The labels repeat the buttons; the clocks and names go first, never a control.
+// The bar of an administrator (topbar--full) holds more.
+@media (max-width: 1680px) { .topbar--full .topbar__group-label { display: none; } }
+@media (max-width: 1590px) { .topbar--full :is(.tb-clock:not(.tb-clock--local), .tb-clock__sep) { display: none; } }
+@media (max-width: 1480px) { .topbar--full .tb-clock-group { display: none; } }
+@media (max-width: 1310px) {
+  .topbar--full :is(.topbar__brand-name, .airport-selector__sep, .airport-selector__city) { display: none; }
+  .topbar--full .airport-selector__input { width: 120px; &:focus { width: 120px; } }
+}
+@media (max-width: 1250px) { .tb-clock:not(.tb-clock--local), .tb-clock__sep { display: none; } }
+@media (max-width: 1090px) {
+  .topbar--full .topbar__auth-name { display: none; }
+  .topbar--full .topbar__modes { margin: 0 0.2rem; button { padding: 0 0.4rem; } }
+}
+@media (max-width: 960px) {
+  .topbar__auth-name, .tb-clock-group { display: none; }
+  .topbar__modes { margin: 0 0.2rem; button { padding: 0 0.4rem; } }
+  .topbar__controls { overflow-x: auto; }           // the last ones can be reached by sliding
+  .topbar__dropdown-menu { position: fixed; top: $topbar-h + 2px; left: auto; right: 8px; }
+}
+
+@media (max-width: 640px) { .topbar__past { display: none; } }   // the panel below says it
 
 // ── Tablet portrait ≤768px ────────────────────────────────────────────────
 // Goal: keep single-row topbar, just compress spacing and hide non-essentials.

@@ -1,0 +1,63 @@
+<section class="rb" aria-label="Replay controls">
+  @if (pickerOpen()) {
+    <div class="rb__picker"><app-period-picker (done)="pickerOpen.set(false)" (signIn)="signIn.emit()"/></div>
+  }
+
+  <div class="rb__row">
+    <button type="button" class="rb__day" [attr.aria-expanded]="pickerOpen()" (click)="pickerOpen.set(!pickerOpen())">
+      📅 {{ history.label() }} <span aria-hidden="true">▴</span></button>
+
+    @if (history.range()) {
+      <div class="rb__play">
+        <button type="button" (click)="replay.toFlight(-1)" title="Start of the previous flight" aria-label="Previous flight">⏮</button>
+        <button type="button" (click)="jump(-60)" title="Back one minute">−1 min</button>
+        <button type="button" class="rb__main" (click)="toggle()">{{ replay.playing() ? '⏸ Pause' : '▶ Play' }}</button>
+        <button type="button" (click)="jump(60)" title="Forward one minute">+1 min</button>
+        <button type="button" (click)="replay.toFlight(1)" title="Start of the next flight" aria-label="Next flight">⏭</button>
+      </div>
+
+      <input #clockBox type="time" step="1" class="rb__clock" aria-label="Time shown, at the airport" title="Time shown, at the airport"
+             [value]="typing() ? clockBox.value : clock()" (focus)="startTyping(clockBox.value)"
+             (keydown.enter)="clockBox.blur()" (blur)="goTo(clockBox.value)">
+
+      <label class="rb__select">Speed
+        <select [value]="replay.speed()" (change)="replay.setSpeed(+$any($event.target).value)">
+          @for (s of speeds; track s) { <option [value]="s" [selected]="s === replay.speed()">{{ s }}×</option> }
+        </select></label>
+
+      <span class="rb__count" aria-live="off">
+        @if (gapNow()) { ⚠ No data at this time }
+        @else { {{ replay.count() || 'No' }} aircraft }
+      </span>
+
+      @if (history.missing()) { <span class="rb__warn">⚠ {{ history.missing() }} aircraft missing on this day</span> }
+
+      <label class="rb__check"><input type="checkbox" [checked]="fullTracks()" (change)="fullTracks.set($any($event.target).checked)"> Full tracks</label>
+
+      <div class="rb__spans" role="group" aria-label="Length of the slider">
+        @for (s of spans; track s.label) {
+          <button type="button" [attr.aria-pressed]="s === span()" (click)="span.set(s)">{{ s.label }}</button>
+        }
+      </div>
+    }
+    @if (history.loading()) { <span class="rb__count" role="status">Loading flights…</span> }
+    @if (history.error(); as error) {
+      <span class="rb__error" role="alert">{{ error }}
+        <button type="button" class="rb__link" (click)="history.open(date())">Try again</button></span>
+    }
+  </div>
+
+  @if (history.range()) {
+    <div class="rb__line">
+      <svg viewBox="0 0 120 30" preserveAspectRatio="none" aria-hidden="true">
+        @for (b of bars(); track b.x) { <rect [attr.x]="b.x + .1" [attr.y]="30 - b.height * 28" width=".8" [attr.height]="b.height * 28"/> }
+      </svg>
+      @for (g of gaps(); track g.left) { <i class="rb__gap" [style.left.%]="g.left" [style.width.%]="g.width" title="No data"></i> }
+      <input type="range" step="1" aria-label="Time of the replay" [min]="view().from" [max]="view().to" [value]="replay.shown()"
+             [attr.aria-valuetext]="clock()" (input)="replay.seek(+$any($event.target).value)">
+    </div>
+    <div class="rb__marks" aria-hidden="true">
+      @for (m of marks(); track m.left) { <span [style.left.%]="m.left">{{ m.label }}</span> }
+    </div>
+  }
+</section>

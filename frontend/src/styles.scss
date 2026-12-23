@@ -131,3 +131,19 @@ app-root {
   font-size: 11px;
   white-space: nowrap;
 }
+
+// ── Choice between past flights that pass at the same place (built outside Angular) ──
+.track-chooser {
+  display: grid; gap: 2px; min-width: 210px; font-size: 13px;
+  strong { padding-bottom: 4px; }
+  small  { color: #475569; }
+  button {
+    min-height: 32px; padding: 0 8px; text-align: left; font: inherit; color: #1e293b; cursor: pointer;
+    background: none; border: 0; border-left: 4px solid; border-radius: 3px;
+    &:hover, &:focus-visible { background: #eff6ff; }
+  }
+}
+.metar-hud[hidden], .map-legend[hidden], .disclaimer[hidden] { display: none !important; }
+
+// Station of the noise map while past flights are shown: a place, without a level.
+.vnp-dot { background: #0f172a; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 1px 3px rgba(0, 0, 0, .4); }
