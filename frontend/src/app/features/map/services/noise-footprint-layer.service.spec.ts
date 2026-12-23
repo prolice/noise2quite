@@ -35,6 +35,7 @@ vi.mock('leaflet', () => {
     addTo:      vi.fn().mockReturnThis(),
     remove:     vi.fn(),
     setLatLngs: vi.fn(),
+    setLatLng:  vi.fn(),
   });
   const mapStub = () => ({
     getPane:    vi.fn().mockReturnValue(null),
@@ -49,11 +50,13 @@ vi.mock('leaflet', () => {
     svg:      vi.fn().mockReturnValue(svgRendererStub),
     polygon:  vi.fn().mockImplementation(shapeStub),
     polyline: vi.fn().mockImplementation(shapeStub),
+    marker:   vi.fn().mockImplementation(shapeStub),
+    divIcon:  vi.fn(),
     _mapStub:  mapStub,           // exported so tests can create map stubs
   };
 });
 
-import { NoiseFootprintLayerService } from './noise-footprint-layer.service';
+import { NoiseFootprintLayerService, footprintReach, formatReach } from './noise-footprint-layer.service';
 import { ApiService } from '../../../core/services/api.service';
 import { FootprintProfileDto } from '../../../core/models/footprint.models';
 import { FootprintDebugService } from '../../../core/services/footprint-debug.service';
@@ -334,7 +337,44 @@ describe('NoiseFootprintLayerService – footprint toggle', () => {
   });
 });
 
+describe('Reach of the footprint', () => {
+  // Azimuths 0 (nose), 90, 180 (tail), 270.
+  const profile = (r40: number[], r50: number[]): FootprintProfileDto =>
+    ({ ...makeProfileDto(), radiiMetersByThresh: [r40, r50, [10, 10, 10, 10], [10, 10, 10, 10]] });
 
+  it('is the one of 50 dB, from the nose and from the tail', () => {
+    expect(footprintReach(profile([2900, 3600, 4500, 3600], [1589, 1971, 2443, 1971])))
+      .toEqual({ thresholdDb: 50, ahead_m: 1589, behind_m: 2443 });
+  });
 
+  it('falls back to 40 dB for a quiet aircraft, then to nothing', () => {
+    expect(footprintReach(profile([400, 500, 600, 500], [10, 30, 90, 30]))?.thresholdDb).toBe(40);
+    expect(footprintReach(profile([10, 10, 10, 10], [10, 10, 10, 10]))).toBeNull();
+  });
 
+  it('is written in metres, then in kilometres', () => {
+    expect([formatReach(320), formatReach(949), formatReach(960), formatReach(2443)]).toEqual(['300 m', '950 m', '1.0 km', '2.4 km']);
+  });
 
+  it('is drawn at both ends of the axis, and removed with the footprint', () => {
+    const api = { getFootprintProfile: vi.fn().mockReturnValue(of(profile([2900, 3600, 4500, 3600], [1000, 1500, 2000, 1500]))) };
+    const svc = createEnvironmentInjector(
+      [{ provide: ApiService, useValue: api }, { provide: HttpClient, useValue: {} }, FootprintDebugService, NoiseFootprintLayerService],
+      TestBed.inject(EnvironmentInjector),
+    ).get(NoiseFootprintLayerService);
+    const marker = vi.mocked(LMock.marker);
+    marker.mockClear();
+    svc.attach(makeMapStub());
+    svc.setFootprintEnabled(true);
+    svc.select('abc123', 50, 4, 0, 1600);   // heading north
+
+    const [ahead, behind] = marker.mock.results.map(m => m.value);
+    expect(ahead.setLatLng.mock.lastCall[0][0]).toBeCloseTo(50 + 1000 / 111195, 5);
+    expect(behind.setLatLng.mock.lastCall[0][0]).toBeCloseTo(50 - 2000 / 111195, 5);
+    expect(ahead.setLatLng.mock.lastCall[0][1]).toBeCloseTo(4, 9);
+
+    svc.setFootprintEnabled(false);
+    expect(ahead.remove).toHaveBeenCalled();
+    expect(behind.remove).toHaveBeenCalled();
+  });
+});

@@ -159,3 +159,15 @@ app-root {
   }
 }
 
+
+/* ── Reach of the noise footprint, ahead of and behind the aircraft ────────── */
+.footprint-reach span {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.88);
+  color: #fff;
+  font-size: 11px;
+  white-space: nowrap;
+}
