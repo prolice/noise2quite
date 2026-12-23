@@ -239,3 +239,25 @@ describe('Tools › end-to-end permission scenarios', () => {
   });
 });
 
+
+// ── Actions of the Sensors panel ─────────────────────────────────────────────
+
+describe('Sensors panel › each action has the permission the server asks for', () => {
+  it.each([
+    ['canCreateVnp', 'Feature.CreateVnp', 'startPlace()'],
+    ['canEditVnp',   'Feature.EditVnp',   'vnpEdit(p)'],
+    ['canDeleteVnp', 'Feature.DeleteVnp', 'vnpDelete(p.id)'],
+  ])('%s', async (signal, permission, action) => {
+    const fs   = await import('fs');
+    const path = await import('path');
+    const read = (file: string) => fs.readFileSync(path.resolve(__dirname, file), 'utf-8');
+
+    expect(read('map.component.ts')).toMatch(
+      new RegExp(`${signal}\\s*= computed\\(\\(\\) => this\\.authSvc\\.hasPermission\\('${permission}'\\)\\)`));
+    const html = read('map.component.html');
+    const at   = html.indexOf(`(click)="${action}"`);
+    expect(at).toBeGreaterThan(0);
+    expect(html.indexOf(`(click)="${action}"`, at + 1)).toBe(-1);
+    expect(html.slice(at - 250, at).split('@if').pop()).toContain(`(${signal}())`);
+  });
+});

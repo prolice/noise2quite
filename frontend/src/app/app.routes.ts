@@ -53,14 +53,14 @@ export const routes: Routes = [
   {
     // Protected: requires authentication
     path: 'account',
-    canActivate: [authGuard],
+    canMatch: [authGuard],
     loadComponent: () =>
       import('./features/account/account.component').then((m) => m.AccountComponent),
   },
   {
     // Protected: requires ViewAdminPanel permission
     path: 'admin',
-    canActivate: [permissionGuard],
+    canMatch: [permissionGuard],
     data: { permission: 'Feature.ViewAdminPanel' },
     loadChildren: () =>
       import('./features/admin/admin.routes').then((m) => m.ADMIN_ROUTES),

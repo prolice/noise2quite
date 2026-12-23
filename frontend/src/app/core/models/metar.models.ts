@@ -15,7 +15,8 @@ export interface MetarObservation {
   clouds?:         string;
   lat?:            number;
   lon?:            number;
-  reportTime?:     string;   // ISO-8601 UTC
+  reportTime?:     string;   // ISO-8601 UTC, rounded to the hour
+  observedAtUtc:   string;
   flightCategory?: string;   // VFR | MVFR | IFR | LIFR
 
   // Decoded convenience fields set by the backend

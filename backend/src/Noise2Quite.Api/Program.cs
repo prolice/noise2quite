@@ -209,6 +209,7 @@ var policyMap = new (string Policy, string Permission)[]
     (Policies.SwitchAirport,     PermissionCodes.SwitchAirport),
     (Policies.ManageUsers,       PermissionCodes.ManageUsers),
     (Policies.UploadOverlay,     PermissionCodes.UploadOverlay),
+    (Policies.ViewVnp,           PermissionCodes.ViewVnp),
     (Policies.CreateVnp,         PermissionCodes.CreateVnp),
     (Policies.EditVnp,           PermissionCodes.EditVnp),
     (Policies.DeleteVnp,         PermissionCodes.DeleteVnp),

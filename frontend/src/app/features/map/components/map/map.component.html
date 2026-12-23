@@ -331,9 +331,9 @@
             {{ m.flightCategory ?? '' }}
           </span>
         }
-        @if (metar.lastFetchedAt(); as t) {
-          <span class="metar-hud__age" [title]="'Last fetched: ' + t.toLocaleTimeString()">
-            {{ t.toLocaleTimeString('en-GB', { hour:'2-digit', minute:'2-digit' }) }}
+        @if (metar.current(); as m) {
+          <span class="metar-hud__age" title="Time of the observation (UTC)">
+            {{ m.observedAtUtc | date:'HH:mm' : 'UTC' }}Z
           </span>
         }
       </div>
@@ -425,12 +425,12 @@
           }
         </div>
       } @else if (!metar.loading()) {
-        <div class="metar-hud__empty">No METAR data available</div>
+        <div class="metar-hud__empty">No METAR from the last 90 minutes</div>
       }
     </div>
 
     <!-- Loading overlay -->
-    @if (isLoading()) {
+    @if (isLoading() && !pointsFailed()) {
       <div class="map-overlay map-overlay--loading" role="status" aria-live="polite">
         <div class="spinner" aria-hidden="true"></div>
         <span>Loading noise data…</span>
@@ -444,8 +444,23 @@
       </div>
     }
 
+    <!-- The server does not answer -->
+    @if (pointsFailed() || connectionLost()) {
+      <div class="map-overlay map-overlay--rate-limit" role="alert">
+        <span class="rate-limit-text">
+          @if (connectionLost()) {
+            <strong>The server does not answer</strong> — aircraft and noise levels are no longer updated.
+          } @else {
+            <strong>The noise points could not be loaded.</strong>
+          }
+          Trying again automatically.
+        </span>
+        <button type="button" class="map-overlay__retry" (click)="retryNow()">Retry now</button>
+      </div>
+    }
+
     <!-- Rate-limit alert banner -->
-    @if (liveView?.rateLimitedUntilUtc; as until) {
+    @if (!pointsFailed() && !connectionLost() && liveView?.rateLimitedUntilUtc; as until) {
       <div class="map-overlay map-overlay--rate-limit" role="alert" aria-live="assertive">
         <span class="rate-limit-icon">🚫</span>
         <span class="rate-limit-text">
@@ -2072,7 +2087,7 @@
         <hr class="map-legend__divider"/>
 
         <!-- VNP sensor colour states — 2-column layout -->
-        <p class="map-legend__section-label">Sensor states</p>
+        <p class="map-legend__section-label">Aircraft noise at each sensor, in dB(A)</p>
 
         <div class="map-legend__states-grid">
 
@@ -2094,7 +2109,7 @@
           <div class="map-legend__vnp-pill map-legend__vnp-pill--quiet">
             <span class="map-legend__vnp-icon">📡</span>
             <span class="map-legend__vnp-val">42</span>
-            <span class="map-legend__vnp-unit">dB</span>
+            <span class="map-legend__vnp-unit">dB(A)</span>
           </div>
           <span class="map-legend__state-desc">Quiet — &lt; 45 dB(A)</span>
 
@@ -2102,7 +2117,7 @@
           <div class="map-legend__vnp-pill map-legend__vnp-pill--moderate">
             <span class="map-legend__vnp-icon">📡</span>
             <span class="map-legend__vnp-val">52</span>
-            <span class="map-legend__vnp-unit">dB</span>
+            <span class="map-legend__vnp-unit">dB(A)</span>
           </div>
           <span class="map-legend__state-desc">Moderate — 45–60 dB(A)</span>
 
@@ -2110,7 +2125,7 @@
           <div class="map-legend__vnp-pill map-legend__vnp-pill--loud">
             <span class="map-legend__vnp-icon">📡</span>
             <span class="map-legend__vnp-val">67</span>
-            <span class="map-legend__vnp-unit">dB</span>
+            <span class="map-legend__vnp-unit">dB(A)</span>
           </div>
           <span class="map-legend__state-desc">Loud — 60–75 dB(A)</span>
 
@@ -2118,15 +2133,26 @@
           <div class="map-legend__vnp-pill map-legend__vnp-pill--intense">
             <span class="map-legend__vnp-icon">📡</span>
             <span class="map-legend__vnp-val">82</span>
-            <span class="map-legend__vnp-unit">dB</span>
+            <span class="map-legend__vnp-unit">dB(A)</span>
           </div>
-          <span class="map-legend__state-desc">Intense — &gt; 75 dB(A)</span>
+          <span class="map-legend__state-desc">Intense — 75 dB(A) and above</span>
 
           <!-- Pulse ring -->
           <span class="map-legend__pulse-demo"></span>
-          <span class="map-legend__state-desc">Pulse ring — aircraft actively contributing Lp</span>
+          <span class="map-legend__state-desc">Pulse ring — an aircraft is being heard</span>
 
         </div>
+
+        <details class="map-legend__method">
+          <summary>What do these numbers mean?</summary>
+          <p>The level computed for the time shown on the map, 60 s ago: the sum of the aircraft in the
+             listening cone of the sensor, without any other noise.</p>
+          <p>dB(A) is weighted the way the ear hears. It is a level at one instant, not an average over the
+             day such as Lden: do not compare it with the zones of a noise exposure plan.</p>
+          <p>The limits of 45, 60 and 75 are those of this map, not legal ones.</p>
+          <a href="https://github.com/prolice/noise2quite/blob/main/docs/review/ACOUSTIC_REVIEW.md"
+             target="_blank" rel="noopener">How the noise is computed (in French)</a>
+        </details>
 
         <!-- Debug overlay entries — shown whenever debug is ON -->
         @if (debugEnabled()) {
@@ -2323,9 +2349,11 @@
       <div class="vnp-modal__body">
         <div class="vnp-modal__toolbar">
           <span class="vnp-modal__count">{{ vnpPoints().length }} point(s)</span>
-          <button class="vnp-modal__btn vnp-modal__btn--primary" (click)="startPlace()">
-            📍 Place on map
-          </button>
+          @if (canCreateVnp()) {
+            <button class="vnp-modal__btn vnp-modal__btn--primary" (click)="startPlace()">
+              📍 Place on map
+            </button>
+          }
         </div>
 
         <!-- Points list -->
@@ -2342,14 +2370,18 @@
                 </span>
               </div>
               <div class="vnp-modal__row-actions">
-                <button class="vnp-modal__icon-btn" title="Edit" (click)="vnpEdit(p)">✏️</button>
-                <button class="vnp-modal__icon-btn vnp-modal__icon-btn--danger"
-                        title="Delete" (click)="vnpDelete(p.id)">🗑</button>
+                @if (canEditVnp()) {
+                  <button class="vnp-modal__icon-btn" title="Edit" (click)="vnpEdit(p)">✏️</button>
+                }
+                @if (canDeleteVnp()) {
+                  <button class="vnp-modal__icon-btn vnp-modal__icon-btn--danger"
+                          title="Delete" (click)="vnpDelete(p.id)">🗑</button>
+                }
               </div>
             </div>
           }
           @if (vnpPoints().length === 0) {
-            <div class="vnp-modal__empty">No noise points — click "Place on map" to add one.</div>
+            <div class="vnp-modal__empty">No noise points{{ canCreateVnp() ? ' — click "Place on map" to add one' : '' }}.</div>
           }
         </div>
       </div>

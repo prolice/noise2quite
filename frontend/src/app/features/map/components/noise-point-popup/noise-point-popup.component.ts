@@ -46,7 +46,7 @@ function barPct(lp: number): number {
             <span class="npp__compact-name">{{ point.name }}</span>
             @if (liveLp() !== null) {
               <span class="npp__compact-db" [class]="'npp__compact-db--' + category(liveLp()!)">
-                {{ liveLp()! | number:'1.1-1' }}&thinsp;dB
+                {{ liveLp()! | number:'1.1-1' }}&thinsp;dB(A)
               </span>
             }
           </div>
@@ -102,7 +102,7 @@ function barPct(lp: number): number {
               <div class="npp__gauge-value"
                    [class]="'npp__gauge-value--' + category(displayLp)">
                 {{ displayLp | number:'1.1-1' }}
-                <span class="npp__gauge-unit">dB</span>
+                <span class="npp__gauge-unit">dB(A)</span>
               </div>
               <div class="npp__gauge-bar-wrap">
                 <div class="npp__gauge-bar"
@@ -772,7 +772,7 @@ export class NoisePointPopupComponent implements OnInit, OnDestroy {
   }
 
   statLabel(level: number | null | undefined): string {
-    return level == null ? '–' : `${level.toFixed(1)} dB`;
+    return level == null ? '–' : `${level.toFixed(1)} dB(A)`;
   }
 
   /** Build SVG polyline points string for the sparkline. */

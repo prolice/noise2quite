@@ -62,6 +62,7 @@ public static class Policies
     public const string ManagePermissions  = "ManagePermissions";
     public const string SwitchAirport      = "SwitchAirport";
     public const string UploadOverlay      = "UploadOverlay";
+    public const string ViewVnp            = "ViewVnp";
     public const string CreateVnp          = "CreateVnp";
     public const string EditVnp            = "EditVnp";
     public const string DeleteVnp          = "DeleteVnp";

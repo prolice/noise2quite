@@ -46,14 +46,14 @@ describe('Admin Navigation Guard', () => {
   it('/admin route requires ViewAdminPanel permission', () => {
     const adminRoute = routes.find(r => r.path === 'admin');
     expect(adminRoute).toBeTruthy();
-    expect(adminRoute?.canActivate).toBeDefined();
+    expect(adminRoute?.canMatch).toBeDefined();
     expect(adminRoute?.data?.['permission']).toBe('Feature.ViewAdminPanel');
   });
 
   it('/account route requires authentication', () => {
     const accountRoute = routes.find(r => r.path === 'account');
     expect(accountRoute).toBeTruthy();
-    expect(accountRoute?.canActivate).toBeDefined();
+    expect(accountRoute?.canMatch).toBeDefined();
   });
 });
 
@@ -78,7 +78,7 @@ describe('Admin Sub-Routes', () => {
     const { ADMIN_ROUTES } = await import('./features/admin/admin.routes');
     const accessLevelsRoute = ADMIN_ROUTES.find(r => r.path === 'access-levels');
     expect(accessLevelsRoute).toBeTruthy();
-    expect(accessLevelsRoute?.canActivate).toBeDefined();
+    expect(accessLevelsRoute?.canMatch).toBeDefined();
     expect(accessLevelsRoute?.data?.['permission']).toBe('Feature.ManageRoles');
   });
 });

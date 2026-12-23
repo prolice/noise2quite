@@ -318,6 +318,23 @@ describe('TrafficOrchestrationService', () => {
     expect(service.pollCompletedCount$.value).toBe(2);
   });
 
+  it('waits longer after each failure, and goes back to normal with the first answer', () => {
+    service.enable();
+    for (const wait of [5_000, 10_000, 20_000, 40_000, 60_000, 60_000]) {
+      http.expectOne(() => true).flush('busy', { status: 429, statusText: 'Too Many Requests' });
+      vi.advanceTimersByTime(wait - 1);
+      http.expectNone(() => true);
+      vi.advanceTimersByTime(1);
+    }
+    expect(service.failures()).toBe(6);
+
+    http.expectOne(() => true).flush(mockView);
+    expect(service.failures()).toBe(0);
+    vi.advanceTimersByTime(15_000);
+    http.expectOne(() => true).flush(null, { status: 204, statusText: 'No Content' });
+    expect(service.failures()).toBe(0);   // nothing newer is not a failure
+  });
+
   // ── 10. No duplicate calls from multiple subscribers ─────────────────────
 
   it('no duplicate HTTP calls from multiple subscribers to aircraft$', () => {

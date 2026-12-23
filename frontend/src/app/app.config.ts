@@ -8,6 +8,7 @@ import {
 
 import { routes } from './app.routes';
 import { authInterceptor } from './core/auth/auth.interceptor';
+import { timeoutInterceptor } from './core/services/timeout.interceptor';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -16,6 +17,6 @@ export const appConfig: ApplicationConfig = {
 
     // ── HTTP ──────────────────────────────────────────────────────────────────
     // authInterceptor attaches Bearer tokens to protected API calls
-    provideHttpClient(withFetch(), withInterceptors([authInterceptor])),
+    provideHttpClient(withFetch(), withInterceptors([authInterceptor, timeoutInterceptor])),
   ],
 };

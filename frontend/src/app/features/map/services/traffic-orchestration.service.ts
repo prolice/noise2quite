@@ -11,6 +11,7 @@ import { TrackLevel,
 import { AircraftInterpolationService } from './aircraft-interpolation.service';
 import { InterpolatedTrajectoryPoint } from '../../../core/models/trajectory.models';
 import { DebugPanelService } from '../../../core/services/debug-panel.service';
+import { retryDelayMs } from '../../../core/services/retry-delay';
 
 /** The server has something new every 30 s, and each answer covers the display time for 60 s. */
 const READ_INTERVAL_MS = 15_000;
@@ -47,6 +48,9 @@ export class TrafficOrchestrationService implements OnDestroy {
   /** Latest answer of the server; null when stopped. */
   readonly view$ = new BehaviorSubject<LiveView | null>(null);
 
+  /** Reads that failed in a row; 0 as soon as the server answers. */
+  readonly failures = signal(0);
+
   private _enabled  = false;
   private readonly _refresh$ = new Subject<void>();
   /** Clock of this computer minus that of the server. */
@@ -76,6 +80,7 @@ export class TrafficOrchestrationService implements OnDestroy {
     this._readSub?.unsubscribe();
     this.aircraft$.next([]);
     this.view$.next(null);
+    this.failures.set(0);
     this.interpolation.reset();
     this.debug.info('[Orchestration] disabled');
   }
@@ -93,13 +98,17 @@ export class TrafficOrchestrationService implements OnDestroy {
   /** The next read starts after the answer to the previous one: they never pile up. */
   private _readForever() {
     return this._read().pipe(
-      repeat({ delay: () => timer(this.view$.value ? READ_INTERVAL_MS : FIRST_READ_RETRY_MS) }));
+      repeat({ delay: () => timer(
+        this.failures() ? retryDelayMs(this.failures())
+        : this.view$.value ? READ_INTERVAL_MS : FIRST_READ_RETRY_MS) }));
   }
 
   /** An error is logged and never ends the reads. */
   private _read() {
     return defer(() => this.api.getLive(this.view$.value?.version ?? 0)).pipe(
+      tap(() => this.failures.set(0)),
       catchError(err => {
+        this.failures.update(n => n + 1);
         this.debug.warn(
           `[Orchestration] GET live error: ${(err as Error)?.message ?? String(err)}`
         );

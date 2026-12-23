@@ -773,7 +773,16 @@ $attrib-h:    26px;   // Leaflet attribution bar
     transition:  background 0.15s, color 0.15s;
     &:hover { background: rgba(255,255,255,0.3); color: #fff; }
   }
-  &__body { background: #fff; padding: 0.55rem 0.7rem 0.6rem; }
+  &__body {
+    background: #fff; padding: 0.55rem 0.7rem 0.6rem;
+    max-height: calc(100vh - 180px - var(--panel-h)); overflow-y: auto;
+  }
+  &__method {
+    margin-top: 0.5rem; font-size: 0.7rem; line-height: 1.4; color: #374151;
+    summary { cursor: pointer; font-weight: 600; color: #1d4ed8; }
+    p { margin: 0.35rem 0 0; }
+    a { display: inline-block; margin-top: 0.35rem; color: #1d4ed8; }
+  }
 
   // Collapsed state: body is hidden; only header visible with rounded corners
   &--collapsed {
@@ -2403,6 +2412,11 @@ $cfg-cyan:   #06b6d4;
 
   .rate-limit-icon { font-size: 1.1rem; flex-shrink: 0; }
   .rate-limit-text { line-height: 1.4; }
+  .map-overlay__retry {
+    flex-shrink: 0; padding: 0.3rem 0.7rem; border: 1px solid #fecaca; border-radius: 6px;
+    background: transparent; color: inherit; font: inherit; cursor: pointer;
+    &:hover { background: rgba(255,255,255,0.15); }
+  }
 }
 
 @keyframes rate-limit-pulse {

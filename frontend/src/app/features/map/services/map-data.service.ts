@@ -1,5 +1,6 @@
-import { Injectable, inject } from '@angular/core';
-import { Observable, ReplaySubject, tap } from 'rxjs';
+import { Injectable, inject, signal } from '@angular/core';
+import { Observable, ReplaySubject, Subject, defer, retry, startWith, switchMap, tap, timer } from 'rxjs';
+import { retryDelayMs } from '../../../core/services/retry-delay';
 import { ApiService } from '../../../core/services/api.service';
 import { NoiseMeasurementCollection, NoiseMeasurementFeature } from '../../../core/models/geo-json.models';
 
@@ -18,9 +19,14 @@ export class MapDataService {
   private readonly _points$ = new ReplaySubject<NoiseMeasurementCollection>(1);
   readonly points$: Observable<NoiseMeasurementCollection> = this._points$.asObservable();
 
+  /** True from a failed read until the next one that succeeds. */
+  readonly failed = signal(false);
+
+  private readonly _load$ = new Subject<void>();
+
   constructor() {
-    // Initial load on startup
-    this.fetch().subscribe();
+    // The latest demand replaces the one before, its retries included.
+    this._load$.pipe(startWith(undefined), switchMap(() => this.fetch())).subscribe();
   }
 
   /**
@@ -28,7 +34,7 @@ export class MapDataService {
    * Use this after an airport switch so the new airport's VNPs are loaded.
    */
   reload(): void {
-    this.fetch().subscribe();
+    this._load$.next();
   }
 
   getFeatureById(id: string): NoiseMeasurementFeature | undefined {
@@ -36,8 +42,11 @@ export class MapDataService {
   }
 
   private fetch(): Observable<NoiseMeasurementCollection> {
-    return this.api.getPoints().pipe(
+    return defer(() => this.api.getPoints()).pipe(
+      tap({ error: () => this.failed.set(true) }),
+      retry({ delay: (_, failures) => timer(retryDelayMs(failures)) }),
       tap(col => {
+        this.failed.set(false);
         this._featuresById.clear();
         col.features.forEach(f => this._featuresById.set(f.properties.id, f));
         this._points$.next(col);

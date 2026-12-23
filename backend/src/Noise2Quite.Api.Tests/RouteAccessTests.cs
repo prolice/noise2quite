@@ -54,6 +54,7 @@ public class RouteAccessTests(ApiFactory api) : IClassFixture<ApiFactory>
     [InlineData("GET",  "/api/aircraft/4ca123/flightinfo")]
     [InlineData("GET",  "/api/user/profile")]
     [InlineData("GET",  "/api/admin/users")]
+    [InlineData("GET",  "/api/points/admin")]
     public async Task Visitor_IsRefused(string method, string path)
     {
         var response = await api.CreateClient().SendAsync(
@@ -78,17 +79,37 @@ public class RouteAccessTests(ApiFactory api) : IClassFixture<ApiFactory>
     [InlineData("PUT",  "/api/airports/active")]
     [InlineData("POST", "/api/points/noise/debug")]
     [InlineData("GET",  "/api/debug/tracks/stats")]
+    [InlineData("POST", "/api/points/admin")]
+    [InlineData("PUT",  "/api/points/admin/P1")]
+    [InlineData("DELETE", "/api/points/admin/P1")]
     public async Task Member_LacksThePermission(string method, string path)
     {
+        var client   = await NewMemberAsync();
+        var response = await client.SendAsync(
+            new HttpRequestMessage(new HttpMethod(method), path) { Content = JsonContent.Create(new { }) });
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    /// <summary>The Sensors panel is offered to whoever may view the points, so its list has to open.</summary>
+    [Fact]
+    public async Task Member_ReadsTheListOfTheSensorsPanel()
+    {
+        var response = await (await NewMemberAsync()).GetAsync("/api/points/admin");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    private static int _members;
+
+    private async Task<HttpClient> NewMemberAsync()
+    {
         var client = api.CreateClient();
+        // Its own address: sign-ups are limited per address.
+        client.DefaultRequestHeaders.Add(ApiFactory.PeerHeader, $"10.0.0.{Interlocked.Increment(ref _members)}");
         var name   = $"member{Guid.NewGuid():N}"[..20];
         var answer = await client.PostAsJsonAsync("/api/auth/register",
             new { Email = $"{name}@example.com", Username = name, Password = "Passw0rdPassw0rd" });
         var token  = await answer.Content.ReadFromJsonAsync<TokenResponse>();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token!.AccessToken);
-
-        var response = await client.SendAsync(
-            new HttpRequestMessage(new HttpMethod(method), path) { Content = JsonContent.Create(new { }) });
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        return client;
     }
 }

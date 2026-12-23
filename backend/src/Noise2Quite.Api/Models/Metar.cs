@@ -15,6 +15,9 @@ public sealed class MetarOptions
 
     /// <summary>How often the background poller refreshes the METAR (minutes).</summary>
     public int RefreshIntervalMinutes { get; init; } = 15;
+
+    /// <summary>An older observation is neither shown nor used by the noise model (minutes).</summary>
+    public int MaxAgeMinutes { get; init; } = 90;
 }
 
 // ─── Data models ──────────────────────────────────────────────────────────────
@@ -40,7 +43,8 @@ public sealed record MetarObservation
     public string?  Clouds       { get; init; }   // e.g. "FEW020 SCT060 BKN120"
     public double?  Lat          { get; init; }
     public double?  Lon          { get; init; }
-    public string?  ReportTime   { get; init; }   // ISO-8601 UTC
+    public string?  ReportTime   { get; init; }   // ISO-8601 UTC, rounded to the hour by the source
+    public DateTimeOffset ObservedAtUtc { get; init; }
     public string?  FlightCategory { get; init; } // VFR / MVFR / IFR / LIFR
 
     // Decoded convenience values
@@ -49,7 +53,8 @@ public sealed record MetarObservation
     public string?  WeatherIcon  { get; init; }   // icon hint: sun/cloud/rain/snow/fog/storm
 
     // ── Factory: build from raw API row ──────────────────────────────────────
-    public static MetarObservation FromApiRow(MetarApiRow row)
+    /// <param name="receivedAt">Stands for the time of the observation when the row has none.</param>
+    public static MetarObservation FromApiRow(MetarApiRow row, DateTimeOffset receivedAt)
     {
         var wspdKt = ParseDouble(row.Wspd);
         var wsMs   = wspdKt.HasValue ? Math.Round(wspdKt.Value * 0.514444, 2) : (double?)null;
@@ -77,6 +82,7 @@ public sealed record MetarObservation
             Lat           = row.Lat,
             Lon           = row.Lon,
             ReportTime    = row.ReportTime,
+            ObservedAtUtc = row.ObsTime is { } seconds ? DateTimeOffset.FromUnixTimeSeconds(seconds) : receivedAt,
             FlightCategory = row.FlightCategory,
             WindSpeedMs   = wsMs,
             WeatherLabel  = label,
@@ -228,6 +234,11 @@ public sealed class MetarApiRow
     public double? Lat            { get; set; }
     public double? Lon            { get; set; }
     public string? ReportTime     { get; set; }
+
+    /// <summary>Time of the observation, in seconds since 1970.</summary>
+    public long?   ObsTime        { get; set; }
+
+    [JsonPropertyName("fltCat")]
     public string? FlightCategory { get; set; }
 }
 

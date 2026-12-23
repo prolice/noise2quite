@@ -344,6 +344,15 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   readonly version        = environment.version;
   readonly isLoading      = signal(true);
   readonly error          = signal<string | null>(null);
+  /** The noise points could not be read; they are asked again by themselves. */
+  readonly pointsFailed   = this.mapData.failed;
+  /** One missed read is not worth a warning: the tracks cover it. */
+  readonly connectionLost = computed(() => this.orchestration.failures() >= 2);
+
+  retryNow(): void {
+    if (this.pointsFailed()) this.mapData.reload();
+    if (this.trafficEnabled()) this.orchestration.refresh();
+  }
   // Traffic always-on with mandatory 60s delay — live mode is removed
   readonly trafficEnabled = signal(true);
   /** Always true — delay is mandatory. Kept as a signal so templates still compile. */
@@ -429,6 +438,10 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   // ── Tools submenu permission guards ──────────────────────────────────────
   /** Sensors panel: requires Feature.ViewVnp (standard users and above). */
   readonly canUseSensors  = computed(() => this.authSvc.hasPermission('Feature.ViewVnp'));
+  /** Its three actions each have their own permission, as on the server. */
+  readonly canCreateVnp   = computed(() => this.authSvc.hasPermission('Feature.CreateVnp'));
+  readonly canEditVnp     = computed(() => this.authSvc.hasPermission('Feature.EditVnp'));
+  readonly canDeleteVnp   = computed(() => this.authSvc.hasPermission('Feature.DeleteVnp'));
   /** Layers panel: requires Feature.UploadOverlay (admin/premium). */
   readonly canUseLayers   = computed(() => this.authSvc.hasPermission('Feature.UploadOverlay'));
   /** Settings panel: requires Feature.SavePersonalConfig (standard users and above). */
@@ -592,7 +605,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     const topbarH  = isMobile ? 88 : 48;
     this.hudPos.set({ top: topbarH + 10, left: 55 });
 
-    // Start METAR polling (fetches immediately, then every 15 min)
+    // Start METAR polling (fetches immediately, then every 5 min)
     this.metar.start();
     // UTC + local airport clock – tick every second
     this._clockTimer = setInterval(() => {
@@ -2344,11 +2357,6 @@ export class MapComponent implements AfterViewInit, OnDestroy {
           `[Points] Loaded ${collection.features.length} VNPs for current airport`
         );
       },
-      error: (err) => {
-        this.isLoading.set(false);
-        this.error.set('Failed to load noise data. Please try again.');
-        console.error('[MapComponent] points$ error:', err);
-      },
     });
   }
 
@@ -2530,8 +2538,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       : '';
 
     const title = lp !== null
-      ? `Lp = ${lp} dB${computing ? ' (computing…)' : ''}`
-      : (computing ? 'Computing… no prior value yet' : 'Lp = no data');
+      ? `${lp} dB(A)${computing ? ' (computing…)' : ''}`
+      : (computing ? 'Computing… no prior value yet' : 'No data');
 
     return L.divIcon({
       className: '',

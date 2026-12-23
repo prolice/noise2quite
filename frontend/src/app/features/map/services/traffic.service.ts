@@ -1,6 +1,6 @@
 ﻿import { Injectable, inject, OnDestroy } from '@angular/core';
 import { BehaviorSubject, Subscription, timer, of, Subject } from 'rxjs';
-import { switchMap, catchError, finalize, takeUntil } from 'rxjs/operators';
+import { exhaustMap, catchError, finalize, takeUntil } from 'rxjs/operators';
 import { ApiService } from '../../../core/services/api.service';
 import { AircraftState, TrafficSmoothItem } from '../../../core/models/traffic.models';
 import { AircraftInterpolationService } from './aircraft-interpolation.service';
@@ -136,7 +136,7 @@ export class TrafficService implements OnDestroy {
 
     this.pollSub = timer(0, SNAPSHOT_POLL_MS)
       .pipe(
-        switchMap(() =>
+        exhaustMap(() =>
           this.api.getTrafficDelayedSmooth().pipe(
             catchError(err => {
               console.error('[TrafficService] delayed/smooth poll error', err);
