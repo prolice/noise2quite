@@ -51,8 +51,8 @@ public class NoiseTrafficSamplerTests
     private static List<TrajectoryPoint> Samples(Func<double, TrajectoryPoint> flight, double offset)
         => Enumerable.Range(-4, 10).Select(i => flight(offset + 30 * i)).ToList();
 
-    private static AircraftState? At(IReadOnlyList<TrajectoryPoint> samples, double s, bool departuresOnly = false)
-        => NoiseTrafficSampler.StateAt("abc", samples, T0.AddSeconds(s), Interpolator, Height, departuresOnly);
+    private static AircraftState? At(IReadOnlyList<TrajectoryPoint> samples, double s)
+        => NoiseTrafficSampler.StateAt("abc", samples, T0.AddSeconds(s), Interpolator, Height);
 
     private static double Lp(double lat, double lon, double height, double speed, double? vz, bool roll, double north, double east)
     {
@@ -132,15 +132,6 @@ public class NoiseTrafficSamplerTests
     {
         var samples = Enumerable.Range(0, 5).Select(i => Point(30 * i, 200 * i, 0, 5 + i, 0, ground: true)).ToList();
         Assert.All(Enumerable.Range(0, 120), s => Assert.Null(At(samples, s)));
-    }
-
-    [Fact]
-    public void DeparturesOnly_LeavesOutWhatTheMapAlreadyShows()
-    {
-        var samples = Samples(Departing, offset: 15);        // on the ground at 15 s, in the air at 45 s
-        Assert.True(At(samples, 30, departuresOnly: true)!.TakeoffRoll);
-        Assert.False(At(samples, 42, departuresOnly: true)!.TakeoffRoll);
-        Assert.Null(At(samples, 50, departuresOnly: true));
     }
 
     [Fact]

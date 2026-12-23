@@ -50,10 +50,7 @@ public enum PositionDataTier
 
 // ─── Atomic cache snapshot ────────────────────────────────────────────────────
 
-/// <summary>
-/// Immutable snapshot of the entire Tier 2 smooth cache as computed by one
-/// POST /api/traffic/window/smooth-cache call.
-/// </summary>
+/// <summary>Immutable snapshot of the entire Tier 2 smooth cache.</summary>
 public sealed record Tier2Snapshot(
     DateTimeOffset                        ComputedAtUtc,
     DateTimeOffset                        DisplayTimeUtc,
@@ -64,31 +61,19 @@ public sealed record Tier2Snapshot(
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// <summary>
-/// Tier 2 Smooth Cache — the single source of truth for the viewport.
+/// Tier 2 Smooth Cache: the aircraft to show, with their track around the display time.
 ///
-/// <b>Freeze invariant</b><br/>
-/// At any moment, Tdisplay = nowUtc − displayLagSeconds (default 60 s).
-/// When <see cref="Compute"/> is called, the cache is atomically replaced
-/// with a new snapshot of entries whose position timestamp ≤ Tdisplay.
-/// Previous snapshots are discarded; the "frozen" guarantee is enforced by
-/// the fact that, once a point is "behind" Tdisplay at query time, the
-/// Tier 1 source from which it was derived can no longer generate a
-/// <i>different</i> value for that past instant.
+/// Computed by <see cref="LiveSnapshotService"/> after each poll, for one fixed delay and for
+/// every visitor. A track runs from <see cref="TrailDuration"/> before the display time to the
+/// time of the computation, so it covers the display time until the next one.
 ///
-/// <b>Fallback chain</b> (per aircraft, at Tdisplay):<br/>
-///   1. Tier 2 smooth cache — latest point with t ≤ Tdisplay.<br/>
-///   2. Tier 1 interpolated cache — latest point with t ≤ Tdisplay.<br/>
-///   3. Raw trajectory store — latest raw point with t ≤ Tdisplay.<br/>
-///   4. None found → aircraft is omitted from the snapshot.
+/// Per aircraft:
+///   1. Tier 1 interpolated cache, when it has a point at or before the display time;
+///   2. otherwise the samples of the trajectory store (on the ground, or not yet airborne),
+///      followed by the Tier 1 points still to come;
+///   3. nothing → the aircraft is left out.
 ///
-/// <b>Thread-safety</b><br/>
-/// The current snapshot is a single volatile reference.
-/// <see cref="Compute"/> replaces it atomically; readers take a single
-/// volatile read and work on the immutable snapshot — no locks needed.
-///
-/// <b>Trail</b><br/>
-/// Each entry carries the trail points from the same tier covering
-/// [Tdisplay − TrailDuration .. Tdisplay].  Max trail points is configurable.
+/// The current snapshot is one volatile reference to an immutable object: no lock to read it.
 /// </summary>
 public sealed class Tier2SmoothCacheService
 {
@@ -137,7 +122,7 @@ public sealed class Tier2SmoothCacheService
     public int             LastPointCount     => _lastPointCount;
     public Tier2Snapshot?  CurrentSnapshot    => _current;
 
-    // ─── Compute (POST call) ──────────────────────────────────────────────────
+    // ─── Compute ──────────────────────────────────────────────────
 
     /// <summary>
     /// Builds a new Tier 2 snapshot for the window
@@ -204,7 +189,7 @@ public sealed class Tier2SmoothCacheService
         return stats;
     }
 
-    // ─── Read (GET call) ──────────────────────────────────────────────────────
+    // ─── Read ──────────────────────────────────────────────────────
 
     /// <summary>
     /// Returns the current Tier 2 snapshot, or null when the cache is not yet warm.
@@ -266,68 +251,36 @@ public sealed class Tier2SmoothCacheService
         // ── 2. Raw trajectory store ───────────────────────────────────────────
         if (allTracks.TryGetValue(key, out var traj))
         {
-            List<TrajectoryPoint> rawPts;
+            // About to take off or to enter the area: its track starts between the display time
+            // and now, and must be there when that time comes, before the next computation.
+            var upcoming = tier1Pts?.Where(p => p.TimestampUtc > tDisplay).ToList() ?? [];
+            var until    = upcoming.Count > 0 ? upcoming[0].TimestampUtc : DateTime.MaxValue;
+
+            List<InterpolatedPoint> raw;
             lock (traj)
             {
-                rawPts = traj.WithGround(_rawStore.Level, tDisplay - MaxPositionAge, DateTime.MaxValue)
-                    .OrderBy(p => p.TimestampUtc)
+                raw = traj.WithGround(_rawStore.Level, tDisplay - MaxPositionAge, DateTime.MaxValue)
+                    .Where(p => p.TimestampUtc < until)
+                    .Select(p => new InterpolatedPoint(
+                        p.TimestampUtc, p.Lat, p.Lon, p.AltM, p.TrackDeg, TrackQuality.Poor, PositionTier.Raw,
+                        p.SpeedMs, p.VerticalRateMs, p.OnGround))
                     .ToList();
             }
 
-            if (rawPts.Count > 0)
+            var track = raw.Concat(upcoming).ToList();
+            var pos   = ClosestWithoutExceeding(track, tDisplay) ?? track.FirstOrDefault();
+            if (pos is not null)
             {
-                var rawPos = RawClosestWithoutExceeding(rawPts, tDisplay);
-                if (rawPos is not null)
-                {
-                    // Find the first raw point after p0 for heading
-                    var rawNext = rawPts.FirstOrDefault(p => p.TimestampUtc > rawPos.TimestampUtc);
-                    var heading = rawNext is not null && _rawStore.Level != PositionTier.Raw
-                        ? ComputeBearing(rawPos.Lat, rawPos.Lon, rawNext.Lat, rawNext.Lon)
-                        : rawPos.TrackDeg;
+                var next    = FirstAfter(track, pos.TimestampUtc);
+                var trail   = track.Where(p => p.TimestampUtc <= tDisplay).TakeLast(MaxTrailPoints).ToList();
+                var forward = track.Where(p => p.TimestampUtc > pos.TimestampUtc).Take(MaxForwardTrailPoints).ToList();
+                var heading = next is not null && _rawStore.Level != PositionTier.Raw
+                    ? ComputeBearing(pos.Lat, pos.Lon, next.Lat, next.Lon)
+                    : pos.HeadingDeg;
+                var (speed, verticalRate) = Motion(pos, next, trail);
 
-                    var fakeInterp = new InterpolatedPoint(
-                        TimestampUtc: rawPos.TimestampUtc,
-                        Lat:          rawPos.Lat,
-                        Lon:          rawPos.Lon,
-                        AltM:         rawPos.AltM,
-                        HeadingDeg:   heading,
-                        Quality:      TrackQuality.Poor,
-                        Tier:         PositionTier.Raw);
-
-                    InterpolatedPoint? fakeNextInterp = rawNext is null ? null
-                        : new InterpolatedPoint(
-                            TimestampUtc: rawNext.TimestampUtc,
-                            Lat:          rawNext.Lat,
-                            Lon:          rawNext.Lon,
-                            AltM:         rawNext.AltM,
-                            HeadingDeg:   rawNext.TrackDeg,
-                            Quality:      TrackQuality.Poor,
-                            Tier:         PositionTier.Raw);
-
-                    var rawTrail = rawPts
-                        .Where(p => p.TimestampUtc >= tDisplay - TrailDuration
-                                 && p.TimestampUtc <= tDisplay)
-                        .TakeLast(MaxTrailPoints)
-                        .Select(p => new InterpolatedPoint(
-                            p.TimestampUtc, p.Lat, p.Lon, p.AltM, p.TrackDeg,
-                            TrackQuality.Poor, PositionTier.Raw))
-                        .ToList();
-
-                    // Forward trail from raw points after p0 (raw = 15-30 s interval,
-                    // fewer points but still better than nothing for the 60 s window).
-                    var rawForwardTrail = rawPts
-                        .Where(p => p.TimestampUtc > rawPos.TimestampUtc)
-                        .Take(MaxForwardTrailPoints)
-                        .Select(p => new InterpolatedPoint(
-                            p.TimestampUtc, p.Lat, p.Lon, p.AltM, p.TrackDeg,
-                            TrackQuality.Poor, PositionTier.Raw))
-                        .ToList();
-
-                    var (speed, verticalRate) = Motion(fakeInterp, fakeNextInterp, rawTrail);
-
-                    return new Tier2Entry(icao24, fakeInterp, rawTrail, PositionDataTier.RawTrajectory,
-                        fakeNextInterp, rawForwardTrail, rawPos.SpeedMs ?? speed, rawPos.VerticalRateMs ?? verticalRate, rawPos.OnGround);
-                }
+                return new Tier2Entry(icao24, pos with { HeadingDeg = heading }, trail, PositionDataTier.RawTrajectory,
+                    next, forward, pos.SpeedMs ?? speed, pos.VerticalRateMs ?? verticalRate, pos.OnGround);
             }
         }
 
@@ -398,22 +351,6 @@ public sealed class Tier2SmoothCacheService
         return best;
     }
 
-    private static TrajectoryPoint? RawClosestWithoutExceeding(
-        IReadOnlyList<TrajectoryPoint> pts,
-        DateTime                       displayTime)
-    {
-        TrajectoryPoint? best = null;
-        foreach (var p in pts)
-        {
-            if (p.TimestampUtc <= displayTime)
-            {
-                if (best is null || p.TimestampUtc > best.TimestampUtc)
-                    best = p;
-            }
-        }
-        return best;
-    }
-
     private static IReadOnlyList<InterpolatedPoint> BuildTrail(
         IReadOnlyList<InterpolatedPoint> pts,
         DateTime                         displayTime)
@@ -458,7 +395,7 @@ public sealed class Tier2SmoothCacheService
 
 // ─── Stats DTO ────────────────────────────────────────────────────────────────
 
-/// <summary>Stats returned from the POST smooth-cache endpoint.</summary>
+/// <summary>Figures of one computation.</summary>
 public sealed record Tier2ComputeStats(
     DateTimeOffset ComputedAtUtc,
     DateTimeOffset DisplayTimeUtc,

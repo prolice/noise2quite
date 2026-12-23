@@ -29,7 +29,6 @@ import { DebugPanelService, LogEntry } from '../../../../core/services/debug-pan
 import { NoiseMeasurementFeature, PointProperties } from '../../../../core/models/geo-json.models';
 import { AircraftPopupComponent } from '../aircraft-popup/aircraft-popup.component';
 import { NoisePointPopupComponent } from '../noise-point-popup/noise-point-popup.component';
-import { NoisePointPollingService } from '../../services/noise-point-polling.service';
 import { NoiseTickService } from '../../services/noise-tick.service';
 import { AuthService } from '../../../../core/auth/auth.service';
 import { TrackLevel } from '../../../../core/models/traffic.models';
@@ -221,8 +220,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     return environment.useNewTrafficPipeline ? this.orchestration : this.traffic;
   }
   private readonly interpolation = inject(AircraftInterpolationService);
-  private readonly noisePolling  = inject(NoisePointPollingService);  // used by popup (full detail)
-  private readonly noiseTick     = inject(NoiseTickService);          // used by map icons (1 Hz)
+  private readonly noiseTick     = inject(NoiseTickService);
   private readonly debugSvc      = inject(DebugPanelService);
   private readonly appRef        = inject(ApplicationRef);
   private readonly envInjector   = inject(EnvironmentInjector);
@@ -325,11 +323,13 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   /** `requestAnimationFrame` handle for the traffic animation loop. */
   private animFrameId: number | null = null;
 
+  /** Aircraft in the air on the last frame. */
+  private _airborneCount = 0;
+
   /** setInterval handle for the debug overlay loop (independent of traffic). */
   private debugOverlayTimerId: number | null = null;
 
   private noiseSub?:      Subscription;
-  private noisePollSub?:  Subscription;
   private noiseTickSub?:  Subscription;
   private trafficSub?:    Subscription;
   private delaySub?:      Subscription;
@@ -407,18 +407,10 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   readonly useNewPipeline = environment.useNewTrafficPipeline;
 
   /**
-   * Latest stats from the window pipeline's POST smooth-cache call.
-   * Bound to the debug panel stats card (new pipeline only).
-   */
-  get windowPipelineStats() {
-    return this.orchestration.lastComputeStats$.value;
-  }
-
-  /**
    * Latest window view response (tier breakdown, display time).
    */
-  get windowView() {
-    return this.orchestration.windowView$.value;
+  get liveView() {
+    return this.orchestration.view$.value;
   }
 
   /** When true, the noise-trace sub-mode is active inside the debug panel. */
@@ -599,8 +591,6 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
     // Start METAR polling (fetches immediately, then every 15 min)
     this.metar.start();
-    // Always poll traffic stats for the rate-limit banner
-    this.trafficStats.start();
     // UTC + local airport clock – tick every second
     this._clockTimer = setInterval(() => {
       this.utcClock.set(utcNow());
@@ -652,32 +642,14 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     void this.initGeocoder();
 
     // ── Noise marker icon updates ───────────────────────────────────────────
-    // 1) 15-second full-detail poll → feeds popup component (NoisePointPollingService)
-    this.noisePolling.start();
-    this.noisePollSub = this.noisePolling.data$.subscribe(map => {
-      // Also refresh icons from the 15s data as a fallback (first paint before ticker warms up)
-      map.forEach((response, pointId) => {
-        this.refreshNoiseMarkerIcon(
-          pointId,
-          response.latest?.aircraftCount ? response.latest.lpTotal_dB : null,
-          response.latest?.aircraftCount ?? 0
-        );
-      });
-    });
-
-    // 2) 1-second noise updates — driven by the animation loop via noiseTick.pushInterpolatedFrame()
-    //    (called in startAnimationLoop's tick function). We only need to subscribe to results here.
+    // Every second, from the timeline sent by the server.
     this.noiseTick.start();
     this.noiseTickSub = this.noiseTick.data$.subscribe(map => {
       const statuses: VnpNoiseStatus[] = [];
       map.forEach((item, pointId) => {
-        // "computing" = airborne aircraft were sent to the backend but none passed
-        // the influence-radius filter AND noise threshold for this specific VNP.
-        // Sub-states:
-        //   • aircraftCount > 0  → at least one aircraft contributed (hasData should be true)
-        //   • aircraftCount === 0 AND airborne > 0 → aircraft on screen, all outside radius
-        //     OR inside radius but Lp below MinContributionLp (sub-threshold)
-        const airborne  = this.noiseTick.lastAirborneCount;
+        // "computing" = aircraft in the air on the map, but none heard at this point:
+        // all outside its radius, or below MinContributionLp.
+        const airborne  = this._airborneCount;
         const computing = !item.hasData && airborne > 0;
 
         // No old value: a point without aircraft must not look noisy.
@@ -730,7 +702,6 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     if (this._fullTrackRefreshTimer) clearInterval(this._fullTrackRefreshTimer);
     this.clearFullTracks();
     this.noiseSub?.unsubscribe();
-    this.noisePollSub?.unsubscribe();
     this.noiseTickSub?.unsubscribe();
     this.trafficSub?.unsubscribe();
     this.delaySub?.unsubscribe();
@@ -740,7 +711,6 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     if (this.airportSearchTimer) clearTimeout(this.airportSearchTimer);
     Object.keys(this.popupRefs).forEach(id => this.destroyPopupRef(id));
     Object.keys(this.noisePopupRefs).forEach(id => this.destroyNoisePopupRef(id));
-    this.noisePolling.stop();
     this.noiseTick.stop();
     this.metar.stop();
     this.traffic.disable();
@@ -1362,7 +1332,6 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
     // 3. Stop noise services while reloading to avoid stale computations
     this.noiseTick.stop();
-    this.noisePolling.stop();
 
     // 4. Force fresh fetch from backend (/api/points now serves new airport's VNPs).
     //    loadPoints() unsubscribes the old subscription, then subscribes to
@@ -1373,7 +1342,6 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     // 5. Restart noise services after a short delay (allow points to render)
     setTimeout(() => {
       if (this.noiseCalcEnabled()) this.noiseTick.start();
-      this.noisePolling.start();
     }, 500);
 
     // 6. Restart traffic polling so it picks up the new bbox immediately
@@ -1447,7 +1415,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
   /**
    * Enable/disable the 1-second noise computation.
-   * When disabled the NoiseTickService is paused and icons show their last value.
+   * When disabled the icons keep their last value.
    */
   toggleNoiseCalc(enabled: boolean): void {
     this.noiseCalcEnabled.set(enabled);
@@ -1621,10 +1589,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
               : p));
         }
 
-        // Immediately compute noise for the updated/new point using current
-        // visible aircraft positions — no need to wait for the next 1-second tick.
-        const currentStates = this.interpolation.getBestVisibleStates(Date.now());
-        this.noiseTick.forceCompute(currentStates);
+        this.orchestration.refresh();   // its noise is already computed
 
         this.vnpForm.set(null);
       },
@@ -1650,6 +1615,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         this.destroyNoisePopupRef(id);
         this.vnpPoints.update(pts => pts.filter(p => p.id !== id));
         if (this.vnpForm()?.id === id) this.vnpForm.set(null);
+        this.orchestration.refresh();
       },
       error: () => this.vnpFormError.set('Delete failed — check server logs.'),
     });
@@ -1836,15 +1802,14 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       }
     });
 
-    // ── Hide splash after 2nd traffic poll completes ─────────────────────────
-    // The splash screen stays up through the first poll (map + first batch of
-    // aircraft appearing) and is dismissed only after the second poll finishes.
+    // ── Hide splash after the first read ─────────────────────────────────────
+    // One answer is enough to draw and animate every aircraft.
     // pollCompletedCount$ increments on every poll cycle (success OR error) so
     // the splash always disappears even when the backend is unreachable.
     // The 12-second safety timeout in index.html is a belt-and-suspenders guard.
     this.trafficSvc.pollCompletedCount$
       .pipe(
-        filter(count => count >= 2),
+        filter(count => count >= 1),
         first(),
       )
       .subscribe(() => {
@@ -1935,8 +1900,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
       this.updateTrails(states, nowMs);
 
-      // Feed exact visible positions into the noise service (throttled to 1 Hz inside).
-      this.noiseTick.pushInterpolatedFrame(states);
+      this._airborneCount = states.filter(a => !a.onGround).length;
 
       // ── Full-track past/future split: refresh at 5 Hz when the toggle is on ─
       if (this.showFullTrack()

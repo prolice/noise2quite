@@ -69,8 +69,22 @@ export interface PointNoiseHistoryResponse {
   pointId:           string;
   pointName:         string;
   influenceRadiusKm: number;
-  observations:      NoiseObservation[];
+  /** Length of one step, in seconds. */
+  resolutionSeconds: number;
+  observations:      NoiseHistoryStep[];
   statistics:        NoiseStatistics;
+}
+
+/** Noise during one step of the history; steps without data are left out. */
+export interface NoiseHistoryStep {
+  /** Start of the step. */
+  capturedAtUtc: string;
+  /** Energy mean and loudest second. Null when no aircraft was heard. */
+  leq_dB:        number | null;
+  lmax_dB:       number | null;
+  aircraftCount: number;
+  /** Seconds with data. */
+  seconds:       number;
 }
 
 /** Aircraft noise over the recorded time, computed by the server. */
@@ -82,7 +96,7 @@ export interface NoiseStatistics {
   recordedMinutes: number;
 }
 
-/** Lightweight DTO from GET /api/points/noise/live — updated every second. */
+/** Noise at one point during one second. */
 export interface PointNoiseLiveItem {
   pointId:       string;
   lpTotal_dB:    number;
@@ -90,19 +104,11 @@ export interface PointNoiseLiveItem {
   capturedAtUtc: string;
   /** True when at least one aircraft was in range. */
   hasData:       boolean;
-  /**
-   * Per-aircraft contributions — populated by POST /api/points/noise/compute
-   * (client-driven path). Always present when hasData is true so the popup
-   * Aircraft tab is consistent with the live gauge.
-   * Absent / empty on the server-side ticker path (GET /live).
-   */
+  /** What each aircraft adds. */
   contributions?: AircraftNoiseContribution[];
 }
 
-/**
- * Aircraft position as currently rendered on the map — posted to
- * POST /api/points/noise/compute so the backend uses the exact visible geometry.
- */
+/** Aircraft as shown on the map, sent for the step-by-step noise trace. */
 export interface VisibleAircraftPosition {
   icao24:       string;
   callsign:     string | null;

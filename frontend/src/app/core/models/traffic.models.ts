@@ -94,60 +94,21 @@ export interface SmoothedTrafficResponse {
 
 // ── Window pipeline DTOs (new deterministic pipeline) ────────────────────────
 
-/** Request body for POST /api/traffic/window/smooth-cache */
-export interface WindowSmoothCacheRequest {
-  displayLagSeconds: number;
-}
-
-/** Stats returned from POST /api/traffic/window/smooth-cache (extended) */
-export interface WindowSmoothCacheStats {
-  computedAtUtc:        string;
-  displayTimeUtc:       string;
-  displayLagSeconds:    number;
-  aircraftCount:        number;
-  totalPointCount:      number;
-  computeMs:            number;
-  tier1AircraftCount:   number;
-  tier1CacheSize:       number;
-  /** Server UTC now at the time of the POST call. */
-  serverNowUtc:         string;
-  /** Start of the active recompute window (now − lag). */
-  windowStartUtc:       string;
-  /** End of the active recompute window (= serverNowUtc). */
-  windowEndUtc:         string;
-  /** UTC of the last raw OpenSky fetch. */
-  rawLastFetchUtc:      string | null;
-  /** Number of raw aircraft in the last fetch. */
-  rawAircraftCount:     number;
-  /** Number of aircraft in Tier1 interpolated cache. */
-  interpCount:          number;
-  /** Number of aircraft in Tier2 smooth cache output. */
-  smoothCount:          number;
-  /** UTC of the newest point across all Tier2 smooth cache entries. */
-  smoothLatestPointUtc: string | null;
-  /** Sample diagnostics for 1–3 aircraft. */
-  sampleAircraft:       WindowSmoothCacheSampleDiag[];
-}
-
-/** Per-aircraft sample diagnostic entry in POST response. */
-export interface WindowSmoothCacheSampleDiag {
-  icao24:           string;
-  callsign:         string | null;
-  tierUsed:         string;
-  selectedPointUtc: string;
-  nextPointUtc:     string | null;
-}
-
-/** A single trail point in a WindowViewItem */
-export interface WindowTrailPoint {
+/** A single trail point in a LiveAircraft */
+export interface LiveTrackPoint {
   t:   string;          // ISO 8601 UTC
   lat: number;
   lon: number;
   alt: number | null;
+  /** Only for samples shown as received; elsewhere they follow from the track. */
+  heading?:      number;
+  velocity?:     number;
+  verticalRate?: number;
+  onGround?:     boolean;
 }
 
-/** A single aircraft entry from GET /api/traffic/window/view */
-export interface WindowViewItem {
+/** A single aircraft entry from GET /api/live */
+export interface LiveAircraft {
   icao24:           string;
   callsign:         string | null;
   lat:              number;
@@ -160,12 +121,10 @@ export interface WindowViewItem {
   /** Vertical rate (m/s, positive = climbing), null when unknown. */
   verticalRate:     number | null;
   onGround:         boolean;
-  /** UTC timestamp of p0 (the selected position ≤ Tdisplay). */
+  /** UTC of p0: the last position before Tdisplay, or the first one after it for an aircraft about to appear. */
   timestamp:        string;
   tierUsed:         string;
-  trail:            WindowTrailPoint[];
-  /** Explicit alias for timestamp. */
-  selectedPointUtc: string | null;
+  trail:            LiveTrackPoint[];
   /** UTC of p1 (first point after p0), null if unavailable. */
   nextPointUtc:     string | null;
   /**
@@ -174,7 +133,7 @@ export interface WindowViewItem {
    * animation loop always has 60 s of data ahead of the display position.
    * Empty array when the aircraft just appeared and no forward data exists.
    */
-  forwardTrail:     WindowTrailPoint[];
+  forwardTrail:     LiveTrackPoint[];
 }
 
 /**
@@ -183,18 +142,46 @@ export interface WindowViewItem {
  */
 export type TrackLevel = 'SmoothedInterpolated' | 'Interpolated' | 'Raw';
 
-/** Response envelope from GET /api/traffic/window/view */
-export interface WindowViewResponse {
+/** Noise of consecutive seconds, by point. */
+export interface NoiseTimeline {
+  /** Time of the first element of every array; the next ones follow every second. */
+  startUtc: string;
+  /** False for a second without traffic data: that is not silence. */
+  known:    boolean[];
+  /** Every enabled point, also those where nothing is heard. */
+  points:   PointNoiseTimeline[];
+}
+
+export interface PointNoiseTimeline {
+  pointId:  string;
+  /** Null when no aircraft is heard; empty when none is during the whole timeline. */
+  total_dB: (number | null)[];
+  aircraft: {
+    icao24:     string;
+    callsign:   string | null;
+    /** Index in the timeline of the first element of both arrays. */
+    first:      number;
+    lp_dB:      (number | null)[];
+    distance_m: (number | null)[];
+  }[];
+}
+
+/** Response of GET /api/live: computed once per poll, valid until the next one. */
+export interface LiveView {
+  /** To send back as `since`. */
+  version:             number;
   displayTimeUtc:      string;
   displayLagSeconds:   number;
   aircraftCount:       number;
-  aircraft:            WindowViewItem[];
+  aircraft:            LiveAircraft[];
+  /** Null when there is no traffic data at all. */
+  noise:               NoiseTimeline | null;
+  /** OpenSky refuses our requests until then; null when it does not. */
+  rateLimitedUntilUtc: string | null;
   cacheComputedAtUtc:  string | null;
   /** Server UTC now at time of GET. */
   serverNowUtc:        string;
-  /** Number of aircraft in Tier2 smooth cache. */
-  smoothCount:         number;
-  /** UTC of the newest smooth-cache point. */
+  /** UTC of the newest position shown. */
   smoothLatestPointUtc: string | null;
   /** Number of aircraft in Tier1 interpolated cache. */
   interpCount:         number;

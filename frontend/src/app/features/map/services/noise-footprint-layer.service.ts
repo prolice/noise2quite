@@ -18,6 +18,9 @@ const EARTH_RADIUS_M = 6_371_000.0;
 /** Altitude recompute threshold (feet): recompute when |currentAlt - profileAlt| ≥ this. */
 const ALT_RECOMPUTE_THRESHOLD_FT = 300;
 
+/** Shortest time between two requests while the selected aircraft climbs or descends. */
+const MIN_REFETCH_MS = 10_000;
+
 // ─── Band definitions ─────────────────────────────────────────────────────────
 
 interface BandDef {
@@ -76,6 +79,7 @@ interface AircraftFootprintState {
    * altitude is a height above ground, so it cannot be compared with it.
    */
   lastProfileAltFt: number;
+  lastRequestMs: number;
   /** Pending HTTP fetch subscription. */
   fetchSub: Subscription | null;
 }
@@ -236,7 +240,7 @@ export class NoiseFootprintLayerService implements OnDestroy {
 
     let st = this.states.get(icao24);
     if (!st) {
-      st = { icao24, bandLayers: [], profileState: null, lastProfileAltFt: NaN, fetchSub: null };
+      st = { icao24, bandLayers: [], profileState: null, lastProfileAltFt: NaN, lastRequestMs: 0, fetchSub: null };
       this.states.set(icao24, st);
     }
 
@@ -300,9 +304,10 @@ export class NoiseFootprintLayerService implements OnDestroy {
     if (!this.footprintEnabled()) return;
     if (!state || !state.profileState) return;
 
-    if (Math.abs(altFt - state.lastProfileAltFt) >= ALT_RECOMPUTE_THRESHOLD_FT) {
+    // The current profile stays on screen, and moves, until the answer is there.
+    if (Math.abs(altFt - state.lastProfileAltFt) >= ALT_RECOMPUTE_THRESHOLD_FT
+        && state.fetchSub?.closed !== false && Date.now() - state.lastRequestMs >= MIN_REFETCH_MS) {
       this.fetchProfile(state, this.selectedIcao, lat, lon, headingDeg, altFt);
-      return;
     }
 
     const t0 = performance.now();
@@ -413,6 +418,7 @@ export class NoiseFootprintLayerService implements OnDestroy {
       reasonNotVisible:    'loading',
     });
 
+    state.lastRequestMs = Date.now();
     state.fetchSub = this.api.getFootprintProfile(icao24, altFt)
       .pipe(
         catchError((err: unknown) => {

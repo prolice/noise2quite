@@ -33,7 +33,6 @@ import {
   EnvironmentInjector,
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { HttpClient } from '@angular/common/http';
 
 import {
   FlightPositionCacheService,
@@ -137,17 +136,10 @@ describe('FlightPositionCacheService', () => {
 
     // createEnvironmentInjector gives us a real Angular DI context without
     // requiring TestBed.initTestEnvironment() (no Angular platform needed).
-    // HttpClient is mocked — persistToServer() calls are fire-and-forget and
-    // not exercised by any of these tests.
-    const mockHttp = {
-      post: vi.fn().mockReturnValue({ subscribe: vi.fn() }),
-      get:  vi.fn().mockReturnValue({ subscribe: vi.fn() }),
-    };
 
     injector = createEnvironmentInjector(
       [
         FlightPositionCacheService,
-        { provide: HttpClient,                       useValue: mockHttp },
         { provide: DebugPanelService,                useValue: mockDebug },
         { provide: AircraftInterpolationService,     useValue: mockInterpolation },
       ],

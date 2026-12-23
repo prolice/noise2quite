@@ -283,14 +283,14 @@ builder.Services.AddSingleton<AircraftEnrichmentService>();
 // Virtual noise point 24h history store
 builder.Services.AddSingleton<NoiseHistoryService>();
 
-// Virtual noise computer – energetic aggregation per point on every traffic snapshot
+// Virtual noise computer – energetic aggregation per point
 builder.Services.AddSingleton<VirtualNoiseComputerService>();
 
 // Aircraft states between two OpenSky samples, takeoff rolls included
 builder.Services.AddSingleton<NoiseTrafficSampler>();
 
-// 1-second noise ticker – recomputes Lp every second from the interpolated positions
-builder.Services.AddHostedService<NoiseTickerService>();
+// Noise of every second, computed once per OpenSky poll
+builder.Services.AddSingleton<LiveNoiseService>();
 
 // OpenSky flight-route lookup (flights/aircraft endpoint, 5-min cache)
 builder.Services.AddHttpClient<OpenSkyFlightInfoService>(c =>
@@ -348,11 +348,14 @@ builder.Services.AddSingleton<SmoothedTrafficSamplerService>();
 // ── Trajectory interpolation (Catmull-Rom, 4-second steps) ───────────────────
 builder.Services.AddSingleton<TrajectoryInterpolationService>();
 
-// ── Tier 1 interpolated cache (4 s steps, refreshed after every 15 s poll) ───
+// ── Tier 1 interpolated cache (4 s steps, refreshed after every poll) ───
 builder.Services.AddSingleton<Tier1InterpolatedCacheService>();
 
 // ── Tier 2 smooth cache (freeze-window cache, source of truth for viewport) ──
 builder.Services.AddSingleton<Tier2SmoothCacheService>();
+
+// Rebuilds the tracks and the noise after every poll
+builder.Services.AddSingleton<LiveSnapshotService>();
 
 // OpenSky – credentials bound from appsettings.OpenSky.json
 builder.Services.Configure<OpenSkyOptions>(
@@ -530,12 +533,12 @@ app.MapHealthChecks("/health");
 app.MapAuthEndpoints();       // /api/auth/...
 app.MapPointsEndpoints();
 app.MapTrafficEndpoints();
+app.MapLiveEndpoints();
 app.MapAircraftEndpoints();
 app.MapAirportEndpoints();
 app.MapUserEndpoints();       // /api/user/...
 app.MapAdminEndpoints();      // /api/admin/...
 app.MapAcousticEndpoints();
-app.MapFlightCacheEndpoints();
 app.MapMetarEndpoints();
 app.MapTracksEndpoints();
 app.MapDebugEndpoints();

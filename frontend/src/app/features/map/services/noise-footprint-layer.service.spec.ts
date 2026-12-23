@@ -234,7 +234,20 @@ describe('NoiseFootprintLayerService – footprint toggle', () => {
     svc.update(50.01, 4.01, 90, 3000);
     expect(apiSpy.getFootprintProfile).toHaveBeenCalledOnce();
 
+    const later = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 10_000);
     svc.update(50.02, 4.02, 90, 3300);
+    expect(apiSpy.getFootprintProfile).toHaveBeenCalledTimes(2);
+    later.mockRestore();
+  });
+
+  it('update() asks once, not at every frame, while the answer is on its way', () => {
+    apiSpy.getFootprintProfile.mockReturnValueOnce(of(makeProfileDto('key-1')));
+    svc.setFootprintEnabled(true);
+    svc.select('abc123', 50.0, 4.0, 90, 3000);
+
+    const later = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 10_000);
+    for (let frame = 0; frame < 50; frame++) svc.update(50.02, 4.02, 90, 3300 + frame);
+    later.mockRestore();
     expect(apiSpy.getFootprintProfile).toHaveBeenCalledTimes(2);
   });
 

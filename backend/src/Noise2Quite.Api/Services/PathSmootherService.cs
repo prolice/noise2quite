@@ -27,7 +27,7 @@ namespace Noise2Quite.Api.Services;
 ///
 /// Properties:
 ///   • Idempotent — always re-derived from the valid-point list, never accumulated.
-///   • O(n); negligible cost for typical track lengths (≤ 2 880 pts at 30 s / 24 h).
+///   • O(n); negligible cost for typical track lengths (≤ 120 pts at 30 s / 60 min).
 ///   • IsOutlier is always false on output (outliers were already excluded by caller).
 ///
 /// Called by <see cref="TrajectoryStoreService"/> after every ingest cycle for

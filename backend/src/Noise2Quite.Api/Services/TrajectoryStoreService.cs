@@ -193,7 +193,7 @@ public sealed class TrajectoryStoreService : ITrajectoryStore
             sw.Stop();
 
             // ── Capture diagnostics ─────────────────────────────────────────
-            _diag.Record(BuildDiagnostics(key, capturedAtUtc, trajectory,
+            if (_opts.Diagnostics) _diag.Record(BuildDiagnostics(key, capturedAtUtc, trajectory,
                 rawTotal, validPts, smoothedPts, sw.ElapsedMilliseconds));
         }
 
@@ -338,8 +338,6 @@ public sealed class TrajectoryStoreService : ITrajectoryStore
     {
         // ── Outlier breakdown ─────────────────────────────────────────────────
         // Re-scan the raw points list for reason buckets.
-        // This is a O(N) scan of the in-memory ring buffer — negligible cost
-        // at the point counts typical for a 24-hour window (≤ 2 880 pts).
         int altCeiling = 0, speedCeiling = 0, posJump = 0, onGround = 0;
         IReadOnlyList<TrajectoryPoint> rawSnapshot;
         lock (trajectory) { rawSnapshot = trajectory.Points.ToList(); }
@@ -478,11 +476,17 @@ public sealed class TrajectoryStoreOptions
 {
     public const string Section = "TrajectoryStore";
 
-    /// <summary>Sliding window kept per aircraft (minutes). Default = 1440 min (24h).</summary>
-    public int WindowMinutes { get; init; } = 1440;
+    /// <summary>
+    /// Sliding window kept per aircraft (minutes). Every poll filters and smooths the whole
+    /// window of each aircraft, so this also bounds the work.
+    /// </summary>
+    public int WindowMinutes { get; init; } = 60;
 
-    /// <summary>Maximum age of an aircraft not seen before its track is purged (minutes). Default = 1440 min (24h).</summary>
-    public int MaxTtlMinutes { get; init; } = 1440;
+    /// <summary>Maximum age of an aircraft not seen before its track is purged (minutes).</summary>
+    public int MaxTtlMinutes { get; init; } = 60;
+
+    /// <summary>Records figures for the debug panel at every poll. Only /api/debug reads them.</summary>
+    public bool Diagnostics { get; init; }
 
     /// <summary>Track level at startup: SmoothedInterpolated, Interpolated or Raw.</summary>
     public PositionTier Level { get; init; } = PositionTier.SmoothedInterpolated;

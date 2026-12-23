@@ -1,23 +1,4 @@
-/**
- * traffic-orchestration.spec.ts
- * ══════════════════════════════════════════════════════════════════════════
- * Unit tests for TrafficOrchestrationService.
- *
- * Coverage:
- *   1. enable() starts the 4s compute loop (no immediate 500ms HTTP call).
- *   2. 4s timer triggers exactly one POST + one GET per tick.
- *   3. 500ms timer does NOT trigger any HTTP call.
- *   4. Overlapping 4s ticks are dropped (exhaustMap semantics).
- *   5. disable() stops all timers and clears state.
- *   6. aircraft$ is populated from GET response.
- *   7. pollCompletedCount$ increments after each cycle.
- *   8. pushBackendTrack() is called with trail data (root-cause fix for freeze).
- *   9. errors in POST do not stop the interval (stream stays alive).
- *  10. no duplicate HTTP calls from multiple subscribers.
- *
- * Runner: vitest (no Angular TestBed needed for these pure-RxJS tests).
- * HTTP is spied on via mock ApiService.
- */
+/** TrafficOrchestrationService: one GET every 15 s, tracks handed to the animation. */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { TestBed } from '@angular/core/testing';
@@ -27,7 +8,7 @@ import { TrafficOrchestrationService } from './traffic-orchestration.service';
 import { ApiService } from '../../../core/services/api.service';
 import { AircraftInterpolationService } from './aircraft-interpolation.service';
 import { DebugPanelService } from '../../../core/services/debug-panel.service';
-import { WindowSmoothCacheStats, WindowViewResponse } from '../../../core/models/traffic.models';
+import { LiveView } from '../../../core/models/traffic.models';
 
 // ─── Minimal mock for AircraftInterpolationService ────────────────────────────
 
@@ -54,30 +35,13 @@ describe('TrafficOrchestrationService', () => {
   let apiService: ApiService;
   let debugSvc:   DebugPanelService;
 
-  const mockStats: WindowSmoothCacheStats = {
-    computedAtUtc:        new Date().toISOString(),
-    displayTimeUtc:       new Date(Date.now() - 60_000).toISOString(),
-    displayLagSeconds:    60,
-    aircraftCount:        2,
-    totalPointCount:      10,
-    computeMs:            5,
-    tier1AircraftCount:   2,
-    tier1CacheSize:       50,
-    serverNowUtc:         new Date().toISOString(),
-    windowStartUtc:       new Date(Date.now() - 60_000).toISOString(),
-    windowEndUtc:         new Date().toISOString(),
-    rawLastFetchUtc:      new Date().toISOString(),
-    rawAircraftCount:     3,
-    interpCount:          2,
-    smoothCount:          2,
-    smoothLatestPointUtc: new Date(Date.now() - 58_000).toISOString(),
-    sampleAircraft:       [],
-  };
-
   const trailTimestamp = new Date(Date.now() - 68_000).toISOString();
   const p0Timestamp    = new Date(Date.now() - 64_000).toISOString();
 
-  const mockView: WindowViewResponse = {
+  const mockView: LiveView = {
+    version:             7,
+    noise:               null,
+    rateLimitedUntilUtc: null,
     displayTimeUtc:      new Date(Date.now() - 60_000).toISOString(),
     displayLagSeconds:   60,
     aircraftCount:       2,
@@ -97,7 +61,6 @@ describe('TrafficOrchestrationService', () => {
         trail: [
           { t: trailTimestamp, lat: 50.44, lon: 4.42, alt: 1950 },
         ],
-        selectedPointUtc: p0Timestamp,
         nextPointUtc:     new Date(Date.now() - 60_000).toISOString(),
         forwardTrail:     [],
       },
@@ -116,14 +79,12 @@ describe('TrafficOrchestrationService', () => {
         trail: [
           { t: trailTimestamp, lat: 50.49, lon: 4.49, alt: 2950 },
         ],
-        selectedPointUtc: p0Timestamp,
         nextPointUtc:     null,
         forwardTrail:     [],
       },
     ],
     cacheComputedAtUtc:  new Date().toISOString(),
     serverNowUtc:        new Date().toISOString(),
-    smoothCount:         2,
     smoothLatestPointUtc: new Date(Date.now() - 58_000).toISOString(),
     interpCount:         2,
     rawCount:            3,
@@ -155,7 +116,7 @@ describe('TrafficOrchestrationService', () => {
 
   afterEach(() => {
     service.disable();
-    http.verify();
+    http.verify({ ignoreCancelled: true });
     vi.useRealTimers();
   });
 
@@ -167,78 +128,67 @@ describe('TrafficOrchestrationService', () => {
     expect(service.enabled).toBe(true);
   });
 
-  it('enable() is idempotent — calling twice does not double-start', () => {
-    const postSpy = vi.spyOn(apiService, 'postWindowSmoothCache');
+  it('enable() is idempotent: calling twice does not double-start', () => {
     service.enable();
-    service.enable(); // second call is a no-op
-
-    // Advance to trigger first POST
+    service.enable();
     vi.advanceTimersByTime(0);
-    http.expectOne(req => req.method === 'POST' && req.url.includes('smooth-cache'))
-      .flush(mockStats);
-    http.expectOne(req => req.method === 'GET' && req.url.includes('window/view'))
-      .flush(mockView);
-
-    // Should have exactly 1 POST (not 2 from double enable)
-    expect(postSpy).toHaveBeenCalledTimes(1);
+    http.expectOne(req => req.url.includes('/api/live')).flush(mockView);
   });
 
-  // ── 2. 4s timer triggers POST then GET ───────────────────────────────────
-
-  it('first cycle: POST smooth-cache is called immediately on enable()', () => {
+  it('reads at once, then every 15 s, and says what it already has', () => {
     service.enable();
-    vi.advanceTimersByTime(0); // drain microtask queue (timer(0, 4000) fires immediately)
+    http.expectOne(req => req.urlWithParams.endsWith('/api/live?since=0')).flush(mockView);
 
-    const postReq = http.expectOne(req =>
-      req.method === 'POST' && req.url.includes('/api/traffic/window/smooth-cache'));
-    expect(postReq.request.body).toEqual({ displayLagSeconds: 60 });
-    postReq.flush(mockStats);
-
-    const getReq = http.expectOne(req =>
-      req.method === 'GET' && req.url.includes('/api/traffic/window/view'));
-    expect(getReq.request.urlWithParams).toContain('displayLagSeconds=60');
-    getReq.flush(mockView);
-  });
-
-  it('4s tick: POST then GET are called in sequence', () => {
-    service.enable();
-
-    // First cycle (immediate)
-    vi.advanceTimersByTime(0);
-    http.expectOne(req => req.method === 'POST').flush(mockStats);
-    http.expectOne(req => req.method === 'GET').flush(mockView);
-
-    // Second cycle (4s later)
-    vi.advanceTimersByTime(4_000);
-    http.expectOne(req => req.method === 'POST').flush(mockStats);
-    http.expectOne(req => req.method === 'GET').flush(mockView);
-  });
-
-  // ── 3. 500ms timer does NOT call backend ─────────────────────────────────
-
-  it('500ms interval does NOT trigger any HTTP call', () => {
-    service.enable();
-    vi.advanceTimersByTime(0); // first POST+GET
-    http.expectOne(req => req.method === 'POST').flush(mockStats);
-    http.expectOne(req => req.method === 'GET').flush(mockView);
-
-    // Now advance by 500ms (animation tick only — no backend call expected)
-    vi.advanceTimersByTime(500);
-    // No new requests should have been made
-    http.expectNone(req => req.method === 'POST' || req.method === 'GET');
-  });
-
-  it('no HTTP call between 500ms and 4s', () => {
-    service.enable();
-    vi.advanceTimersByTime(0); // drain first cycle
-    http.expectOne(req => req.method === 'POST').flush(mockStats);
-    http.expectOne(req => req.method === 'GET').flush(mockView);
-
-    // 1.5s, 2s, 3s — all animation ticks only
-    vi.advanceTimersByTime(1_500);
+    vi.advanceTimersByTime(14_900);
     http.expectNone(() => true);
-    vi.advanceTimersByTime(1_000);
+    vi.advanceTimersByTime(100);
+    const second = http.expectOne(req => req.urlWithParams.endsWith('/api/live?since=7'));
+    expect(second.request.method).toBe('GET');
+
+    // Slow answer: no other request meanwhile.
+    vi.advanceTimersByTime(60_000);
     http.expectNone(() => true);
+    second.flush(null, { status: 204, statusText: 'No Content' });
+    expect(service.view$.value?.version).toBe(7);
+    expect(service.aircraft$.value).toHaveLength(2);
+  });
+
+  it('comes back sooner while the server has nothing to show yet', () => {
+    service.enable();
+    http.expectOne(() => true).flush(null, { status: 204, statusText: 'No Content' });
+    vi.advanceTimersByTime(5_000);
+    http.expectOne(() => true).flush(mockView);
+  });
+
+  it('reads nothing while the page is hidden, and at once when it is back', () => {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    service.enable();
+    http.expectOne(() => true).flush(mockView);
+
+    hidden.mockReturnValue(true);
+    document.dispatchEvent(new Event('visibilitychange'));
+    vi.advanceTimersByTime(600_000);
+    http.expectNone(() => true);
+
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    http.expectOne(() => true).flush(mockView);
+    hidden.mockRestore();
+  });
+
+  it('refresh() reads without waiting', () => {
+    service.enable();
+    http.expectOne(() => true).flush(mockView);
+    service.refresh();
+    http.expectOne(() => true).flush(mockView);
+  });
+
+  it('gives the display time on the clock of the server', () => {
+    service.enable();
+    const server = Date.now() + 3_600_000;   // this computer is one hour late
+    http.expectOne(() => true).flush({ ...mockView, serverNowUtc: new Date(server).toISOString() });
+    vi.advanceTimersByTime(2_000);
+    expect(service.displayTimeMs()).toBe(server + 2_000 - 60_000);
   });
 
   // ── 5. disable() stops all timers ────────────────────────────────────────
@@ -246,23 +196,21 @@ describe('TrafficOrchestrationService', () => {
   it('disable() stops the service and resets state', () => {
     service.enable();
     vi.advanceTimersByTime(0);
-    http.expectOne(req => req.method === 'POST').flush(mockStats);
     http.expectOne(req => req.method === 'GET').flush(mockView);
 
     service.disable();
     expect(service.enabled).toBe(false);
 
-    // Advance well past a 4s tick — no more HTTP calls expected
-    vi.advanceTimersByTime(8_000);
+    // Advance well past the next read — no more HTTP calls expected
+    vi.advanceTimersByTime(40_000);
     http.expectNone(() => true);
   });
 
   // ── 6. aircraft$ is populated from GET response ───────────────────────────
 
-  it('aircraft$ emits the aircraft from GET window/view', () => {
+  it('aircraft$ emits the aircraft from the answer', () => {
     service.enable();
     vi.advanceTimersByTime(0);
-    http.expectOne(req => req.method === 'POST').flush(mockStats);
     http.expectOne(req => req.method === 'GET').flush(mockView);
 
     const aircraft = service.aircraft$.value;
@@ -273,18 +221,16 @@ describe('TrafficOrchestrationService', () => {
 
   // ── 7. pollCompletedCount$ increments ────────────────────────────────────
 
-  it('pollCompletedCount$ increments after each POST+GET cycle', () => {
+  it('pollCompletedCount$ increments after each read', () => {
     expect(service.pollCompletedCount$.value).toBe(0);
 
     service.enable();
     vi.advanceTimersByTime(0);
-    http.expectOne(req => req.method === 'POST').flush(mockStats);
     http.expectOne(req => req.method === 'GET').flush(mockView);
 
     expect(service.pollCompletedCount$.value).toBe(1);
 
-    vi.advanceTimersByTime(4_000);
-    http.expectOne(req => req.method === 'POST').flush(mockStats);
+    vi.advanceTimersByTime(15_000);
     http.expectOne(req => req.method === 'GET').flush(mockView);
 
     expect(service.pollCompletedCount$.value).toBe(2);
@@ -293,7 +239,6 @@ describe('TrafficOrchestrationService', () => {
   it('keeps velocity, vertical rate and on-ground state for the noise computation', () => {
     service.enable();
     vi.advanceTimersByTime(0);
-    http.expectOne(req => req.method === 'POST').flush(mockStats);
     http.expectOne(req => req.method === 'GET').flush(mockView);
 
     expect(service.aircraft$.value[0]).toMatchObject({ velocity: 80,   verticalRate: 12,   onGround: false });
@@ -305,7 +250,6 @@ describe('TrafficOrchestrationService', () => {
   it('pushBackendTrack() is called for each aircraft after GET (freeze fix)', () => {
     service.enable();
     vi.advanceTimersByTime(0);
-    http.expectOne(req => req.method === 'POST').flush(mockStats);
     http.expectOne(req => req.method === 'GET').flush(mockView);
 
     // pushBackendTrack must be called for BOTH aircraft
@@ -323,7 +267,6 @@ describe('TrafficOrchestrationService', () => {
   it('pushBackendTrack track points are sorted ascending by timestampUtc', () => {
     service.enable();
     vi.advanceTimersByTime(0);
-    http.expectOne(req => req.method === 'POST').flush(mockStats);
     http.expectOne(req => req.method === 'GET').flush(mockView);
 
     const [, pts] = mockInterpolation.pushBackendTrack.mock.calls[0];
@@ -335,7 +278,7 @@ describe('TrafficOrchestrationService', () => {
   });
 
   it('pushBackendTrack uses interpolated tier for RawTrajectory aircraft', () => {
-    const rawView: WindowViewResponse = {
+    const rawView: LiveView = {
       ...mockView,
       aircraft: [
         {
@@ -347,40 +290,19 @@ describe('TrafficOrchestrationService', () => {
 
     service.enable();
     vi.advanceTimersByTime(0);
-    http.expectOne(req => req.method === 'POST').flush(mockStats);
     http.expectOne(req => req.method === 'GET').flush(rawView);
 
     const [, , tier] = mockInterpolation.pushBackendTrack.mock.calls[0];
     expect(tier).toBe('interpolated');
   });
 
-  // ── 9. POST error does NOT stop the interval ─────────────────────────────
+  // ── 9. An error does NOT stop the interval ──
 
-  it('POST error is caught and does not stop the 4s interval', () => {
-    service.enable();
-
-    // First cycle: POST fails
-    vi.advanceTimersByTime(0);
-    http.expectOne(req => req.method === 'POST').flush(
-      { status: 503, statusText: 'Service Unavailable' },
-      { status: 503, statusText: 'Service Unavailable' }
-    );
-    http.expectOne(req => req.method === 'GET').flush(mockView);
-
-    // Second cycle still fires (interval survives error)
-    vi.advanceTimersByTime(4_000);
-    const postReq = http.expectOne(req => req.method === 'POST');
-    expect(postReq).toBeTruthy();
-    postReq.flush(mockStats);
-    http.expectOne(req => req.method === 'GET').flush(mockView);
-  });
-
-  it('GET error is caught and does not stop the 4s interval', () => {
+  it('GET error is caught and does not stop the reads', () => {
     service.enable();
 
     // First cycle: GET fails
     vi.advanceTimersByTime(0);
-    http.expectOne(req => req.method === 'POST').flush(mockStats);
     http.expectOne(req => req.method === 'GET').flush(
       { status: 503, statusText: 'Service Unavailable' },
       { status: 503, statusText: 'Service Unavailable' }
@@ -390,8 +312,7 @@ describe('TrafficOrchestrationService', () => {
     expect(service.pollCompletedCount$.value).toBe(1);
 
     // Second cycle fires
-    vi.advanceTimersByTime(4_000);
-    http.expectOne(req => req.method === 'POST').flush(mockStats);
+    vi.advanceTimersByTime(5_000);
     http.expectOne(req => req.method === 'GET').flush(mockView);
 
     expect(service.pollCompletedCount$.value).toBe(2);
@@ -400,8 +321,7 @@ describe('TrafficOrchestrationService', () => {
   // ── 10. No duplicate calls from multiple subscribers ─────────────────────
 
   it('no duplicate HTTP calls from multiple subscribers to aircraft$', () => {
-    const postSpy = vi.spyOn(apiService, 'postWindowSmoothCache');
-    const getSpy  = vi.spyOn(apiService, 'getWindowView');
+    const getSpy  = vi.spyOn(apiService, 'getLive');
 
     // Subscribe twice (simulates map + debug panel both subscribing)
     const sub1 = service.aircraft$.subscribe();
@@ -409,11 +329,8 @@ describe('TrafficOrchestrationService', () => {
 
     service.enable();
     vi.advanceTimersByTime(0);
-    http.expectOne(req => req.method === 'POST').flush(mockStats);
     http.expectOne(req => req.method === 'GET').flush(mockView);
 
-    // Only ONE POST and ONE GET despite two subscribers
-    expect(postSpy).toHaveBeenCalledTimes(1);
     expect(getSpy).toHaveBeenCalledTimes(1);
 
     sub1.unsubscribe();
@@ -422,24 +339,22 @@ describe('TrafficOrchestrationService', () => {
 
   // ── Aircraft$ cleared on disable ─────────────────────────────────────────
 
-  it('disable() clears aircraft$ and windowView$', () => {
+  it('disable() clears aircraft$ and view$', () => {
     service.enable();
     vi.advanceTimersByTime(0);
-    http.expectOne(req => req.method === 'POST').flush(mockStats);
     http.expectOne(req => req.method === 'GET').flush(mockView);
 
     expect(service.aircraft$.value).toHaveLength(2);
     service.disable();
     expect(service.aircraft$.value).toHaveLength(0);
-    expect(service.windowView$.value).toBeNull();
+    expect(service.view$.value).toBeNull();
   });
 
   it('follows the track level of the server, and holds positions only at the raw one', () => {
     for (const [level, held] of [['Raw', true], ['Interpolated', false]] as const) {
       service.enable();
       vi.advanceTimersByTime(0);
-      http.expectOne(r => r.url.includes('smooth-cache')).flush(mockStats);
-      http.expectOne(r => r.url.includes('window/view')).flush({ ...mockView, level });
+      http.expectOne(r => r.url.includes('/api/live')).flush({ ...mockView, level });
 
       expect(service.level()).toBe(level);
       expect(mockInterpolation.holdPositions).toBe(held);
@@ -450,9 +365,8 @@ describe('TrafficOrchestrationService', () => {
   it('clears the map when the server has no aircraft left', () => {
     service.enable();
     for (const view of [mockView, { ...mockView, aircraft: [], aircraftCount: 0 }]) {
-      vi.advanceTimersByTime(4_000);
-      http.match(r => r.url.includes('smooth-cache')).forEach(r => r.flush(mockStats));
-      http.match(r => r.url.includes('window/view')).forEach(r => r.flush(view));
+      vi.advanceTimersByTime(15_000);
+      http.match(r => r.url.includes('/api/live')).forEach(r => r.flush(view));
     }
     expect(service.aircraft$.value).toEqual([]);
     expect(mockInterpolation.pushSnapshot).toHaveBeenLastCalledWith(expect.any(Number), []);

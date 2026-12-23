@@ -147,7 +147,8 @@ public sealed record InterpolatedPoint(
     PositionTier  Tier = PositionTier.Interpolated,
     // Only set at the raw level, where nothing can be derived from the next position.
     double?       SpeedMs = null,
-    double?       VerticalRateMs = null
+    double?       VerticalRateMs = null,
+    bool          OnGround = false
 );
 
 // ─── Outlier filter options ────────────────────────────────────────────────────

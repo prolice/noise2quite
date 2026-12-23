@@ -41,32 +41,37 @@ public sealed class NoiseTrafficSampler
     }
 
     /// <summary>All noise-emitting aircraft at <paramref name="utc"/>.</summary>
-    public IReadOnlyList<AircraftState> At(DateTime utc) => Sample(utc, departuresOnly: false);
+    public IReadOnlyList<AircraftState> At(DateTime utc) => EachSecond(utc, 1)[0];
 
     /// <summary>
-    /// Only the aircraft between their last sample on the ground and their first one in the
-    /// air, or rolling. The map does not draw them, so the browser cannot send them.
+    /// Same as <see cref="At"/> for <paramref name="seconds"/> consecutive seconds from
+    /// <paramref name="fromUtc"/>. Each trajectory is read only once.
     /// </summary>
-    public IReadOnlyList<AircraftState> DeparturesAt(DateTime utc) => Sample(utc, departuresOnly: true);
-
-    private List<AircraftState> Sample(DateTime utc, bool departuresOnly)
+    public IReadOnlyList<IReadOnlyList<AircraftState>> EachSecond(DateTime fromUtc, int seconds)
     {
         var level  = _store.Level;
-        var result = new List<AircraftState>();
+        var result = new List<AircraftState>[seconds];
+        for (var s = 0; s < seconds; s++) result[s] = [];
+
         foreach (var (icao24, trajectory) in _store.GetAll())
         {
             IReadOnlyList<TrajectoryPoint> window;
             lock (trajectory)
             {
                 // Enough neighbours on both sides for the curve interpolation.
-                window = trajectory.WithGround(level, utc - 2 * MaxGap, utc + 2 * MaxGap);
+                window = trajectory.WithGround(level, fromUtc - 2 * MaxGap, fromUtc.AddSeconds(seconds) + 2 * MaxGap);
             }
+            if (window.Count == 0) continue;
 
-            var state = level == PositionTier.Raw
-                ? RawStateAt(icao24, window, utc, departuresOnly)
-                : StateAt(icao24, window, utc, _interpolator, _computer.HeightAboveGround_m, departuresOnly);
-            if (state is not null)
-                result.Add(state with { Callsign = _presence.GetCallsign(icao24) });
+            var callsign = _presence.GetCallsign(icao24);
+            for (var s = 0; s < seconds; s++)
+            {
+                var utc   = fromUtc.AddSeconds(s);
+                var state = level == PositionTier.Raw
+                    ? RawStateAt(icao24, window, utc)
+                    : StateAt(icao24, window, utc, _interpolator, _computer.HeightAboveGround_m);
+                if (state is not null) result[s].Add(state with { Callsign = callsign });
+            }
         }
         return result;
     }
@@ -76,7 +81,7 @@ public sealed class NoiseTrafficSampler
     /// Lift-off and touchdown are not rebuilt.
     /// </summary>
     public static AircraftState? RawStateAt(
-        string icao24, IReadOnlyList<TrajectoryPoint> points, DateTime utc, bool departuresOnly = false)
+        string icao24, IReadOnlyList<TrajectoryPoint> points, DateTime utc)
     {
         var i = -1;
         while (i + 1 < points.Count && points[i + 1].TimestampUtc <= utc) i++;
@@ -87,7 +92,7 @@ public sealed class NoiseTrafficSampler
         if (next is null && utc - p.TimestampUtc > MaxExtrapolation) return null;
 
         var state = State(icao24, p.Lat, p.Lon, p.AltM, p.SpeedMs, p.TrackDeg, p.VerticalRateMs);
-        if (!p.OnGround) return departuresOnly ? null : state;
+        if (!p.OnGround) return state;
 
         var rolling = p.SpeedMs >= MinRollSpeed_mps && next is not null
                    && (!next.OnGround || next.SpeedMs > p.SpeedMs);
@@ -103,8 +108,7 @@ public sealed class NoiseTrafficSampler
         IReadOnlyList<TrajectoryPoint> points,
         DateTime                       utc,
         TrajectoryInterpolationService interpolator,
-        Func<double, double>           heightAboveGround_m,
-        bool                           departuresOnly = false)
+        Func<double, double>           heightAboveGround_m)
     {
         var i = -1;
         while (i + 1 < points.Count && points[i + 1].TimestampUtc <= utc) i++;
@@ -116,8 +120,6 @@ public sealed class NoiseTrafficSampler
 
         if (from.OnGround)
             return to is null ? null : Departure(icao24, from, to, utc, heightAboveGround_m);
-        if (departuresOnly)
-            return null;
         if (to is null && utc - from.TimestampUtc > MaxExtrapolation)
             return null;
         if (to is { OnGround: true })

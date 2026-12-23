@@ -9,7 +9,7 @@ public sealed class TrafficPollerService : BackgroundService
     private readonly TrajectoryStoreService           _trajectoryStore;
     private readonly AltitudeService                  _altitudes;
     private readonly RawPresenceService               _rawPresence;
-    private readonly Tier1InterpolatedCacheService    _tier1Cache;
+    private readonly LiveSnapshotService              _live;
     private readonly TrafficPollerOptions             _opts;
     private readonly ILogger<TrafficPollerService>    _log;
     // Minimum 15 s allowed (configurable); honours OpenSky quota when set ≥ 15 s
@@ -21,7 +21,7 @@ public sealed class TrafficPollerService : BackgroundService
         TrajectoryStoreService            trajectoryStore,
         AltitudeService                   altitudes,
         RawPresenceService                rawPresence,
-        Tier1InterpolatedCacheService     tier1Cache,
+        LiveSnapshotService               live,
         IOptions<TrafficPollerOptions>    opts,
         ILogger<TrafficPollerService>     log)
     {
@@ -31,7 +31,7 @@ public sealed class TrafficPollerService : BackgroundService
         _trajectoryStore = trajectoryStore;
         _altitudes       = altitudes;
         _rawPresence     = rawPresence;
-        _tier1Cache      = tier1Cache;
+        _live            = live;
         _opts            = opts.Value;
         _log             = log;
         // Enforce 15-second minimum to respect OpenSky quota
@@ -78,12 +78,6 @@ public sealed class TrafficPollerService : BackgroundService
                     //    Also caches callsigns for use in smoothed traffic items.
                     _rawPresence.UpdatePresence(aircraft);
 
-                    // NOTE: Noise computation is NOT done here.
-                    // The NoiseTickerService (1 Hz) reads the DELAYED snapshot from the buffer
-                    // and computes Lp from those exact positions — same as what the frontend shows.
-                    // Calling ComputeAndStore here with live positions would cause a 60 s
-                    // synchronisation gap between the displayed aircraft and the displayed Lp.
-
                     _log.LogInformation(
                         "[TrafficPoller] Snapshot stored – {Total} aircraft ({Valid} valid airborne, {Outliers} outliers), buffer depth: {Depth}.",
                         aircraft.Count, validAirborne.Count, Math.Max(0, outliers), _buffer.Count);
@@ -96,10 +90,7 @@ public sealed class TrafficPollerService : BackgroundService
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             catch (Exception ex) { _log.LogError(ex, "[TrafficPoller] Poll error – will retry."); }
 
-            // Refresh the 4 s cache from the updated trajectories. Also when the poll failed:
-            // aircraft we no longer hear from must leave the map.
-            try { _tier1Cache.Refresh(); }
-            catch (Exception ex) { _log.LogError(ex, "[TrafficPoller] Tier 1 refresh failed."); }
+            _live.Refresh();   // also when the poll failed
             var remaining = _pollInterval - sw.Elapsed;
             if (remaining > TimeSpan.Zero)
                 await Task.Delay(remaining, stoppingToken);

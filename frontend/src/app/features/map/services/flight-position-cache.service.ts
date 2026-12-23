@@ -1,12 +1,10 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
 import { DebugPanelService } from '../../../core/services/debug-panel.service';
 import {
   AircraftInterpolationService,
   InterpolatedAircraft,
   TrackSeries,
 } from './aircraft-interpolation.service';
-import { environment } from '../../../../environments/environment';
 import { haversineM as sharedHaversineM, lerp } from '../../../core/geo/geo';
 
 // ── Cache models ──────────────────────────────────────────────────────────────
@@ -127,7 +125,6 @@ export interface FlightPositionCache {
 export class FlightPositionCacheService {
 
   private readonly debug         = inject(DebugPanelService);
-  private readonly http          = inject(HttpClient);
   private readonly interpolation = inject(AircraftInterpolationService);
 
   // ── Constants ─────────────────────────────────────────────────────────────
@@ -473,22 +470,6 @@ export class FlightPositionCacheService {
 
     // Persist to localStorage (best-effort)
     this.persist();
-
-    // Persist to backend as a real JSON file (best-effort, fire-and-forget)
-    this.persistToServer();
-  }
-
-  /** POST the full cache to the backend so it is saved as a JSON file on disk. */
-  private persistToServer(): void {
-    const cache = this.getCache();
-    this.http
-      .post(`${environment.apiBaseUrl}/api/cache/flight-positions`, cache, {
-        headers: { 'Content-Type': 'application/json' },
-      })
-      .subscribe({
-        // silent fire-and-forget — errors are non-critical
-        error: err => this.debug.warn(`[Cache] server persist failed: ${err?.message ?? err}`),
-      });
   }
 
   private persist(): void {

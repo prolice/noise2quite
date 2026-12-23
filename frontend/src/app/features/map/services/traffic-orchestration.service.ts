@@ -1,66 +1,30 @@
 import { Injectable, inject, OnDestroy, signal } from '@angular/core';
-import {
-  BehaviorSubject,
-  Subject,
-  Subscription,
-  timer,
-  of,
-} from 'rxjs';
-import {
-  exhaustMap,
-  concatMap,
-  catchError,
-  takeUntil,
-  tap,
-} from 'rxjs/operators';
+import { BehaviorSubject, EMPTY, Subject, Subscription, defer, fromEvent, merge, of, timer } from 'rxjs';
+import { catchError, map, repeat, startWith, switchMap, tap } from 'rxjs/operators';
 import { ApiService } from '../../../core/services/api.service';
 import { TrackLevel,
   AircraftState,
-  WindowViewResponse,
-  WindowSmoothCacheStats,
-  WindowViewItem,    // used by _buildTrackFromItem parameter type
+  LiveView,
+  LiveTrackPoint,
+  LiveAircraft,    // used by _buildTrackFromItem parameter type
 } from '../../../core/models/traffic.models';
 import { AircraftInterpolationService } from './aircraft-interpolation.service';
 import { InterpolatedTrajectoryPoint } from '../../../core/models/trajectory.models';
 import { DebugPanelService } from '../../../core/services/debug-panel.service';
 
-/**
- * Cadence constants.
- *
- * - 15 s: RAW ingestion is owned by the backend HostedService (TrafficPollerService).
- *         The frontend does NOT call OpenSky or trigger a 15 s backend poll.
- * - 4 s:  POST smooth-cache (compute Tier 2) → GET window/view (read Tier 2 truth).
- *
- * Animation timing lives in the map component's requestAnimationFrame loop —
- * the old 500 ms timer this service used to start was a no-op (see
- * TRACKS_REVIEW.md §3.A15) and has been removed.
- */
-const COMPUTE_INTERVAL_MS = 4_000;
+/** The server has something new every 30 s, and each answer covers the display time for 60 s. */
+const READ_INTERVAL_MS = 15_000;
+/** While the server has nothing to show yet. */
+const FIRST_READ_RETRY_MS = 5_000;
 
 /**
  * TrafficOrchestrationService
  * ════════════════════════════
- * Single owner of all traffic timers and HTTP calls.
+ * Single owner of the live data: reads GET /api/live, hands the track of each aircraft to the
+ * interpolation service, and publishes the rest (noise included, see NoiseTickService).
  *
- * ROOT CAUSE FIX (aircraft-freeze)
- * ══════════════════════════════════
- * The window/view GET returns per-aircraft trail points (t ≤ Tdisplay) plus
- * the current position p0.  We convert these into a backend-track series and
- * call `pushBackendTrack()` on the interpolation service so the 80 ms animation
- * loop can interpolate positions forward in time instead of dead-reckoning
- * from a frozen 60-second-old snapshot.
- *
- * Without this call the interpolation service has NO series for any aircraft,
- * so `getBestVisibleStates()` falls back to dead-reckoning — which produces
- * identical positions on every frame → aircraft appear frozen.
- *
- * Architecture:
- *   • One 4-second timer drives both the POST (Tier2 compute) and the GET
- *     (viewport read).  The two calls are chained sequentially inside
- *     exhaustMap so only one POST+GET cycle can be in-flight at a time.
- *   • One 500 ms timer drives the animation-only tick — NO HTTP calls.
- *   • All viewport data streams are BehaviorSubjects so the map, popup, and
- *     debug panels subscribe independently without extra HTTP calls.
+ * Tracks and noise go up to the last poll, so the map slides along them on its own between
+ * two reads. No position and no level is computed here. Nothing is read while the page is hidden.
  */
 @Injectable({ providedIn: 'root' })
 export class TrafficOrchestrationService implements OnDestroy {
@@ -71,127 +35,77 @@ export class TrafficOrchestrationService implements OnDestroy {
 
   // ── State ──────────────────────────────────────────────────────────────────
 
-  /** Aircraft list from the latest viewport GET (for map rendering). */
+  /** Aircraft list from the latest read (for map rendering). */
   readonly aircraft$ = new BehaviorSubject<AircraftState[]>([]);
 
-  /** Poll completed counter (incremented after each 4s POST+GET cycle). */
+  /** Reads completed, failed ones included. */
   readonly pollCompletedCount$ = new BehaviorSubject<number>(0);
-
-  /** Latest POST smooth-cache stats (Tier2 compute metrics). */
-  readonly lastComputeStats$ = new BehaviorSubject<WindowSmoothCacheStats | null>(null);
 
   /** Trajectory level the server uses for the map and every noise figure. */
   readonly level = signal<TrackLevel>('SmoothedInterpolated');
 
-  /** Latest GET window/view response (aircraft + tier info). */
-  readonly windowView$ = new BehaviorSubject<WindowViewResponse | null>(null);
-
-  /**
-   * Tracks whether smoothLatestPointUtc is advancing over time.
-   * Used by the debug panel to confirm the pipeline is producing fresh data.
-   */
-  private _lastSmoothLatestMs = 0;
+  /** Latest answer of the server; null when stopped. */
+  readonly view$ = new BehaviorSubject<LiveView | null>(null);
 
   private _enabled  = false;
-  private _destroy$ = new Subject<void>();
+  private readonly _refresh$ = new Subject<void>();
+  /** Clock of this computer minus that of the server. */
+  private _clockOffsetMs = 0;
 
-  private _computeSub?: Subscription;
+  private _readSub?: Subscription;
 
   get enabled(): boolean { return this._enabled; }
 
   // ── Lifecycle ──────────────────────────────────────────────────────────────
 
-  /** Start the 4 s compute+read loop. */
+  /** Start reading. */
   enable(): void {
     if (this._enabled) return;
     this._enabled = true;
-    this.debug.info('[Orchestration] enabled — 4 s compute+read');
-    this._startComputeLoop();
+    this.debug.info('[Orchestration] enabled');
+    const visibility$ = fromEvent(document, 'visibilitychange').pipe(startWith(null));
+    this._readSub = merge(visibility$, this._refresh$)
+      .pipe(switchMap(() => document.hidden ? EMPTY : this._readForever()))
+      .subscribe();
   }
 
   /** Stop all timers and clear state. */
   disable(): void {
     if (!this._enabled) return;
     this._enabled = false;
-    this._destroy$.next();
-    this._computeSub?.unsubscribe();
+    this._readSub?.unsubscribe();
     this.aircraft$.next([]);
-    this.windowView$.next(null);
-    this.lastComputeStats$.next(null);
-    this._lastSmoothLatestMs = 0;
+    this.view$.next(null);
     this.interpolation.reset();
     this.debug.info('[Orchestration] disabled');
   }
 
   ngOnDestroy(): void { this.disable(); }
 
-  // ── 4-second compute + read loop ──────────────────────────────────────────
-
-  private _startComputeLoop(): void {
-    this._computeSub?.unsubscribe();
-
-    this._computeSub = timer(0, COMPUTE_INTERVAL_MS)
-      .pipe(
-        takeUntil(this._destroy$),
-        // exhaustMap: if one POST+GET cycle is still running, skip this tick.
-        // This prevents overlapping calls when the network is slow.
-        exhaustMap(() => this._postThenGet()),
-      )
-      .subscribe();
+  /** Time shown on the map, on the server's clock. */
+  displayTimeMs(): number {
+    return Date.now() - this._clockOffsetMs - (this.view$.value?.displayLagSeconds ?? 60) * 1000;
   }
 
-  /**
-   * POST smooth-cache → GET window/view (sequential).
-   *
-   * KEY FIX: After GET returns, for every aircraft we build a synthetic
-   * InterpolatedTrajectoryPoint[] from the trail + current position p0,
-   * then call pushBackendTrack().  This seeds the interpolation service
-   * with a real time-series so the 80 ms animation loop can interpolate
-   * forward instead of dead-reckoning from a frozen position.
-   *
-   * Errors are caught per-call; the outer timer is never terminated.
-   */
-  private _postThenGet() {
-    const displayLag = 60;
+  /** Reads now, without waiting for the next turn: a point was just changed. */
+  refresh(): void { this._refresh$.next(); }
 
-    return this.api.postWindowSmoothCache(displayLag).pipe(
+  /** The next read starts after the answer to the previous one: they never pile up. */
+  private _readForever() {
+    return this._read().pipe(
+      repeat({ delay: () => timer(this.view$.value ? READ_INTERVAL_MS : FIRST_READ_RETRY_MS) }));
+  }
+
+  /** An error is logged and never ends the reads. */
+  private _read() {
+    return defer(() => this.api.getLive(this.view$.value?.version ?? 0)).pipe(
       catchError(err => {
         this.debug.warn(
-          `[Orchestration] POST smooth-cache error: ${(err as Error)?.message ?? String(err)}`
+          `[Orchestration] GET live error: ${(err as Error)?.message ?? String(err)}`
         );
-        return of(null as WindowSmoothCacheStats | null);
+        return of(null as LiveView | null);
       }),
-      tap((stats: WindowSmoothCacheStats | null) => {
-        if (!stats) return;
-        this.lastComputeStats$.next(stats);
-
-        // Monitor smoothLatestPointUtc advancement
-        const smoothMs = stats.smoothLatestPointUtc
-          ? new Date(stats.smoothLatestPointUtc).getTime()
-          : 0;
-        const advancing = smoothMs > this._lastSmoothLatestMs;
-        if (smoothMs > 0) this._lastSmoothLatestMs = smoothMs;
-
-        this.debug.info(
-          `[Orchestration] POST OK — ac=${stats.aircraftCount} ` +
-          `T1=${stats.tier1CacheSize}pts interp=${stats.interpCount} ` +
-          `smooth=${stats.smoothCount} computeMs=${stats.computeMs} ` +
-          `smoothLatest=${stats.smoothLatestPointUtc ?? 'none'} ` +
-          `advancing=${advancing}`
-        );
-      }),
-      // After POST (success or failure), always call GET
-      concatMap(() =>
-        this.api.getWindowView(displayLag).pipe(
-          catchError(err => {
-            this.debug.warn(
-              `[Orchestration] GET window/view error: ${(err as Error)?.message ?? String(err)}`
-            );
-            return of(null as WindowViewResponse | null);
-          })
-        )
-      ),
-      tap((view: WindowViewResponse | null) => {
+      tap((view: LiveView | null) => {
         // Always increment — even on error — so the splash screen dismisses
         this.pollCompletedCount$.next(this.pollCompletedCount$.value + 1);
 
@@ -200,14 +114,11 @@ export class TrafficOrchestrationService implements OnDestroy {
           this.interpolation.holdPositions = view.level === 'Raw';
         }
 
-        if (!view?.aircraft) {
-          this.debug.warn('[Orchestration] GET view returned nothing — skipping frame');
-          return;
-        }
+        if (!view) return;   // nothing newer
+        this._clockOffsetMs = Date.now() - Date.parse(view.serverNowUtc);
+        this.view$.next(view);
 
-        this.windowView$.next(view);
-
-        // Convert WindowViewItem → AircraftState for downstream consumers
+        // Convert LiveAircraft → AircraftState for downstream consumers
         // (aircraft count badge, legacy bindings, etc.)
         const aircraft: AircraftState[] = view.aircraft.map(item => ({
           icao24:        item.icao24,
@@ -223,30 +134,17 @@ export class TrafficOrchestrationService implements OnDestroy {
         }));
         this.aircraft$.next(aircraft);
 
-        // ── ROOT CAUSE FIX: push backend tracks ──────────────────────────────
-        // Without this, pushSnapshot() only provides a single point per aircraft
-        // and getBestVisibleStates() has no series to interpolate from.
-        // Result: dead-reckoning from a fixed position → aircraft appear frozen.
-        //
-        // Solution: synthesise a time-ordered InterpolatedTrajectoryPoint[] from
-        // the trail (points ≤ p0) plus p0 itself, and feed it to pushBackendTrack().
-        // The interpolation service will use this series to smoothly animate the
-        // aircraft between the 4-second checkpoints.
-        // Anchor every track-push to the server's wall-clock so the per-aircraft
-        // offset doesn't wobble with network jitter (TRACKS_REVIEW.md §3.A11).
-        const serverNowMs = view.serverNowUtc
-          ? new Date(view.serverNowUtc).getTime()
-          : null;
+        // Anchor every track to the server's clock, so that the alignment does not wobble with
+        // network jitter (TRACKS_REVIEW.md §3.A11). Tracks go first: the snapshot uses them.
+        const serverNowMs = Date.parse(view.serverNowUtc);
 
         for (const item of view.aircraft) {
           const track = this._buildTrackFromItem(item);
-          if (track.length >= 2) {
-            // Use 'smoothInterpolated' when coming from Tier1 (best quality available
-            // in this pipeline), 'interpolated' for raw fallback.
-            const tier: 'smoothInterpolated' | 'interpolated' =
-              item.tierUsed === 'RawTrajectory' ? 'interpolated' : 'smoothInterpolated';
-            this.interpolation.pushBackendTrack(item.icao24, track, tier, 'Good', serverNowMs);
-          }
+          // Use 'smoothInterpolated' when coming from Tier1 (best quality available
+          // in this pipeline), 'interpolated' for raw fallback.
+          const tier: 'smoothInterpolated' | 'interpolated' =
+            item.tierUsed === 'RawTrajectory' ? 'interpolated' : 'smoothInterpolated';
+          this.interpolation.pushBackendTrack(item.icao24, track, tier, 'Good', serverNowMs);
         }
 
         // Push snapshot at Tdisplay so the interpolation service's snapshot
@@ -270,7 +168,7 @@ export class TrafficOrchestrationService implements OnDestroy {
           const s = view.aircraft[0];
           this.debug.info(
             `[Orchestration] sample[0] ${s.icao24.toUpperCase()} ` +
-            `tier=${s.tierUsed} p0=${s.selectedPointUtc ?? s.timestamp} ` +
+            `tier=${s.tierUsed} p0=${s.timestamp} ` +
             `p1=${s.nextPointUtc ?? 'none'}`
           );
         }
@@ -279,7 +177,7 @@ export class TrafficOrchestrationService implements OnDestroy {
   }
 
   /**
-   * Builds a time-ordered `InterpolatedTrajectoryPoint[]` from a `WindowViewItem`.
+   * Builds a time-ordered `InterpolatedTrajectoryPoint[]` from a `LiveAircraft`.
    *
    * The full series spans:
    *   [Tdisplay − TrailDuration .. Tdisplay]  ← backward trail
@@ -290,50 +188,33 @@ export class TrafficOrchestrationService implements OnDestroy {
    * evaluates at `renderNowMs − 60 s` well within the series range, giving
    * smooth Catmull-Rom interpolation with no end-of-series clamping.
    */
-  private _buildTrackFromItem(item: WindowViewItem): InterpolatedTrajectoryPoint[] {
+  private _buildTrackFromItem(item: LiveAircraft): InterpolatedTrajectoryPoint[] {
     const isRaw   = item.tierUsed === 'RawTrajectory';
     const tier    = isRaw ? 'Interpolated' : 'SmoothedInterpolated';
     const quality = 'Good';
 
-    const points: InterpolatedTrajectoryPoint[] = [];
-
-    // Backward trail — points at or before p0
-    for (const tp of item.trail) {
-      points.push({
-        timestampUtc: tp.t,
-        lat:          tp.lat,
-        lon:          tp.lon,
-        altM:         tp.alt,
-        headingDeg:   null,
-        quality,
-        tier,
-      });
-    }
-
-    // p0 — the display position at Tdisplay
-    points.push({
-      timestampUtc: item.selectedPointUtc ?? item.timestamp,
-      lat:          item.lat,
-      lon:          item.lon,
-      altM:         item.altitude,
-      headingDeg:   item.heading ?? null,
+    const sample = (p: LiveTrackPoint): InterpolatedTrajectoryPoint => ({
+      timestampUtc:   p.t,
+      lat:            p.lat,
+      lon:            p.lon,
+      altM:           p.alt,
+      headingDeg:     p.heading ?? null,
+      speedMs:        p.velocity,
+      verticalRateMs: p.verticalRate,
+      onGround:       p.onGround,
       quality,
       tier,
     });
 
-    // Forward trail — look-ahead points strictly after p0
-    // These cover [Tdisplay .. serverNow] so the animation has 60 s of data ahead.
-    for (const tp of (item.forwardTrail ?? [])) {
-      points.push({
-        timestampUtc: tp.t,
-        lat:          tp.lat,
-        lon:          tp.lon,
-        altM:         tp.alt,
-        headingDeg:   null,
-        quality,
-        tier,
-      });
-    }
+    const points: InterpolatedTrajectoryPoint[] = [
+      ...item.trail.map(sample),
+      sample({
+        t: item.timestamp, lat: item.lat, lon: item.lon, alt: item.altitude,
+        heading: item.heading ?? undefined, velocity: item.velocity ?? undefined,
+        verticalRate: item.verticalRate ?? undefined, onGround: item.onGround,
+      }),
+      ...(item.forwardTrail ?? []).map(sample),
+    ];
 
     // Sort ascending, deduplicate by timestamp (keep last occurrence)
     points.sort((a, b) =>

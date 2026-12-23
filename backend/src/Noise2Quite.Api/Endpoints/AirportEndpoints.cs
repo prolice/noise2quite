@@ -69,6 +69,7 @@ public static class AirportEndpoints
         AirportsDatService       airports,
         AirportSwitchService     airportSwitch,
         MetarService             metar,
+        LiveSnapshotService      live,
         CancellationToken        ct)
     {
         if (string.IsNullOrWhiteSpace(request.Icao))
@@ -81,7 +82,11 @@ public static class AirportEndpoints
         // the user may be adding a custom/unlisted airport.
         var dto = airportSwitch.Switch(icao, request.RadiusKm);
         // The browser asks for the weather of the new airport right after this answer.
-        if (dto is not null) await metar.RefreshAsync(ct);
+        if (dto is not null)
+        {
+            await metar.RefreshAsync(ct);
+            live.Refresh();
+        }
         return dto is not null
             ? Results.Ok(dto)
             : Results.NotFound(new { error = $"Airport '{icao}' not found and no VNP file available." });

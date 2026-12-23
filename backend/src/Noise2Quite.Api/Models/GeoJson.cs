@@ -64,32 +64,15 @@ public sealed record VirtualNoisePoint(
 
 // ─── Noise history ────────────────────────────────────────────────────────────
 
-/// <summary>
-/// One computed noise observation at a virtual noise point.
-/// Produced by <see cref="Noise2Quite.Api.Services.VirtualNoiseComputerService"/>
-/// and stored in <see cref="Noise2Quite.Api.Services.NoiseHistoryService"/>.
-/// </summary>
+/// <summary>Noise at one point during one second.</summary>
 public sealed record NoiseObservation(
-    /// <summary>UTC timestamp of the traffic snapshot that drove this calculation.</summary>
+    /// <summary>When the aircraft were there.</summary>
     DateTime  CapturedAtUtc,
-    /// <summary>
-    /// Energetic sum of all in-range aircraft contributions (dB).
-    /// 0.0 when no aircraft were in range (represents silence — never -∞).
-    /// </summary>
+    /// <summary>Energetic sum of the contributions (dB). 0 when no aircraft is heard.</summary>
     double    LpTotal_dB,
-    /// <summary>Number of aircraft within the influence radius that contributed.</summary>
     int       AircraftCount,
-    /// <summary>Individual per-aircraft contributions (for debugging / detail view).</summary>
     IReadOnlyList<AircraftNoiseContribution> Contributions
-)
-{
-    /// <summary>
-    /// Returns <see cref="LpTotal_dB"/> clamped to a finite value.
-    /// Guards against any legacy -∞ values stored before the fix was applied.
-    /// </summary>
-    public double LpTotal_dBSafe =>
-        double.IsFinite(LpTotal_dB) ? LpTotal_dB : 0.0;
-}
+);
 
 /// <summary>Per-aircraft contribution to one noise observation.</summary>
 public sealed record AircraftNoiseContribution(
@@ -104,20 +87,31 @@ public sealed record PointNoiseResponse(
     string               PointId,
     string               PointName,
     double               InfluenceRadiusKm,
-    /// <summary>Most recent observation, null when no aircraft has been computed yet.</summary>
+    /// <summary>Noise at the time shown on the map, null when there is no traffic data for it.</summary>
     NoiseObservation?    Latest,
-    /// <summary>Total observations stored for this point in the last 24 h.</summary>
+    /// <summary>Seconds recorded for this point in the last 24 h.</summary>
     int                  ObservationCount
 );
 
 /// <summary>Response DTO for GET /api/points/{id}/history.</summary>
 public sealed record PointNoiseHistoryResponse(
-    string                         PointId,
-    string                         PointName,
-    double                         InfluenceRadiusKm,
-    IReadOnlyList<NoiseObservation> Observations,
-    NoiseStatistics                Statistics
+    string                          PointId,
+    string                          PointName,
+    double                          InfluenceRadiusKm,
+    int                             ResolutionSeconds,
+    IReadOnlyList<NoiseHistoryStep> Observations,
+    /// <summary>Over the whole period asked, not only the last step.</summary>
+    NoiseStatistics                 Statistics
 );
+
+/// <summary>Noise during one step of the history.</summary>
+/// <param name="CapturedAtUtc">Start of the step.</param>
+/// <param name="Leq_dB">Energy mean, silent seconds included. Null when no aircraft was heard.</param>
+/// <param name="Lmax_dB">Loudest second. Null when no aircraft was heard.</param>
+/// <param name="AircraftCount">Largest number of aircraft heard at the same time.</param>
+/// <param name="Seconds">Seconds with data in this step.</param>
+public sealed record NoiseHistoryStep(
+    DateTime CapturedAtUtc, double? Leq_dB, double? Lmax_dB, int AircraftCount, int Seconds);
 
 /// <summary>Aircraft noise at one point over the recorded time.</summary>
 /// <param name="Leq_dB">
@@ -127,76 +121,24 @@ public sealed record PointNoiseHistoryResponse(
 /// <param name="Lmax_dB">Loudest second. Null when no aircraft was heard.</param>
 /// <param name="EventCount">Periods with aircraft in range; simultaneous aircraft count as one.</param>
 /// <param name="RecordedMinutes">Time actually covered by observations.</param>
-public sealed record NoiseStatistics(double? Leq_dB, double? Lmax_dB, int EventCount, double RecordedMinutes)
-{
-    /// <summary>Longest time one observation stands for. A longer gap means no data, not silence.</summary>
-    private static readonly TimeSpan MaxHold = TimeSpan.FromSeconds(5);
+public sealed record NoiseStatistics(double? Leq_dB, double? Lmax_dB, int EventCount, double RecordedMinutes);
 
-    /// <summary>Silence that separates two events.</summary>
-    private static readonly TimeSpan EventGap = TimeSpan.FromSeconds(30);
-
-    public static NoiseStatistics From(IEnumerable<NoiseObservation> observations)
-    {
-        // The server and the browsers both add observations: not always in order, nor one per second.
-        var list = observations.OrderBy(o => o.CapturedAtUtc).ToList();
-        double energy = 0.0, seconds = 0.0;
-        double? max = null;
-        var events = 0;
-        DateTime? lastHeard = null;
-
-        for (var i = 0; i < list.Count; i++)
-        {
-            var o    = list[i];
-            var hold = i + 1 < list.Count ? list[i + 1].CapturedAtUtc - o.CapturedAtUtc : TimeSpan.FromSeconds(1);
-            if (hold > MaxHold) hold = TimeSpan.FromSeconds(1);
-            seconds += hold.TotalSeconds;
-
-            if (o.AircraftCount == 0) continue;
-            energy += Math.Pow(10.0, o.LpTotal_dBSafe / 10.0) * hold.TotalSeconds;
-            max     = Math.Max(max ?? double.MinValue, o.LpTotal_dBSafe);
-            if (lastHeard is null || o.CapturedAtUtc - lastHeard > EventGap) events++;
-            lastHeard = o.CapturedAtUtc;
-        }
-
-        return new NoiseStatistics(
-            energy > 0.0 && seconds > 0.0 ? 10.0 * Math.Log10(energy / seconds) : null,
-            max, events, seconds / 60.0);
-    }
-}
-
-/// <summary>
-/// DTO for GET /api/points/noise/live and POST /api/points/noise/compute.
-/// The live endpoint omits per-aircraft contributions (empty list) to keep
-/// the payload tiny.  The client-driven compute endpoint always populates
-/// <see cref="Contributions"/> so the popup Aircraft tab always shows the
-/// aircraft that match the exact positions rendered on screen.
-/// </summary>
+/// <summary>Noise at one point during one second.</summary>
 public sealed record PointNoiseLiveItem(
     string   PointId,
     /// <summary>Energetic sum Lp (dB). 0.0 when no aircraft in range.</summary>
     double   LpTotal_dB,
     /// <summary>Number of aircraft that contributed to this value.</summary>
     int      AircraftCount,
-    /// <summary>UTC timestamp of the dead-reckoned calculation.</summary>
+    /// <summary>When the aircraft were there.</summary>
     DateTime CapturedAtUtc,
     /// <summary>True when at least one aircraft was in range (LpTotal_dB > 0).</summary>
     bool     HasData,
-    /// <summary>
-    /// Per-aircraft contributions.  Populated by the client-driven compute
-    /// path (POST /api/points/noise/compute) so the popup Aircraft tab is
-    /// always consistent with the live gauge.  Empty for the server-side
-    /// 1 Hz ticker path (keeps the live-endpoint payload small).
-    /// </summary>
+    /// <summary>What each aircraft adds.</summary>
     IReadOnlyList<AircraftNoiseContribution>? Contributions = null
 );
 
-// ─── Client-driven real-time noise compute ────────────────────────────────────
-
-/// <summary>
-/// One aircraft as currently rendered on the frontend map.
-/// The client sends exact interpolated positions so the noise model uses
-/// the same 3-D geometry the user sees — not a server-side estimate.
-/// </summary>
+/// <summary>One aircraft as shown on the map, sent for the step-by-step trace.</summary>
 public sealed record VisibleAircraftPosition(
     string  Icao24,
     string? Callsign,
@@ -217,20 +159,6 @@ public sealed record VisibleAircraftPosition(
     double? VerticalRate = null,
     /// <summary>On the ground at takeoff power. Added by the server, the map does not send it.</summary>
     bool    TakeoffRoll = false
-);
-
-/// <summary>
-/// Request body for POST /api/points/noise/compute.
-/// Sent by the Angular client once per second with the exact positions
-/// currently rendered on screen (interpolated or dead-reckoned by the frontend).
-/// </summary>
-public sealed record NoiseComputeRequest(
-    /// <summary>
-    /// Visible aircraft positions as rendered right now.
-    /// In delayed mode: 60 s behind ADS-B, interpolated between two snapshots.
-    /// In live mode: dead-reckoned forward from the latest snapshot.
-    /// </summary>
-    IReadOnlyList<VisibleAircraftPosition> Aircraft
 );
 
 // ─── Noise Debug (step-by-step) ───────────────────────────────────────────────

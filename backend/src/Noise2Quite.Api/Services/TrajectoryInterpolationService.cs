@@ -108,8 +108,8 @@ public sealed class TrajectoryInterpolationService
     /// <summary>Raw level: the last sample as received, until the next one arrives.</summary>
     private static InterpolatedPoint? Hold(IReadOnlyList<TrajectoryPoint> pts, DateTime t, TrackQuality q)
     {
-        var i = -1;
-        while (i + 1 < pts.Count && pts[i + 1].TimestampUtc <= t) i++;
+        var i = FirstAtOrAfter(pts, t);
+        if (i == pts.Count || pts[i].TimestampUtc > t) i--;
         if (i < 0) return null;
 
         var p       = pts[i];
@@ -127,45 +127,60 @@ public sealed class TrajectoryInterpolationService
     private static InterpolatedPoint? HermiteInterpolate(
         IReadOnlyList<TrajectoryPoint> pts, DateTime t, TrackQuality q, PositionTier tier)
     {
-        for (var i = 0; i < pts.Count - 1; i++)
-        {
-            var a = pts[i];
-            var b = pts[i + 1];
-            if (t < a.TimestampUtc || t > b.TimestampUtc) continue;
-            if (a.SpeedMs is not { } va || a.TrackDeg is not { } ta ||
-                b.SpeedMs is not { } vb || b.TrackDeg is not { } tb) return null;
+        var i = Segment(pts, t);
+        if (i < 0) return null;
+        var a = pts[i];
+        var b = pts[i + 1];
+        if (a.SpeedMs is not { } va || a.TrackDeg is not { } ta ||
+            b.SpeedMs is not { } vb || b.TrackDeg is not { } tb) return null;
 
-            var span     = (b.TimestampUtc - a.TimestampUtc).TotalSeconds;
-            var expected = (va + vb) / 2.0 * span;
-            var covered  = Geo.HaversineM(a.Lat, a.Lon, b.Lat, b.Lon);
-            if (expected <= 0 || covered < 0.5 * expected || covered > 1.5 * expected) return null;
+        var span     = (b.TimestampUtc - a.TimestampUtc).TotalSeconds;
+        var expected = (va + vb) / 2.0 * span;
+        var covered  = Geo.HaversineM(a.Lat, a.Lon, b.Lat, b.Lon);
+        if (expected <= 0 || covered < 0.5 * expected || covered > 1.5 * expected) return null;
 
-            const double rad = Math.PI / 180.0;
-            var perDegree = Geo.EarthRadius_m * rad;
-            var cosLat    = Math.Cos((a.Lat + b.Lat) / 2.0 * rad);
-            var (latA, lonA) = (va * Math.Cos(ta * rad) / perDegree, va * Math.Sin(ta * rad) / (perDegree * cosLat));
-            var (latB, lonB) = (vb * Math.Cos(tb * rad) / perDegree, vb * Math.Sin(tb * rad) / (perDegree * cosLat));
+        const double rad = Math.PI / 180.0;
+        var perDegree = Geo.EarthRadius_m * rad;
+        var cosLat    = Math.Cos((a.Lat + b.Lat) / 2.0 * rad);
+        var (latA, lonA) = (va * Math.Cos(ta * rad) / perDegree, va * Math.Sin(ta * rad) / (perDegree * cosLat));
+        var (latB, lonB) = (vb * Math.Cos(tb * rad) / perDegree, vb * Math.Sin(tb * rad) / (perDegree * cosLat));
 
-            var s = (t - a.TimestampUtc).TotalSeconds / span;
-            double? alt = a.AltM is { } za && b.AltM is { } zb
-                ? a.VerticalRateMs is { } ra && b.VerticalRateMs is { } rb
-                    ? Hermite(za, ra, zb, rb, span, s)
-                    : Lerp(za, zb, s)
-                : a.AltM ?? b.AltM;
+        var s = (t - a.TimestampUtc).TotalSeconds / span;
+        double? alt = a.AltM is { } za && b.AltM is { } zb
+            ? a.VerticalRateMs is { } ra && b.VerticalRateMs is { } rb
+                ? Hermite(za, ra, zb, rb, span, s)
+                : Lerp(za, zb, s)
+            : a.AltM ?? b.AltM;
 
-            var north = HermiteSlope(a.Lat, latA, b.Lat, latB, span, s);
-            var east  = HermiteSlope(a.Lon, lonA, b.Lon, lonB, span, s) * cosLat;
-            return new InterpolatedPoint(
-                TimestampUtc: t,
-                Lat:          Hermite(a.Lat, latA, b.Lat, latB, span, s),
-                Lon:          Hermite(a.Lon, lonA, b.Lon, lonB, span, s),
-                AltM:         alt,
-                HeadingDeg:   (Math.Atan2(east, north) / rad + 360.0) % 360.0,
-                Quality:      q,
-                Tier:         tier);
-        }
-        return null;
+        var north = HermiteSlope(a.Lat, latA, b.Lat, latB, span, s);
+        var east  = HermiteSlope(a.Lon, lonA, b.Lon, lonB, span, s) * cosLat;
+        return new InterpolatedPoint(
+            TimestampUtc: t,
+            Lat:          Hermite(a.Lat, latA, b.Lat, latB, span, s),
+            Lon:          Hermite(a.Lon, lonA, b.Lon, lonB, span, s),
+            AltM:         alt,
+            HeadingDeg:   (Math.Atan2(east, north) / rad + 360.0) % 360.0,
+            Quality:      q,
+            Tier:         tier);
     }
+
+    /// <summary>Index of the first point at or after <paramref name="t"/>, or the count when there is none.</summary>
+    private static int FirstAtOrAfter(IReadOnlyList<TrajectoryPoint> pts, DateTime t)
+    {
+        int lo = 0, hi = pts.Count;
+        while (lo < hi)
+        {
+            var mid = (lo + hi) / 2;
+            if (pts[mid].TimestampUtc < t) lo = mid + 1; else hi = mid;
+        }
+        return lo;
+    }
+
+    /// <summary>Index of the segment that contains <paramref name="t"/>, or -1 outside the points.</summary>
+    private static int Segment(IReadOnlyList<TrajectoryPoint> pts, DateTime t)
+        => pts.Count < 2 || t < pts[0].TimestampUtc || t > pts[^1].TimestampUtc
+            ? -1
+            : Math.Max(0, FirstAtOrAfter(pts, t) - 1);
 
     private static double Hermite(double a, double slopeA, double b, double slopeB, double span, double s)
     {
@@ -189,12 +204,11 @@ public sealed class TrajectoryInterpolationService
     private static InterpolatedPoint? LinearInterpolate(
         IReadOnlyList<TrajectoryPoint> pts, DateTime t, TrackQuality q, PositionTier tier)
     {
-        // Find bracketing segment
-        for (var i = 0; i < pts.Count - 1; i++)
+        var i = Segment(pts, t);
+        if (i >= 0)
         {
             var a = pts[i];
             var b = pts[i + 1];
-            if (t < a.TimestampUtc || t > b.TimestampUtc) continue;
 
             var span = (b.TimestampUtc - a.TimestampUtc).TotalSeconds;
             if (span <= 0) return new InterpolatedPoint(t, a.Lat, a.Lon, a.AltM, a.TrackDeg, q, tier);
@@ -234,14 +248,7 @@ public sealed class TrajectoryInterpolationService
     private static InterpolatedPoint? CatmullRomInterpolate(
         IReadOnlyList<TrajectoryPoint> pts, DateTime t, TrackQuality q, PositionTier tier)
     {
-        // Find segment index so that pts[i] <= t <= pts[i+1]
-        int seg = -1;
-        for (var i = 0; i < pts.Count - 1; i++)
-        {
-            if (t >= pts[i].TimestampUtc && t <= pts[i + 1].TimestampUtc)
-            { seg = i; break; }
-        }
-
+        var seg = Segment(pts, t);
         if (seg < 0)
         {
             // Fallback to linear for out-of-range (extrapolation)

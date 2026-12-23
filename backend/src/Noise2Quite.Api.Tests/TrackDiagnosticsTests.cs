@@ -27,7 +27,7 @@ public class TrackDiagnosticsTests
     private static (TrajectoryStoreService store, TrackDiagnosticsService diag) CreatePair()
     {
         var filterOpts   = Options.Create(new OutlierFilterOptions());
-        var storeOpts    = Options.Create(new TrajectoryStoreOptions());
+        var storeOpts    = Options.Create(new TrajectoryStoreOptions { Diagnostics = true });
         var filter       = new OutlierFilterService(filterOpts, NullLogger<OutlierFilterService>.Instance);
         var smoother     = new PathSmootherService();
         var interpolator = new TrajectoryInterpolationService();

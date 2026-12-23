@@ -85,7 +85,6 @@ public class OpenSkyDataTests
 
         (buffer.GetSnapshotForDelayedView(_now.AddSeconds(ageSeconds), TimeSpan.FromSeconds(60)) is not null)
             .Should().Be(served);
-        buffer.Count.Should().Be(served ? 1 : 0);
     }
 
     // ── Aircraft we no longer hear from ───────────────────────────────────────
@@ -132,5 +131,16 @@ public class OpenSkyDataTests
         for (var i = 1; i <= 4; i++) store.Ingest([State(6.6 * i)], _now.AddSeconds(30 * i));
         store.GetTrajectory("abc123")!.Points.Select(p => p.IsOutlier)
             .Should().Equal(true, false, false, false, false);
+    }
+
+    // ── Size of the live window ───────────────────────────────────────────────
+
+    [Fact]
+    public void ParkedAircraftDoesNotPileUpPoints()
+    {
+        var store = Store();
+        for (var i = 0; i < 400; i++)
+            store.Ingest([State(0) with { OnGround = true, Velocity = 0 }], _now.AddSeconds(30 * i));
+        store.GetTrajectory("abc123")!.Points.Should().HaveCount(121);   // 60 min at 30 s
     }
 }

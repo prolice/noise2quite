@@ -13,11 +13,12 @@ export const environment = {
 
   /**
    * When true, the new deterministic traffic pipeline is used:
-   *   - 4 s: POST /api/traffic/window/smooth-cache → GET /api/traffic/window/view
+   *   - 15 s: GET /api/live (tracks and noise, prepared by the server after each poll)
    *   - 500 ms: animation-only tick (no HTTP)
    *
    * When false, the legacy TrafficService (5 s delayed/smooth poll) is used.
-   * Set to true to activate the new pipeline; flip back to false to revert.
+   * Set to true to activate the new pipeline; flip back to false to revert
+   * (without noise levels: they come with GET /api/live).
    */
   useNewTrafficPipeline: true,
 

@@ -10,13 +10,14 @@ namespace Noise2Quite.Api.Services;
 ///   • Snapshots are appended in chronological order by the background poller.
 ///   • A LinkedList + lock gives O(1) append and O(1) front-purge while keeping
 ///     ordered traversal for the delayed-view query.
-///   • A snapshot expires after the display delay plus two missed polls. Expired ones are
-///     purged on read too: when OpenSky stops answering, nothing is written any more.
+///   • A snapshot expires after the display delay plus two missed polls. It is kept a little
+///     longer: the noise history looks back one display delay further.
 ///   • All timestamps are UTC.
 /// </summary>
 public sealed class TrafficBufferService
 {
     private readonly TimeSpan _maxAge;
+    private readonly TimeSpan _delay;
 
     // LinkedList keeps insertion order; lock guards every read and write.
     private readonly LinkedList<AircraftSnapshot> _buffer = new();
@@ -27,6 +28,7 @@ public sealed class TrafficBufferService
     public TrafficBufferService(IOptions<TrafficPollerOptions> opts, ILogger<TrafficBufferService> log)
     {
         _maxAge = opts.Value.SnapshotMaxAge;
+        _delay  = opts.Value.DisplayDelay;
         _log    = log;
     }
 
@@ -61,20 +63,28 @@ public sealed class TrafficBufferService
 
         lock (_lock)
         {
-            PurgeExpired(utcNow);
-
             // Traverse from newest to oldest – first node that fits is the answer.
             var node = _buffer.Last;
             while (node is not null)
             {
                 if (node.Value.CapturedAtUtc <= cutoff)
-                    return node.Value;
+                    return node.Value.CapturedAtUtc >= utcNow - _maxAge ? node.Value : null;
 
                 node = node.Previous;
             }
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// True when a snapshot covers <paramref name="displayUtc"/>: it had arrived by then, and
+    /// had not expired when that instant was shown. Otherwise nothing is known about it.
+    /// </summary>
+    public bool HasDataFor(DateTime displayUtc)
+    {
+        var oldest = displayUtc + _delay - _maxAge;
+        lock (_lock) return _buffer.Any(s => s.CapturedAtUtc <= displayUtc && s.CapturedAtUtc >= oldest);
     }
 
     /// <summary>Current number of snapshots in the buffer (for diagnostics).</summary>
@@ -86,24 +96,22 @@ public sealed class TrafficBufferService
     /// <summary>
     /// Returns the most-recently pushed snapshot (regardless of any delay window),
     /// or <c>null</c> when the buffer is empty.
-    /// Used by <see cref="NoiseTickerService"/> for dead-reckoned 1-second ticks.
     /// </summary>
     public AircraftSnapshot? GetLatestSnapshot()
     {
         lock (_lock)
         {
-            PurgeExpired(DateTime.UtcNow);
-            return _buffer.Last?.Value;
+            return _buffer.Last?.Value is { } last && last.CapturedAtUtc >= DateTime.UtcNow - _maxAge ? last : null;
         }
     }
 
     // ─── Private ──────────────────────────────────────────────────────────────
 
-    /// <summary>Removes expired entries from the front.</summary>
+    /// <summary>Removes the entries nobody can ask for any more.</summary>
     private void PurgeExpired(DateTime utcNow)
     {
         // Already inside lock(_lock) when called.
-        var cutoff = utcNow - _maxAge;
+        var cutoff = utcNow - _maxAge - _delay;
         while (_buffer.First is { } first && first.Value.CapturedAtUtc < cutoff)
         {
             _buffer.RemoveFirst();

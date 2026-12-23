@@ -47,12 +47,14 @@ SQLite in development — DB file created automatically at `backend/src/Noise2Qu
 ### Backend Pipeline (background services)
 The core data flow is a chain of background `HostedService`s registered in `Program.cs`:
 
-1. **TrafficPollerService** (15s) → polls OpenSky API → raw positions in `TrajectoryStoreService`
+1. **TrafficPollerService** (30 s) → polls OpenSky API → raw positions in `TrajectoryStoreService` (60 min window), then calls `LiveSnapshotService.Refresh()` once, also when the poll failed
 2. **OutlierFilterService** → **PathSmootherService** (Gaussian, per flight) → cleaned trajectories
 3. **TrajectoryInterpolationService** → Hermite curve through the samples (speed, track, vertical rate; Catmull-Rom when missing) at 4s steps → `Tier1InterpolatedCacheService`
-4. **Tier2SmoothCacheService** → freeze-window smoothing for stable display
-5. **VirtualNoiseComputerService** (15s) → per-VNP energetic sum: `Lp_total = 10·log₁₀(Σ 10^(Lp_i/10))` → `NoiseHistoryService` (24h in-memory ring buffer)
-6. **NoiseTickerService** (1 Hz) → computes noise at the display time from positions interpolated by `NoiseTrafficSampler` (takeoff rolls included) → `/api/points/noise/live`
+4. **Tier2SmoothCacheService** → aircraft to show, each with its track from 90 s before the display time (now − 60 s) up to the last poll
+5. **LiveNoiseService** → noise at every point for every second between the display time and now: positions from `NoiseTrafficSampler` (takeoff rolls included), levels from `VirtualNoiseComputerService` (`Lp_total = 10·log₁₀(Σ 10^(Lp_i/10))`). Seconds older than the display time are final and go once to `NoiseHistoryService` (24 h in memory, 10 s slots)
+6. `GET /api/live?since=<version>` → tracks and noise timeline of the last refresh, the same for every visitor (204 when nothing is newer)
+
+**One computation, on the server.** Browsers never send positions to compute noise and never trigger a computation: they read `/api/live` every 15 s and slide along it. A second without traffic data has no level: that is not silence.
 
 **One track for everything.** `TrajectoryStoreService.Level` is the single reference for the map and every noise figure: `SmoothedInterpolated` (default, authoritative) → `Interpolated` (filtered) → `Raw`. Read points through `AircraftTrajectory.Airborne(level)` / `WithGround(level, …)`, never straight from `SmoothedPoints` or `ValidPoints`. Startup value: `TrajectoryStore:Level`; at runtime `PUT /api/traffic/level` (AdminPanel), kept in memory only.
 
@@ -89,7 +91,7 @@ Permission-based, not role-based. Defined in `AppDbContext.cs` seed data:
 The map uses two tiers of aircraft position data:
 - **Tier 1** (`Tier1InterpolatedCacheService`) — finely interpolated (4s Catmull-Rom) positions; used when fresh
 - **Tier 2** (`Tier2SmoothCacheService`) — freeze-window smoothed snapshot; used when Tier 1 is stale or frozen
-- `tier-decision-aggregator.ts` in `features/map/services/` decides per-aircraft which tier to render. `traffic-orchestration.service.ts` coordinates polling and cache refresh.
+- `tier-decision-aggregator.ts` in `features/map/services/` explains per aircraft which tier is rendered (debug panel). `traffic-orchestration.service.ts` is the only reader of `/api/live` (paused while the page is hidden); `noise-tick.service.ts` picks the second shown from its noise timeline.
 
 ### Resources
 Static data files in `backend/resources/` and `resources/` (copied to build output):
@@ -125,7 +127,7 @@ Each file in `backend/src/Noise2Quite.Api/Endpoints/` registers routes as extens
 - `AuthEndpoints` — login, register, token refresh, social OAuth callbacks
 - `PointsEndpoints` — VNP GeoJSON, noise history, live SSE stream
 - `AirportEndpoints` — airport list, switch active airport
-- `TracksEndpoints` / `FlightCacheEndpoints` — live trajectory data for map display
+- `TracksEndpoints` — live trajectory data for map display
 - `AcousticEndpoints` — aircraft noise profile lookups
 - `OverlayEndpoints` — map image overlay upload (200 MB limit)
 - `MetarEndpoints` — weather data proxy

@@ -113,6 +113,18 @@ export interface SnapshotStats {
 
 // ── Unified debug/animation track types ───────────────────────────────────────
 
+/** One position of a track, on the browser's clock. What is absent follows from the track. */
+export interface SeriesPoint {
+  wallMs:          number;
+  lat:             number;
+  lon:             number;
+  altM?:           number | null;
+  headingDeg?:     number | null;
+  speedMs?:        number | null;
+  verticalRateMs?: number | null;
+  onGround?:       boolean;
+}
+
 /**
  * A time-ordered series of backend track points enriched with wall-clock ms.
  * This is the SINGLE SOURCE OF TRUTH shared by both the animation loop and
@@ -121,7 +133,7 @@ export interface SnapshotStats {
 export interface TrackSeries {
   icao24:       string;
   /** Wall-clock ms aligned to snapshotReceivedAtMs (same offset used by checkpoint builder). */
-  points:       Array<{ wallMs: number; lat: number; lon: number }>;
+  points:       SeriesPoint[];
   tier:         'smoothInterpolated' | 'interpolated';
   quality:      'Poor' | 'Improving' | 'Good' | null;
   fetchedAtMs:  number;
@@ -404,9 +416,7 @@ export class AircraftInterpolationService {
       }
     }
 
-    if (this.snapshots.length >= 2) {
-      this._rebuildCheckpoints();
-    }
+    this._rebuildCheckpoints();
   }
 
   /**
@@ -435,7 +445,8 @@ export class AircraftInterpolationService {
     const nowMs    = this.monoNow();
     const existing = this.backendTracks.get(icao24);
 
-    if (existing) {
+    // With a server clock, the server has already chosen the level: always follow it.
+    if (existing && serverNowMs === null) {
       const rank = (t: 'smoothInterpolated' | 'interpolated') =>
         t === 'smoothInterpolated' ? 2 : 1;
       if (rank(tier) < rank(existing.tier)) {
@@ -457,7 +468,7 @@ export class AircraftInterpolationService {
       this.serverAnchoredOffsets.add(icao24);
     }
 
-    if (this.snapshots.length >= 2) {
+    if (this.snapshots.length > 0) {
       this._rebuildCheckpointForAircraft(icao24);
     }
   }
@@ -680,8 +691,11 @@ export class AircraftInterpolationService {
       // backend update for that aircraft.
       //
       // Path B runs only for aircraft that have NO series at all (pure DR).
-      if (series && series.pointCount >= 2) {
-        const evalMs = Math.max(series.firstWallMs, smoothEvalNowMs);
+      if (series) {
+        const evalMs = smoothEvalNowMs;
+
+        // Announced by the server, but its first position is still to come.
+        if (evalMs < series.firstWallMs) return;
 
         // No look-ahead → remove aircraft from viewport.
         if (evalMs >= series.lastWallMs) {
@@ -727,8 +741,9 @@ export class AircraftInterpolationService {
           const STEP    = AircraftInterpolationService.CHECKPOINT_INTERVAL_MS;
           const prevPos = interpolateSeriesAt(series.points, evalMs - STEP, 0);
           const nextPos = interpolateSeriesAt(series.points, evalMs + STEP, 0);
-          const heading = this.holdPositions && ac.trueTrack !== null
-            ? ac.trueTrack
+          const motion  = motionAt(series.points, evalMs, this.holdPositions);
+          const heading = this.holdPositions && (motion.headingDeg ?? ac.trueTrack) !== null
+            ? (motion.headingDeg ?? ac.trueTrack)!
             : headingFromTangent(prevPos, pos, nextPos, cps, evalMs, id === selectedIcao24 ? 0 : -1);
 
           traces.push({
@@ -738,10 +753,11 @@ export class AircraftInterpolationService {
 
           result.push({
             icao24: id, lat: pos.lat, lon: pos.lon, heading,
-            baroAltitude: ac.baroAltitude, velocity: ac.velocity,
-            verticalRate: ac.verticalRate ?? null,
+            baroAltitude: motion.altM ?? ac.baroAltitude,
+            velocity:     motion.speedMs ?? ac.velocity,
+            verticalRate: motion.verticalRateMs ?? ac.verticalRate ?? null,
             callsign: ac.callsign, originCountry: ac.originCountry,
-            onGround: ac.onGround, isNew: false,
+            onGround: motion.onGround, isNew: false,
             targetLat: pos.lat, targetLon: pos.lon, alpha: 1,
             trackTier: series.tier, trackQuality,
           });
@@ -901,34 +917,6 @@ export class AircraftInterpolationService {
       });
     });
 
-    // ── Stale grace: hold last known position for recently-departed aircraft ──
-    if (this.snapshots.length >= 2) {
-      const prev        = this.snapshots[this.snapshots.length - 2];
-      const staleCutoff = renderNowMs - AircraftInterpolationService.STALE_GRACE_MS;
-      prev.byId.forEach((prevAc, id) => {
-        if (handled.has(id)) return;
-        if (prev.receivedAtMs < staleCutoff) return;
-        if (prevAc.latitude == null || prevAc.longitude == null) return;
-        drCount++; fallbackUsed++;
-        traces.push({
-          icao24: id, chosenTier: 1, attemptedTiers: [3, 2, 1],
-          tier3Failures: [{ code: 'SmoothTrackMissing', message: 'Stale-grace aircraft — no backend track' }],
-          tier2Failures: [{ code: 'InterpTrackMissing', message: 'Stale-grace aircraft — no backend track' }],
-          fallbackReasons: [{ code: 'DeadReckonLastSnapshotTooOld', message: 'Aircraft in stale-grace window' }],
-        });
-        result.push({
-          icao24: id, lat: prevAc.latitude!, lon: prevAc.longitude!,
-          heading: prevAc.trueTrack ?? 0,
-          baroAltitude: prevAc.baroAltitude, velocity: prevAc.velocity,
-          verticalRate: prevAc.verticalRate ?? null,
-          callsign: prevAc.callsign, originCountry: prevAc.originCountry,
-          onGround: prevAc.onGround, isNew: false,
-          targetLat: prevAc.latitude!, targetLon: prevAc.longitude!, alpha: 1,
-          trackTier: 'deadReckoned', trackQuality: null,
-        });
-      });
-    }
-
     const snapshotAgeS = (renderNowMs - curr.receivedAtMs) / 1000;
     this.tickStats.set({
       stateCount: result.length, avgSnapshotAgeS: snapshotAgeS,
@@ -990,6 +978,11 @@ export class AircraftInterpolationService {
       wallMs: new Date(p.timestampUtc).getTime() + offset,
       lat:    p.lat,
       lon:    p.lon,
+      altM:           p.altM,
+      headingDeg:     p.headingDeg,
+      speedMs:        p.speedMs,
+      verticalRateMs: p.verticalRateMs,
+      onGround:       p.onGround,
     }));
     if (!pts.length) return null;
     return {
@@ -1007,13 +1000,13 @@ export class AircraftInterpolationService {
   // ─── Checkpoint rebuild ──────────────────────────────────────────────────────
 
   private _rebuildCheckpoints(): void {
-    const prev  = this.snapshots[this.snapshots.length - 2];
     const curr  = this.snapshots[this.snapshots.length - 1];
+    const prev: TimedSnapshot | undefined = this.snapshots[this.snapshots.length - 2];
     const nowMs = this.monoNow();
     let backendUsed = 0, drUsed = 0, rejectedCount = 0;
 
     curr.byId.forEach((currAc, id) => {
-      const result = this._buildCheckpointsForAircraft(id, currAc, prev.byId.get(id), curr.receivedAtMs, nowMs);
+      const result = this._buildCheckpointsForAircraft(id, currAc, prev?.byId.get(id), curr.receivedAtMs, nowMs);
       this.checkpointCache.set(id, result.cps);
       if (result.builtFromBackend) backendUsed++; else drUsed++;
       if (result.rejected) rejectedCount++;
@@ -1497,18 +1490,6 @@ function bestChainTier(cps: Checkpoint[]): 'smoothInterpolated' | 'interpolated'
  *
  * Returns null outside the series range.
  */
-export function heldPositionAt(
-  pts:    Array<{ wallMs: number; lat: number; lon: number }>,
-  wallMs: number,
-): { lat: number; lon: number } | null {
-  let held: { lat: number; lon: number } | null = null;
-  for (const p of pts) {
-    if (p.wallMs > wallMs) break;
-    held = { lat: p.lat, lon: p.lon };
-  }
-  return held;
-}
-
 function interpolateSeriesAt(
   pts:              Array<{ wallMs: number; lat: number; lon: number }>,
   wallMs:           number,
@@ -1553,6 +1534,47 @@ function interpolateSeriesAt(
     lat: centripetalCatmullRom(p0.lat, p1.lat, p2.lat, p3.lat, t),
     lon: centripetalCatmullRom(p0.lon, p1.lon, p2.lon, p3.lon, t),
   };
+}
+
+/**
+ * Altitude, speed and vertical rate at `wallMs`, from the segment of the track that contains it.
+ * A sample shown as received (`held`), or on the ground, keeps its own values until the next one.
+ */
+export function motionAt(pts: SeriesPoint[], wallMs: number, held: boolean): {
+  altM: number | null; speedMs: number | null; verticalRateMs: number | null;
+  headingDeg: number | null; onGround: boolean;
+} {
+  let i = 0;
+  while (i + 1 < pts.length && pts[i + 1].wallMs <= wallMs) i++;
+  const a = pts[i], b = pts[i + 1];
+  const onGround = a.onGround ?? false;
+  if (held || onGround || !b) {
+    return {
+      altM: a.altM ?? null, speedMs: a.speedMs ?? null, verticalRateMs: a.verticalRateMs ?? null,
+      headingDeg: a.headingDeg ?? null, onGround,
+    };
+  }
+  const seconds = (b.wallMs - a.wallMs) / 1000;
+  const known   = a.altM != null && b.altM != null;
+  return {
+    altM:           known ? lerp(a.altM!, b.altM!, (wallMs - a.wallMs) / 1000 / seconds) : a.altM ?? b.altM ?? null,
+    speedMs:        haversineM(a.lat, a.lon, b.lat, b.lon) / seconds,
+    verticalRateMs: known ? (b.altM! - a.altM!) / seconds : null,
+    headingDeg:     null,
+    onGround,
+  };
+}
+
+export function heldPositionAt(
+  pts:    Array<{ wallMs: number; lat: number; lon: number }>,
+  wallMs: number,
+): { lat: number; lon: number } | null {
+  let held: { lat: number; lon: number } | null = null;
+  for (const p of pts) {
+    if (p.wallMs > wallMs) break;
+    held = { lat: p.lat, lon: p.lon };
+  }
+  return held;
 }
 
 /**
