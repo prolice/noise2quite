@@ -41,32 +41,46 @@ public sealed class NoiseTrafficSampler
     }
 
     /// <summary>All noise-emitting aircraft at <paramref name="utc"/>.</summary>
-    public IReadOnlyList<AircraftState> At(DateTime utc) => Sample(utc, departuresOnly: false);
+    public IReadOnlyList<AircraftState> At(DateTime utc) => Sample(utc, 1, departuresOnly: false)[0];
 
     /// <summary>
     /// Only the aircraft between their last sample on the ground and their first one in the
     /// air, or rolling. The map does not draw them, so the browser cannot send them.
     /// </summary>
-    public IReadOnlyList<AircraftState> DeparturesAt(DateTime utc) => Sample(utc, departuresOnly: true);
+    public IReadOnlyList<AircraftState> DeparturesAt(DateTime utc) => Sample(utc, 1, departuresOnly: true)[0];
 
-    private List<AircraftState> Sample(DateTime utc, bool departuresOnly)
+    /// <summary>
+    /// Same as <see cref="At"/> for <paramref name="seconds"/> consecutive seconds from
+    /// <paramref name="fromUtc"/>. Each trajectory is read only once.
+    /// </summary>
+    public IReadOnlyList<IReadOnlyList<AircraftState>> EachSecond(DateTime fromUtc, int seconds)
+        => Sample(fromUtc, seconds, departuresOnly: false);
+
+    private List<AircraftState>[] Sample(DateTime fromUtc, int seconds, bool departuresOnly)
     {
         var level  = _store.Level;
-        var result = new List<AircraftState>();
+        var result = new List<AircraftState>[seconds];
+        for (var s = 0; s < seconds; s++) result[s] = [];
+
         foreach (var (icao24, trajectory) in _store.GetAll())
         {
             IReadOnlyList<TrajectoryPoint> window;
             lock (trajectory)
             {
                 // Enough neighbours on both sides for the curve interpolation.
-                window = trajectory.WithGround(level, utc - 2 * MaxGap, utc + 2 * MaxGap);
+                window = trajectory.WithGround(level, fromUtc - 2 * MaxGap, fromUtc.AddSeconds(seconds) + 2 * MaxGap);
             }
+            if (window.Count == 0) continue;
 
-            var state = level == PositionTier.Raw
-                ? RawStateAt(icao24, window, utc, departuresOnly)
-                : StateAt(icao24, window, utc, _interpolator, _computer.HeightAboveGround_m, departuresOnly);
-            if (state is not null)
-                result.Add(state with { Callsign = _presence.GetCallsign(icao24) });
+            var callsign = _presence.GetCallsign(icao24);
+            for (var s = 0; s < seconds; s++)
+            {
+                var utc   = fromUtc.AddSeconds(s);
+                var state = level == PositionTier.Raw
+                    ? RawStateAt(icao24, window, utc, departuresOnly)
+                    : StateAt(icao24, window, utc, _interpolator, _computer.HeightAboveGround_m, departuresOnly);
+                if (state is not null) result[s].Add(state with { Callsign = callsign });
+            }
         }
         return result;
     }

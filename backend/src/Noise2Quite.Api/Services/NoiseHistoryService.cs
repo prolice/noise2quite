@@ -57,19 +57,6 @@ public sealed class NoiseHistoryService
 {
     private static readonly TimeSpan RetentionWindow = TimeSpan.FromHours(24);
 
-    // ── Live slot (lock-free, updated every second) ──────────────────────────
-    // Interlocked.Exchange provides an atomic reference swap so any thread
-    // reading LiveFrame always sees a fully initialised NoiseFrame object.
-    // volatile is NOT used here — Interlocked already establishes full memory fences.
-    private NoiseFrame? _liveFrame;
-
-    /// <summary>
-    /// The most recent frame produced by the 1-second ticker.
-    /// Null until the first tick completes.
-    /// Reads are lock-free (Interlocked.Exchange on write → full memory fence).
-    /// </summary>
-    public NoiseFrame? LiveFrame => Interlocked.CompareExchange(ref _liveFrame, null, null);
-
     // ── Per-point 24h history ────────────────────────────────────────────────
     // One LinkedList per pointId: O(1) append + O(1) front-purge.
     private readonly Dictionary<string, LinkedList<NoiseObservation>> _store =
@@ -103,11 +90,6 @@ public sealed class NoiseHistoryService
     /// </summary>
     public void PushFrame(NoiseFrame frame)
     {
-        // 1 ── Atomic live-slot update (lock-free) ───────────────────────────
-        // Exchange the reference atomically — establishes a full memory fence
-        // so subsequent readers always see the complete, initialised frame.
-        Interlocked.Exchange(ref _liveFrame, frame);
-
         // 2 ── Per-point history (single lock for all points in this frame) ──
         // Acquiring one lock for the whole frame is more efficient than N
         // per-point locks when the point count is small (≤ 50).
@@ -141,9 +123,6 @@ public sealed class NoiseHistoryService
         _log.LogTrace("[NoiseHistory] Frame {Time:HH:mm:ss.fff} stored – {N} points.",
             frame.CapturedAtUtc, frame.Items.Count);
     }
-
-    /// <summary>Called when there is no recent traffic data: no value is live any more.</summary>
-    public void ClearLive() => Interlocked.Exchange(ref _liveFrame, null);
 
     /// <summary>
     /// Per-point write used by <see cref="VirtualNoiseComputerService.ComputeAndStore"/>
@@ -233,7 +212,6 @@ public sealed class NoiseHistoryService
     /// </summary>
     public void Reset()
     {
-        Interlocked.Exchange(ref _liveFrame, null);
         lock (_lock)
         {
             _store.Clear();

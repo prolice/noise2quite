@@ -82,11 +82,13 @@ public static class TrafficEndpoints
         group.MapPut("/level", (
                 [FromBody]     TrackLevelDto                 req,
                 [FromServices] TrajectoryStoreService        store,
-                [FromServices] Tier1InterpolatedCacheService tier1) =>
+                [FromServices] Tier1InterpolatedCacheService tier1,
+                [FromServices] LiveNoiseService              noise) =>
              {
                  if (!Enum.IsDefined(req.Level)) return Results.BadRequest("Unknown level.");
                  store.Level = req.Level;
                  tier1.Refresh();
+                 noise.Refresh(DateTime.UtcNow);
                  return Results.Ok(new TrackLevelDto(store.Level));
              })
              .WithName("SetTrackLevel")
@@ -320,7 +322,7 @@ public static class TrafficEndpoints
         AircraftAcousticParameters acParams;
         try
         {
-            acParams = await noiseComputer.ResolveAcousticParamsPublicAsync(ac, height_m, ct);
+            acParams = noiseComputer.ResolveAcousticParams(ac, height_m);
         }
         catch (OperationCanceledException)
         {

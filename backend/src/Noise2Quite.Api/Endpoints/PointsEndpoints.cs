@@ -147,9 +147,9 @@ public static class PointsEndpoints
         return Results.Ok(results);
     }
 
-    private static IResult GetAllPointsNoiseLive(NoiseHistoryService historySvc)
+    private static IResult GetAllPointsNoiseLive(LiveNoiseService noise)
     {
-        var frame = historySvc.LiveFrame;
+        var frame = noise.FrameShownAt(DateTime.UtcNow);
         if (frame is null || frame.Items.Count == 0)
             return Results.NoContent();
         return Results.Ok(frame.Items);
@@ -163,14 +163,13 @@ public static class PointsEndpoints
     /// (interpolated/dead-reckoned client positions), keeping the history consistent
     /// with the live gauge and the Aircraft list in the popup.
     /// </remarks>
-    private static async Task<IResult> ComputeFromVisible(
+    private static IResult ComputeFromVisible(
         NoiseComputeRequest         req,
         VirtualNoiseComputerService computerSvc,
         NoiseTrafficSampler         sampler,
         IOptions<TrafficPollerOptions> opts,
         NoiseHistoryService         historySvc,
-        TrafficBufferService        buffer,
-        CancellationToken           ct)
+        TrafficBufferService        buffer)
     {
         if (req is null)
             return Results.BadRequest(new { error = "Request body is required." });
@@ -185,12 +184,11 @@ public static class PointsEndpoints
         var sent       = visible.Select(a => a.Icao24).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var departures = sampler.DeparturesAt(displayUtc)
             .Where(a => !sent.Contains(a.Icao24))
-            .Select(a => new VisibleAircraftPosition(
-                a.Icao24, a.Callsign, a.Latitude!.Value, a.Longitude!.Value, a.BaroAltitude,
-                a.TrueTrack, a.Velocity, a.OnGround, a.VerticalRate, a.TakeoffRoll));
+            .Concat(visible.Select(a => new AircraftState(
+                a.Icao24, a.Callsign, null, a.Longitude, a.Latitude, a.BaroAltitude,
+                a.Velocity, a.TrueTrack, a.OnGround, a.VerticalRate, TakeoffRoll: a.TakeoffRoll)));
 
-        var items = await computerSvc.ComputeFromVisibleAsync(displayUtc, [.. visible, .. departures], ct)
-            .ConfigureAwait(false);
+        var items = computerSvc.Compute([(displayUtc, departures.ToList())])[0].Items;
 
         // No aircraft because OpenSky has stopped answering: that is not silence.
         if (visible.Count == 0 && buffer.GetSnapshotForDelayedView(utcNow, opts.Value.DisplayDelay) is null)
@@ -233,21 +231,27 @@ public static class PointsEndpoints
     private static IResult GetAllRaw(PointsDataService svc)
         => Results.Ok(svc.GetAllRaw());
 
-    private static IResult CreatePoint(VirtualNoisePoint point, PointsDataService svc)
+    private static IResult CreatePoint(VirtualNoisePoint point, PointsDataService svc, LiveNoiseService noise)
     {
         if (string.IsNullOrWhiteSpace(point.Id) || string.IsNullOrWhiteSpace(point.Name))
             return Results.BadRequest("Id and Name are required.");
-        return svc.Create(point)
-            ? Results.Created($"/api/points/{point.Id}", point)
-            : Results.Conflict($"A point with id '{point.Id}' already exists.");
+        if (!svc.Create(point)) return Results.Conflict($"A point with id '{point.Id}' already exists.");
+        noise.Refresh(DateTime.UtcNow);
+        return Results.Created($"/api/points/{point.Id}", point);
     }
 
-    private static IResult UpdatePoint(string id, VirtualNoisePoint point, PointsDataService svc)
+    private static IResult UpdatePoint(string id, VirtualNoisePoint point, PointsDataService svc, LiveNoiseService noise)
     {
         var toUpdate = point with { Id = id };
-        return svc.Update(toUpdate) ? Results.Ok(toUpdate) : Results.NotFound();
+        if (!svc.Update(toUpdate)) return Results.NotFound();
+        noise.Refresh(DateTime.UtcNow);
+        return Results.Ok(toUpdate);
     }
 
-    private static IResult DeletePoint(string id, PointsDataService svc)
-        => svc.Delete(id) ? Results.NoContent() : Results.NotFound();
+    private static IResult DeletePoint(string id, PointsDataService svc, LiveNoiseService noise)
+    {
+        if (!svc.Delete(id)) return Results.NotFound();
+        noise.Refresh(DateTime.UtcNow);
+        return Results.NoContent();
+    }
 }

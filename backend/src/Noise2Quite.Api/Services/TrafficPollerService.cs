@@ -10,6 +10,7 @@ public sealed class TrafficPollerService : BackgroundService
     private readonly AltitudeService                  _altitudes;
     private readonly RawPresenceService               _rawPresence;
     private readonly Tier1InterpolatedCacheService    _tier1Cache;
+    private readonly LiveNoiseService                 _liveNoise;
     private readonly TrafficPollerOptions             _opts;
     private readonly ILogger<TrafficPollerService>    _log;
     // Minimum 15 s allowed (configurable); honours OpenSky quota when set ≥ 15 s
@@ -22,6 +23,7 @@ public sealed class TrafficPollerService : BackgroundService
         AltitudeService                   altitudes,
         RawPresenceService                rawPresence,
         Tier1InterpolatedCacheService     tier1Cache,
+        LiveNoiseService                  liveNoise,
         IOptions<TrafficPollerOptions>    opts,
         ILogger<TrafficPollerService>     log)
     {
@@ -32,6 +34,7 @@ public sealed class TrafficPollerService : BackgroundService
         _altitudes       = altitudes;
         _rawPresence     = rawPresence;
         _tier1Cache      = tier1Cache;
+        _liveNoise       = liveNoise;
         _opts            = opts.Value;
         _log             = log;
         // Enforce 15-second minimum to respect OpenSky quota
@@ -78,12 +81,6 @@ public sealed class TrafficPollerService : BackgroundService
                     //    Also caches callsigns for use in smoothed traffic items.
                     _rawPresence.UpdatePresence(aircraft);
 
-                    // NOTE: Noise computation is NOT done here.
-                    // The NoiseTickerService (1 Hz) reads the DELAYED snapshot from the buffer
-                    // and computes Lp from those exact positions — same as what the frontend shows.
-                    // Calling ComputeAndStore here with live positions would cause a 60 s
-                    // synchronisation gap between the displayed aircraft and the displayed Lp.
-
                     _log.LogInformation(
                         "[TrafficPoller] Snapshot stored – {Total} aircraft ({Valid} valid airborne, {Outliers} outliers), buffer depth: {Depth}.",
                         aircraft.Count, validAirborne.Count, Math.Max(0, outliers), _buffer.Count);
@@ -100,6 +97,8 @@ public sealed class TrafficPollerService : BackgroundService
             // aircraft we no longer hear from must leave the map.
             try { _tier1Cache.Refresh(); }
             catch (Exception ex) { _log.LogError(ex, "[TrafficPoller] Tier 1 refresh failed."); }
+            try { _liveNoise.Refresh(DateTime.UtcNow); }
+            catch (Exception ex) { _log.LogError(ex, "[TrafficPoller] Noise refresh failed."); }
             var remaining = _pollInterval - sw.Elapsed;
             if (remaining > TimeSpan.Zero)
                 await Task.Delay(remaining, stoppingToken);

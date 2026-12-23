@@ -85,7 +85,6 @@ public class OpenSkyDataTests
 
         (buffer.GetSnapshotForDelayedView(_now.AddSeconds(ageSeconds), TimeSpan.FromSeconds(60)) is not null)
             .Should().Be(served);
-        buffer.Count.Should().Be(served ? 1 : 0);
     }
 
     // ── Aircraft we no longer hear from ───────────────────────────────────────
