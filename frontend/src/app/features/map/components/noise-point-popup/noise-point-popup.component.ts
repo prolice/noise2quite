@@ -5,6 +5,7 @@ import {
 import { CommonModule, DecimalPipe, DatePipe } from '@angular/common';
 import { Subscription } from 'rxjs';
 import { PointProperties, NoiseHistoryStep, NoiseStatistics, AircraftNoiseContribution, PointNoiseLiveItem } from '../../../../core/models/geo-json.models';
+import { ListeningConeComponent } from '../listening-cone/listening-cone';
 import { NoiseTickService } from '../../services/noise-tick.service';
 import { ApiService } from '../../../../core/services/api.service';
 
@@ -32,7 +33,7 @@ function barPct(lp: number): number {
 @Component({
   selector: 'app-noise-point-popup',
   standalone: true,
-  imports: [CommonModule, DecimalPipe, DatePipe],
+  imports: [CommonModule, DecimalPipe, DatePipe, ListeningConeComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="npp" [class.npp--compact]="compact()">
@@ -67,8 +68,8 @@ function barPct(lp: number): number {
           </div>
         </div>
         <div class="npp__header-right">
-          <div class="npp__radius-badge" [title]="'Influence radius: ' + point.influenceRadiusKm.toFixed(1) + ' km'">
-            ⊙ {{ point.influenceRadiusKm.toFixed(1) }} km
+          <div class="npp__radius-badge" title="Listening cone: angle from the vertical, and length">
+            {{ point.coneHalfAngleDeg }}° · {{ point.influenceRadiusKm.toFixed(1) }} km
           </div>
           <!-- Collapse to compact mode -->
           <button class="npp__collapse-btn" (click)="compact.set(true)" title="Collapse popup">⤡</button>
@@ -118,7 +119,7 @@ function barPct(lp: number): number {
 
             @if (liveItem(); as item) {
               <div class="npp__meta-grid">
-                <span class="npp__meta-key">Aircraft in range</span>
+                <span class="npp__meta-key">Aircraft heard</span>
                 <span class="npp__meta-val">
                   <strong>{{ item.aircraftCount }}</strong>
                   @if (item.aircraftCount === 0) { <em class="npp__meta-muted"> (none)</em> }
@@ -129,8 +130,8 @@ function barPct(lp: number): number {
                   {{ item.capturedAtUtc | date:'HH:mm:ss' : 'UTC' }} UTC
                 </span>
 
-                <span class="npp__meta-key">Influence radius</span>
-                <span class="npp__meta-val">{{ point.influenceRadiusKm.toFixed(2) }} km</span>
+                <span class="npp__meta-key">Listening cone</span>
+                <span class="npp__meta-val">{{ point.coneHalfAngleDeg }}° from the vertical, {{ point.influenceRadiusKm.toFixed(1) }} km</span>
               </div>
             }
 
@@ -141,13 +142,14 @@ function barPct(lp: number): number {
             <div class="npp__empty">
               <span class="npp__empty-icon">🔕</span>
               @if (liveItem()) {
-                <span>No aircraft in range</span>
+                <span>No aircraft in the cone</span>
               } @else {
                 <span>No measurement yet</span>
                 <span class="npp__empty-sub">Waiting for traffic data…</span>
               }
             </div>
           }
+          <app-listening-cone class="npp__cone" [halfAngleDeg]="point.coneHalfAngleDeg" [lengthKm]="point.influenceRadiusKm"/>
 
         </div>
       }
@@ -180,8 +182,8 @@ function barPct(lp: number): number {
               <!-- item exists but no aircraft in range -->
               <div class="npp__empty">
                 <span class="npp__empty-icon">✈</span>
-                <span>No aircraft in range</span>
-                <span class="npp__empty-sub">Influence radius: {{ point.influenceRadiusKm.toFixed(1) }} km</span>
+                <span>No aircraft in the cone</span>
+                <span class="npp__empty-sub">Listening cone: {{ point.coneHalfAngleDeg }}° from the vertical, {{ point.influenceRadiusKm.toFixed(1) }} km</span>
                 <span class="npp__empty-sub">{{ item.aircraftCount === 0 ? 'No airborne aircraft detected' : item.aircraftCount + ' aircraft evaluated — all below noise threshold' }}</span>
               </div>
             }
@@ -225,7 +227,7 @@ function barPct(lp: number): number {
                 <span class="npp__history-stat-val">{{ statLabel(historyStats()?.lmax_dB) }}</span>
               </div>
               <div class="npp__history-stat">
-                <span class="npp__history-stat-label" title="Periods with aircraft in range">Events</span>
+                <span class="npp__history-stat-label" title="Periods with aircraft in the cone">Events</span>
                 <span class="npp__history-stat-val">{{ historyStats()?.eventCount ?? 0 }}</span>
               </div>
             </div>
@@ -410,6 +412,8 @@ function barPct(lp: number): number {
       overflow: hidden;
       text-overflow: ellipsis;
     }
+    .npp__cone { margin-top: 0.6rem; }
+
     .npp__radius-badge {
       font-size: 0.66rem;
       font-weight: 700;

@@ -5,7 +5,7 @@ namespace Noise2Quite.Api.Services;
 
 /// <summary>
 /// Computes the noise level at every virtual noise point from the state of the aircraft at
-/// one instant. Per point: keep the aircraft within the influence radius, get the level of
+/// one instant. Per point: keep the aircraft inside its listening cone, get the level of
 /// each from <see cref="AircraftNoiseModel"/>, and add up their energies:
 /// Lp_total = 10·log₁₀(Σ 10^(Lp_i/10)).
 ///
@@ -23,52 +23,6 @@ public sealed class VirtualNoiseComputerService
     /// Applied uniformly across all computation paths to ensure consistency.
     /// </summary>
     public const double ReceiverHeight_m = 4.0;
-
-    // ── Canonical influence-zone parameters ───────────────────────────────────
-    //
-    // MaxAltKm — ceiling above which aircraft are excluded regardless of
-    //            horizontal distance (irrelevant high-altitude transits).
-
-    private const double MaxAltKm = 15.0;
-
-    /// <summary>
-    /// CANONICAL influence-zone filter used by every compute path.
-    ///
-    /// An aircraft contributes to a VNP when its 3-D slant distance
-    /// (horizontal great-circle distance + altitude component) is within the
-    /// VNP's influence radius AND the aircraft is below <see cref="MaxAltKm"/>.
-    ///
-    /// Using slant distance is physically correct:
-    ///   • A low-flying aircraft 3 km away is CLOSER (louder) than a high-flying
-    ///     one at the same horizontal distance — the cone model wrongly excluded
-    ///     low-altitude aircraft because t ≈ 0 shrank coneRadius to ~groundMin.
-    ///   • The SlantDistance shown in the debug panel is this exact value.
-    ///   • High-altitude transits (>MaxAltKm) are excluded by the alt cap.
-    ///
-    /// This is the SINGLE authoritative definition — all paths below call it.
-    /// </summary>
-    /// <param name="horizKm">Horizontal great-circle distance (km).</param>
-    /// <param name="altM">Aircraft height above ground (m).</param>
-    /// <param name="influenceRadiusKm">VNP influence radius (km).</param>
-    /// <returns>True when the aircraft should contribute to this VNP.</returns>
-    private static bool IsAircraftInInfluenceZone(
-        double horizKm,
-        double altM,
-        double influenceRadiusKm)
-    {
-        // ── 1. Fast reject: well outside horizontal perimeter ─────────────────
-        if (horizKm > influenceRadiusKm + 1.0) return false;
-
-        // ── 2. Altitude cap: ignore high-altitude en-route transits ───────────
-        if (altM > MaxAltKm * 1000.0) return false;
-
-        // ── 3. Slant-distance gate ────────────────────────────────────────────
-        // slantKm = √(horizKm² + altKm²)
-        var altKm    = altM / 1000.0;
-        var slantKm  = Math.Sqrt(horizKm * horizKm + altKm * altKm);
-
-        return slantKm <= influenceRadiusKm;
-    }
 
     private readonly PointsDataService                    _points;
     private readonly NoiseDataService                     _noise;
@@ -136,7 +90,7 @@ public sealed class VirtualNoiseComputerService
         foreach (var source in sources)
         {
             var horizKm = HaversineKm(meta.Lat, meta.Lon, source.Lat, source.Lon);
-            if (!IsAircraftInInfluenceZone(horizKm, source.Height_m, meta.InfluenceRadiusKm)) continue;
+            if (!meta.Cone.MayHear(horizKm * 1000.0, source.Height_m)) continue;
 
             var ac = source.Aircraft;
             if (!levels.TryGetValue(ac.Icao24, out var profile))
@@ -147,6 +101,7 @@ public sealed class VirtualNoiseComputerService
                 AircraftAcousticCalibrator.SelectAndBuild(profile, state, ac.Icao24, ac.VerticalRate),
                 state, receiver, meteo: meteo);
 
+            if (!meta.Cone.Hears(result.Elevation_deg, result.EmissionDistance_m)) continue;
             if (!double.IsFinite(result.Lp_dB) || result.Lp_dB < AircraftAcousticParameters.MinContributionLp_dB) continue;
             energy += Math.Pow(10.0, result.Lp_dB / 10.0);
             (heard ??= []).Add(new AircraftNoiseContribution(ac.Icao24, ac.Callsign, result.Lp_dB, result.Distance_m));
@@ -182,8 +137,6 @@ public sealed class VirtualNoiseComputerService
         var horizKm = HaversineKm(meta.Lat, meta.Lon, ac.Latitude, ac.Longitude);
         // Same height above ground as the production paths
         if (SourceHeight_m(ac.BaroAltitude, ac.TakeoffRoll) is not { } alt_m) return null;
-        // Use the CANONICAL filter so the debug "passed" flag matches production behaviour
-        var passed  = IsAircraftInInfluenceZone(horizKm, alt_m, meta.InfluenceRadiusKm);
 
         // ── Step 2: resolve acoustic parameters (same pipeline as production) ──
         string? resolvedType   = null;
@@ -263,6 +216,8 @@ public sealed class VirtualNoiseComputerService
         // ── This is the single call to the authoritative routine ──
         var detail = AircraftNoiseModel.ComputeAircraftNoiseWithDetail(
             aircraftPos, aircraftVel, receiverPos, acParams, meteo.Air);
+        var passed = meta.Cone.MayHear(horizKm * 1000.0, alt_m)
+                  && meta.Cone.Hears(detail.Elevation_deg, detail.Distance_m);
 
         return new NoiseDebugResult(
             AircraftIcao24:           ac.Icao24,
@@ -285,7 +240,9 @@ public sealed class VirtualNoiseComputerService
             EmissionDistance_m:       detail.Distance_m,
             AircraftAlt_m:            alt_m,
             ReceiverHeight_m:         ReceiverHeight_m,
-            InfluenceRadiusKm:        meta.InfluenceRadiusKm,
+            Elevation_deg:            detail.Elevation_deg,
+            ConeHalfAngleDeg:         meta.Cone.HalfAngle_deg,
+            InfluenceRadiusKm:        meta.Cone.Length_km,
             PassedInfluenceFilter:    passed,
             Directivity_dB:           detail.Directivity_dB,
             DirectivityAngle_deg:     detail.DirectivityAngle_deg,
@@ -406,7 +363,7 @@ public sealed class VirtualNoiseComputerService
                 Name:             p.Name,
                 Lat:              p.Lat,
                 Lon:              p.Lon,
-                InfluenceRadiusKm: _points.InfluenceRadiusKm(p)));
+                Cone:             _points.ConeOf(p)));
         }
 
         return list.AsReadOnly();
@@ -422,6 +379,6 @@ public sealed class VirtualNoiseComputerService
         string Name,
         double Lat,
         double Lon,
-        double InfluenceRadiusKm);
+        ListeningCone Cone);
 }
 

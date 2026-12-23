@@ -607,21 +607,29 @@
               </div>
               <div class="noise-trace__row">
                 <span class="noise-trace__lbl">Slant distance (3D)</span>
-                <span class="noise-trace__val"
-                      [class.noise-trace__val--ok]="r.slantDistance_m / 1000 <= r.influenceRadiusKm"
-                      [class.noise-trace__val--warn]="r.slantDistance_m / 1000 > r.influenceRadiusKm">
+                <span class="noise-trace__val">
                   {{ r.slantDistance_m | number:'1.0-0' }} m
                   ({{ r.slantDistance_m / 1000 | number:'1.2-2' }} km)
                 </span>
               </div>
               <div class="noise-trace__row">
-                <span class="noise-trace__lbl">Influence radius</span>
-                <span class="noise-trace__val">{{ r.influenceRadiusKm | number:'1.1-1' }} km</span>
+                <span class="noise-trace__lbl">Sound arrives from</span>
+                <span class="noise-trace__val"
+                      [class.noise-trace__val--ok]="r.elevation_deg >= 90 - r.coneHalfAngleDeg"
+                      [class.noise-trace__val--warn]="r.elevation_deg < 90 - r.coneHalfAngleDeg">
+                  {{ r.elevation_deg | number:'1.0-1' }}° above the horizon
+                </span>
               </div>
               <div class="noise-trace__row">
-                <span class="noise-trace__lbl">Filter (slant ≤ radius)</span>
+                <span class="noise-trace__lbl">Listening cone</span>
+                <span class="noise-trace__val">
+                  from {{ 90 - r.coneHalfAngleDeg | number:'1.0-1' }}° up, {{ r.influenceRadiusKm | number:'1.1-1' }} km long
+                </span>
+              </div>
+              <div class="noise-trace__row">
+                <span class="noise-trace__lbl">Inside the cone</span>
                 <span class="noise-trace__val" [class.noise-trace__val--ok]="r.passedInfluenceFilter" [class.noise-trace__val--warn]="!r.passedInfluenceFilter">
-                  {{ r.passedInfluenceFilter ? '✔ In range' : '✘ Out of range' }}
+                  {{ r.passedInfluenceFilter ? '✔ Heard' : '✘ Not heard' }}
                 </span>
               </div>
 
@@ -2071,14 +2079,14 @@
             <span class="map-legend__vnp-icon">📡</span>
             <span class="map-legend__vnp-val">–</span>
           </div>
-          <span class="map-legend__state-desc">No data — no aircraft in range</span>
+          <span class="map-legend__state-desc">No data — no aircraft in the cone</span>
 
           <!-- Evaluating -->
           <div class="map-legend__vnp-pill map-legend__vnp-pill--computing">
             <span class="map-legend__vnp-icon">📡</span>
             <span class="map-legend__vnp-val">…</span>
           </div>
-          <span class="map-legend__state-desc">Evaluating — aircraft on screen, outside radius or below threshold</span>
+          <span class="map-legend__state-desc">Evaluating — aircraft on screen, outside the cone or below threshold</span>
 
           <!-- Quiet -->
           <div class="map-legend__vnp-pill map-legend__vnp-pill--quiet">
@@ -2271,10 +2279,23 @@
             <input class="vnp-modal__input vnp-modal__input--mono" [value]="f.lon | number:'1.6-6'"
                    (input)="vnpFormPatch('lon', +$any($event.target).value)" type="number" step="0.000001"/>
 
-            <label class="vnp-modal__label">Radius (km)</label>
-            <input class="vnp-modal__input vnp-modal__input--mono" [value]="f.influenceRadiusKm"
+            <label class="vnp-modal__label" for="vnp-cone-angle">Cone half-angle (°)</label>
+            <input class="vnp-modal__input vnp-modal__input--mono" id="vnp-cone-angle"
+                   [value]="f.coneHalfAngleDeg || ''" [placeholder]="defaultCone.halfAngleDeg + ' (default)'"
+                   (input)="vnpFormPatch('coneHalfAngleDeg', +$any($event.target).value)"
+                   title="Angle between the vertical and the side of the cone. 90 is the whole sky."
+                   type="number" step="5" min="5" max="90"/>
+
+            <label class="vnp-modal__label" for="vnp-cone-length">Cone length (km)</label>
+            <input class="vnp-modal__input vnp-modal__input--mono" id="vnp-cone-length"
+                   [value]="f.influenceRadiusKm || ''" [placeholder]="defaultCone.lengthKm + ' (default)'"
                    (input)="vnpFormPatch('influenceRadiusKm', +$any($event.target).value)"
-                   type="number" step="0.5" min="0.5" max="20"/>
+                   title="Longest straight-line distance to the aircraft."
+                   type="number" step="0.5" min="0.5" max="50"/>
+
+            <span class="vnp-modal__label">Listens to</span>
+            <app-listening-cone [halfAngleDeg]="f.coneHalfAngleDeg || defaultCone.halfAngleDeg"
+                                [lengthKm]="f.influenceRadiusKm || defaultCone.lengthKm"/>
 
             <label class="vnp-modal__label">Enabled</label>
             <label class="vnp-modal__check-row">
@@ -2315,7 +2336,7 @@
                 <span class="vnp-modal__row-id">{{ p.id }}</span>
                 <span class="vnp-modal__row-coords">
                   {{ p.lat | number:'1.4-4' }}°, {{ p.lon | number:'1.4-4' }}°
-                  &nbsp;·&nbsp; ⊙ {{ p.influenceRadiusKm | number:'1.1-1' }} km
+                  &nbsp;·&nbsp; cone {{ p.coneHalfAngleDeg || defaultCone.halfAngleDeg }}°, {{ p.influenceRadiusKm || defaultCone.lengthKm | number:'1.1-1' }} km
                 </span>
               </div>
               <div class="vnp-modal__row-actions">
@@ -2637,11 +2658,11 @@
 
         <div class="cfg-row">
           <div class="cfg-row__info">
-            <span class="cfg-row__title">Show influence circles</span>
-            <span class="cfg-row__desc">Draw the acoustic influence radius around each sensor</span>
+            <span class="cfg-row__title">Show listening cones</span>
+            <span class="cfg-row__desc">Circle around each sensor: where it hears an aircraft at 600 m. Click a sensor for other heights.</span>
           </div>
           <label class="cfg-toggle cfg-toggle--teal" [class.cfg-toggle--on]="vnpCirclesVisible()"
-                 title="Toggle influence circles">
+                 title="Toggle listening cones">
             <input type="checkbox" [checked]="vnpCirclesVisible()"
                    (change)="toggleVnpCircles($any($event.target).checked)"/>
             <span class="cfg-toggle__track"><span class="cfg-toggle__thumb"></span></span>

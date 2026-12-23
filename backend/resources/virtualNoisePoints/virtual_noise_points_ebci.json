@@ -15,5 +15,5 @@
   { "id": "F116", "name": "Rue de l'Enseignement, Fontaine-l'Evêque", "lat": 50.410633, "lon": 4.315053, "enabled": true },
   { "id": "F117", "name": "Rue du Terril, Forchies", "lat": 50.431500, "lon": 4.314919, "enabled": true },
   { "id": "F118", "name": "Rue Piconette, Sombreffe", "lat": 50.505267, "lon": 4.611181, "enabled": true },
-  { "id": "F119", "name": "Rue René Delhaize, Ransart", "lat": 50.463214, "lon": 4.479092, "enabled": true }
+  { "id": "F119", "name": "Rue René Delhaize, Ransart", "lat": 50.463214, "lon": 4.479092, "enabled": true, "coneHalfAngleDeg": 90 }
 ]

@@ -17,7 +17,9 @@ export interface VirtualNoisePointRaw {
   lat:               number;
   lon:               number;
   enabled:           boolean;
+  /** Listening cone; 0 asks for the default. */
   influenceRadiusKm: number;
+  coneHalfAngleDeg:  number;
 }
 
 @Injectable({ providedIn: 'root' })

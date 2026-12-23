@@ -98,6 +98,27 @@ Conséquence : pour être comparable aux cartes officielles et aux sonomètres w
 - **Simons et al. (2022)**, *Transportation Research Part D* : comparaison modèle–mesures autour de Schiphol de 2012 à 2018 ; l'écart se réduit au fil des années.
 - **Thèse TU Delft** sur les relations entre EPNL, LA et SEL : il n'existe pas de conversion directe entre EPNL et niveau pondéré A.
 
+### Ce qu'une station de mesure écoute
+
+Le micro capte de tous les côtés. Ce qui est limité, c'est la partie du ciel où sa mesure est fiable. Les textes la décrivent par un angle au-dessus de l'horizon, donc par un cône vertical dont la pointe est au micro :
+
+| Source | Hauteur minimale au-dessus de l'horizon | Demi-angle du cône | Ce qui est demandé |
+|---|---|---|---|
+| CAA britannique (2018), d'après ISO 20906 § 4.2 | 20° | 70° | Vue dégagée pendant que l'avion approche et s'éloigne |
+| Bulletin officiel français (2016), avions légers | 15° | 75° | Aucun obstacle dans ce cône |
+| Airservices Australia, d'après ISO 20906 | 30°, idéalement 60° | 60°, idéalement 30° | Avion à cette hauteur |
+| CAA britannique, pratique courante | 60° | 30° | Passages plus bas rejetés, au point le plus proche |
+
+Le texte de la norme ISO 20906, payant, n'a pas été lu : ces valeurs viennent de documents qui la citent. Aucun texte de l'ACNUSA ou de l'ACNAW sur ce cône n'a été trouvé.
+
+Depuis le 23 décembre 2026, chaque station du logiciel a un cône (`ListeningCone`) au lieu d'un rayon :
+
+- demi-angle de 70° et longueur de 5 km par défaut (`TrafficPoller:AirportReference`), modifiables station par station ; 90° redonne l'ancien comportement ;
+- l'angle est celui d'où le son arrive, donc de l'endroit où l'avion était quand il l'a émis ;
+- un avion hors du cône n'est pas compté ; le niveau d'un avion dans le cône ne change pas.
+
+Exception : la station F119 (Ransart) a un cône de 90°. Elle est à 360 m de l'axe de la piste ; avec le trafic simulé, les avions y passent à moins de 7° au-dessus de l'horizon, jusqu'à 69 dB(A). Avec 70°, elle n'entendrait plus rien.
+
 ## 5. Changements proposés
 
 ### Étape A : corrections immédiates, sans nouvelle donnée (quelques jours)
@@ -140,5 +161,8 @@ Point d'attention : la base ANP est distribuée par l'AESA sous conditions d'uti
 - [TU Delft, poussée et masse pour les modèles Doc 29](https://repository.tudelft.nl/record/uuid:85eaf1b8-0022-4d38-9cd5-6dc3421cd6c4)
 - [Simons et al., 2022](https://repository.tudelft.nl/record/uuid:4bf41282-9905-46f7-b01c-ca829f163e41)
 - [OpenAP](https://github.com/junzis/openap)
+- [CAA britannique, comparer les niveaux calculés aux mesures (2018)](https://zoek.officielebekendmakingen.nl/blg-875159.pdf)
+- [Airservices Australia, mesure du bruit des avions](https://www.airservicesaustralia.com/community/environment/aircraft-noise/monitoring-aircraft-noise/)
+- [Bulletin officiel, protocole CALIPSO (2016)](https://www.bulletin-officiel.developpement-durable.gouv.fr/documents/Bulletinofficiel-0029303/met_20160013_0000_0027.pdf)
 - [Loi wallonne relative à la lutte contre le bruit](https://wallex.wallonie.be/files/pdfs/23/10598_Loi_relative_%c3%a0_la_lutte_contre_le_bruit_01-01-2026-.pdf)
 - [Arrêté de localisation des sonomètres wallons](https://wallex.wallonie.be/files/pdfs/14/70235_Arr%c3%aat%c3%a9_minist%c3%a9riel_modifiant_l'arr%c3%aat%c3%a9_minist%c3%a9riel_du_29_mars_2019_de_localisation_des_sonom%c3%a8tres_sur_les_a%c3%a9roports_wallons_17-06-2022-.pdf)

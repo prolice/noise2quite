@@ -1804,6 +1804,20 @@ $toggle-violet: #c4b5fd;
     &--computing { border-color: rgba(124,58,237,.5); }
   }
 
+  // Listening cones of the stations
+  .vnp-cones-hidden :is(.vnp-cone, .vnp-cone-label) { display: none; }
+
+  .vnp-cone-label {
+    background: #1e3a8a;
+    border: 0;
+    border-radius: 4px;
+    box-shadow: none;
+    color: #fff;
+    font-size: 0.7rem;
+    padding: 0.1rem 0.35rem;
+
+    &::before { display: none; }
+  }
 } // end :host ::ng-deep (Leaflet + marker styles)
 
 @keyframes vnp-pulse {
