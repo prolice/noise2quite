@@ -52,11 +52,21 @@ public sealed class NoiseTrafficSampler
     /// <summary>All noise-emitting aircraft at <paramref name="utc"/>.</summary>
     public IReadOnlyList<AircraftState> At(DateTime utc) => EachSecond(utc, 1)[0];
 
-    /// <summary>One aircraft at <paramref name="utc"/>, null when it makes no noise that is modelled.</summary>
-    public AircraftState? At(string icao24, DateTime utc)
-        => _store.GetTrajectory(icao24) is { } trajectory
-            ? EachSecond(trajectory.Icao24, trajectory, _store.Level, utc, 1)[0]
-            : null;
+    /// <summary>
+    /// One aircraft as the map shows it at <paramref name="utc"/>, null when it makes no noise that
+    /// is modelled. An aircraft first heard later is shown at its first sample until then.
+    /// </summary>
+    public AircraftState? ShownAt(string icao24, DateTime utc)
+    {
+        if (_store.GetTrajectory(icao24) is not { } trajectory) return null;
+        var level = _store.Level;
+        lock (trajectory)
+        {
+            var points = trajectory.WithGround(level, DateTime.MinValue, DateTime.MaxValue);
+            if (points.Count > 0 && points[0].TimestampUtc > utc) utc = points[0].TimestampUtc;
+        }
+        return EachSecond(trajectory.Icao24, trajectory, level, utc, 1)[0];
+    }
 
     /// <summary>
     /// Same as <see cref="At"/> for <paramref name="seconds"/> consecutive seconds from

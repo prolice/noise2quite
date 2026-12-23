@@ -243,7 +243,7 @@ public static class TrafficEndpoints
         if (store.GetTrajectory(icao24) is null)
             return Results.NotFound(new { error = $"Aircraft '{icao24}' is not in the current traffic." });
 
-        var ac = sampler.At(icao24, DateTime.UtcNow - opts.Value.DisplayDelay);
+        var ac = sampler.ShownAt(icao24, DateTime.UtcNow - opts.Value.DisplayDelay);
         if (ac is not { OnGround: false, Latitude: { } lat, Longitude: { } lon })
             return Results.UnprocessableEntity(new
             {

@@ -21,17 +21,22 @@ public sealed class FootprintDisplayTimeTests : IClassFixture<ApiFactory>
             ground ? 10 : 70, 180, ground, ground ? null : -3.5);
     }
 
-    private async Task<HttpStatusCode> Ask(string icao24, Func<double, AircraftState> flight)
+    private async Task<HttpStatusCode> Ask(string icao24, Func<double, AircraftState> flight, int heardSince = 240)
     {
         var store = _api.Services.GetRequiredService<TrajectoryStoreService>();
         var now   = DateTime.UtcNow;
-        for (var ago = 240; ago >= 0; ago -= 30) store.Ingest([flight(ago)], now.AddSeconds(-ago));
+        for (var ago = heardSince; ago >= 0; ago -= 30) store.Ingest([flight(ago)], now.AddSeconds(-ago));
         return (await _api.CreateClient().GetAsync($"/api/traffic/{icao24}/footprint-profile?altFt=1000")).StatusCode;
     }
 
     [Fact]
     public async Task JustLanded_ButStillShownInTheAir_HasAFootprint()
         => Assert.Equal(HttpStatusCode.OK, await Ask("4ca001", ago => Arriving("4ca001", ago)));
+
+    /// <summary>The map shows it at its first sample, before the 100 s are over.</summary>
+    [Fact]
+    public async Task HeardForLessThanTheDelay_HasAFootprint()
+        => Assert.Equal(HttpStatusCode.OK, await Ask("4ca004", ago => Arriving("4ca004", ago + 90), heardSince: 30));
 
     [Fact]
     public async Task ShownOnTheGround_HasNone()
