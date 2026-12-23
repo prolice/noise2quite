@@ -125,7 +125,7 @@ Each file in `backend/src/Noise2Quite.Api/Endpoints/` registers routes as extens
 - `AuthEndpoints` — login, register, token refresh, social OAuth callbacks
 - `PointsEndpoints` — VNP GeoJSON, noise history, live SSE stream
 - `AirportEndpoints` — airport list, switch active airport
-- `TracksEndpoints` / `FlightCacheEndpoints` — live trajectory data for map display
+- `TracksEndpoints` — live trajectory data for map display
 - `AcousticEndpoints` — aircraft noise profile lookups
 - `OverlayEndpoints` — map image overlay upload (200 MB limit)
 - `MetarEndpoints` — weather data proxy

@@ -535,7 +535,6 @@ app.MapAirportEndpoints();
 app.MapUserEndpoints();       // /api/user/...
 app.MapAdminEndpoints();      // /api/admin/...
 app.MapAcousticEndpoints();
-app.MapFlightCacheEndpoints();
 app.MapMetarEndpoints();
 app.MapTracksEndpoints();
 app.MapDebugEndpoints();
