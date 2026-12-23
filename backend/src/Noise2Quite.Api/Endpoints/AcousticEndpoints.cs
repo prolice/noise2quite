@@ -9,7 +9,8 @@ public static class AcousticEndpoints
     {
         // Computation on demand, used by no page: reserved to diagnostics.
         var group = app.MapGroup("/api/noise").WithTags("Acoustics")
-                       .RequireAuthorization(Policies.DebugMode);
+                       .RequireAuthorization(Policies.DebugMode)
+                       .RequireRateLimiting(RateLimits.Expensive);
         group.MapPost("snapshot",   ComputeSnapshot)
              .WithName("ComputeNoiseSnapshot")
              .WithSummary("Compute Lp at one receiver from one aircraft.")

@@ -48,7 +48,7 @@ public static class TrafficEndpoints
 
         // GET /api/traffic/{icao24}/footprint-profile
         group.MapGet("/{icao24}/footprint-profile", GetFootprintProfile)
-             .WithName("GetFootprintProfile").AllowAnonymous()
+             .WithName("GetFootprintProfile").RequireRateLimiting(RateLimits.Expensive).AllowAnonymous()
              .WithSummary(
                  "Returns the precomputed polar noise footprint profile for a selected aircraft. " +
                  "The profile is cached by altitude bucket (±300 ft) and weather snapshot. " +

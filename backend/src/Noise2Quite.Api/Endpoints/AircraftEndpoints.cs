@@ -14,7 +14,7 @@ public static class AircraftEndpoints
                           .WithTags("Aircraft");
 
         aircraft.MapGet("{icao24}/photo", GetPhoto)
-                .WithName("GetAircraftPhoto").AllowAnonymous()
+                .WithName("GetAircraftPhoto").RequireRateLimiting(RateLimits.Expensive).AllowAnonymous()
                 .WithSummary("Returns the first available photo for an aircraft by ICAO24 hex code.")
                 .Produces<PlanePhotoResponse>(200)
                 .Produces(404);
@@ -29,7 +29,7 @@ public static class AircraftEndpoints
                 .Produces(404);
 
         aircraft.MapGet("{icao24}/enrich", EnrichAircraftType)
-                .WithName("EnrichAircraftType").AllowAnonymous()
+                .WithName("EnrichAircraftType").RequireRateLimiting(RateLimits.Expensive).AllowAnonymous()
                 .WithSummary("Enriches a type hint with Wikidata metadata, noise data and flight route.")
                 .WithDescription(
                     "Phase 0: OpenSky flights/aircraft for route + authoritative callsign. " +
@@ -37,7 +37,7 @@ public static class AircraftEndpoints
                 .Produces<AircraftTypeResponse>(200);
 
         aircraft.MapGet("{icao24}/flightinfo", GetFlightInfo)
-                .WithName("GetFlightInfo")
+                .WithName("GetFlightInfo").RequireRateLimiting(RateLimits.Expensive)
                 .WithSummary("Returns the most recent flight route (origin/destination) for an aircraft.")
                 .WithDescription(
                     "Calls OpenSky flights/aircraft with a ±2-hour window. " +
@@ -76,7 +76,7 @@ public static class AircraftEndpoints
                           .WithTags("Wikidata");
 
         wikidata.MapGet("aircraft", GetWikidataAircraft)
-                .WithName("GetWikidataAircraftTypes")
+                .WithName("GetWikidataAircraftTypes").RequireRateLimiting(RateLimits.Expensive)
                 .WithSummary("Returns all aircraft types from the Wikidata SPARQL database.")
                 .WithDescription(
                     "Loaded lazily on first request, cached in memory thereafter. " +
@@ -84,7 +84,7 @@ public static class AircraftEndpoints
                 .Produces<IReadOnlyList<WikidataAircraftType>>(200);
 
         wikidata.MapGet("aircraft/{icaoDesignator}", GetWikidataByIcao)
-                .WithName("GetWikidataByIcao")
+                .WithName("GetWikidataByIcao").RequireRateLimiting(RateLimits.Expensive)
                 .WithSummary("Looks up a single aircraft type by ICAO designator (e.g. B738).")
                 .Produces<WikidataAircraftType>(200)
                 .Produces(404);

@@ -19,7 +19,7 @@ public static class PointsEndpoints
              .WithSummary("Latest energetic noise level (Lp dB) at a virtual noise point.")
              .Produces<PointNoiseResponse>(200).Produces(204).Produces(404);
         group.MapGet("/{id}/history", GetPointHistory)
-             .WithName("GetPointNoiseHistory").AllowAnonymous()
+             .WithName("GetPointNoiseHistory").RequireRateLimiting(RateLimits.Expensive).AllowAnonymous()
              .WithSummary("Noise of the last 24 hours at this point: ?from=&to= (UTC), ?resolution= step in seconds (10 to 3600, default 60).")
              .Produces<PointNoiseHistoryResponse>(200).Produces(400).Produces(404);
         group.MapGet("/noise", GetAllPointsNoise)
@@ -36,7 +36,7 @@ public static class PointsEndpoints
         // POST /api/points/noise/debug
         // Returns a full step-by-step acoustic trace for one aircraft + one VNP.
         group.MapPost("/noise/debug", ComputeDebugTrace)
-             .WithName("ComputeNoiseDebugTrace").RequireAuthorization(Policies.DebugMode)
+             .WithName("ComputeNoiseDebugTrace").RequireRateLimiting(RateLimits.Expensive).RequireAuthorization(Policies.DebugMode)
              .WithSummary("Step-by-step noise calculation trace for one aircraft → one VNP pair.")
              .Produces<NoiseDebugResult>(200)
              .Produces(400).Produces(404);

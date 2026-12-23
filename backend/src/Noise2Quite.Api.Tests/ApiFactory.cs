@@ -1,5 +1,7 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
@@ -31,8 +33,26 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
 
         builder.ConfigureServices(services =>
         {
+            services.AddSingleton<IStartupFilter, PeerFilter>();
             foreach (var d in services.Where(IsPoller).ToList()) services.Remove(d);
         });
+    }
+
+    /// <summary>Header that gives the address of the caller, which the test server leaves empty.</summary>
+    public const string PeerHeader = "X-Test-Peer";
+
+    private sealed class PeerFilter : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use((context, go) =>
+            {
+                context.Connection.RemoteIpAddress =
+                    IPAddress.Parse(context.Request.Headers[PeerHeader].FirstOrDefault() ?? "127.0.0.1");
+                return go(context);
+            });
+            next(app);
+        };
     }
 
     private static bool IsPoller(ServiceDescriptor d)

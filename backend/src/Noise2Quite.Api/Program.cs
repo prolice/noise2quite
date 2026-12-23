@@ -1,10 +1,8 @@
 using System.Text;
 using System.Text.Json.Serialization;
-using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
@@ -80,34 +78,8 @@ builder.Services.AddCors(options =>
     });
 });
 
-// ── Rate limiting (auth endpoints) ──────────────────────────────────────────
-// Protects /api/auth/login, /api/auth/refresh, /api/auth/forgot-password,
-// /api/auth/exchange-code from credential-stuffing and password-reset flooding.
-// Keyed by remote IP. Behind App Service, X-Forwarded-For is the original client.
-builder.Services.AddRateLimiter(options =>
-{
-    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-
-    options.AddPolicy("auth-login", httpCtx =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            partitionKey: httpCtx.Connection.RemoteIpAddress?.ToString() ?? "anon",
-            factory: _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = 10,
-                Window      = TimeSpan.FromMinutes(1),
-                QueueLimit  = 0,
-            }));
-
-    options.AddPolicy("auth-sensitive", httpCtx =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            partitionKey: httpCtx.Connection.RemoteIpAddress?.ToString() ?? "anon",
-            factory: _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = 5,
-                Window      = TimeSpan.FromMinutes(1),
-                QueueLimit  = 0,
-            }));
-});
+// ── Rate limiting, per client address ───────────────────────────────────────
+builder.Services.AddClientRateLimits(builder.Configuration);
 
 // ── Database – SQLite + EF Core ───────────────────────────────────────────────
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
@@ -459,6 +431,9 @@ using (var scope = app.Services.CreateScope())
 
 // ─── Middleware pipeline ───────────────────────────────────────────────────────
 
+// First: everything after it needs the address and the scheme of the real client.
+ReverseProxySettings.Use(app);
+
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
@@ -508,7 +483,7 @@ app.UseAuthorization();
 
 // ─── Endpoints ────────────────────────────────────────────────────────────────
 
-app.MapHealthChecks("/health").AllowAnonymous();
+app.MapHealthChecks("/health").AllowAnonymous().DisableRateLimiting();
 app.MapAuthEndpoints();       // /api/auth/...
 app.MapPointsEndpoints();
 app.MapTrafficEndpoints();

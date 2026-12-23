@@ -7,6 +7,7 @@ using Microsoft.Extensions.Options;
 using Noise2Quite.Api.Data;
 using Noise2Quite.Api.Data.Entities;
 using Noise2Quite.Api.Models.Auth;
+using Noise2Quite.Api.Services;
 using Noise2Quite.Api.Services.Identity;
 
 namespace Noise2Quite.Api.Endpoints;
@@ -21,18 +22,18 @@ public static class AuthEndpoints
                        .AllowAnonymous();
 
         group.MapPost("register",         Register).WithName("Register")
-             .RequireRateLimiting("auth-sensitive");
+             .RequireRateLimiting(RateLimits.Sensitive);
         group.MapPost("login",            Login).WithName("Login")
-             .RequireRateLimiting("auth-login");
+             .RequireRateLimiting(RateLimits.Login);
         group.MapPost("refresh",          Refresh).WithName("RefreshToken")
-             .RequireRateLimiting("auth-login");
+             .RequireRateLimiting(RateLimits.Login);
         group.MapPost("revoke",           Revoke).WithName("RevokeToken");
         group.MapPost("forgot-password",  ForgotPassword).WithName("ForgotPassword")
-             .RequireRateLimiting("auth-sensitive");
+             .RequireRateLimiting(RateLimits.Sensitive);
         group.MapPost("reset-password",   ResetPassword).WithName("ResetPassword")
-             .RequireRateLimiting("auth-sensitive");
+             .RequireRateLimiting(RateLimits.Sensitive);
         group.MapPost("exchange-code",    ExchangeCode).WithName("ExchangeCode")
-             .RequireRateLimiting("auth-sensitive");
+             .RequireRateLimiting(RateLimits.Sensitive);
 
         group.MapGet("external/{provider}", ExternalLogin).WithName("ExternalLogin");
         group.MapGet("external/callback",   ExternalCallback).WithName("ExternalCallback")

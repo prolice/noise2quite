@@ -108,6 +108,10 @@ Three `appsettings` files control the backend:
 
 Key settings that must be changed for production: `Jwt:SecretKey` (must be a long random string), `Cors:AllowedOrigins`, and external OAuth `ClientId`/`ClientSecret` entries (Google, Facebook, Twitter — only registered if `ClientId` is non-empty).
 
+## Rate Limits
+
+Per client address and per minute (`RateLimiting` section, defaults in `RateLimitSettings`): 600 overall, 120 on expensive routes (`RateLimits.Expensive`), 10 on login, 5 on registration and password reset. Behind a proxy, `ReverseProxy:TrustedNetworks` must name it, otherwise all visitors share one counter; `X-Forwarded-*` is ignored from anyone else.
+
 ## Authorization Policies
 
 A route that declares nothing requires a login (fallback policy). A public route says `.AllowAnonymous()` on the route itself — never on a group that also holds protected routes, where it would win over their policy — and is listed in `RouteAccessTests`.

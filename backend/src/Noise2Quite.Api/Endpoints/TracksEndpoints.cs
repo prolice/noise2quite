@@ -148,7 +148,7 @@ public static class TracksEndpoints
                 Points  = interpolated,
             });
         })
-        .WithName("GetInterpolatedTrack").AllowAnonymous()
+        .WithName("GetInterpolatedTrack").RequireRateLimiting(RateLimits.Expensive).AllowAnonymous()
         .WithSummary("Tier 2 – Interpolated (4 s): Hermite curve on valid (non-smoothed) points.");
 
         // ── Tier 3: Smooth Interpolated (4 s, Gaussian) ────────────
@@ -232,7 +232,7 @@ public static class TracksEndpoints
                 Points    = interpolated,
             });
         })
-        .WithName("GetSmoothedInterpolatedTrack").AllowAnonymous()
+        .WithName("GetSmoothedInterpolatedTrack").RequireRateLimiting(RateLimits.Expensive).AllowAnonymous()
         .WithSummary("Tier 3 – Smooth Interpolated (4 s): Hermite curve on Gaussian pre-smoothed points. Preferred for noise computation.");
 
         // ── Aircraft metadata from CSV ────────────────────────────────────────

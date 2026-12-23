@@ -176,6 +176,10 @@ resource apiApp 'Microsoft.Web/sites@2023-01-01' = {
         { name: 'Jwt__SecretKey',                          value: jwtSecretKey }
         { name: 'InitialAdmin__Email',                     value: initialAdminEmail }
         { name: 'InitialAdmin__Password',                  value: initialAdminPassword }
+        // Only the App Service front end can reach the container, from addresses that
+        // change; it adds the client address last, and one proxy is believed.
+        { name: 'ReverseProxy__TrustedNetworks__0',        value: '0.0.0.0/0' }
+        { name: 'ReverseProxy__TrustedNetworks__1',        value: '::/0' }
         // ── Application Insights wiring (workspace-based) ──
         { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING',   value: appInsights.properties.ConnectionString }
         { name: 'ApplicationInsightsAgent_EXTENSION_VERSION', value: '~3' }
