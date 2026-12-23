@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../../../core/auth/auth.service';
+import { refusalMessage } from '../../../core/services/refusal-message';
 
 @Component({
   selector: 'app-forgot-password',
@@ -64,8 +65,8 @@ export class ForgotPasswordComponent {
     try {
       await this.auth.forgotPassword(this.email);
       this.successMsg.set('If an account with that email exists, a reset link has been sent.');
-    } catch {
-      this.errorMsg.set('Something went wrong. Please try again.');
+    } catch (err) {
+      this.errorMsg.set(refusalMessage(err, 'Something went wrong. Please try again.'));
     } finally {
       this.loading.set(false);
     }

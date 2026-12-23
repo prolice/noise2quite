@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../../core/auth/auth.service';
+import { refusalMessage } from '../../../core/services/refusal-message';
 
 @Component({
   selector: 'app-reset-password',
@@ -99,7 +100,7 @@ export class ResetPasswordComponent {
       await this.auth.resetPassword(this.email, this.token, this.newPassword);
       this.successMsg.set('Your password has been reset successfully.');
     } catch (err: any) {
-      this.errorMsg.set(err?.error?.errors?.errors?.join(', ') ?? 'Failed to reset password.');
+      this.errorMsg.set(refusalMessage(err, 'Failed to reset password.'));
     } finally {
       this.loading.set(false);
     }

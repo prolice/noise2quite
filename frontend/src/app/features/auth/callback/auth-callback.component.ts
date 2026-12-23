@@ -45,6 +45,8 @@ export class AuthCallbackComponent implements OnInit {
       const errorMap: Record<string, string> = {
         external_login_failed:  'External login failed. Please try again.',
         account_creation_failed: 'Could not create your account. Please try again.',
+        provider_unavailable:    'This sign-in method is not available.',
+        email_already_used:      'An account already uses this email address. Sign in with its password.',
         account_disabled:        'Your account has been disabled. Contact support.',
       };
       this.error.set(errorMap[params['error']] ?? `Authentication error: ${params['error']}`);

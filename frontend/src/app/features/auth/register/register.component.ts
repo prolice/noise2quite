@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../../../core/auth/auth.service';
+import { refusalMessage } from '../../../core/services/refusal-message';
 
 @Component({
   selector: 'app-register',
@@ -140,10 +141,7 @@ export class RegisterComponent {
         this.displayName || undefined,
       );
     } catch (err: any) {
-      const msg = err?.error?.error
-        ?? err?.error?.errors?.errors?.join(', ')
-        ?? 'Registration failed.';
-      this.errorMsg.set(msg);
+      this.errorMsg.set(refusalMessage(err, 'Registration failed.'));
       this.loading.set(false);
     }
   }

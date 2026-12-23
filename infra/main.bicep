@@ -158,6 +158,8 @@ resource apiApp 'Microsoft.Web/sites@2023-01-01' = {
         { name: 'ASPNETCORE_URLS',                         value: 'http://+:8080' }
         { name: 'Logging__LogLevel__Default',              value: 'Warning' }
         { name: 'Logging__LogLevel__Microsoft.AspNetCore', value: 'Warning' }
+        { name: 'AllowedHosts',                            value: '${appName}-api.azurewebsites.net' }
+        { name: 'ExternalAuth__FrontendBaseUrl',           value: 'https://${staticWebApp.properties.defaultHostname}' }
         { name: 'Cors__AllowedOrigins__0',                 value: 'https://${staticWebApp.properties.defaultHostname}' }
         { name: 'Metar__RefreshIntervalMinutes',           value: '15' }
         { name: 'TrafficPoller__BoundingBox__CenterLat',   value: trafficCenterLat }

@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
@@ -22,6 +23,12 @@ builder.Configuration.AddJsonFile("appsettings.OpenSky.json", optional: true, re
 // ─── Services ─────────────────────────────────────────────────────────────────
 
 builder.Services.AddEndpointsApiExplorer();
+
+// Checks the annotations of the request bodies before the handlers run.
+builder.Services.AddValidation();
+
+// No route needs more, except the upload of a map layer, which says so itself.
+builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = 1024 * 1024);
 
 // ── Global JSON serialiser options ────────────────────────────────────────────
 builder.Services.ConfigureHttpJsonOptions(o =>
@@ -159,6 +166,7 @@ if (!string.IsNullOrEmpty(extAuth.Google.ClientId))
         options.ClientId     = extAuth.Google.ClientId;
         options.ClientSecret = extAuth.Google.ClientSecret;
         options.SignInScheme  = IdentityConstants.ExternalScheme;
+        options.ClaimActions.MapJsonKey(AuthEndpoints.EmailVerifiedClaim, "email_verified");
     });
 }
 
@@ -224,6 +232,9 @@ foreach (var (policy, permission) in policyMap)
 builder.Services.AddScoped<TokenService>();
 builder.Services.AddScoped<PermissionService>();
 builder.Services.AddScoped<AdminGuard>();
+builder.Services.Configure<EmailSettings>(builder.Configuration.GetSection(EmailSettings.Section));
+builder.Services.Configure<DataProtectionTokenProviderOptions>(o => o.TokenLifespan = PasswordResetMailer.LinkLifetime);
+builder.Services.AddSingleton<PasswordResetMailer>();
 
 // Points data – loaded once from JSON resource file at startup
 builder.Services.AddSingleton<ResourcePathResolver>();

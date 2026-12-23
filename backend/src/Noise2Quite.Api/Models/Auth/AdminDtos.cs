@@ -102,6 +102,7 @@ public sealed record CreateAccessLevelRequest
     public string? Description { get; init; }
 
     public int SortOrder { get; init; }
+    [Required]
     public IReadOnlyList<int> PermissionIds { get; init; } = [];
 }
 

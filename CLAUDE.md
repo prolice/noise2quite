@@ -106,7 +106,9 @@ Three `appsettings` files control the backend:
 - `appsettings.Development.json` — dev overrides (Debug logging, localhost CORS, dev JWT secret)
 - `appsettings.OpenSky.json` — OpenSky API credentials (**excluded from git**; create locally for live traffic data)
 
-Key settings that must be changed for production: `Jwt:SecretKey` (must be a long random string), `Cors:AllowedOrigins`, and external OAuth `ClientId`/`ClientSecret` entries (Google, Facebook, Twitter — only registered if `ClientId` is non-empty).
+Key settings that must be changed for production: `Jwt:SecretKey` (must be a long random string), `Cors:AllowedOrigins`, `AllowedHosts` (local names only by default), `ExternalAuth:FrontendBaseUrl` (target of the sign-in redirects), and external OAuth `ClientId`/`ClientSecret` entries (Google, Facebook, Twitter — only registered if `ClientId` is non-empty).
+
+Password reset links are sent through any SMTP service (`Email` section: `Host`, `Username`, `Password`, `From`). Without `Email:Host` they are off: both reset routes answer 503. The token is never shown nor logged.
 
 ## Rate Limits
 

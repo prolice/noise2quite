@@ -7,6 +7,7 @@ import { AuthService } from '../../core/auth/auth.service';
 import { UserProfile, ChangePasswordRequest, UpdateProfileRequest } from '../../core/auth/auth.models';
 import { HasPermissionDirective } from '../../shared/directives/has-permission.directive';
 import { environment } from '../../../environments/environment';
+import { refusalMessage } from '../../core/services/refusal-message';
 
 @Component({
   selector: 'app-account',
@@ -281,7 +282,7 @@ export class AccountComponent implements OnInit {
           this.editMode.set(false);
           this.ngOnInit(); // Reload profile
         },
-        error: () => this.profileError.set('Failed to update profile.'),
+        error: err => this.profileError.set(refusalMessage(err, 'Failed to update profile.')),
       });
   }
 
@@ -301,7 +302,7 @@ export class AccountComponent implements OnInit {
           if (this.auth.currentUser()?.mustChangePassword) void this.auth.refreshAccessToken();
         },
         error: (err) => {
-          this.pwMsg.set('Error: ' + (err?.error?.errors?.errors?.join(', ') ?? 'Failed to change password.'));
+          this.pwMsg.set('Error: ' + refusalMessage(err, 'Failed to change password.'));
         },
       });
   }

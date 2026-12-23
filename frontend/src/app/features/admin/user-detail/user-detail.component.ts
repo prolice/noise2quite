@@ -120,12 +120,12 @@ import {
             <!-- Password reset -->
             <div class="admin-section">
               <h2>Password Reset</h2>
-              @if (resetToken()) {
+              @if (resetSent()) {
                 <p style="font-size:0.78rem;color:#16a34a;margin:0 0 0.5rem">
-                  Reset token: <code style="word-break:break-all;font-size:0.72rem">{{ resetToken() }}</code>
+                  Link sent to {{ user()!.email }}. It works for one hour.
                 </p>
               }
-              <button class="admin-btn admin-btn--sm" (click)="onResetPassword()">Generate Reset Token</button>
+              <button class="admin-btn admin-btn--sm" (click)="onResetPassword()">Send Reset Link</button>
             </div>
 
             <!-- Effective permissions -->
@@ -215,7 +215,7 @@ export class AdminUserDetailComponent implements OnInit {
   allPermissions = signal<PermissionDto[]>([]);
   overrides      = signal<PermissionOverride[]>([]);
   loading        = signal(true);
-  resetToken     = signal<string | null>(null);
+  resetSent      = signal(false);
   deleteError    = signal<string | null>(null);
   actionError    = signal<string | null>(null);
   selectedLevelId = 2;
@@ -273,8 +273,9 @@ export class AdminUserDetailComponent implements OnInit {
   }
 
   onResetPassword(): void {
+    this.resetSent.set(false);
     this.admin.triggerPasswordReset(this.userId).subscribe({
-      next:  r => { this.actionError.set(null); this.resetToken.set(r.resetToken); },
+      next:  () => { this.actionError.set(null); this.resetSent.set(true); },
       error: err => this.showRefusal(err),
     });
   }
