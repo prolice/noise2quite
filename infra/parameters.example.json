@@ -3,7 +3,6 @@
   "contentVersion": "1.0.0.0",
   "parameters": {
     "appName":          { "value": "noise2quite" },
-    "metarDefaultIcao": { "value": "EBCI" },
     "trafficCenterLat": { "value": "50.4592" },
     "trafficCenterLon": { "value": "4.4525" },
 

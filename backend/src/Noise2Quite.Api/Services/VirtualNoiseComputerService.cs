@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Options;
 using Noise2Quite.Acoustics;
 using Noise2Quite.Api.Models;
 
@@ -34,7 +33,7 @@ public sealed class VirtualNoiseComputerService
     /// consistent with ISO 1996-2 community noise monitoring practice.
     /// Applied uniformly across all computation paths to ensure consistency.
     /// </summary>
-    private const double ReceiverHeight_m = 4.0;
+    public const double ReceiverHeight_m = 4.0;
 
     // ── Canonical influence-zone parameters ───────────────────────────────────
     //
@@ -86,7 +85,6 @@ public sealed class VirtualNoiseComputerService
     private readonly NoiseHistoryService                  _history;
     private readonly NoiseDataService                     _noise;
     private readonly AircraftCsvMetadataService           _metadata;
-    private readonly AirportReferenceOptions              _airport;
     private readonly MetarService                         _metar;
     private readonly AirportSwitchService                 _airports;
     private readonly ILogger<VirtualNoiseComputerService> _log;
@@ -103,7 +101,6 @@ public sealed class VirtualNoiseComputerService
         NoiseHistoryService                     history,
         NoiseDataService                        noise,
         AircraftCsvMetadataService              metadata,
-        IOptions<TrafficPollerOptions>          opts,
         MetarService                            metar,
         AirportSwitchService                    airports,
         ILogger<VirtualNoiseComputerService>    log)
@@ -112,14 +109,10 @@ public sealed class VirtualNoiseComputerService
         _history   = history;
         _noise     = noise;
         _metadata  = metadata;
-        _airport   = opts.Value.AirportReference;
         _metar     = metar;
         _airports  = airports;
         _log       = log;
 
-        _log.LogInformation(
-            "[NoiseComputer] Initialised. Airport ref: ({Lat},{Lon}). Points loaded live from PointsDataService.",
-            _airport.Lat, _airport.Lon);
     }
 
     // ─── Public API ───────────────────────────────────────────────────────────
@@ -448,7 +441,7 @@ public sealed class VirtualNoiseComputerService
         epndbAp = reference.Approach_EPNdB;
         maxMtow = reference.MaxMtow_Tons;
 
-        var calibrated = AircraftAcousticCalibrator.FromReference(reference, 6.0, 0.5, 0.7);
+        var calibrated = AircraftAcousticCalibrator.FromReference(reference);
         var phase      = PhaseSelector.SelectPhase(acSnapshot);
         var selectedPhase = phase.ToString();
         var phaseReason = phase switch
@@ -486,24 +479,10 @@ public sealed class VirtualNoiseComputerService
             ac.VerticalRate ?? 0.0);
 
         var meteo            = _metar.CurrentMeteo;
-        var windSpeed        = meteo?.WindSpeed_mps ?? 0.0;
-        var windDir          = meteo?.WindDir_deg   ?? 0.0;
-        var windToRad        = ((windDir + 180.0) % 360.0) * Math.PI / 180.0;
-        var windVec          = new Noise2Quite.Acoustics.Vec3(
-            windSpeed * Math.Sin(windToRad),
-            windSpeed * Math.Cos(windToRad),
-            0.0);
 
         // ── This is the single call to the authoritative routine ──
         var detail = AircraftNoiseModel.ComputeAircraftNoiseWithDetail(
-            aircraftPos, aircraftVel, receiverPos,
-            lw_dB,
-            acParams.Alpha_dB_per_m,
-            acParams.GroundAbsCoeff,
-            windVec,
-            acParams.DirectivityMax_dB,
-            acParams.ComputationMode,
-            acParams.ReferenceDistance_m ?? 1.0);
+            aircraftPos, aircraftVel, receiverPos, acParams, meteo.Air);
 
         return new NoiseDebugResult(
             AircraftIcao24:           ac.Icao24,
@@ -531,24 +510,12 @@ public sealed class VirtualNoiseComputerService
             GeometricSpreading_dB:    detail.GeometricSpreading_dB,
             AtmosphericAbsorption_dB: detail.AtmosphericAbsorption_dB,
             GroundEffect_dB:          detail.GroundEffect_dB,
-            MeteoEffect_dB:           detail.MeteoEffect_dB,
-            WindSpeed_mps:            meteo is not null ? windSpeed : null,
-            WindDir_deg:              meteo is not null ? windDir   : null,
+            Temperature_C:            meteo.Temperature_C,
+            RelativeHumidity_pct:     meteo.RelativeHumidity_pct,
             TotalAttenuation_dB:      detail.TotalAttenuation_dB,
             Lp_dB:                    detail.Lp_dB,
             ComputedAtUtc:            DateTime.UtcNow
         );
-    }
-
-    /// <summary>
-    /// Returns the pre-computed influence radius (km) for the given point ID.
-    /// Returns <see cref="AirportReferenceOptions.BaseRadiusKm"/> when the ID is not found.
-    /// </summary>
-    public double GetInfluenceRadius(string pointId)
-    {
-        var meta = _pointMetas.FirstOrDefault(m =>
-            string.Equals(m.Id, pointId, StringComparison.OrdinalIgnoreCase));
-        return meta?.InfluenceRadiusKm ?? _airport.BaseRadiusKm;
     }
 
     // ─── Public parameter resolution (used by FootprintProfileService) ──────────
@@ -680,11 +647,7 @@ public sealed class VirtualNoiseComputerService
             "[NoiseComputer] {Icao24} (callsign={CS}, typecode={T}) uses the levels of '{Type}'.",
             ac.Icao24, ac.Callsign, openSkyMeta?.Typecode, reference.AircraftType);
 
-        var calibrated = AircraftAcousticCalibrator.FromReference(
-            reference,
-            directivityMax_dB: 6.0,
-            alpha_dB_per_km:   0.5,
-            groundAbsCoeff:    0.7);
+        var calibrated = AircraftAcousticCalibrator.FromReference(reference);
 
         var acSnapshot = new AircraftSnapshotState
         {
@@ -730,36 +693,11 @@ public sealed class VirtualNoiseComputerService
     }
 
     /// <summary>
-    /// Computes the influence radius (km) for a point at distance
-    /// <paramref name="distToAirportKm"/> from the reference airport.
-    ///
-    /// Radius varies linearly between <see cref="AirportReferenceOptions.MaxRadiusKm"/>
-    /// (at distance ≤ <see cref="AirportReferenceOptions.NearThresholdKm"/>)
-    /// and <see cref="AirportReferenceOptions.MinRadiusKm"/>
-    /// (at distance ≥ <see cref="AirportReferenceOptions.FarThresholdKm"/>).
-    ///
-    /// By default both are 5 km, so every station hears equally far: how far an aircraft
-    /// is audible does not depend on the station's distance to the airport.
-    /// </summary>
-    private double ComputeInfluenceRadius(double distToAirportKm)
-    {
-        var a   = _airport;
-        if (distToAirportKm <= a.NearThresholdKm) return a.MaxRadiusKm;
-        if (distToAirportKm >= a.FarThresholdKm)  return a.MinRadiusKm;
-
-        var t = (distToAirportKm - a.NearThresholdKm)
-              / (a.FarThresholdKm  - a.NearThresholdKm);
-        return a.MaxRadiusKm + t * (a.MinRadiusKm - a.MaxRadiusKm);
-    }
-
-    /// <summary>
     /// Builds the current list of active point metadata directly from
     /// <see cref="PointsDataService"/>.  Called on every noise-computation
     /// cycle so CRUD changes are reflected immediately without restart.
     ///
     /// Only <c>Enabled = true</c> points are included.
-    /// If a point has an explicit <c>InfluenceRadiusKm</c> stored in the JSON
-    /// that value is used; otherwise it is computed from the airport distance.
     /// </summary>
     private IReadOnlyList<PointMeta> BuildPointMetas()
     {
@@ -770,18 +708,12 @@ public sealed class VirtualNoiseComputerService
         {
             if (!p.Enabled) continue;
 
-            var dist   = HaversineKm(p.Lat, p.Lon, _airport.Lat, _airport.Lon);
-            var radius = p.InfluenceRadiusKm > 0
-                ? p.InfluenceRadiusKm
-                : ComputeInfluenceRadius(dist);
-
             list.Add(new PointMeta(
                 Id:               p.Id,
                 Name:             p.Name,
                 Lat:              p.Lat,
                 Lon:              p.Lon,
-                DistToAirport_km: dist,
-                InfluenceRadiusKm: radius));
+                InfluenceRadiusKm: _points.InfluenceRadiusKm(p)));
         }
 
         return list.AsReadOnly();
@@ -794,7 +726,6 @@ public sealed class VirtualNoiseComputerService
         string Name,
         double Lat,
         double Lon,
-        double DistToAirport_km,
         double InfluenceRadiusKm);
 }
 

@@ -198,6 +198,18 @@ public static class AircraftAcousticCalibrator
     /// </summary>
     public const double ReducedPowerMinHeight_m = 900.0;
 
+    /// <summary>
+    /// Vertical rate (m/s) from which an aircraft is at departure power. About 500 ft/min.
+    /// The thrust is unknown, so the level is blended between
+    /// <see cref="PhaseSelector.VerticalRateThreshold_mps"/> and this rate.
+    /// </summary>
+    public const double FullClimbRate_mps = 2.5;
+
+    /// <summary>0 in level flight or descent, 1 in a real climb, linear in between.</summary>
+    private static double ClimbShare(double verticalRate_mps)
+        => Math.Clamp((verticalRate_mps - PhaseSelector.VerticalRateThreshold_mps)
+                    / (FullClimbRate_mps - PhaseSelector.VerticalRateThreshold_mps), 0.0, 1.0);
+
     // ── Acoustic conversion offsets ───────────────────────────────────────────
 
     /// <summary>
@@ -288,8 +300,6 @@ public static class AircraftAcousticCalibrator
     /// </summary>
     /// <param name="reference">Raw certification data from noise_raw.csv.</param>
     /// <param name="directivityMax_dB">Maximum rear-arc directivity (dB). Default 6.</param>
-    /// <param name="alpha_dB_per_km">Atmospheric absorption (dB/km). Default 0.5.</param>
-    /// <param name="groundAbsCoeff">Ground absorption coefficient [0,1]. Default 0.7.</param>
     /// <param name="actualMtow_tons">
     ///   Actual (or estimated) takeoff weight for this flight (tonnes).
     ///   When null, defaults to <see cref="AircraftNoiseReference.MaxMtow_Tons"/>
@@ -298,8 +308,6 @@ public static class AircraftAcousticCalibrator
     public static AircraftAcousticParametersV2 FromReference(
         AircraftNoiseReference reference,
         double directivityMax_dB = 6.0,
-        double alpha_dB_per_km   = 0.5,
-        double groundAbsCoeff    = 0.7,
         double? actualMtow_tons  = null)
     {
         var actual = actualMtow_tons ?? reference.MaxMtow_Tons;
@@ -321,8 +329,6 @@ public static class AircraftAcousticCalibrator
                                                   actual, wRef,
                                                   MtowScaling_Approach_dBperDecade),
             DirectivityMax_dB = directivityMax_dB,
-            Alpha_dB_per_m    = alpha_dB_per_km / 1000.0,
-            GroundAbsCoeff    = groundAbsCoeff,
             MaxMtow_Tons      = reference.MaxMtow_Tons,
             ActualMtow_Tons   = actual,
         };
@@ -330,8 +336,8 @@ public static class AircraftAcousticCalibrator
 
     /// <summary>
     /// Selects the most appropriate <see cref="AircraftAcousticParameters"/> for a
-    /// given instantaneous aircraft snapshot, using the phase decision logic from
-    /// <see cref="PhaseSelector.SelectPhase"/>.
+    /// given instantaneous aircraft snapshot. The level goes from arrival to departure
+    /// without a step as the aircraft starts to climb, see <see cref="ClimbShare"/>.
     ///
     /// The returned object has:
     ///   <list type="bullet">
@@ -341,8 +347,7 @@ public static class AircraftAcousticCalibrator
     ///     </description></item>
     ///     <item><description>
     ///       <see cref="AircraftAcousticParameters.ReferenceDistance_m"/> set to the
-    ///       ICAO certification distance for the selected phase (450 m for a
-    ///       departure, 120 m for an arrival).
+    ///       distance of the lateral certification point (450 m) for every phase.
     ///     </description></item>
     ///   </list>
     ///
@@ -354,27 +359,23 @@ public static class AircraftAcousticCalibrator
         string                       aircraftId,
         double?                      verticalRate_mps = null)
     {
-        var phase = PhaseSelector.SelectPhase(
-            snapshot,
-            // Use the explicit parameter if provided; fall back to what's in the snapshot.
-            verticalRate_mps ?? snapshot.VerticalRate_mps);
+        // Every level is taken at the same distance, so that they can be blended.
         var departure = DepartureLevel_dB(calibrated, snapshot.Alt_m);
-        var (lw, r_ref) = phase switch
-        {
-            FlightPhase.Departure => (departure, SidelineRef_m),
-            FlightPhase.Unknown   => (EitherDepartureOrArrival_dB(calibrated, departure), SidelineRef_m),
-            _                     => (calibrated.Lw_Approach_dB, ApproachRef_m),
-        };
+        var arrival   = At450m_dB(calibrated.Lw_Approach_dB, ApproachRef_m);
+        var lw = snapshot.TakeoffRoll ? departure
+            // Use the explicit parameter if provided; fall back to what's in the snapshot.
+            : (verticalRate_mps ?? snapshot.VerticalRate_mps) is { } rate
+                ? arrival + ClimbShare(rate) * (departure - arrival)
+                // Unknown vertical rate: height alone cannot tell the two apart, so energy mean.
+                : 10.0 * Math.Log10((Math.Pow(10.0, departure / 10.0) + Math.Pow(10.0, arrival / 10.0)) / 2.0);
 
         return new AircraftAcousticParameters
         {
             AircraftId          = aircraftId,
             Lw_dB               = lw,
             ComputationMode     = NoiseComputationMode.CalibratedEpnDbMode,
-            ReferenceDistance_m = r_ref,
+            ReferenceDistance_m = SidelineRef_m,
             DirectivityMax_dB   = calibrated.DirectivityMax_dB,
-            Alpha_dB_per_m      = calibrated.Alpha_dB_per_m,
-            GroundAbsCoeff      = calibrated.GroundAbsCoeff,
         };
     }
 
@@ -387,22 +388,16 @@ public static class AircraftAcousticCalibrator
     private static double DepartureLevel_dB(AircraftAcousticParametersV2 c, double height_m)
     {
         // Same distance for both ends of the blend.
-        var reduced = c.Lw_TakeOff_dB + 20.0 * Math.Log10(TakeoffRef_m / SidelineRef_m);
+        var reduced = At450m_dB(c.Lw_TakeOff_dB, TakeoffRef_m);
         var t = Math.Clamp(
             (height_m - FullPowerMaxHeight_m) / (ReducedPowerMinHeight_m - FullPowerMaxHeight_m), 0.0, 1.0);
         return c.Lw_Sideline_dB + t * (reduced - c.Lw_Sideline_dB);
     }
 
-    /// <summary>
-    /// Energy mean of departure and arrival at 450 m, for an aircraft whose vertical
-    /// rate is unknown: height alone cannot tell the two apart.
-    /// </summary>
-    private static double EitherDepartureOrArrival_dB(AircraftAcousticParametersV2 c, double departure_dB)
-    {
-        var arrival_dB = c.Lw_Approach_dB + 20.0 * Math.Log10(ApproachRef_m / SidelineRef_m);
-        return 10.0 * Math.Log10(
-            (Math.Pow(10.0, departure_dB / 10.0) + Math.Pow(10.0, arrival_dB / 10.0)) / 2.0);
-    }
+    /// <summary>A certified level brought from its own distance to 450 m, on a certification day.</summary>
+    private static double At450m_dB(double level_dB, double distance_m)
+        => level_dB - 20.0 * Math.Log10(SidelineRef_m / distance_m)
+         - (AirAbsorption.Certification.Loss_dB(SidelineRef_m) - AirAbsorption.Certification.Loss_dB(distance_m));
 
     /// <summary>
     /// Converts an EPNdB value to the source level stored in
@@ -465,12 +460,6 @@ public sealed class AircraftAcousticParametersV2
 
     /// <summary>Maximum rear-arc directivity gain (dB).</summary>
     public double DirectivityMax_dB { get; init; } = 6.0;
-
-    /// <summary>Atmospheric absorption coefficient (dB/m).</summary>
-    public double Alpha_dB_per_m    { get; init; } = 0.0005;
-
-    /// <summary>Ground absorption coefficient [0, 1].</summary>
-    public double GroundAbsCoeff    { get; init; } = 0.7;
 
     /// <summary>Reference MTOW from the certification database (tonnes).</summary>
     public double MaxMtow_Tons      { get; init; }

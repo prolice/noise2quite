@@ -644,29 +644,18 @@
               </div>
               <div class="noise-trace__row noise-trace__row--formula">
                 <span class="noise-trace__lbl">Atm. absorption</span>
-                <span class="noise-trace__val noise-trace__val--neg">−{{ r.atmosphericAbsorption_dB | number:'1.3-3' }} dB</span>
+                <span class="noise-trace__val noise-trace__val--neg">{{ -r.atmosphericAbsorption_dB | number:'1.2-2' }} dB</span>
               </div>
               <div class="noise-trace__row noise-trace__row--formula">
                 <span class="noise-trace__lbl">Ground effect</span>
                 <span class="noise-trace__val noise-trace__val--neg">−{{ r.groundEffect_dB | number:'1.3-3' }} dB</span>
               </div>
-              <div class="noise-trace__row noise-trace__row--formula">
-                <span class="noise-trace__lbl">Meteo effect</span>
-                <span class="noise-trace__val" [class.noise-trace__val--pos]="r.meteoEffect_dB <= 0" [class.noise-trace__val--neg]="r.meteoEffect_dB > 0">
-                  {{ r.meteoEffect_dB >= 0 ? '+' : '' }}{{ r.meteoEffect_dB | number:'1.3-3' }} dB
-                </span>
-              </div>
 
-              <!-- Wind -->
-              @if (r.windSpeed_mps != null) {
-                <div class="noise-trace__section">WIND (METAR)</div>
+              @if (r.temperature_C != null && r.relativeHumidity_pct != null) {
+                <div class="noise-trace__section">AIR (METAR)</div>
                 <div class="noise-trace__row">
-                  <span class="noise-trace__lbl">Speed</span>
-                  <span class="noise-trace__val">{{ r.windSpeed_mps | number:'1.1-1' }} m/s ({{ (r.windSpeed_mps! * 1.944) | number:'1.0-0' }} kt)</span>
-                </div>
-                <div class="noise-trace__row">
-                  <span class="noise-trace__lbl">Direction (from)</span>
-                  <span class="noise-trace__val">{{ r.windDir_deg | number:'1.0-0' }}°</span>
+                  <span class="noise-trace__lbl">Temperature, humidity</span>
+                  <span class="noise-trace__val">{{ r.temperature_C | number:'1.0-0' }} °C, {{ r.relativeHumidity_pct | number:'1.0-0' }} %</span>
                 </div>
               }
 
@@ -2036,40 +2025,11 @@
                   </div>
                 </div>
 
-                <!-- Orientation & Ground Absorption -->
-                <h5 class="fp-panel__title">🧭 Orientation &amp; Physics</h5>
+                <!-- Orientation -->
+                <h5 class="fp-panel__title">🧭 Orientation</h5>
                 <div class="fp-grid">
                   <span class="fp-lbl">Frame</span>
                   <span class="fp-val fp-val--mono">{{ fp.orientationMode ?? '—' }}</span>
-
-                  <span class="fp-lbl">Ground model</span>
-                  <span class="fp-val fp-val--mono">{{ fp.groundAbsorptionModel ?? '—' }}</span>
-
-                  <span class="fp-lbl">d₀ (ramp)</span>
-                  <span class="fp-val fp-val--mono">
-                    {{ fp.groundAbsorptionD0M != null ? fp.groundAbsorptionD0M + ' m' : '—' }}
-                  </span>
-
-                  <span class="fp-lbl">Amax₀</span>
-                  <span class="fp-val fp-val--mono">
-                    {{ fp.groundAbsorptionAmax0 != null ? fp.groundAbsorptionAmax0 + ' dB' : '—' }}
-                  </span>
-
-                  <span class="fp-lbl">p (exponent)</span>
-                  <span class="fp-val fp-val--mono">
-                    {{ fp.groundAbsorptionP != null ? fp.groundAbsorptionP : '—' }}
-                  </span>
-
-                  @if (fp.gaSampleAt100m != null) {
-                    <span class="fp-lbl">A&#64;100 m</span>
-                    <span class="fp-val fp-val--mono">{{ fp.gaSampleAt100m | number:'1.2-2' }} dB</span>
-
-                    <span class="fp-lbl">A&#64;1 000 m</span>
-                    <span class="fp-val fp-val--mono">{{ fp.gaSampleAt1000m | number:'1.2-2' }} dB</span>
-
-                    <span class="fp-lbl">A&#64;8 000 m</span>
-                    <span class="fp-val fp-val--mono">{{ fp.gaSampleAt8000m | number:'1.2-2' }} dB</span>
-                  }
                 </div>
 
               </div><!-- /fp-panel--right -->

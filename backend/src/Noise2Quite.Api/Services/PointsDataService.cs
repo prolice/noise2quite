@@ -77,17 +77,7 @@ public sealed class PointsDataService
         {
             _raw.Clear();
             _raw.AddRange(loaded);
-            // Update airport reference lat/lon for radius calculations
-            _airport = new AirportReferenceOptions
-            {
-                Lat             = airportLat,
-                Lon             = airportLon,
-                BaseRadiusKm    = _airport.BaseRadiusKm,
-                MaxRadiusKm     = _airport.MaxRadiusKm,
-                MinRadiusKm     = _airport.MinRadiusKm,
-                NearThresholdKm = _airport.NearThresholdKm,
-                FarThresholdKm  = _airport.FarThresholdKm,
-            };
+            MoveAirport(airportLat, airportLon);
             _filePath = filePath;
         }
         finally { _rwl.ExitWriteLock(); }
@@ -97,11 +87,23 @@ public sealed class PointsDataService
         return loaded.Length;
     }
 
+    /// <summary>The radii depend on the distance to this airport (called under write lock).</summary>
+    private void MoveAirport(double lat, double lon) => _airport = new AirportReferenceOptions
+    {
+        Lat             = lat,
+        Lon             = lon,
+        BaseRadiusKm    = _airport.BaseRadiusKm,
+        MaxRadiusKm     = _airport.MaxRadiusKm,
+        MinRadiusKm     = _airport.MinRadiusKm,
+        NearThresholdKm = _airport.NearThresholdKm,
+        FarThresholdKm  = _airport.FarThresholdKm,
+    };
+
     /// <summary>Removes all points from memory (called when no VNP file exists for the airport).</summary>
-    public void Clear()
+    public void Clear(double airportLat, double airportLon)
     {
         _rwl.EnterWriteLock();
-        try { _raw.Clear(); }
+        try { _raw.Clear(); MoveAirport(airportLat, airportLon); }
         finally { _rwl.ExitWriteLock(); }
         _log.LogInformation("[PointsDataService] All points cleared.");
     }
@@ -196,11 +198,6 @@ public sealed class PointsDataService
 
     private GeoJsonFeature<PointProperties> ToFeature(VirtualNoisePoint p)
     {
-        // If the point has an explicit radius stored, use it; otherwise compute.
-        var radius = p.InfluenceRadiusKm > 0
-            ? p.InfluenceRadiusKm
-            : ComputeRadius(HaversineKm(p.Lat, p.Lon, _airport.Lat, _airport.Lon));
-
         return new GeoJsonFeature<PointProperties>(
             Type:       GeoJsonType.Feature,
             Geometry:   new PointGeometry(GeometryType.Point, [p.Lon, p.Lat]),
@@ -211,8 +208,18 @@ public sealed class PointsDataService
                 Category:          null,
                 MeasuredAt:        null,
                 Enabled:           p.Enabled,
-                InfluenceRadiusKm: radius));
+                InfluenceRadiusKm: InfluenceRadiusKm(p)));
     }
+
+    /// <summary>
+    /// Radius (km) within which a point hears an aircraft: its own value when it has one,
+    /// otherwise from its distance to the active airport. Used by the map and by the noise
+    /// model. By default every point gets 5 km.
+    /// </summary>
+    public double InfluenceRadiusKm(VirtualNoisePoint p)
+        => p.InfluenceRadiusKm > 0
+            ? p.InfluenceRadiusKm
+            : ComputeRadius(HaversineKm(p.Lat, p.Lon, _airport.Lat, _airport.Lon));
 
     private double ComputeRadius(double distKm)
     {

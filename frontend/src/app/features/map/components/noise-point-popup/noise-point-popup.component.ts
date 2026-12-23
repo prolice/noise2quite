@@ -4,7 +4,7 @@ import {
 } from '@angular/core';
 import { CommonModule, DecimalPipe, DatePipe } from '@angular/common';
 import { Subscription } from 'rxjs';
-import { PointProperties, NoiseObservation, AircraftNoiseContribution, PointNoiseLiveItem } from '../../../../core/models/geo-json.models';
+import { PointProperties, NoiseObservation, NoiseStatistics, AircraftNoiseContribution, PointNoiseLiveItem } from '../../../../core/models/geo-json.models';
 import { NoisePointPollingService } from '../../services/noise-point-polling.service';
 import { NoiseTickService } from '../../services/noise-tick.service';
 import { ApiService } from '../../../../core/services/api.service';
@@ -218,16 +218,16 @@ function barPct(lp: number): number {
             </svg>
             <div class="npp__history-stats">
               <div class="npp__history-stat">
-                <span class="npp__history-stat-label">Min</span>
-                <span class="npp__history-stat-val">{{ historyMin() | number:'1.1-1' }} dB</span>
+                <span class="npp__history-stat-label" title="Energy mean of the aircraft noise over the recorded time, silence included">Leq</span>
+                <span class="npp__history-stat-val">{{ statLabel(historyStats()?.leq_dB) }}</span>
               </div>
               <div class="npp__history-stat">
-                <span class="npp__history-stat-label">Avg</span>
-                <span class="npp__history-stat-val">{{ historyAvg() | number:'1.1-1' }} dB</span>
+                <span class="npp__history-stat-label">Lmax</span>
+                <span class="npp__history-stat-val">{{ statLabel(historyStats()?.lmax_dB) }}</span>
               </div>
               <div class="npp__history-stat">
-                <span class="npp__history-stat-label">Max</span>
-                <span class="npp__history-stat-val">{{ historyMax() | number:'1.1-1' }} dB</span>
+                <span class="npp__history-stat-label" title="Periods with aircraft in range">Events</span>
+                <span class="npp__history-stat-val">{{ historyStats()?.eventCount ?? 0 }}</span>
               </div>
             </div>
           } @else {
@@ -689,9 +689,7 @@ export class NoisePointPopupComponent implements OnInit, OnDestroy {
    *  Null when no aircraft is heard, like the marker. */
   readonly liveLp = signal<number | null>(null);
 
-  readonly historyMin = signal(0);
-  readonly historyAvg = signal(0);
-  readonly historyMax = signal(0);
+  readonly historyStats = signal<NoiseStatistics | null>(null);
 
   private _pollSub?:  Subscription;
   private _histSub?:  Subscription;
@@ -767,12 +765,7 @@ export class NoisePointPopupComponent implements OnInit, OnDestroy {
       next: res => {
         const obs = res.observations ?? [];
         this.history.set(obs);
-        if (obs.length) {
-          const vals = obs.map(o => o.lpTotal_dB).filter(v => isFinite(v));
-          this.historyMin.set(Math.min(...vals));
-          this.historyMax.set(Math.max(...vals));
-          this.historyAvg.set(vals.reduce((s, v) => s + v, 0) / vals.length);
-        }
+        this.historyStats.set(res.statistics);
         this.historyLoading.set(false);
         this.cdr.markForCheck();
       },
@@ -787,12 +780,17 @@ export class NoisePointPopupComponent implements OnInit, OnDestroy {
     return [...list].sort((a, b) => b.lp_dB - a.lp_dB);
   }
 
+  statLabel(level: number | null | undefined): string {
+    return level == null ? '–' : `${level.toFixed(1)} dB`;
+  }
+
   /** Build SVG polyline points string for the sparkline. */
   sparklinePoints(obs: NoiseObservation[]): string {
     if (obs.length < 2) return '';
     const vals  = obs.map(o => o.lpTotal_dB).filter(v => isFinite(v));
-    const min   = Math.min(...vals);
-    const max   = Math.max(...vals);
+    // Not Math.min(...vals): a day holds 86 400 values, too many for a function call.
+    let min = Infinity, max = -Infinity;
+    for (const v of vals) { if (v < min) min = v; if (v > max) max = v; }
     const range = max - min || 1;
     const w     = 220;
     const h     = 46; // leave 2px margin bottom

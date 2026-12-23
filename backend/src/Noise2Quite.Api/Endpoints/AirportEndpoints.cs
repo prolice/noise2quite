@@ -64,10 +64,12 @@ public static class AirportEndpoints
     private static IResult GetActive(AirportSwitchService airportSwitch)
         => Results.Ok(airportSwitch.CurrentDto());
 
-    private static IResult SetActive(
+    private static async Task<IResult> SetActive(
         SetActiveAirportRequest  request,
         AirportsDatService       airports,
-        AirportSwitchService     airportSwitch)
+        AirportSwitchService     airportSwitch,
+        MetarService             metar,
+        CancellationToken        ct)
     {
         if (string.IsNullOrWhiteSpace(request.Icao))
             return Results.BadRequest("ICAO code is required.");
@@ -78,6 +80,8 @@ public static class AirportEndpoints
         // If not in airports.dat AND no VNP file exists, still proceed —
         // the user may be adding a custom/unlisted airport.
         var dto = airportSwitch.Switch(icao, request.RadiusKm);
+        // The browser asks for the weather of the new airport right after this answer.
+        if (dto is not null) await metar.RefreshAsync(ct);
         return dto is not null
             ? Results.Ok(dto)
             : Results.NotFound(new { error = $"Airport '{icao}' not found and no VNP file available." });

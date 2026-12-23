@@ -36,22 +36,6 @@ export interface FootprintProfileDto {
    * Azimuth 0° = nose, 180° = tail. Frontend rotates by heading.
    */
   orientationMode?: string;
-  /** Ground absorption model name (e.g. "ramped"). */
-  groundAbsorptionModelName?: string;
-  /** Ramp transition distance d0 (metres). */
-  groundAbsorptionD0M?: number;
-  /** Maximum broadband ground attenuation at sea level (dB). */
-  groundAbsorptionAmax0DB?: number;
-  /** Altitude exponent p. */
-  groundAbsorptionP?: number;
-  /** Attenuation samples at reference distances for debug display. */
-  groundAbsorptionSamples?: {
-    at100M:  number;
-    at500M:  number;
-    at1000M: number;
-    at3000M: number;
-    at8000M: number;
-  };
 }
 
 

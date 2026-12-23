@@ -115,8 +115,54 @@ public sealed record PointNoiseHistoryResponse(
     string                         PointId,
     string                         PointName,
     double                         InfluenceRadiusKm,
-    IReadOnlyList<NoiseObservation> Observations
+    IReadOnlyList<NoiseObservation> Observations,
+    NoiseStatistics                Statistics
 );
+
+/// <summary>Aircraft noise at one point over the recorded time.</summary>
+/// <param name="Leq_dB">
+///   Level of the constant sound that would carry the same energy, silent time included.
+///   Null when no aircraft was heard.
+/// </param>
+/// <param name="Lmax_dB">Loudest second. Null when no aircraft was heard.</param>
+/// <param name="EventCount">Periods with aircraft in range; simultaneous aircraft count as one.</param>
+/// <param name="RecordedMinutes">Time actually covered by observations.</param>
+public sealed record NoiseStatistics(double? Leq_dB, double? Lmax_dB, int EventCount, double RecordedMinutes)
+{
+    /// <summary>Longest time one observation stands for. A longer gap means no data, not silence.</summary>
+    private static readonly TimeSpan MaxHold = TimeSpan.FromSeconds(5);
+
+    /// <summary>Silence that separates two events.</summary>
+    private static readonly TimeSpan EventGap = TimeSpan.FromSeconds(30);
+
+    public static NoiseStatistics From(IEnumerable<NoiseObservation> observations)
+    {
+        // The server and the browsers both add observations: not always in order, nor one per second.
+        var list = observations.OrderBy(o => o.CapturedAtUtc).ToList();
+        double energy = 0.0, seconds = 0.0;
+        double? max = null;
+        var events = 0;
+        DateTime? lastHeard = null;
+
+        for (var i = 0; i < list.Count; i++)
+        {
+            var o    = list[i];
+            var hold = i + 1 < list.Count ? list[i + 1].CapturedAtUtc - o.CapturedAtUtc : TimeSpan.FromSeconds(1);
+            if (hold > MaxHold) hold = TimeSpan.FromSeconds(1);
+            seconds += hold.TotalSeconds;
+
+            if (o.AircraftCount == 0) continue;
+            energy += Math.Pow(10.0, o.LpTotal_dBSafe / 10.0) * hold.TotalSeconds;
+            max     = Math.Max(max ?? double.MinValue, o.LpTotal_dBSafe);
+            if (lastHeard is null || o.CapturedAtUtc - lastHeard > EventGap) events++;
+            lastHeard = o.CapturedAtUtc;
+        }
+
+        return new NoiseStatistics(
+            energy > 0.0 && seconds > 0.0 ? 10.0 * Math.Log10(energy / seconds) : null,
+            max, events, seconds / 60.0);
+    }
+}
 
 /// <summary>
 /// DTO for GET /api/points/noise/live and POST /api/points/noise/compute.
@@ -243,11 +289,10 @@ public sealed record NoiseDebugResult(
     double  GeometricSpreading_dB,
     double  AtmosphericAbsorption_dB,
     double  GroundEffect_dB,
-    double  MeteoEffect_dB,
 
     // ── Wind (from METAR) ──────────────────────────────────────────────────────
-    double? WindSpeed_mps,
-    double? WindDir_deg,
+    double? Temperature_C,
+    double? RelativeHumidity_pct,
 
     // ── Final result ───────────────────────────────────────────────────────────
     double  TotalAttenuation_dB,

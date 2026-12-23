@@ -170,7 +170,7 @@ public sealed class AirportSwitchService
         {
             _log.LogWarning(
                 "[AirportSwitch] No VNP file for ICAO '{Icao}' — noise points cleared.", icao);
-            _points.Clear();
+            _points.Clear(next.Lat, next.Lon);
         }
 
         // 4. Reset noise history so stale point IDs from the previous airport

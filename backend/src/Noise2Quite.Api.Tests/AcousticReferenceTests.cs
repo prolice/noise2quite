@@ -52,8 +52,9 @@ public class AcousticReferenceTests
     {
         var difference = Lp(height, verticalRate: 10, east) - Lp(height, verticalRate: -3.5, east);
 
-        // Certified levels brought back to the same distance differ by 8.9 dB.
-        Assert.InRange(difference, 7.0, 11.0);
+        // Certified levels brought back to the same distance differ by 11.5 dB: 8.9 dB from the
+        // spreading of the sound, 2.6 dB from the air between 120 m and 450 m.
+        Assert.InRange(difference, 10.0, 13.0);
     }
 
     [Fact]
@@ -65,12 +66,25 @@ public class AcousticReferenceTests
     }
 
     [Fact]
-    public void LateralCertificationPoint_GivesBackCertifiedLevel()
+    public void LateralCertificationDistance_GivesBackCertifiedLevel()
     {
-        // Annex 16: full power, 450 m to the side of the runway axis.
+        // Full power, 450 m away and well above the horizon. The certified lateral level is
+        // the loudest of the climb, so it is not the one of an aircraft near the ground.
         var expected = 93.7 + AircraftAcousticCalibrator.EpndbToLpPeak_Offset;
-        Assert.Equal(expected, Lp(50, verticalRate: 10, east: 450), tolerance: 2.5);
+        Assert.Equal(expected, Lp(290, verticalRate: 10, east: 344), tolerance: 1.0);
     }
+
+    [Theory]
+    // ECAC Doc 29, 4th ed., vol. 2, eq. 4-18 and 4-19, by hand.
+    [InlineData(5000, 0,     10.86)]
+    [InlineData(5000, 5,     5.80)]
+    [InlineData(5000, 20,    1.25)]
+    [InlineData(300,  0,     6.63)]
+    [InlineData(300,  60,    0.0)]
+    [InlineData(0,    90,    0.0)]
+    public void GroundEffect_IsTheLateralAttenuationOfDoc29(double horizontal, double elevation, double expected)
+        => Assert.Equal(expected, AircraftNoiseModel.LateralAttenuation_dB(
+            horizontal, elevation >= 90 ? 300 : horizontal * Math.Tan(elevation * Math.PI / 180)), 1);
 
     [Fact]
     public void Flyover_PeakStaysCloseToOverheadLevel()
@@ -88,6 +102,29 @@ public class AcousticReferenceTests
         var levels = Enumerable.Range(10, 191).Select(i => Lp(i * 10, verticalRate: 10)).ToList();
         for (var i = 1; i < levels.Count; i++)
             Assert.InRange(levels[i], levels[i - 1] - 2.0, levels[i - 1]);
+    }
+
+    [Theory]
+    [InlineData(150)]
+    [InlineData(600)]
+    [InlineData(1500)]
+    public void LevellingOffOrClimbing_SourceLevelHasNoJump(double height)
+    {
+        var levels = Enumerable.Range(-50, 151).Select(i => Lp(height, verticalRate: i * 0.1)).ToList();
+        for (var i = 1; i < levels.Count; i++)
+            Assert.InRange(Math.Abs(levels[i] - levels[i - 1]), 0, 0.7);   // per 0.1 m/s
+    }
+
+    [Theory]
+    [InlineData(10)]
+    [InlineData(-3.5)]
+    public void CrossingAnyHeight_SourceLevelHasNoJump(double verticalRate)
+    {
+        // The source alone: levels at a fixed distance, from the ground to 3 000 m.
+        double Source(double height) => AircraftAcousticCalibrator.SelectAndBuild(
+            B738, new AircraftSnapshotState { Alt_m = height, VerticalRate_mps = verticalRate }, "B738").Lw_dB;
+        for (var h = 10; h <= 3000; h += 10)
+            Assert.InRange(Math.Abs(Source(h) - Source(h - 10)), 0, 0.5);
     }
 
     [Fact]

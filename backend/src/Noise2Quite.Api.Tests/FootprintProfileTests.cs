@@ -17,7 +17,7 @@ namespace Noise2Quite.Api.Tests;
 //    6. Explicit boundary cases for 300 ft step
 //    7. IsProfileStillValid threshold
 //    8. High-altitude handling (up to 10 000 ft)
-//    9. Ground absorption debug fields
+//    9. Same levels as the stations
 // ─────────────────────────────────────────────────────────────────────────────
 
 public class FootprintProfileTests
@@ -40,8 +40,6 @@ public class FootprintProfileTests
             ComputationMode     = NoiseComputationMode.CalibratedEpnDbMode,
             ReferenceDistance_m = AircraftAcousticCalibrator.TakeoffRef_m,
             DirectivityMax_dB   = 6.0,
-            Alpha_dB_per_m      = 0.0005,
-            GroundAbsCoeff      = 0.7,
         };
 
     /// <summary>
@@ -381,8 +379,6 @@ public class FootprintProfileTests
             ComputationMode     = NoiseComputationMode.CalibratedEpnDbMode,
             ReferenceDistance_m = AircraftAcousticCalibrator.TakeoffRef_m,
             DirectivityMax_dB   = 12.0,    // strong directivity to make the test decisive
-            Alpha_dB_per_m      = 0.0005,
-            GroundAbsCoeff      = 0.7,
         };
 
         var profile = svc.GetOrCompute(params_, altitudeFt: 3000.0, meteo: null);
@@ -494,31 +490,40 @@ public class FootprintProfileTests
         }
     }
 
-    // ── 13. Ground absorption debug fields in profile ─────────────────────────
+    // ── 13. Footprint and stations use the same model ─────────────────────────
 
-    [Fact]
-    public void Profile_ContainsGroundAbsorptionDebugFields()
+    [Theory]
+    [InlineData(600,  0)]
+    [InlineData(3000, 0)]
+    [InlineData(3000, 65)]
+    [InlineData(3000, 245)]
+    public void StationOnAContour_HasTheLevelOfThatContour(double heightFt, double track)
     {
-        var svc     = CreateService();
-        var profile = svc.GetOrCompute(TypicalParams(), altitudeFt: 3000.0, meteo: null);
+        var source  = new AircraftAcousticParameters
+        {
+            Lw_dB = 73.3, ReferenceDistance_m = 120, ComputationMode = NoiseComputationMode.CalibratedEpnDbMode,
+        };
+        var meteo   = new Meteo { Temperature_C = 6, RelativeHumidity_pct = 85 };
+        var profile = CreateService().GetOrCompute(source, heightFt, meteo);
+        const double lat = 50.46, lon = 4.45, metresPerDeg = 6_371_000.0 * Math.PI / 180.0;
+        var aircraft = new AircraftSnapshotState
+        {
+            LatDeg = lat, LonDeg = lon, Alt_m = profile.ProfileAltitudeFt * 0.3048, GroundSpeed_mps = 80, Track_deg = track,
+        };
 
-        profile.GroundAbsorptionModelName.Should().Be("ramped",
-            because: "new ramped model should be reported");
-        profile.GroundAbsorptionD0_m.Should().BeGreaterThan(0,
-            because: "d0 must be positive");
-        profile.GroundAbsorptionAmax0_dB.Should().BeGreaterThan(0,
-            because: "Amax0 must be positive");
-        profile.GroundAbsorptionP.Should().BeGreaterThan(0,
-            because: "p must be positive");
-
-        profile.GroundAbsorptionSamples.Should().NotBeNull(
-            because: "ground absorption samples must be computed");
-        profile.GroundAbsorptionSamples!.At100m.Should().BeLessThan(
-            profile.GroundAbsorptionSamples.At1000m,
-            because: "attenuation increases with distance");
-        profile.GroundAbsorptionSamples.At1000m.Should().BeLessThan(
-            profile.GroundAbsorptionSamples.At8000m,
-            because: "attenuation increases with distance");
+        for (var az = 0; az < 360; az += 30)
+        {
+            var r        = profile.RadiiMetersByThresh[0][(int)(az / profile.AzimuthStepDeg)];
+            var receiver = new Receiver
+            {
+                Id       = "R",
+                LatDeg   = lat + r * Math.Cos((az + track) * Math.PI / 180) / metresPerDeg,
+                LonDeg   = lon + r * Math.Sin((az + track) * Math.PI / 180) / (metresPerDeg * Math.Cos(lat * Math.PI / 180)),
+                Height_m = VirtualNoiseComputerService.ReceiverHeight_m,
+            };
+            AircraftNoiseModel.ComputeVirtualNoiseSnapshot(source, aircraft, receiver, meteo).Lp_dB
+                .Should().BeApproximately(profile.ThresholdsDb[0], 0.1, $"azimuth {az}, radius {r:F0} m");
+        }
     }
 }
 

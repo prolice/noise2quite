@@ -115,18 +115,6 @@ public sealed class AircraftAcousticParameters
     /// </summary>
     public double DirectivityMax_dB { get; init; } = 6.0;
 
-    /// <summary>
-    /// Atmospheric absorption coefficient (dB/m).
-    /// PHP model default: 0.5 dB/km → 0.0005 dB/m.
-    /// </summary>
-    public double Alpha_dB_per_m { get; init; } = 0.0005;
-
-    /// <summary>
-    /// Ground absorption coefficient [0, 1].
-    /// 0 = hard ground (max reflection), 1 = fully absorbing.
-    /// </summary>
-    public double GroundAbsCoeff { get; init; } = 0.7;
-
     /// <summary>Optional aircraft identifier (ICAO24 or type).</summary>
     public string? AircraftId { get; init; }
 
@@ -170,9 +158,7 @@ public sealed class AircraftAcousticParameters
         AircraftNoiseReference reference,
         string phase             = "takeoff",
         double epndbToLwOffset   = 50.0,
-        double directivityMax_dB = 6.0,
-        double alpha_dB_per_m    = 0.0005,
-        double groundAbsCoeff    = 0.7)
+        double directivityMax_dB = 6.0)
     {
         var epndb = phase.ToLowerInvariant() switch
         {
@@ -188,8 +174,6 @@ public sealed class AircraftAcousticParameters
             ComputationMode   = NoiseComputationMode.LegacyPhpMode,
             ReferenceDistance_m = null,
             DirectivityMax_dB = directivityMax_dB,
-            Alpha_dB_per_m    = alpha_dB_per_m,
-            GroundAbsCoeff    = groundAbsCoeff,
         };
     }
 }
@@ -249,19 +233,25 @@ public sealed class Receiver
 /// <summary>Meteorological conditions at the time of the snapshot.</summary>
 public sealed class Meteo
 {
-    /// <summary>Wind speed at 10 m height (m/s).</summary>
-    public double WindSpeed_mps { get; init; }
+    /// <summary>Air temperature (°C). Null when unknown.</summary>
+    public double? Temperature_C { get; init; }
 
-    /// <summary>
-    /// Meteorological wind direction (degrees, FROM which the wind blows, 0 = North).
-    /// </summary>
-    public double WindDir_deg   { get; init; }
+    /// <summary>Relative humidity (%). Null when unknown.</summary>
+    public double? RelativeHumidity_pct { get; init; }
 
     /// <summary>
     /// Station QNH pressure (hPa).  Used to correct ADS-B barometric altitude to
     /// geometric (MSL) altitude.  Null when METAR data is unavailable.
     /// </summary>
     public double? Qnh_hPa      { get; init; }
+
+    private AirAbsorption? _air;
+
+    /// <summary>Absorption of the air, from the average atmosphere of Doc 29 when the weather is unknown.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public AirAbsorption Air => _air ??= Temperature_C is { } t && RelativeHumidity_pct is { } h
+        ? AirAbsorption.For(t, h, Qnh_hPa ?? 1013.25)
+        : AirAbsorption.Standard;
 }
 
 // ─── Output models ────────────────────────────────────────────────────────────
@@ -294,12 +284,6 @@ public sealed class NoiseAtReceiverResult
 
     /// <summary>Aircraft longitude at the time of the snapshot (decimal degrees).</summary>
     public double          SnapshotLonDeg  { get; init; }
-
-    /// <summary>Wind speed used in this calculation (m/s).</summary>
-    public double          WindSpeed_mps   { get; init; }
-
-    /// <summary>Wind direction used in this calculation (degrees FROM).</summary>
-    public double          WindDir_deg     { get; init; }
 }
 
 /// <summary>

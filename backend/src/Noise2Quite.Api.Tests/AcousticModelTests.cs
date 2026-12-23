@@ -7,7 +7,6 @@ namespace Noise2Quite.Api.Tests;
 //  Acoustic model unit tests
 //  Covers:
 //    1. GeometricSpreading — legacy vs calibrated formula, no discontinuities
-//    2. MeteoEffect — bounds clamp
 //    3. Sane Lp outputs at typical distances (500 m, 2 km, 6.5 km)
 //    4. Energetic summation correctness
 //    5. MinContributionLp_dB guard excludes sub-threshold contributions
@@ -74,32 +73,6 @@ public class AcousticModelTests
         Math.Abs(above - at).Should().BeLessThan(0.1, "no discontinuity above r_ref");
     }
 
-    // ── 2. MeteoEffect bounds ───────────────────────────────────────────────
-
-    [Theory]
-    [InlineData(30.0,  0.0,  10_000.0)]  // very strong downwind at 10 km
-    [InlineData(30.0, 180.0, 10_000.0)]  // very strong upwind at 10 km
-    [InlineData(0.0,   0.0,  10_000.0)]  // no wind → 0
-    public void MeteoEffect_IsClamped(double windSpeed, double windDirDeg, double distM)
-    {
-        var windRad  = windDirDeg * Math.PI / 180.0;
-        var windVec  = new Vec3(windSpeed * Math.Sin(windRad), windSpeed * Math.Cos(windRad), 0);
-        var propDir  = new Vec3(0, 1, 0); // North
-
-        var meteo = AircraftNoiseModel.MeteoEffect_dB(windVec, propDir, distM);
-
-        meteo.Should().BeInRange(-5.0, 5.0,
-            because: "meteo correction must be clamped to ±5 dB");
-    }
-
-    [Fact]
-    public void MeteoEffect_NoWind_ReturnsZero()
-    {
-        var wind   = new Vec3(0, 0, 0);
-        var prop   = new Vec3(0, 1, 0);
-        AircraftNoiseModel.MeteoEffect_dB(wind, prop, 2000.0).Should().Be(0.0);
-    }
-
     // ── 3. Sane Lp at typical distances ────────────────────────────────────
 
     /// <summary>
@@ -112,12 +85,12 @@ public class AcousticModelTests
     /// Expected Lp (rough calculation, aircraft flying East, receiver to the North):
     ///   500 m horiz + 300 m alt → slant ≈ 583 m → spread=2.2, Lp≈60–70 dB
     ///   2000 m horiz + 300 m alt → slant ≈ 2022 m → spread=13, Lp≈48–58 dB
-    ///   6500 m horiz + 300 m alt → slant ≈ 6507 m → spread=23, Lp≈38–48 dB
+    ///   6500 m horiz + 300 m alt → slant ≈ 6507 m → spread=23, air≈15, ground≈8 → Lp≈29 dB
     /// </summary>
     [Theory]
     [InlineData(500.0,   55.0, 75.0)]
     [InlineData(2_000.0, 43.0, 63.0)]
-    [InlineData(6_500.0, 33.0, 53.0)]
+    [InlineData(6_500.0, 23.0, 43.0)]
     public void Lp_CalibratedMode_SaneRange_AtTypicalDistances(
         double horizDist_m, double minLp, double maxLp)
     {
@@ -132,24 +105,13 @@ public class AcousticModelTests
             ComputationMode     = NoiseComputationMode.CalibratedEpnDbMode,
             ReferenceDistance_m = AircraftAcousticCalibrator.TakeoffRef_m,
             DirectivityMax_dB   = 6.0,
-            Alpha_dB_per_m      = 0.0005,
-            GroundAbsCoeff      = 0.7,
         };
 
         var acPos  = new Vec3(horizDist_m, 0, altM);
         var rcvPos = new Vec3(0, 0, 4.0);
         var vel    = new Vec3(240.0, 0, 0);  // flying East
-        var wind   = new Vec3(0, 0, 0);
 
-        var lp = AircraftNoiseModel.ComputeAircraftNoiseAtReceiver(
-            acPos, vel, rcvPos,
-            aircraft.Lw_dB,
-            aircraft.Alpha_dB_per_m,
-            aircraft.GroundAbsCoeff,
-            wind,
-            aircraft.DirectivityMax_dB,
-            aircraft.ComputationMode,
-            aircraft.ReferenceDistance_m ?? 1.0);
+        var lp = AircraftNoiseModel.ComputeAircraftNoiseWithDetail(acPos, vel, rcvPos, aircraft, AirAbsorption.Standard).Lp_dB;
 
         lp.Should().BeInRange(minLp, maxLp,
             because: $"Lp at {horizDist_m / 1000.0:F1} km should be in [{minLp}, {maxLp}] dB");

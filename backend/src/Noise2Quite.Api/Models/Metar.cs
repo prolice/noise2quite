@@ -13,10 +13,6 @@ public sealed class MetarOptions
 {
     public const string Section = "Metar";
 
-    /// <summary>ICAO of the airport for which METAR is fetched.
-    /// If empty, falls back to the active airport ICAO at runtime.</summary>
-    public string DefaultIcao { get; init; } = string.Empty;
-
     /// <summary>How often the background poller refreshes the METAR (minutes).</summary>
     public int RefreshIntervalMinutes { get; init; } = 15;
 }
@@ -110,10 +106,12 @@ public sealed record MetarObservation
     /// <summary>Converts this observation to the acoustic <see cref="Meteo"/> model.</summary>
     public Meteo ToMeteo() => new()
     {
-        WindSpeed_mps = WindSpeedMs ?? 0.0,
-        // Variable wind direction → use 0 (no dominant direction)
-        WindDir_deg   = WdirVariable ? 0.0 : (Wdir ?? 0.0),
-        Qnh_hPa       = Altim,
+        Temperature_C        = Temp,
+        // Magnus formula: ratio of the vapour pressures at the dew point and at the temperature.
+        RelativeHumidity_pct = Temp is { } t && Dewp is { } d
+            ? Math.Clamp(100.0 * Math.Exp(17.625 * d / (243.04 + d) - 17.625 * t / (243.04 + t)), 1.0, 100.0)
+            : null,
+        Qnh_hPa              = Altim,
     };
 
     // ── Condition decoder (mirrors PHP decodeMetarConditions) ─────────────────

@@ -24,17 +24,6 @@ public static class MetarEndpoints
             "Returns 204 when no data has been fetched yet.")
         .Produces<MetarObservation>(200)
         .Produces(204);
-
-        // POST /api/metar/refresh?icao=EBCI — forces an immediate refresh
-        grp.MapPost("/refresh", async (MetarService metar, string? icao) =>
-        {
-            var obs = await metar.RefreshAsync(icao);
-            return obs is null ? Results.NoContent() : Results.Ok(obs);
-        })
-        .WithName("RefreshMetar")
-        .WithSummary("Forces an immediate METAR refresh (optionally for a specific ICAO).")
-        .Produces<MetarObservation>(200)
-        .Produces(204);
     }
 }
 

@@ -480,13 +480,6 @@ export class NoiseFootprintLayerService implements OnDestroy {
           needsRecompute:     false,
           // ── Orientation / physics model info ────────────────────────────
           orientationMode:       dto.orientationMode       ?? 'body-frame rear-biased',
-          groundAbsorptionModel: dto.groundAbsorptionModelName ?? 'ramped',
-          groundAbsorptionD0M:   dto.groundAbsorptionD0M  ?? null,
-          groundAbsorptionAmax0: dto.groundAbsorptionAmax0DB ?? null,
-          groundAbsorptionP:     dto.groundAbsorptionP    ?? null,
-          gaSampleAt100m:        dto.groundAbsorptionSamples?.at100M  ?? null,
-          gaSampleAt1000m:       dto.groundAbsorptionSamples?.at1000M ?? null,
-          gaSampleAt8000m:       dto.groundAbsorptionSamples?.at8000M ?? null,
         });
 
         this.recreateLayers(state);
