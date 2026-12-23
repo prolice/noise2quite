@@ -21,7 +21,7 @@ export interface FlightRouteInfo {
   note:               string | null;
 }
 
-/** Mirrors CsvAircraftRecord C# record: the aircraft in the registry of the server. */
+/** Mirrors AircraftRecord C# record: the aircraft in the registry of the server. */
 export interface AircraftRecord {
   icao24:           string;
   registration:     string | null;

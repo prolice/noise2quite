@@ -12,5 +12,5 @@ public sealed record AircraftTypeResponse(
     /// <summary>Origin and destination, null when unknown.</summary>
     FlightRouteInfo?      FlightRoute,
     /// <summary>The aircraft in the registry shipped with the application, null when it is not there.</summary>
-    CsvAircraftRecord?    Metadata
+    AircraftRecord?    Metadata
 );

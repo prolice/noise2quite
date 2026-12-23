@@ -31,19 +31,19 @@
     Sub-folders:
       images/                  – branding PNGs served via /api/resources/images/*
       virtualNoisePoints/      – VNP JSON files per airport ICAO
-      OpenSkyAircraftCompleteDb/ – split aircraft registration CSV parts
+      aircraft-registry.zip    – type, airline and registration of each aircraft
       airports.dat             – OpenFlights airport database (flat file)
       noise_raw.csv            – ICAO/FAA noise certification database
 
     Two source locations feed the same output folder:
-      A) src/Noise2Quite.Api/resources/**  (images, noise_raw, airports, planes, OpenSky)
+      A) src/Noise2Quite.Api/resources/**  (images, noise_raw, airports, aircraft, routes)
       B) ../../resources/**                (virtualNoisePoints – shared with other tools)
 
     Both CopyToOutputDirectory and CopyToPublishDirectory are set so the files
     are present after `dotnet build`, `dotnet run`, AND `dotnet publish` (Docker).
   -->
   <ItemGroup>
-    <!-- A) Project-local resources: images, CSV/DAT data files, OpenSky DB -->
+    <!-- A) Project-local resources: images, data files -->
     <Content Include="resources\**\*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
@@ -62,7 +62,6 @@
     <Content Remove="resources\**\*.sh" />
     <Content Remove="resources\**\README.md" />
     <Content Remove="resources\**\*.php" />
-    <Content Remove="resources\**\*.zip" />
   </ItemGroup>
 
 </Project>

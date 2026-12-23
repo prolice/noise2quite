@@ -26,7 +26,7 @@ public sealed class VirtualNoiseComputerService
 
     private readonly PointsDataService                    _points;
     private readonly NoiseDataService                     _noise;
-    private readonly AircraftCsvMetadataService           _metadata;
+    private readonly AircraftRegistryService           _metadata;
     private readonly MetarService                         _metar;
     private readonly AirportSwitchService                 _airports;
     private readonly ILogger<VirtualNoiseComputerService> _log;
@@ -34,7 +34,7 @@ public sealed class VirtualNoiseComputerService
     public VirtualNoiseComputerService(
         PointsDataService                       points,
         NoiseDataService                        noise,
-        AircraftCsvMetadataService              metadata,
+        AircraftRegistryService              metadata,
         MetarService                            metar,
         AirportSwitchService                    airports,
         ILogger<VirtualNoiseComputerService>    log)

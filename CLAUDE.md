@@ -63,7 +63,7 @@ Acoustic propagation logic lives in `backend/src/Noise2Quite.Api/Acoustics/`.
 ### Aircraft Enrichment Pipeline
 Each tracked aircraft is enriched from multiple sources, merged in `AircraftEnrichmentService`:
 1. `NoiseDataService.ForAircraft` — certified noise levels from the ICAO designator, through the explicit table in `CertifiedTypes` (no name guessing)
-2. `AircraftCsvMetadataService` — registration data from the split OpenSky CSV DB (`resources/OpenSkyAircraftCompleteDb/`)
+2. `AircraftRegistryService` — type, airline and registration from the OpenSky database (`resources/aircraft-registry.zip`, one entry per address prefix, read on demand; rebuilt with `scripts/update-aircraft-registry.py`)
 3. `PlanespottersService` — live photo fetch (external API)
 4. `FlightRouteService` — origin and destination: usual route of the callsign (`RouteTableService`, `resources/routes.csv.gz`, refreshed with `scripts/update-routes.py`) only when `RouteCheck` finds that the track agrees; otherwise `OpenSkyFlightInfoService` (30 credits per flight)
 

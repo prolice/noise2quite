@@ -62,20 +62,6 @@ public class AircraftTypeMatchingTests
     }
 
     [Fact]
-    public void MissingClass_IsTakenFromTheSameTypecode()
-    {
-        CsvAircraftRecord Record(string id, string? type, string? icaoClass) =>
-            new(id, null, null, null, null, type, null, null, null, icaoClass);
-        var db = new[] { Record("a", "C172", "L1P"), Record("b", "C172", null), Record("c", null, null) }
-            .ToDictionary(r => r.Icao24);
-
-        AircraftCsvMetadataService.CompleteClasses(db);
-
-        Assert.Equal("L1P", db["b"].AircraftClass);
-        Assert.Null(db["c"].AircraftClass);
-    }
-
-    [Fact]
     public void GliderWithoutClass_IsLight()
         => Assert.Same(FallbackNoiseReference.Light, FallbackNoiseReference.For(null, "GLID"));
 
