@@ -58,7 +58,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
       <!-- ── Header ──────────────────────────────────────────────────────── -->
       <div class="acp__header">
         <div class="acp__header-left">
-          <span class="acp__plane-icon">{{ kindSign() }}</span>
+          <span class="acp__plane-icon" [title]="kindLabel()">{{ kindSign() }}</span>
           <div class="acp__titles">
             <span class="acp__callsign">{{ _aircraft().callsign?.trim() || '—' }}</span>
             <span class="acp__icao">
@@ -74,6 +74,8 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
             <span class="acp__type-badge">{{ kindLabel() }}</span>
           } @else if (photo()?.aircraftType) {
             <span class="acp__type-badge">{{ photo()!.aircraftType }}</span>
+          } @else if (kindLabel() !== 'Aircraft') {
+            <span class="acp__type-badge">{{ kindLabel() }}</span>
           }
           <span class="acp__status" [class.acp__status--ground]="_aircraft().onGround">
             {{ _aircraft().onGround ? '🅿 Ground' : '▲ Airborne' }}

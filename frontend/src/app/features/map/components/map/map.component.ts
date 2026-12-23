@@ -282,10 +282,15 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   private lastHeading: Record<string, number> = {};
   /** What else the icon of each aircraft depends on. */
   private lastLook: Record<string, string> = {};
-  /** Airport vehicles of the legend. */
-  readonly vehicleLegend = (['FireVehicle', 'BirdControl', 'ServiceVehicle'] as const).map(kind => ({
+  /** Pictures explained in the legend, half of their size on the map at most. */
+  readonly trafficLegend = ([
+    'QuadJet', 'WideBody', 'NarrowBody', 'RegionalJet', 'BusinessJet', 'Fighter',
+    'QuadPropeller', 'LargePropeller', 'TwinPropeller', 'LightPropeller',
+    'Helicopter', 'FireVehicle', 'BirdControl', 'ServiceVehicle',
+  ] as const).map(kind => ({
     label: TRAFFIC_KINDS[kind].label,
-    svg:   inject(DomSanitizer).bypassSecurityTrustHtml(trafficSvg(kind, 0, true, 22)),   // constant
+    svg:   inject(DomSanitizer).bypassSecurityTrustHtml(   // constant
+      trafficSvg(kind, 0, false, Math.min(28, TRAFFIC_KINDS[kind].size * 0.6))),
   }));
 
   /** `requestAnimationFrame` handle for the traffic animation loop. */
