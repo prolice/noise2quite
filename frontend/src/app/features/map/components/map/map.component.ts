@@ -344,6 +344,15 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   readonly version        = environment.version;
   readonly isLoading      = signal(true);
   readonly error          = signal<string | null>(null);
+  /** The noise points could not be read; they are asked again by themselves. */
+  readonly pointsFailed   = this.mapData.failed;
+  /** One missed read is not worth a warning: the tracks cover it. */
+  readonly connectionLost = computed(() => this.orchestration.failures() >= 2);
+
+  retryNow(): void {
+    if (this.pointsFailed()) this.mapData.reload();
+    if (this.trafficEnabled()) this.orchestration.refresh();
+  }
   // Traffic always-on with mandatory 60s delay — live mode is removed
   readonly trafficEnabled = signal(true);
   /** Always true — delay is mandatory. Kept as a signal so templates still compile. */
@@ -2343,11 +2352,6 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         this.debugSvc.info(
           `[Points] Loaded ${collection.features.length} VNPs for current airport`
         );
-      },
-      error: (err) => {
-        this.isLoading.set(false);
-        this.error.set('Failed to load noise data. Please try again.');
-        console.error('[MapComponent] points$ error:', err);
       },
     });
   }

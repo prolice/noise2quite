@@ -2412,6 +2412,11 @@ $cfg-cyan:   #06b6d4;
 
 // ── Debug panel tabs ──────────────────────────────────────────────────────────
 
+  .map-overlay__retry {
+    flex-shrink: 0; padding: 0.3rem 0.7rem; border: 1px solid #fecaca; border-radius: 6px;
+    background: transparent; color: inherit; font: inherit; cursor: pointer;
+    &:hover { background: rgba(255,255,255,0.15); }
+  }
 .debug-panel {
   &__tab {
     background: transparent;

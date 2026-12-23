@@ -430,7 +430,7 @@
     </div>
 
     <!-- Loading overlay -->
-    @if (isLoading()) {
+    @if (isLoading() && !pointsFailed()) {
       <div class="map-overlay map-overlay--loading" role="status" aria-live="polite">
         <div class="spinner" aria-hidden="true"></div>
         <span>Loading noise data…</span>
@@ -444,8 +444,23 @@
       </div>
     }
 
+    <!-- The server does not answer -->
+    @if (pointsFailed() || connectionLost()) {
+      <div class="map-overlay map-overlay--rate-limit" role="alert">
+        <span class="rate-limit-text">
+          @if (connectionLost()) {
+            <strong>The server does not answer</strong> — aircraft and noise levels are no longer updated.
+          } @else {
+            <strong>The noise points could not be loaded.</strong>
+          }
+          Trying again automatically.
+        </span>
+        <button type="button" class="map-overlay__retry" (click)="retryNow()">Retry now</button>
+      </div>
+    }
+
     <!-- Rate-limit alert banner -->
-    @if (liveView?.rateLimitedUntilUtc; as until) {
+    @if (!pointsFailed() && !connectionLost() && liveView?.rateLimitedUntilUtc; as until) {
       <div class="map-overlay map-overlay--rate-limit" role="alert" aria-live="assertive">
         <span class="rate-limit-icon">🚫</span>
         <span class="rate-limit-text">
