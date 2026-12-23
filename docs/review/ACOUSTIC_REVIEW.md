@@ -5,6 +5,8 @@ Périmètre : `backend/src/Noise2Quite.Api/Acoustics/`, `VirtualNoiseComputerSer
 Méthode : lecture du code et calcul à la main des formules. L'application n'a pas été exécutée et aucune mesure réelle n'a été comparée.
 
 > **État au 22 décembre 2026.** Cette revue décrit le code avant correction. Les points 1, 2 et 4 de l'étape A sont corrigés, ainsi que l'altitude de l'aéroport (point 3) et la transmission de la vitesse et de la vitesse verticale (point 5). Le roulage au décollage et l'échantillonnage des départs (point 7) le sont aussi. Restent à faire : altitude géométrique, calcul uniquement côté serveur et modèle de sol unique.
+>
+> **23 décembre 2026.** A6 et A7 sont corrigés, avec le point 8 de l'étape A : la conversion passe de −23 à −12 dB, et les niveaux affichés sont des dB(A) instantanés, dont le maximum pendant un passage est le LAmax. La montée utilise une poussée de montée estimée (1,5 dB sous la pleine poussée) au lieu du niveau certifié après réduction. La directivité de ±6 dB est retirée en vol, où des mesures de 737-800 la contredisent, et remplacée au roulage par celle de Doc 29. Les niveaux publiés servant de repère sont dans `MeasuredLevelTests`. Reste ouvert : le vol en palier, encore trop bas de 5 dB ou plus.
 
 ## 1. Réponse courte : pourquoi les atterrissages sortent plus forts que les décollages
 

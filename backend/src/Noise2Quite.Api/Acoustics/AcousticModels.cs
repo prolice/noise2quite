@@ -110,10 +110,10 @@ public sealed class AircraftAcousticParameters
     // ── Propagation parameters ─────────────────────────────────────────────────
 
     /// <summary>
-    /// Maximum directivity gain towards the rear arc (dB).
-    /// Default 6 dB (same as PHP model).
+    /// Share of the takeoff-roll directivity to apply: 1 while rolling, fading to 0 as the
+    /// aircraft climbs, 0 otherwise. See <see cref="AircraftNoiseModel.RollDirectivity_dB"/>.
     /// </summary>
-    public double DirectivityMax_dB { get; init; } = 6.0;
+    public double RollDirectivity { get; init; }
 
     /// <summary>Optional aircraft identifier (ICAO24 or type).</summary>
     public string? AircraftId { get; init; }
@@ -157,8 +157,7 @@ public sealed class AircraftAcousticParameters
     public static AircraftAcousticParameters FromReference(
         AircraftNoiseReference reference,
         string phase             = "takeoff",
-        double epndbToLwOffset   = 50.0,
-        double directivityMax_dB = 6.0)
+        double epndbToLwOffset   = 50.0)
     {
         var epndb = phase.ToLowerInvariant() switch
         {
@@ -173,7 +172,6 @@ public sealed class AircraftAcousticParameters
             Lw_dB             = epndb + epndbToLwOffset,
             ComputationMode   = NoiseComputationMode.LegacyPhpMode,
             ReferenceDistance_m = null,
-            DirectivityMax_dB = directivityMax_dB,
         };
     }
 }

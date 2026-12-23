@@ -28,12 +28,24 @@ public static class AircraftNoiseModel
     // ── Scalar acoustic functions ─────────────────────────────────────────────
 
     /// <summary>
-    /// Aircraft directivity (dB): +dmax behind (ψ = 0), 0 abeam and overhead (ψ = 90°),
-    /// −dmax ahead (ψ = 180°). Zero at 90° because the certified source levels already
-    /// describe the overhead or lateral pass.
+    /// Directivity of a jet rolling for takeoff (dB): ECAC Doc 29, 5th ed., vol. 2, eq. 4-24a
+    /// and 4-25. Loudest about 120° from the nose (+0.9 dB), much quieter straight behind
+    /// (−13.5 dB), fading beyond 762 m. Zero in the front half, as in Doc 29.
+    ///
+    /// There is none in flight: measured 737-800 departures are about as loud before the pass
+    /// as after it, and a rear-biased pattern fits them worse than none (MeasuredLevelTests).
     /// </summary>
-    public static double AircraftDirectivity_dB(double angleRad, double dmax_dB = 6.0)
-        => dmax_dB * Math.Cos(Math.Clamp(angleRad, 0.0, Math.PI));
+    /// <param name="angleRad">Angle from the tail: 0 behind, π ahead.</param>
+    public static double RollDirectivity_dB(double angleRad, double distance_m)
+    {
+        var rad = Math.PI - Math.Clamp(angleRad, 0.0, Math.PI);   // from the nose
+        if (rad <= Math.PI / 2.0) return 0.0;
+        var deg = rad * 180.0 / Math.PI;
+        var ln  = Math.Log(rad);
+        var gain = 2329.44 - 8.0573 * deg + 11.51 * Math.Exp(rad)
+                 - 3.4601 * deg / ln - 17403338.3 * ln / (deg * deg);
+        return gain * Math.Min(1.0, 762.0 / distance_m);
+    }
 
     /// <summary>Geometric (spherical) spreading attenuation (dB).</summary>
     public static double GeometricSpreading_dB(
@@ -51,8 +63,10 @@ public static class AircraftNoiseModel
     /// Lateral attenuation over soft ground (dB): ECAC Doc 29, 4th ed., vol. 2, eq. 4-18 and 4-19.
     /// Zero for an aircraft overhead, because the certified levels are measured near the
     /// ground, up to 10.9 dB for one far away on the horizon.
-    /// Doc 29 defines it to the side of the track; this model works instant by instant, so the
-    /// same curve is applied in every direction with the horizontal distance to the aircraft.
+    /// Doc 29 defines it to the side of the track, for the loudest moment of a pass. This model
+    /// works instant by instant, so the same curve is applied in every direction with the
+    /// horizontal distance to the aircraft: sound also grazes the ground ahead and behind, and
+    /// leaving it out there would make the level jump by 10 dB when the aircraft lifts off.
     /// </summary>
     public static double LateralAttenuation_dB(double horizontal_m, double height_m)
     {
@@ -86,7 +100,8 @@ public static class AircraftNoiseModel
     ///
     /// The wind is left out, as in ECAC Doc 29: its effect on propagation has no agreed formula.
     ///
-    /// Formula: Lp = Lw_dB + D(ψ) − (Adiv + Aatm + Aground)
+    /// Formula: Lp = Lw_dB + D(ψ) − (Adiv + Aatm + Aground), in dB(A): the instantaneous level,
+    /// whose highest value over a pass is the LAmax.
     ///
     /// Used for the stations, the footprint and the debug trace, so they always agree.
     /// </summary>
@@ -110,7 +125,7 @@ public static class AircraftNoiseModel
             var cosPsi   = Math.Clamp(Vec3.Dot(backAxis, propDir), -1.0, 1.0);
             var psi      = Math.Acos(cosPsi);
             psiDeg       = psi * 180.0 / Math.PI;
-            d_dB         = AircraftDirectivity_dB(psi, source.DirectivityMax_dB);
+            d_dB         = source.RollDirectivity * RollDirectivity_dB(psi, distance);
         }
 
         var aDiv    = GeometricSpreading_dB(distance, source.ComputationMode, source.ReferenceDistance_m ?? 1.0);

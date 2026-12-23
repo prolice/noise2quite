@@ -134,11 +134,43 @@ public class AcousticReferenceTests
     }
 
     [Theory]
-    [InlineData(0,   6)]
-    [InlineData(90,  0)]
-    [InlineData(180, -6)]
-    public void Directivity_IsZeroAbeamAndBounded(double degrees, double expected)
-        => Assert.Equal(expected, AircraftNoiseModel.AircraftDirectivity_dB(degrees * Math.PI / 180), 6);
+    // ECAC Doc 29, 5th ed., vol. 2, eq. 4-24a and 4-25. Angles from the tail.
+    [InlineData(180, 500,  0.0)]
+    [InlineData(89,  500,  -0.3)]   // no step abeam
+    [InlineData(60,  500,  0.9)]    // loudest 120° from the nose
+    [InlineData(0,   500,  -13.5)]
+    [InlineData(0,   1524, -6.7)]   // half as much at twice 762 m
+    public void RollDirectivity_IsTheOneOfDoc29(double degreesFromTail, double distance, double expected)
+        => Assert.Equal(expected, AircraftNoiseModel.RollDirectivity_dB(degreesFromTail * Math.PI / 180, distance), 0.15);
+
+    [Fact]
+    public void InFlight_AheadAndBehindAreEquallyLoud()
+        => Assert.Equal(Lp(600, verticalRate: 0, north: 1800), Lp(600, verticalRate: 0, north: -1800), 6);
+
+    [Theory]
+    [InlineData(1500)]    // the station is behind
+    [InlineData(-1500)]   // ahead
+    public void LiftingOff_LevelHasNoJump(double north)
+    {
+        double At(double height, bool rolling)
+        {
+            var state = new AircraftSnapshotState
+            {
+                LatDeg = Lat + north / MetresPerDegLat, LonDeg = Lon, Alt_m = height, GroundSpeed_mps = 80,
+                VerticalRate_mps = rolling ? null : 10, TakeoffRoll = rolling,
+            };
+            var receiver = new Receiver { Id = "R", LatDeg = Lat, LonDeg = Lon, Height_m = 1.2 };
+            return AircraftNoiseModel.ComputeVirtualNoiseSnapshot(
+                AircraftAcousticCalibrator.SelectAndBuild(B738, state, "B738"), state, receiver).Lp_dB;
+        }
+        var previous = At(10, rolling: true);
+        for (var h = 10; h <= 400; h += 10)
+        {
+            var level = At(h, rolling: false);
+            Assert.InRange(Math.Abs(level - previous), 0, 1.5);
+            previous = level;
+        }
+    }
 
     [Theory]
     [InlineData(487.0, null,    300.0)]  // 300 m above EBCI (187 m)
