@@ -13,8 +13,9 @@ public sealed class AircraftEnrichmentService(
     ILogger<AircraftEnrichmentService> log)
 {
     /// <param name="typeHint">Type written on the photo, for aircraft missing from the registry.</param>
+    /// <param name="withRoute">False for a past flight: the route found here is the one of now.</param>
     public async Task<AircraftTypeResponse> EnrichAsync(
-        string icao24, string? typeHint, string? callsign = null, CancellationToken ct = default)
+        string icao24, string? typeHint, string? callsign = null, bool withRoute = true, CancellationToken ct = default)
     {
         var record = registry.Lookup(icao24);
         var levels = record is null ? null : noise.ForAircraft(record.Typecode, record.Model);
@@ -32,7 +33,7 @@ public sealed class AircraftEnrichmentService(
             NoiseData:        levels,
             NoiseQueryString: levels?.MatchedType,
             TypeSource:       source,
-            FlightRoute:      await RouteAsync(icao24, callsign, ct),
+            FlightRoute:      withRoute ? await RouteAsync(icao24, callsign, ct) : null,
             Metadata:         record);
     }
 

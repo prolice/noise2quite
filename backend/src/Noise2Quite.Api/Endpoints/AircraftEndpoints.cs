@@ -132,12 +132,13 @@ public static class AircraftEndpoints
         string?                   typeHint,
         string?                   callsign,
         AircraftEnrichmentService enrichSvc,
-        CancellationToken         ct)
+        CancellationToken         ct,
+        bool                      route = true)
     {
         if (!IsIcao24(icao24)) return InvalidIcao24;
         var result = await enrichSvc.EnrichAsync(
             icao24.Trim(), typeHint?.Trim(),
-            callsign?.Trim(), ct);
+            callsign?.Trim(), route, ct);
         return Results.Ok(result);
     }
 

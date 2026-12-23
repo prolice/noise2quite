@@ -1,0 +1,150 @@
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Options;
+using Noise2Quite.Api.Models;
+using Noise2Quite.Tracks;
+
+namespace Noise2Quite.Api.Services;
+
+/// <summary>Bound from "TrackHistory". The past days are saved by Noise2Quite.TrackAgent.</summary>
+public sealed class TrackHistoryOptions
+{
+    public const string Section = "TrackHistory";
+
+    /// <summary>Cosmos DB account, read with the identity of the application. Empty: no history.</summary>
+    public string  CosmosEndpoint { get; init; } = "";
+    public string  Database       { get; init; } = "noise2quite";
+    public string  Container      { get; init; } = "tracks";
+    /// <summary>Tenant of the account, when it is not the usual one of the signed-in developer.</summary>
+    public string? TenantId       { get; init; }
+    /// <summary>Folder of days saved by "TrackAgent record", instead of Cosmos DB.</summary>
+    public string  Folder         { get; init; } = "";
+
+    /// <summary>How many days back a visitor can go: 1 is yesterday.</summary>
+    public int GuestDays  { get; init; } = 1;
+    /// <summary>The same with an account.</summary>
+    public int MemberDays { get; init; } = 30;
+
+    public bool Enabled => CosmosEndpoint.Length > 0 || Folder.Length > 0;
+}
+
+/// <param name="Date">Day at the airport, not UTC.</param>
+/// <param name="Tracks">Passages that started that day.</param>
+/// <param name="Recorded">Share of the day with traffic data, 0 to 1.</param>
+/// <param name="Missing">Aircraft whose track is not in the source, in the UTC day of the same date.</param>
+public sealed record HistoryDay(DateOnly Date, long FromUtc, long ToUtc, int Tracks, double Recorded, IReadOnlyList<HistoryGap> Gaps, int Missing);
+
+/// <summary>A period without data, which is not a period without aircraft.</summary>
+public sealed record HistoryGap(long FromUtc, long ToUtc);
+
+public sealed record HistoryPeriod(IReadOnlyList<FlightTrack> Tracks, IReadOnlyList<HistoryGap> Gaps, IReadOnlyList<WeatherReport> Weather);
+
+/// <summary>Reads the past days. They are saved by UTC day and asked by day at the airport.</summary>
+public sealed class TrackHistoryService(ITrackReader reader, IOptions<TrackHistoryOptions> options, TimeProvider? time = null) : IDisposable
+{
+    /// <summary>One snapshot every 10 s is usual. An hour with less than half of them is a gap.</summary>
+    private const int EnoughSnapshots = 180;
+    private const int Hour = 3600, Day = 24 * Hour;
+
+    private readonly MemoryCache _days      = new(new MemoryCacheOptions { SizeLimit = 8 });   // about 1 MB each
+    private readonly MemoryCache _summaries = new(new MemoryCacheOptions { SizeLimit = 200 });
+
+    public int DaysBack(bool signedIn) => signedIn ? options.Value.MemberDays : options.Value.GuestDays;
+
+    /// <summary>The oldest moment this person can ask: midnight at the airport.</summary>
+    public long EarliestUtc(ActiveAirport airport, bool signedIn) => Midnight(airport, Today(airport).AddDays(-DaysBack(signedIn)));
+
+    /// <summary>The days this person can see, the last one first.</summary>
+    public async Task<IReadOnlyList<HistoryDay>> DaysAsync(ActiveAirport airport, bool signedIn, CancellationToken ct)
+    {
+        var today = Today(airport);
+        var days  = Enumerable.Range(1, DaysBack(signedIn)).Select(back => today.AddDays(-back))
+            .Select(d => (Date: d, From: Midnight(airport, d), To: Midnight(airport, d.AddDays(1)))).ToList();
+        if (days.Count == 0) return [];
+
+        var utcDays = UtcDays(days[^1].From, days[0].To).ToList();
+        var known   = (await Task.WhenAll(utcDays.Select(d => SummaryAsync(airport.Icao, d, ct)))).OfType<TrackDaySummary>().ToDictionary(s => s.Day);
+        return days.Select(d =>
+        {
+            var gaps = Gaps(d.From, d.To, known);
+            return new HistoryDay(d.Date, d.From, d.To,
+                UtcDays(d.From, d.To).Sum(u => known.TryGetValue(u, out var s) ? s.Starts.Count(t => t >= d.From && t < d.To) : 0),
+                Math.Round(1 - gaps.Sum(g => g.ToUtc - g.FromUtc) / (double)(d.To - d.From), 3), gaps,
+                known.GetValueOrDefault(d.Date)?.Missing ?? 0);
+        }).ToList();
+    }
+
+    /// <summary>Every passage with a part in the period, whole.</summary>
+    public async Task<HistoryPeriod> ReadAsync(ActiveAirport airport, long fromUtc, long toUtc, CancellationToken ct)
+    {
+        var days   = (await Task.WhenAll(UtcDays(fromUtc, toUtc).Select(d => DayAsync(airport.Icao, d, ct)))).OfType<TrackDay>().ToList();
+        var tracks = new List<FlightTrack>();
+        foreach (var day in days)
+        {
+            var midnight = Unix(day.Day);
+            foreach (var track in day.Tracks)
+            {
+                var before = track.StartUtc - midnight > PassageFinder.MaxGapSeconds ? -1 : tracks.FindIndex(t =>
+                    t.Icao24 == track.Icao24 && t.StartUtc < midnight && t.EndUtc >= midnight - PassageFinder.MaxGapSeconds
+                    && t.EndUtc <= midnight + 1 && track.StartUtc - t.EndUtc <= PassageFinder.MaxGapSeconds);
+                if (before < 0) tracks.Add(track);
+                else tracks[before] = tracks[before].JoinedWith(track);
+            }
+        }
+        return new HistoryPeriod(
+            tracks.Where(t => t.EndUtc > fromUtc && t.StartUtc < toUtc).OrderBy(t => t.StartUtc).ToList(),
+            Gaps(fromUtc, toUtc, days.ToDictionary(d => d.Day, d => new TrackDaySummary(d.Day, [], d.Snapshots, d.Weather))),
+            // One report before the period, for the weather at its start
+            days.SelectMany(d => d.Weather).Where(w => Unix(w.Utc) > fromUtc - Hour && Unix(w.Utc) < toUtc).OrderBy(w => w.Utc).ToList());
+    }
+
+    private static List<HistoryGap> Gaps(long from, long to, IReadOnlyDictionary<DateOnly, TrackDaySummary> days)
+    {
+        var gaps = new List<HistoryGap>();
+        for (var hour = from - from % Hour; hour < to; hour += Hour)
+        {
+            var start = DateTimeOffset.FromUnixTimeSeconds(hour).UtcDateTime;
+            if (days.TryGetValue(DateOnly.FromDateTime(start), out var day) && day.Snapshots[start.Hour] >= EnoughSnapshots) continue;
+            var (first, last) = (Math.Max(hour, from), Math.Min(hour + Hour, to));
+            if (gaps.Count > 0 && gaps[^1].ToUtc == first) gaps[^1] = gaps[^1] with { ToUtc = last };
+            else gaps.Add(new HistoryGap(first, last));
+        }
+        return gaps;
+    }
+
+    private Task<TrackDaySummary?> SummaryAsync(string icao, DateOnly day, CancellationToken ct)
+        => CachedAsync(_summaries, icao, day, () => reader.ReadSummaryAsync(icao, day, ct));
+
+    private Task<TrackDay?> DayAsync(string icao, DateOnly day, CancellationToken ct)
+        => CachedAsync(_days, icao, day, () => reader.ReadAsync(icao, day, ct));
+
+    /// <summary>A saved day does not change. A missing one can come at any time.</summary>
+    private static async Task<T?> CachedAsync<T>(MemoryCache cache, string icao, DateOnly day, Func<Task<T?>> read) where T : class
+    {
+        if (cache.TryGetValue((icao, day), out T? known)) return known;
+        var value = await read();
+        return cache.Set((icao, day), value, new MemoryCacheEntryOptions
+        {
+            Size = 1, AbsoluteExpirationRelativeToNow = value is null ? TimeSpan.FromMinutes(5) : TimeSpan.FromHours(6),
+        });
+    }
+
+    private static IEnumerable<DateOnly> UtcDays(long from, long to)
+    {
+        for (var day = from - from % Day; day < to; day += Day)
+            yield return DateOnly.FromDateTime(DateTimeOffset.FromUnixTimeSeconds(day).UtcDateTime);
+    }
+
+    private static TimeZoneInfo Zone(ActiveAirport airport)
+        => airport.Timezone.Length > 0 && TimeZoneInfo.TryFindSystemTimeZoneById(airport.Timezone, out var zone) ? zone : TimeZoneInfo.Utc;
+
+    private DateOnly Today(ActiveAirport airport)
+        => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime((time ?? TimeProvider.System).GetUtcNow(), Zone(airport)).DateTime);
+
+    private static long Midnight(ActiveAirport airport, DateOnly day)
+        => Unix(TimeZoneInfo.ConvertTimeToUtc(day.ToDateTime(TimeOnly.MinValue), Zone(airport)));
+
+    private static long Unix(DateOnly day) => Unix(day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
+    private static long Unix(DateTime utc) => new DateTimeOffset(utc, TimeSpan.Zero).ToUnixTimeSeconds();
+
+    public void Dispose() { _days.Dispose(); _summaries.Dispose(); }
+}
