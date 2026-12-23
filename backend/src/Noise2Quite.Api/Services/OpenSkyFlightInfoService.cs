@@ -94,7 +94,7 @@ public sealed class OpenSkyFlightInfoService
     private async Task<FlightRouteInfo?> FetchAsync(
         string icao24, string? callsignHint, CancellationToken ct)
     {
-        await _openSky.WaitIfRateLimitedAsync("[FlightInfo]", ct);
+        await _openSky.FlightsQuota.WaitAsync(ct);
 
         var now   = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var begin = now - 7200;
@@ -125,7 +125,7 @@ public sealed class OpenSkyFlightInfoService
             return null;
         }
 
-        _openSky.RecordRateLimitHeaders(response, "[FlightInfo]");
+        _openSky.FlightsQuota.Record(response);
 
         if (!response.IsSuccessStatusCode)
         {

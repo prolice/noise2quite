@@ -462,7 +462,7 @@
           <span class="debug-panel__title">⚙ Debug console</span>
           <!-- Tab switcher -->
           <button class="debug-panel__tab" [class.debug-panel__tab--active]="activeDebugTab() === 'log'"         (click)="switchDebugTab('log')">📋 Log</button>
-          <button class="debug-panel__tab" [class.debug-panel__tab--active]="activeDebugTab() === 'stats'"       (click)="switchDebugTab('stats')" [class.debug-panel__tab--alert]="trafficStats.stats()?.isRateLimited">📡 Stats @if (trafficStats.stats()?.isRateLimited) { 🚫 }</button>
+          <button class="debug-panel__tab" [class.debug-panel__tab--active]="activeDebugTab() === 'stats'"       (click)="switchDebugTab('stats')" [class.debug-panel__tab--alert]="trafficStats.stats()?.statesQuota?.limitedUntilUtc">📡 Stats @if (trafficStats.stats()?.statesQuota?.limitedUntilUtc) { 🚫 }</button>
           <button class="debug-panel__tab" [class.debug-panel__tab--active]="activeDebugTab() === 'diagnostics'" (click)="switchDebugTab('diagnostics')">🔍 Track Diagnostics @if (selectedIcao24()) { · {{ selectedIcao24()!.toUpperCase() }} }</button>
           <button class="debug-panel__tab"
                   [class.debug-panel__tab--active]="activeDebugTab() === 'footprint'"
@@ -716,59 +716,49 @@
 
               <div class="dstats-grid">
 
-                <!-- Card 1 – OpenSky Quota -->
-                <div class="dstats-card" [class.dstats-card--alert]="s.isRateLimited" [class.dstats-card--ok]="!s.isRateLimited && s.rateLimitRemaining > 100">
+                <!-- Card 1 – OpenSky Quota. The badge is about the positions: without them, no traffic. -->
+                @let low = s.dailyCredits / 10;
+                @let states = s.statesQuota;
+                <div class="dstats-card" [class.dstats-card--alert]="states.limitedUntilUtc" [class.dstats-card--ok]="!states.limitedUntilUtc && states.remaining > low">
                   <div class="dstats-card__head">
-                    <span class="dstats-card__icon">{{ s.isRateLimited ? '🚫' : '🔑' }}</span>
+                    <span class="dstats-card__icon">{{ states.limitedUntilUtc ? '🚫' : '🔑' }}</span>
                     <span class="dstats-card__title">OpenSky Quota</span>
                     <span class="dstats-card__badge"
-                          [class.dstats-card__badge--ok]="!s.isRateLimited && s.rateLimitRemaining > 100"
-                          [class.dstats-card__badge--warn]="!s.isRateLimited && s.rateLimitRemaining >= 0 && s.rateLimitRemaining <= 100"
-                          [class.dstats-card__badge--error]="s.isRateLimited || s.rateLimitRemaining === 0">
-                      {{ s.isRateLimited ? 'LIMITED' : s.rateLimitRemaining < 0 ? 'UNKNOWN' : 'OK' }}
+                          [class.dstats-card__badge--ok]="!states.limitedUntilUtc && states.remaining > low"
+                          [class.dstats-card__badge--warn]="!states.limitedUntilUtc && states.remaining >= 0 && states.remaining <= low"
+                          [class.dstats-card__badge--error]="states.limitedUntilUtc">
+                      {{ states.limitedUntilUtc ? 'LIMITED' : states.remaining < 0 ? 'UNKNOWN' : states.remaining <= low ? 'LOW' : 'OK' }}
                     </span>
                   </div>
-                  @if (s.rateLimitRemaining >= 0) {
-                    <div class="dstats-bar-wrap" title="{{ s.rateLimitRemaining }} / 4000 calls remaining">
-                      <div class="dstats-bar"
-                           [style.width.%]="(s.rateLimitRemaining / 4000) * 100"
-                           [class.dstats-bar--ok]="s.rateLimitRemaining > 400"
-                           [class.dstats-bar--warn]="s.rateLimitRemaining > 0 && s.rateLimitRemaining <= 400"
-                           [class.dstats-bar--error]="s.rateLimitRemaining === 0">
-                      </div>
+                  @for (q of [{ name: 'Positions', of: states }, { name: 'Flight details', of: s.flightsQuota }]; track q.name) {
+                    <div class="dstats-row">
+                      <span class="dstats-lbl">{{ q.name }}</span>
+                      <span class="dstats-val" [class.dstats-val--error]="q.of.limitedUntilUtc">
+                        @if (q.of.limitedUntilUtc) {
+                          None until {{ q.of.limitedUntilUtc | date:'HH:mm' : 'UTC' }} UTC
+                        } @else if (q.of.remaining < 0) {
+                          Not used yet
+                        } @else {
+                          {{ q.of.remaining | number }} / {{ s.dailyCredits | number }} left
+                        }
+                      </span>
                     </div>
-                    <span class="dstats-bar-label">{{ s.rateLimitRemaining | number }} / 4 000 remaining</span>
-                  } @else if (s.lastPoll && s.lastPoll.rateLimitAtPoll >= 0) {
-                    <!-- Fall back to the value recorded at last poll time -->
-                    <div class="dstats-bar-wrap" title="{{ s.lastPoll.rateLimitAtPoll }} / 4000 at last poll">
-                      <div class="dstats-bar dstats-bar--ok"
-                           [style.width.%]="(s.lastPoll.rateLimitAtPoll / 4000) * 100">
-                      </div>
-                    </div>
-                    <span class="dstats-bar-label dstats-bar-label--dim">{{ s.lastPoll.rateLimitAtPoll | number }} / 4 000 at last poll</span>
-                  } @else {
-                    <span class="dstats-bar-label dstats-bar-label--dim">Quota not reported by OpenSky</span>
-                  }
-                  <div class="dstats-rows">
-                    @if (s.isRateLimited) {
-                      <div class="dstats-row dstats-row--alert">
-                        <span class="dstats-lbl">⏱ Retry in</span>
-                        <span class="dstats-val dstats-val--error">{{ s.retryAfterSeconds }}s</span>
-                      </div>
-                      <div class="dstats-row">
-                        <span class="dstats-lbl">Until (UTC)</span>
-                        <span class="dstats-val dstats-val--error">{{ s.rateLimitRetryAfterUtc | date:'HH:mm:ss' }}</span>
-                      </div>
-                    } @else {
-                      <div class="dstats-row">
-                        <span class="dstats-lbl">Status</span>
-                        <span class="dstats-val dstats-val--ok">Active ✓</span>
-                      </div>
-                      <div class="dstats-row">
-                        <span class="dstats-lbl">Total polls</span>
-                        <span class="dstats-val">{{ s.totalPollCount | number }}</span>
+                    @if (q.of.remaining >= 0) {
+                      <div class="dstats-bar-wrap">
+                        <div class="dstats-bar"
+                             [style.width.%]="(q.of.remaining / s.dailyCredits) * 100"
+                             [class.dstats-bar--ok]="q.of.remaining > low"
+                             [class.dstats-bar--warn]="q.of.remaining > 0 && q.of.remaining <= low"
+                             [class.dstats-bar--error]="q.of.remaining === 0">
+                        </div>
                       </div>
                     }
+                  }
+                  <div class="dstats-rows">
+                    <div class="dstats-row">
+                      <span class="dstats-lbl">Total polls</span>
+                      <span class="dstats-val">{{ s.totalPollCount | number }}</span>
+                    </div>
                   </div>
                 </div>
 

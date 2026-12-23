@@ -163,8 +163,11 @@ public static class TrafficEndpoints
         [FromServices] TrajectoryStoreService  trajectoryStore,
         [FromServices] TrafficBufferService    buffer)
     {
-        var isLimited  = openSky.IsRateLimited;
-        var retryUntil = openSky.RateLimitRetryAfterUtc;
+        object Quota(OpenSkyQuota q) => new
+        {
+            remaining       = q.Remaining,
+            limitedUntilUtc = q.IsLimited ? q.RetryAfterUtc.UtcDateTime : (DateTime?)null,
+        };
         var lastPoll   = openSky.LastPoll;
 
         var allTracks  = trajectoryStore.GetAll();
@@ -173,12 +176,9 @@ public static class TrafficEndpoints
 
         var stats = new
         {
-            rateLimitRemaining       = openSky.RateLimitRemaining,
-            isRateLimited            = isLimited,
-            rateLimitRetryAfterUtc   = isLimited ? retryUntil.UtcDateTime : (DateTime?)null,
-            retryAfterSeconds        = isLimited
-                ? (int)Math.Ceiling((retryUntil - DateTimeOffset.UtcNow).TotalSeconds)
-                : 0,
+            dailyCredits             = openSky.DailyCredits,
+            statesQuota              = Quota(openSky.StatesQuota),
+            flightsQuota             = Quota(openSky.FlightsQuota),
             lastPollUtc              = openSky.LastPollUtc,
             lastAircraftCount        = openSky.LastAircraftCount,
             totalPollCount           = openSky.TotalPollCount,
@@ -191,7 +191,6 @@ public static class TrafficEndpoints
                 onGroundCount         = lastPoll.RawAircraftCount
                                         - (lastPoll.ValidAirborneCount < 0 ? 0 : lastPoll.ValidAirborneCount)
                                         - (lastPoll.OutlierCount       < 0 ? 0 : lastPoll.OutlierCount),
-                rateLimitAtPoll       = lastPoll.RateLimitRemaining,
                 bbox = new
                 {
                     lamin = lastPoll.Lamin,
