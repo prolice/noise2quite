@@ -45,6 +45,7 @@ import { BasemapId } from '../../../../core/models/basemap.models';
 import { ImageUrlService } from '../../../../core/services/image-url.service';
 import { environment } from '../../../../../environments/environment';
 import { OverlayUploadApiService } from '../../../../core/services/overlay-upload.service';
+import { GeocodeResult, showGeocodeResult } from '../../services/geocode-result';
 import { OverlayRenderService } from '../../services/overlay-render.service';
 import { TrackSyncService, SyncStats } from '../../services/track-sync.service';
 import { NoiseFootprintLayerService } from '../../services/noise-footprint-layer.service';
@@ -1093,13 +1094,9 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       } as unknown as ConstructorParameters<typeof Geocoder>[0]);
       geocoder.addTo(this.map);
       geocoder.on('markgeocode', (event: unknown) => {
-        const e = event as { geocode: { bbox: L.LatLngBoundsExpression; center: L.LatLng; name: string } };
-        this.map.fitBounds(e.geocode.bbox);
-        L.popup()
-          .setLatLng(e.geocode.center)
-          .setContent(`<strong>${e.geocode.name}</strong>`)
-          .openOn(this.map);
-        this.debugSvc.info('[Geocoder] Navigated to: ' + e.geocode.name);
+        const { geocode } = event as { geocode: GeocodeResult };
+        showGeocodeResult(this.map, geocode);
+        this.debugSvc.info('[Geocoder] Navigated to: ' + geocode.name);
       });
       this.debugSvc.info('[Geocoder] Address search enabled (Nominatim).');
     } catch (err) {
@@ -1731,12 +1728,15 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     if (environment.enableAddressSearch) {
       import('leaflet-control-geocoder').then(mod => {
         const ctrl = new mod.Geocoder({
-          defaultMarkGeocode: true,
+          // The default marker writes a name without address details as HTML.
+          defaultMarkGeocode: false,
           position: 'topright',
           placeholder: 'Search address…',
           geocoder: new mod.geocoders.Nominatim(),
         });
         ctrl.addTo(this.map);
+        ctrl.on('markgeocode', (event: unknown) =>
+          showGeocodeResult(this.map, (event as { geocode: GeocodeResult }).geocode));
       }).catch(() => {
         console.warn('[Map] leaflet-control-geocoder could not be loaded — address search disabled');
       });
