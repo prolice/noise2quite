@@ -2181,22 +2181,23 @@ export class MapComponent implements AfterViewInit, OnDestroy {
    * polyline, cyan pointer, and orange pointer are always consistent.
    *
    * ── Delayed mode ──────────────────────────────────────────────────────────
-   *   • Cyan dot  @ the next smoothed-track point after nowMs (= where the
+   *   • Cyan dot  @ the next smoothed-track point after the time shown (= where the
    *     aircraft is heading to on the smoothed trajectory).
    *     Falls back to targetLat/Lon from the checkpoint chain if no series.
    *   • Cyan dashed line from current interpolated pos → cyan target.
-   *   • Orange dot @ smoothed-track position at (nowMs + 15 s).
+   *   • Orange dot @ smoothed-track position 15 s after the time shown.
    *     Falls back to getFuturePositions(+15 s) dead-reckoning if no series.
    *   • Orange dotted line from current screen pos → +15 s future.
    *
    * ── Live mode ─────────────────────────────────────────────────────────────
    *   (No cyan target — we are already dead-reckoning, no fixed waypoint.)
-   *   • Orange dot @ smoothed-track position at (nowMs + 15 s) or DR fallback.
+   *   • Orange dot @ smoothed-track position 15 s after the time shown or DR fallback.
    *   • Orange dotted line from current screen pos → +15 s future.
    */
   private applyDebugOverlay(states: InterpolatedAircraft[]): void {
     const isDelayed = this.interpolation.isDelayedMode;
-    const nowMs     = this._monoNow();
+    // Time shown on the map: a smoothed track is drawn 60 s late, and so are its pointers.
+    const shownMs   = this._monoNow() - AircraftInterpolationService.SMOOTH_EVAL_DELAY_MS;
 
     // In live mode, remove any leftover cyan target shapes from delayed mode
     if (!isDelayed) {
@@ -2223,7 +2224,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       // ── DELAYED MODE: cyan "next smoothed-track point" dot + dashed line ──
       if (isDelayed) {
         // Use smoothed series first; fall back to checkpoint-chain target
-        const nextSmoothed = nextPointInSeries(series, nowMs);
+        const nextSmoothed = nextPointInSeries(series, shownMs);
         const targetLat = nextSmoothed?.lat ?? a.targetLat;
         const targetLon = nextSmoothed?.lon ?? a.targetLon;
         const targetLL: L.LatLngExpression = [targetLat, targetLon];
@@ -2258,9 +2259,10 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       }
 
       // ── Future dot (+15 s) in orange — from smoothed track or DR fallback ─
-      // Prefer smoothed series at nowMs + 15 000; fall back to dead-reckoning.
-      const smoothedFuture = sampleSmoothedTrackAt(series, nowMs + 15_000);
-      const drFuture       = futureByIcao.get(a.icao24);
+      // Prefer smoothed series at shownMs + 15 000; fall back to dead-reckoning.
+      // Without a series only: the chain follows the real time, not the time shown.
+      const smoothedFuture = sampleSmoothedTrackAt(series, shownMs + 15_000);
+      const drFuture       = series ? undefined : futureByIcao.get(a.icao24);
 
       const futureLat = smoothedFuture?.lat ?? drFuture?.lat;
       const futureLon = smoothedFuture?.lon ?? drFuture?.lon;
@@ -2295,6 +2297,9 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         } else if (existingFutureLine) {
           existingFutureLine.remove(); delete this.debugFutureLines[a.icao24];
         }
+      } else {   // the track ends before: no old position
+        this.debugFutureDots[a.icao24]?.remove();  delete this.debugFutureDots[a.icao24];
+        this.debugFutureLines[a.icao24]?.remove(); delete this.debugFutureLines[a.icao24];
       }
     }
 

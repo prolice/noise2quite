@@ -221,7 +221,7 @@
           @if (debugEnabled()) {
             <span class="tb-debug-pill"
                   [class.tb-debug-pill--needs-traffic]="!trafficEnabled()"
-                  title="Debug overlay: cyan = next checkpoint, orange = +15s dead-reckoned">
+                  title="Debug overlay: cyan = next checkpoint, orange = position in 15 s">
               {{ trafficEnabled() ? '🎯 Overlay ON' : '🎯 Need traffic' }}
             </span>
           }
@@ -2146,13 +2146,13 @@
             <svg width="28" height="12" style="flex-shrink:0">
               <circle cx="6" cy="6" r="4" fill="#f97316" stroke="#fff" stroke-width="1.5"/>
             </svg>
-            <span>+15 s dead-reckoned position</span>
+            <span>Position in 15 s</span>
           </div>
           <div class="map-legend__debug-row">
             <svg width="28" height="12" style="flex-shrink:0">
               <line x1="2" y1="6" x2="26" y2="6" stroke="#f97316" stroke-width="2" stroke-dasharray="3 5"/>
             </svg>
-            <span>Path to +15 s position</span>
+            <span>Path to that position</span>
           </div>
         }
 
