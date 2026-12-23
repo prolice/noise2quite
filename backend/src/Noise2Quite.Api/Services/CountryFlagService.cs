@@ -14,7 +14,7 @@ namespace Noise2Quite.Api.Services;
 /// </summary>
 public sealed class CountryFlagService
 {
-    private readonly HttpClient                    _http;
+    private readonly IHttpClientFactory            _clients;
     private readonly ILogger<CountryFlagService>   _log;
 
     /// <summary>ISO-2 code (lower) → raw PNG bytes.</summary>
@@ -81,9 +81,9 @@ public sealed class CountryFlagService
         ["Vietnam"]                 = "VN", ["Yemen"]                 = "YE",
     };
 
-    public CountryFlagService(HttpClient http, ILogger<CountryFlagService> log)
+    public CountryFlagService(IHttpClientFactory clients, ILogger<CountryFlagService> log)
     {
-        _http = http;
+        _clients = clients;
         _log  = log;
     }
 
@@ -120,7 +120,7 @@ public sealed class CountryFlagService
 
         try
         {
-            var bytes = await _http.GetByteArrayAsync(url, ct);
+            var bytes = await _clients.CreateClient(nameof(CountryFlagService)).GetByteArrayAsync(url, ct);
             _imageCache[key] = bytes;
             _log.LogInformation("[CountryFlag] Fetched flag for {Iso2} ({Bytes} bytes).", key, bytes.Length);
             return bytes;

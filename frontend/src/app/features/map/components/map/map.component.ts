@@ -1680,6 +1680,9 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       zoom:        11,
       zoomControl: false,   // we add our own, offset below the topbar
     });
+    // adsb.lol requires to be named where its data are shown (ODbL).
+    this.map.attributionControl?.addAttribution(
+      'Traffic: <a href="https://opensky-network.org">OpenSky Network</a>, <a href="https://adsb.lol">adsb.lol</a> (ODbL)');
 
     // Custom zoom control positioned below the 48px topbar
     L.control.zoom({ position: 'topleft' }).addTo(this.map);

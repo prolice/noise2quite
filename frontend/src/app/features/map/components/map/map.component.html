@@ -449,7 +449,7 @@
       <div class="map-overlay map-overlay--rate-limit" role="alert" aria-live="assertive">
         <span class="rate-limit-icon">🚫</span>
         <span class="rate-limit-text">
-          <strong>OpenSky rate limit reached</strong> — traffic data unavailable.
+          <strong>No traffic data</strong> — every source has reached its limit.
           Retrying at <strong>{{ until | date:'HH:mm:ss' : 'UTC' }} UTC</strong>
         </span>
       </div>
@@ -755,6 +755,18 @@
                     }
                   }
                   <div class="dstats-rows">
+                    @if (s.lastPoll; as p) {
+                      <div class="dstats-row">
+                        <span class="dstats-lbl">Positions from</span>
+                        <span class="dstats-val" [class.dstats-val--warn]="p.source !== 'OpenSky'">{{ p.source }}{{ p.source === 'OpenSky' ? '' : ' (backup)' }}</span>
+                      </div>
+                    }
+                    @if (s.backupQuota.limitedUntilUtc; as until) {
+                      <div class="dstats-row">
+                        <span class="dstats-lbl">adsb.lol</span>
+                        <span class="dstats-val dstats-val--error">None until {{ until | date:'HH:mm' : 'UTC' }} UTC</span>
+                      </div>
+                    }
                     <div class="dstats-row">
                       <span class="dstats-lbl">Total polls</span>
                       <span class="dstats-val">{{ s.totalPollCount | number }}</span>

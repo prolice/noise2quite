@@ -21,7 +21,7 @@ namespace Noise2Quite.Api.Services;
 /// </summary>
 public sealed class MetarService : IHostedService, IDisposable
 {
-    private readonly HttpClient                 _http;
+    private readonly IHttpClientFactory         _clients;
     private readonly MetarOptions               _opts;
     private readonly AirportSwitchService       _airports;
     private readonly ILogger<MetarService>      _log;
@@ -37,12 +37,12 @@ public sealed class MetarService : IHostedService, IDisposable
     };
 
     public MetarService(
-        HttpClient              http,
+        IHttpClientFactory      clients,
         IOptions<MetarOptions>  opts,
         AirportSwitchService    airports,
         ILogger<MetarService>   log)
     {
-        _http     = http;
+        _clients     = clients;
         _opts     = opts.Value;
         _airports = airports;
         _log      = log;
@@ -108,7 +108,7 @@ public sealed class MetarService : IHostedService, IDisposable
 
         try
         {
-            var rows = await _http.GetFromJsonAsync<List<MetarApiRow>>(url, _json, ct);
+            var rows = await _clients.CreateClient(nameof(MetarService)).GetFromJsonAsync<List<MetarApiRow>>(url, _json, ct);
             if (rows is null || rows.Count == 0)
             {
                 _log.LogWarning("[METAR] No data returned for {Icao}.", icao);

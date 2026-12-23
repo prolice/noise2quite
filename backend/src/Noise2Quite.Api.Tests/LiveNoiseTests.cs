@@ -35,7 +35,7 @@ public class LiveNoiseTests
         var points = new PointsDataService(NullLogger<PointsDataService>.Instance, poller, Files);
         var airports = new AirportSwitchService(new(NullLogger<AirportsDatService>.Instance, Files), points,
             _history, NullLogger<AirportSwitchService>.Instance, Files);
-        var metar = new MetarService(new HttpClient(), Options.Create(new MetarOptions()), airports, NullLogger<MetarService>.Instance);
+        var metar = new MetarService(new FakeWeb(_ => new(System.Net.HttpStatusCode.NotFound)), Options.Create(new MetarOptions()), airports, NullLogger<MetarService>.Instance);
         var computer = new VirtualNoiseComputerService(points, Certified, Aircraft, metar, airports,
             NullLogger<VirtualNoiseComputerService>.Instance);
         _live = new(_buffer, new(_store, interpolator, computer, new RawPresenceService(NullLogger<RawPresenceService>.Instance)),

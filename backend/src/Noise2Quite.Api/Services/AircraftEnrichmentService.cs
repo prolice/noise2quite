@@ -4,8 +4,8 @@ namespace Noise2Quite.Api.Services;
 /// Full enrichment pipeline:
 ///
 ///  Phase 0  (parallel)
-///    ├── OpenSky metadata  → typecode + model  (most authoritative)
-///    └── OpenSky flights   → origin/destination + authoritative callsign
+///    ├── OpenSky registry (local file) → typecode + model  (most authoritative)
+///    └── FlightRouteService            → origin/destination
 ///
 ///  Phase 0b registry typecode / model → noise DB (sure matches only)
 ///
@@ -18,19 +18,19 @@ public sealed class AircraftEnrichmentService
 {
     private readonly WikidataAircraftService            _wikidata;
     private readonly NoiseDataService                   _noise;
-    private readonly OpenSkyFlightInfoService           _flightInfo;
+    private readonly FlightRouteService                 _routes;
     private readonly AircraftCsvMetadataService         _csvMeta;
     private readonly ILogger<AircraftEnrichmentService> _log;
     public AircraftEnrichmentService(
         WikidataAircraftService            wikidata,
         NoiseDataService                   noise,
-        OpenSkyFlightInfoService           flightInfo,
+        FlightRouteService                 routes,
         AircraftCsvMetadataService         csvMeta,
         ILogger<AircraftEnrichmentService> log)
     {
         _wikidata   = wikidata;
         _noise      = noise;
-        _flightInfo = flightInfo;
+        _routes     = routes;
         _csvMeta    = csvMeta;
         _log        = log;
     }
@@ -45,7 +45,7 @@ public sealed class AircraftEnrichmentService
         var                   hintsTried   = new List<string>();
         // ── Phase 0: CSV metadata (sync, O(1)) + flight route (async) ────────
         hintsTried.Add($"csv-meta:{icao24}");
-        hintsTried.Add($"opensky-flight:{icao24}");
+        hintsTried.Add($"route:{callsign}");
         var metadata    = _csvMeta.Lookup(icao24);
         var flightRoute = await SafeGetFlightRouteAsync(icao24, callsign, ct);
         // Prefer authoritative callsign from flight record
@@ -121,7 +121,7 @@ public sealed class AircraftEnrichmentService
     }
     private async Task<FlightRouteInfo?> SafeGetFlightRouteAsync(string i, string? cs, CancellationToken ct)
     {
-        try { return await _flightInfo.GetFlightRouteAsync(i, cs, ct); }
+        try { return await _routes.GetAsync(i, cs, ct); }
         catch (Exception ex) { _log.LogWarning(ex, "[Enrichment] Route failed {I}.", i); return null; }
     }
 }

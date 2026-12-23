@@ -14,7 +14,7 @@ public sealed class LiveSnapshotService
     private readonly LiveNoiseService              _noise;
     private readonly TrajectoryStoreService        _store;
     private readonly IRawPresenceService           _presence;
-    private readonly OpenSkyService                _openSky;
+    private readonly TrafficSourceService          _source;
     private readonly int                           _delaySeconds;
     private readonly ILogger<LiveSnapshotService>  _log;
     private readonly object _gate = new();
@@ -26,7 +26,7 @@ public sealed class LiveSnapshotService
         LiveNoiseService               noise,
         TrajectoryStoreService         store,
         IRawPresenceService            presence,
-        OpenSkyService                 openSky,
+        TrafficSourceService           source,
         IOptions<TrafficPollerOptions> opts,
         ILogger<LiveSnapshotService>   log)
     {
@@ -35,7 +35,7 @@ public sealed class LiveSnapshotService
         _noise        = noise;
         _store        = store;
         _presence     = presence;
-        _openSky      = openSky;
+        _source       = source;
         _delaySeconds = (int)opts.Value.DisplayDelay.TotalSeconds;
         _log          = log;
     }
@@ -78,7 +78,7 @@ public sealed class LiveSnapshotService
             AircraftCount:        aircraft.Count,
             Aircraft:             aircraft,
             Noise:                NoiseTimeline.From(_noise.Timeline),
-            RateLimitedUntilUtc:  _openSky.StatesQuota.IsLimited ? _openSky.StatesQuota.RetryAfterUtc : null,
+            RateLimitedUntilUtc:  _source.UnavailableUntilUtc,
             CacheComputedAtUtc:   snapshot.ComputedAtUtc,
             ServerNowUtc:         now,
             SmoothLatestPointUtc: _tier2.GetLatestPositionUtc(),

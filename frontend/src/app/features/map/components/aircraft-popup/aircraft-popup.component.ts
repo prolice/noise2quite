@@ -401,7 +401,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
                 </div>
               }
 
-              <div class="acp__route-provider">via {{ route.provider }}</div>
+              <div class="acp__route-provider" [title]="route.note ?? ''">via {{ route.provider }}</div>
             </div>
           } @else if (noiseLoading()) {
             <div class="acp__aircraft-section">
@@ -412,7 +412,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
           } @else {
             <div class="acp__aircraft-empty">
               <span>✈</span>
-              <span>No flight route data in the ±2h window.</span>
+              <span>Route unknown.</span>
             </div>
           }
 

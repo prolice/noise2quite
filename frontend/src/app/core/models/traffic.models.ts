@@ -176,7 +176,7 @@ export interface LiveView {
   aircraft:            LiveAircraft[];
   /** Null when there is no traffic data at all. */
   noise:               NoiseTimeline | null;
-  /** OpenSky refuses our requests until then; null when it does not. */
+  /** Every source refuses our requests until then; null while one still answers. */
   rateLimitedUntilUtc: string | null;
   cacheComputedAtUtc:  string | null;
   /** Server UTC now at time of GET. */

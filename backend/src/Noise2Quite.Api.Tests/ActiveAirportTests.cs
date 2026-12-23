@@ -28,7 +28,7 @@ public class ActiveAirportTests
         _points   = new(NullLogger<PointsDataService>.Instance, opts, resolver);
         _airports = new(new(NullLogger<AirportsDatService>.Instance, resolver), _points,
                         new(NullLogger<NoiseHistoryService>.Instance), NullLogger<AirportSwitchService>.Instance, resolver);
-        _metar    = new(new HttpClient(_weather), Options.Create(new MetarOptions()), _airports,
+        _metar    = new(_weather, Options.Create(new MetarOptions()), _airports,
                         NullLogger<MetarService>.Instance);
     }
 
@@ -70,9 +70,11 @@ public class ActiveAirportTests
 
     private static VirtualNoisePoint Point(double lat, double lon) => new("P", "P", lat, lon, Enabled: true);
 
-    private sealed class FakeWeather : HttpMessageHandler
+    private sealed class FakeWeather : HttpMessageHandler, IHttpClientFactory
     {
         public List<string> Asked { get; } = [];
+
+        public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {

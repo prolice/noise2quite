@@ -159,16 +159,18 @@ public static class TrafficEndpoints
     }
 
     private static IResult GetTrafficStats(
+        [FromServices] TrafficSourceService    source,
         [FromServices] OpenSkyService          openSky,
+        [FromServices] AdsbLolService          adsbLol,
         [FromServices] TrajectoryStoreService  trajectoryStore,
         [FromServices] TrafficBufferService    buffer)
     {
-        object Quota(OpenSkyQuota q) => new
+        object Quota(RequestQuota q) => new
         {
             remaining       = q.Remaining,
             limitedUntilUtc = q.IsLimited ? q.RetryAfterUtc.UtcDateTime : (DateTime?)null,
         };
-        var lastPoll   = openSky.LastPoll;
+        var lastPoll   = source.LastPoll;
 
         var allTracks  = trajectoryStore.GetAll();
         var trackedAc  = allTracks.Count;
@@ -179,12 +181,14 @@ public static class TrafficEndpoints
             dailyCredits             = openSky.DailyCredits,
             statesQuota              = Quota(openSky.StatesQuota),
             flightsQuota             = Quota(openSky.FlightsQuota),
-            lastPollUtc              = openSky.LastPollUtc,
-            lastAircraftCount        = openSky.LastAircraftCount,
-            totalPollCount           = openSky.TotalPollCount,
+            backupQuota              = Quota(adsbLol.Quota),
+            lastPollUtc              = lastPoll?.PollUtc,
+            lastAircraftCount        = lastPoll?.RawAircraftCount ?? 0,
+            totalPollCount           = source.TotalPollCount,
             lastPoll = lastPoll is null ? null : new
             {
                 pollUtc               = lastPoll.PollUtc,
+                source                = lastPoll.Source,
                 rawAircraftCount      = lastPoll.RawAircraftCount,
                 validAirborneCount    = lastPoll.ValidAirborneCount,
                 outlierCount          = lastPoll.OutlierCount,

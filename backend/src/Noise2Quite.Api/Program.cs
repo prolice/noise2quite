@@ -245,7 +245,7 @@ builder.Services.AddSingleton<AirportSwitchService>();
 builder.Services.AddSingleton<NoiseDataService>();
 
 // Wikidata aircraft type database – fetched lazily on first request and cached
-builder.Services.AddHttpClient<WikidataAircraftService>(c =>
+builder.Services.AddHttpClient(nameof(WikidataAircraftService), c =>
 {
     c.Timeout = TimeSpan.FromSeconds(30);
     c.DefaultRequestHeaders.UserAgent.ParseAdd("Noise2Quite/1.0 (https://github.com/noise2quite)");
@@ -268,13 +268,13 @@ builder.Services.AddSingleton<NoiseTrafficSampler>();
 builder.Services.AddSingleton<LiveNoiseService>();
 
 // OpenSky flight-route lookup (flights/aircraft endpoint, 5-min cache)
-builder.Services.AddHttpClient<OpenSkyFlightInfoService>(c =>
-{
-    c.Timeout = TimeSpan.FromSeconds(20);
-});
 builder.Services.AddSingleton<OpenSkyFlightInfoService>();
 
-// ── Aircraft CSV metadata (replaces OpenSkyMetadataService) ──────────────────
+// Routes: usual one of the callsign when the track agrees, otherwise OpenSky
+builder.Services.AddSingleton<RouteTableService>();
+builder.Services.AddSingleton<FlightRouteService>();
+
+// ── Aircraft CSV metadata ──────────────────
 builder.Services.AddSingleton<AircraftCsvMetadataService>();
 
 // Allow large file uploads for the aircraft DB endpoint (up to 200 MB raw body)
@@ -340,28 +340,41 @@ builder.Services.Configure<OpenSkyOptions>(
 builder.Services.Configure<TrafficPollerOptions>(
     builder.Configuration.GetSection(TrafficPollerOptions.Section));
 
-builder.Services.AddHttpClient("OpenSkyService", c =>
+builder.Services.AddHttpClient(nameof(OpenSkyService), c =>
 {
     c.Timeout = TimeSpan.FromSeconds(15);
 });
 builder.Services.AddSingleton<OpenSkyService>();
 
+// adsb.lol – takes over when OpenSky does not answer
+builder.Services.Configure<AdsbLolOptions>(
+    builder.Configuration.GetSection(AdsbLolOptions.Section));
+builder.Services.AddHttpClient(nameof(AdsbLolService), c =>
+{
+    c.Timeout = TimeSpan.FromSeconds(10);
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("Noise2Quite/1.0");
+});
+builder.Services.AddSingleton<AdsbLolService>();
+builder.Services.AddSingleton<TrafficSourceService>();
+
 // Named HttpClient for Planespotters photo proxy
 // ToS requires a descriptive User-Agent that identifies the app and includes a contact.
 // Generic library strings and fake browser UAs are blocked with 403.
-builder.Services.AddHttpClient<PlanespottersService>(c =>
+builder.Services.AddHttpClient(nameof(PlanespottersService), c =>
 {
     c.Timeout = TimeSpan.FromSeconds(10);
     c.DefaultRequestHeaders.UserAgent.ParseAdd(
         "Noise2Quite/1.0 (+mailto:user@example.com)");
 });
+builder.Services.AddSingleton<PlanespottersService>();
 
 // Named HttpClient for flagcdn.com flag image proxy
-builder.Services.AddHttpClient<CountryFlagService>(c =>
+builder.Services.AddHttpClient(nameof(CountryFlagService), c =>
 {
     c.Timeout = TimeSpan.FromSeconds(10);
     c.DefaultRequestHeaders.UserAgent.ParseAdd("Noise2Quite/1.0");
 });
+builder.Services.AddSingleton<CountryFlagService>();
 
 // Traffic time-shift buffer – stores the last 2 minutes of snapshots
 builder.Services.AddSingleton<TrafficBufferService>();
@@ -372,7 +385,7 @@ builder.Services.AddHostedService<TrafficPollerService>();
 // METAR – fetches weather from aviationweather.gov every 15 min
 builder.Services.Configure<MetarOptions>(
     builder.Configuration.GetSection(MetarOptions.Section));
-builder.Services.AddHttpClient<MetarService>(c =>
+builder.Services.AddHttpClient(nameof(MetarService), c =>
 {
     c.Timeout = TimeSpan.FromSeconds(15);
     c.DefaultRequestHeaders.UserAgent.ParseAdd("Noise2Quite/1.0");

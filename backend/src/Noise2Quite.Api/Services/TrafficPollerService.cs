@@ -3,7 +3,7 @@ using Noise2Quite.Api.Models;
 namespace Noise2Quite.Api.Services;
 public sealed class TrafficPollerService : BackgroundService
 {
-    private readonly OpenSkyService                   _openSky;
+    private readonly TrafficSourceService             _source;
     private readonly TrafficBufferService             _buffer;
     private readonly AirportSwitchService             _airportSwitch;
     private readonly TrajectoryStoreService           _trajectoryStore;
@@ -15,7 +15,7 @@ public sealed class TrafficPollerService : BackgroundService
     // Minimum 15 s allowed (configurable); honours OpenSky quota when set ≥ 15 s
     private readonly TimeSpan _pollInterval;
     public TrafficPollerService(
-        OpenSkyService                    openSky,
+        TrafficSourceService              source,
         TrafficBufferService              buffer,
         AirportSwitchService              airportSwitch,
         TrajectoryStoreService            trajectoryStore,
@@ -25,7 +25,7 @@ public sealed class TrafficPollerService : BackgroundService
         IOptions<TrafficPollerOptions>    opts,
         ILogger<TrafficPollerService>     log)
     {
-        _openSky         = openSky;
+        _source          = source;
         _buffer          = buffer;
         _airportSwitch   = airportSwitch;
         _trajectoryStore = trajectoryStore;
@@ -52,19 +52,19 @@ public sealed class TrafficPollerService : BackgroundService
             var sw = System.Diagnostics.Stopwatch.StartNew();
             try
             {
-                var response = await _openSky.GetStatesAsync(
+                var states = await _source.GetStatesAsync(
                     airport.Lamin, airport.Lomin, airport.Lamax, airport.Lomax, stoppingToken);
-                if (response is not null)
+                if (states is not null)
                 {
                     var capturedAt = DateTime.UtcNow;
-                    var aircraft   = _altitudes.ToSeaLevel(response.Aircraft, capturedAt);
+                    var aircraft   = _altitudes.ToSeaLevel(states, capturedAt);
 
                     // 1. Feed trajectory store (outlier-filters internally, returns valid airborne states)
                     var validAirborne = _trajectoryStore.Ingest(aircraft, capturedAt);
 
-                    // Enrich OpenSky stats with valid/outlier breakdown
+                    // Complete the stats with valid/outlier breakdown
                     var outliers = aircraft.Count(a => !a.OnGround) - validAirborne.Count;
-                    _openSky.RecordValidCounts(validAirborne.Count, Math.Max(0, outliers));
+                    _source.RecordValidCounts(validAirborne.Count, Math.Max(0, outliers));
 
                     // 2. Store full raw snapshot in delayed-traffic ring buffer (for 30s delay view)
                     var snapshot = new AircraftSnapshot(
@@ -84,7 +84,7 @@ public sealed class TrafficPollerService : BackgroundService
                 }
                 else
                 {
-                    _log.LogWarning("[TrafficPoller] OpenSky returned null – skipping.");
+                    _log.LogWarning("[TrafficPoller] No source answered.");
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }

@@ -3,6 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { environment } from '../../../../environments/environment';
 
 export interface LastPollDetails {
+  source:             string;   // "OpenSky" or "adsb.lol"
   pollUtc:            string;
   rawAircraftCount:   number;
   validAirborneCount: number;   // -1 = not yet enriched
@@ -22,6 +23,8 @@ export interface TrafficStats {
   dailyCredits:            number;
   statesQuota:             OpenSkyQuota;
   flightsQuota:            OpenSkyQuota;
+  /** adsb.lol: it only says when it refuses, never what is left. */
+  backupQuota:             OpenSkyQuota;
   lastPollUtc:             string | null;
   lastAircraftCount:       number;
   totalPollCount:          number;
