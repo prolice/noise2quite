@@ -100,7 +100,7 @@ public class TrackLevelTests
     }
 
     [Fact]
-    public void FilteredCurveFollowsATurn_SmoothedOneCutsIt()
+    public void FilteredAndSmoothedCurvesFollowATurn()
     {
         var store    = Turning();
         var smoothed = WorstError(store);
@@ -108,7 +108,7 @@ public class TrackLevelTests
         var filtered = WorstError(store);
 
         filtered.Should().BeLessThan(150);
-        smoothed.Should().BeGreaterThan(filtered);
+        smoothed.Should().BeLessThan(150);
     }
 
     [Fact]
@@ -170,6 +170,40 @@ public class TrackLevelTests
             Geo.HaversineM(points[i].Lat, points[i].Lon, smoothed[i].Lat, smoothed[i].Lon).Should().BeLessThan(0.01);
             smoothed[i].AltM.Should().BeApproximately(points[i].AltM!.Value, 0.01);
         }
+    }
+
+    [Fact]
+    public void UnevenIntervalsDoNotMoveTheAircraftAlongItsTrack()
+    {
+        int[] seconds = [0, 18, 60, 85, 127, 145, 187];
+        var points = seconds.Select(s => new TrajectoryPoint(_now.AddSeconds(s),
+            Lat, Lon + 200 * s / MetresPerDegLon, 1000 + 8 * s, 200, 90, false, false, 8)).ToList();
+        var smoothed = new PathSmootherService().Smooth(points);
+
+        for (var i = 0; i < points.Count; i++)
+        {
+            Geo.HaversineM(points[i].Lat, points[i].Lon, smoothed[i].Lat, smoothed[i].Lon).Should().BeLessThan(1);
+            smoothed[i].AltM.Should().BeApproximately(points[i].AltM!.Value, 0.01);
+        }
+    }
+
+    [Fact]
+    public void JitterIsReducedInStraightFlight()
+    {
+        var points = Enumerable.Range(0, 9).Select(i => new TrajectoryPoint(_now.AddSeconds(30 * i),
+            Lat + (i % 2 == 0 ? 50 : -50) / MetresPerDegLat, Lon + 6000 * i / MetresPerDegLon,
+            1000, 200, 90, false, false, 0)).ToList();
+        var middle = new PathSmootherService().Smooth(points)[4];
+
+        Geo.HaversineM(middle.Lat, middle.Lon, Lat, middle.Lon).Should().BeLessThan(5);
+    }
+
+    [Fact]
+    public void WithoutATrackTheSampleIsKept()
+    {
+        var points = Enumerable.Range(0, 5).Select(i => new TrajectoryPoint(_now.AddSeconds(30 * i),
+            Lat + (i == 2 ? 0.01 : 0), Lon, 1000, Speed, i == 1 ? null : 0, false, false)).ToList();
+        new PathSmootherService().Smooth(points).Should().Equal(points);
     }
 
     [Fact]
