@@ -93,7 +93,10 @@ export class LoginComponent {
     try {
       await this.auth.login(this.emailOrUsername, this.password);
     } catch (err: any) {
-      this.errorMsg.set(err?.error?.error ?? err?.error?.title ?? 'Invalid credentials.');
+      this.errorMsg.set(
+        err?.status === 401 ? 'Invalid credentials. After five failures an account is locked for 15 minutes.'
+        : err?.status === 429 ? 'Too many attempts. Wait a minute and try again.'
+        : err?.error?.error ?? err?.error?.title ?? 'Sign-in failed. Please try again.');
       this.loading.set(false);
     }
   }
