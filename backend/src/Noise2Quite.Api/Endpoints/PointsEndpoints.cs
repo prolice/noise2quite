@@ -20,8 +20,8 @@ public static class PointsEndpoints
              .Produces<PointNoiseResponse>(200).Produces(204).Produces(404);
         group.MapGet("/{id}/history", GetPointHistory)
              .WithName("GetPointNoiseHistory")
-             .WithSummary("All noise observations for this point over the last 24 hours.")
-             .Produces<PointNoiseHistoryResponse>(200).Produces(404);
+             .WithSummary("Noise of the last 24 hours at this point: ?from=&to= (UTC), ?resolution= step in seconds (10 to 3600, default 60).")
+             .Produces<PointNoiseHistoryResponse>(200).Produces(400).Produces(404);
         group.MapGet("/noise", GetAllPointsNoise)
              .WithName("GetAllPointsNoise")
              .WithSummary("Latest noise level for every virtual noise point (dashboard overview).")
@@ -94,57 +94,47 @@ public static class PointsEndpoints
         return f is not null ? Results.Ok(f) : Results.NotFound();
     }
     private static IResult GetPointNoise(
-        string id,
-        PointsDataService           pointsSvc,
-        NoiseHistoryService         historySvc)
+        string id, PointsDataService points, NoiseHistoryService history, LiveNoiseService noise)
     {
-        var f = pointsSvc.GetById(id);
+        var f = points.GetById(id);
+        if (f is null) return Results.NotFound();
+        var response = ToResponse(f.Properties, history, noise.FrameShownAt(DateTime.UtcNow));
+        return response.Latest is not null ? Results.Ok(response) : Results.NoContent();
+    }
+
+    private static IResult GetPointHistory(
+        string id, PointsDataService points, NoiseHistoryService history,
+        DateTimeOffset? from = null, DateTimeOffset? to = null, int resolution = 60)
+    {
+        var f = points.GetById(id);
         if (f is null) return Results.NotFound();
 
-        // Use the 15s observation that carries full per-aircraft contributions
-        // (the 1Hz path stores lightweight frames with empty contributions).
-        var latest = historySvc.GetLatestWithContributions(id);
-        var radius = f.Properties.InfluenceRadiusKm;
-        var response = new PointNoiseResponse(
-            PointId:           id,
-            PointName:         f.Properties.Name,
-            InfluenceRadiusKm: radius,
-            Latest:            latest,
-            ObservationCount:  historySvc.GetHistory(id).Count);
-        return latest is not null ? Results.Ok(response) : Results.NoContent();
-    }
-    private static IResult GetPointHistory(
-        string id,
-        PointsDataService           pointsSvc,
-        NoiseHistoryService         historySvc)
-    {
-        var f = pointsSvc.GetById(id);
-        if (f is null) return Results.NotFound();
-        var observations = historySvc.GetHistory(id);
+        var toUtc   = to?.UtcDateTime   ?? DateTime.UtcNow;
+        var fromUtc = from?.UtcDateTime ?? toUtc.AddHours(-24);
+        if (fromUtc >= toUtc) return Results.BadRequest("'from' must be before 'to'.");
+
+        var step = Math.Clamp(resolution, NoiseHistoryService.SlotSeconds, 3600);
+        step -= step % NoiseHistoryService.SlotSeconds;
+        var (steps, statistics) = history.GetHistory(id, fromUtc, toUtc, step);
         return Results.Ok(new PointNoiseHistoryResponse(
-            PointId:           id,
-            PointName:         f.Properties.Name,
-            InfluenceRadiusKm: f.Properties.InfluenceRadiusKm,
-            Observations:      observations,
-            Statistics:        NoiseStatistics.From(observations)));
+            id, f.Properties.Name, f.Properties.InfluenceRadiusKm, step, steps, statistics));
     }
+
     private static IResult GetAllPointsNoise(
-        PointsDataService           pointsSvc,
-        NoiseHistoryService         historySvc)
+        PointsDataService points, NoiseHistoryService history, LiveNoiseService noise)
     {
-        var fc      = pointsSvc.GetFeatureCollection();
-        var results = fc.Features.Select(f =>
-        {
-            var id = f.Properties.Id;
-            // GetLatestWithContributions returns the 15s observation with full aircraft list
-            return new PointNoiseResponse(
-                PointId:           id,
-                PointName:         f.Properties.Name,
-                InfluenceRadiusKm: f.Properties.InfluenceRadiusKm,
-                Latest:            historySvc.GetLatestWithContributions(id),
-                ObservationCount:  historySvc.GetHistory(id).Count);
-        }).ToList();
-        return Results.Ok(results);
+        var frame = noise.FrameShownAt(DateTime.UtcNow);
+        return Results.Ok(points.GetFeatureCollection().Features
+            .Select(f => ToResponse(f.Properties, history, frame)).ToList());
+    }
+
+    private static PointNoiseResponse ToResponse(PointProperties point, NoiseHistoryService history, NoiseFrame? shown)
+    {
+        var item = shown?.Items.FirstOrDefault(i => string.Equals(i.PointId, point.Id, StringComparison.OrdinalIgnoreCase));
+        return new PointNoiseResponse(
+            point.Id, point.Name, point.InfluenceRadiusKm,
+            item is null ? null : new NoiseObservation(item.CapturedAtUtc, item.LpTotal_dB, item.AircraftCount, item.Contributions ?? []),
+            history.GetCount(point.Id));
     }
 
     private static IResult GetAllPointsNoiseLive(LiveNoiseService noise)
@@ -156,20 +146,11 @@ public static class PointsEndpoints
     }
 
     /// <summary>POST /api/points/noise/compute — client-driven exact-position compute.</summary>
-    /// <remarks>
-    /// In addition to returning the per-point live items, this endpoint also
-    /// stores the computed results into <see cref="NoiseHistoryService"/> so the
-    /// 24h history graph is always driven by the same positions the frontend renders
-    /// (interpolated/dead-reckoned client positions), keeping the history consistent
-    /// with the live gauge and the Aircraft list in the popup.
-    /// </remarks>
     private static IResult ComputeFromVisible(
         NoiseComputeRequest         req,
         VirtualNoiseComputerService computerSvc,
         NoiseTrafficSampler         sampler,
-        IOptions<TrafficPollerOptions> opts,
-        NoiseHistoryService         historySvc,
-        TrafficBufferService        buffer)
+        IOptions<TrafficPollerOptions> opts)
     {
         if (req is null)
             return Results.BadRequest(new { error = "Request body is required." });
@@ -189,25 +170,6 @@ public static class PointsEndpoints
                 a.Velocity, a.TrueTrack, a.OnGround, a.VerticalRate, TakeoffRoll: a.TakeoffRoll)));
 
         var items = computerSvc.Compute([(displayUtc, departures.ToList())])[0].Items;
-
-        // No aircraft because OpenSky has stopped answering: that is not silence.
-        if (visible.Count == 0 && buffer.GetSnapshotForDelayedView(utcNow, opts.Value.DisplayDelay) is null)
-            return Results.Ok(items);
-
-        // ── Persist into history using the same positions that drive the gauge ──
-        // We store a LIGHTWEIGHT observation (no contributions) into the history ring
-        // buffer to avoid 1 Hz × full contributions inflating memory.  The full
-        // contributions are kept only in the latest-with-contributions slot so the
-        // Aircraft tab always shows the most recent in-range aircraft.
-        foreach (var item in items)
-        {
-            var obsWithContribs = new NoiseObservation(
-                CapturedAtUtc:  displayUtc,
-                LpTotal_dB:     item.LpTotal_dB,
-                AircraftCount:  item.AircraftCount,
-                Contributions:  item.Contributions ?? []);
-            historySvc.Push(item.PointId, obsWithContribs);
-        }
 
         return Results.Ok(items);
     }

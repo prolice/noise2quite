@@ -69,8 +69,22 @@ export interface PointNoiseHistoryResponse {
   pointId:           string;
   pointName:         string;
   influenceRadiusKm: number;
-  observations:      NoiseObservation[];
+  /** Length of one step, in seconds. */
+  resolutionSeconds: number;
+  observations:      NoiseHistoryStep[];
   statistics:        NoiseStatistics;
+}
+
+/** Noise during one step of the history; steps without data are left out. */
+export interface NoiseHistoryStep {
+  /** Start of the step. */
+  capturedAtUtc: string;
+  /** Energy mean and loudest second. Null when no aircraft was heard. */
+  leq_dB:        number | null;
+  lmax_dB:       number | null;
+  aircraftCount: number;
+  /** Seconds with data. */
+  seconds:       number;
 }
 
 /** Aircraft noise over the recorded time, computed by the server. */

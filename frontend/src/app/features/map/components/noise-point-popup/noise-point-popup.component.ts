@@ -4,7 +4,7 @@ import {
 } from '@angular/core';
 import { CommonModule, DecimalPipe, DatePipe } from '@angular/common';
 import { Subscription } from 'rxjs';
-import { PointProperties, NoiseObservation, NoiseStatistics, AircraftNoiseContribution, PointNoiseLiveItem } from '../../../../core/models/geo-json.models';
+import { PointProperties, NoiseHistoryStep, NoiseStatistics, AircraftNoiseContribution, PointNoiseLiveItem } from '../../../../core/models/geo-json.models';
 import { NoisePointPollingService } from '../../services/noise-point-polling.service';
 import { NoiseTickService } from '../../services/noise-tick.service';
 import { ApiService } from '../../../../core/services/api.service';
@@ -200,7 +200,7 @@ function barPct(lp: number): number {
             <div class="npp__skeleton"><div class="npp__skeleton-shine"></div></div>
           } @else if (history().length > 0) {
             <div class="npp__history-header">
-              <span>Last {{ history().length }} observations</span>
+              <span>Loudest second of every 5 min</span>
               <span class="npp__history-range">
                 {{ history()[0].capturedAtUtc | date:'HH:mm' : 'UTC' }} →
                 {{ history()[history().length-1].capturedAtUtc | date:'HH:mm' : 'UTC' }} UTC
@@ -676,7 +676,7 @@ export class NoisePointPopupComponent implements OnInit, OnDestroy {
   readonly compact        = signal(false);  // toggle between full and lite popup
   readonly loading        = signal(true);
   readonly historyLoading = signal(false);
-  readonly history        = signal<NoiseObservation[]>([]);
+  readonly history        = signal<NoiseHistoryStep[]>([]);
 
   /**
    * The latest PointNoiseLiveItem from the 1-second NoiseTickService.
@@ -754,14 +754,14 @@ export class NoisePointPopupComponent implements OnInit, OnDestroy {
 
   onHistoryTab(): void {
     this.activeTab.set('history');
-    // Always fetch fresh — history now includes 1Hz client-driven observations
+    // Always fetch fresh
     this._loadHistory();
   }
 
   private _loadHistory(): void {
     this.historyLoading.set(true);
     this._histSub?.unsubscribe();
-    this._histSub = this.api.getPointNoiseHistory(this.point.id).subscribe({
+    this._histSub = this.api.getPointNoiseHistory(this.point.id, 300).subscribe({
       next: res => {
         const obs = res.observations ?? [];
         this.history.set(obs);
@@ -785,13 +785,11 @@ export class NoisePointPopupComponent implements OnInit, OnDestroy {
   }
 
   /** Build SVG polyline points string for the sparkline. */
-  sparklinePoints(obs: NoiseObservation[]): string {
-    if (obs.length < 2) return '';
-    const vals  = obs.map(o => o.lpTotal_dB).filter(v => isFinite(v));
-    // Not Math.min(...vals): a day holds 86 400 values, too many for a function call.
-    let min = Infinity, max = -Infinity;
-    for (const v of vals) { if (v < min) min = v; if (v > max) max = v; }
-    const range = max - min || 1;
+  sparklinePoints(steps: NoiseHistoryStep[]): string {
+    if (steps.length < 2) return '';
+    const vals  = steps.map(s => s.lmax_dB ?? 0);
+    const min   = Math.min(...vals);
+    const range = Math.max(...vals) - min || 1;
     const w     = 220;
     const h     = 46; // leave 2px margin bottom
 

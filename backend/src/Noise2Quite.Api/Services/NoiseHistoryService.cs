@@ -2,75 +2,49 @@ using Noise2Quite.Api.Models;
 
 namespace Noise2Quite.Api.Services;
 
-// ── NoiseFrame ────────────────────────────────────────────────────────────────
-// One snapshot of ALL virtual noise points at a single instant.
-// Produced by VirtualNoiseComputerService.ComputeAll() every second.
-// Stored both in the live-slot (for the /live endpoint) and in the
-// per-point 24h history (for graphs and statistics).
-
-/// <summary>
-/// Immutable snapshot of all virtual noise point levels at one instant in time.
-/// Produced by <see cref="VirtualNoiseComputerService.ComputeAll"/> every second
-/// and passed to <see cref="NoiseHistoryService.PushFrame"/> in one call.
-/// </summary>
+/// <summary>Noise at every virtual point during one second.</summary>
 public sealed class NoiseFrame
 {
-    /// <summary>UTC timestamp of this frame.</summary>
     public DateTime CapturedAtUtc { get; init; }
-
-    /// <summary>
-    /// Compact per-point items — same shape as the API DTO, no per-aircraft detail.
-    /// Immutable after construction; safe to share across threads.
-    /// </summary>
     public IReadOnlyList<PointNoiseLiveItem> Items { get; init; } = [];
 }
 
-// ── NoiseHistoryService ───────────────────────────────────────────────────────
-
 /// <summary>
-/// Thread-safe in-memory store that keeps:
+/// Noise of the last 24 hours at every point, in memory.
 ///
-/// 1. A single live-snapshot slot (<see cref="LiveFrame"/>) updated atomically
-///    every second.  The GET /api/points/noise/live endpoint reads this slot
-///    with zero allocation and zero lock contention.
+/// Every second goes into a slot of <see cref="SlotSeconds"/> seconds that keeps its energy,
+/// its loudest second and how many seconds it covers. That is all a Leq, an Lmax and a count
+/// of events need, for 140 kB per point instead of one object per second.
 ///
-/// 2. A 24-hour per-point history of <see cref="NoiseObservation"/> records
-///    for graphs and statistics.  Written by <see cref="PushFrame"/> which also
-///    purges entries older than 24 h on every write.
-///
-/// Write path  : <see cref="PushFrame"/> (called once per second by
-///               <see cref="NoiseTickerService"/> with a <see cref="NoiseFrame"/>).
-///
-/// Read paths  :
-///   • <see cref="LiveFrame"/>     — live endpoint (lock-free volatile read)
-///   • <see cref="GetLatest"/>     — single point latest value
-///   • <see cref="GetHistory"/>    — single point 24h list (graphs)
-///   • <see cref="PointCount"/>    — diagnostic
-///
-/// Memory budget at 1 Hz / 19 points / 24 h:
-///   ≈ 19 × 86 400 × ~80 bytes (NoiseObservation without contributions) ≈ 130 MB
-/// The per-point contributions list is intentionally NOT stored from tick frames
-/// (contributions come only from the 15-second ComputeAndStore() call to keep
-/// the 1 Hz history lightweight).
+/// Written only by <see cref="LiveNoiseService"/>, once per second of the day.
 /// </summary>
 public sealed class NoiseHistoryService
 {
-    private static readonly TimeSpan RetentionWindow = TimeSpan.FromHours(24);
+    public const int SlotSeconds = 10;
+    private const int SlotCount = 24 * 3600 / SlotSeconds;
 
-    // ── Per-point 24h history ────────────────────────────────────────────────
-    // One LinkedList per pointId: O(1) append + O(1) front-purge.
-    private readonly Dictionary<string, LinkedList<NoiseObservation>> _store =
-        new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Silence that separates two events, in seconds.</summary>
+    private const int EventGapSeconds = 30;
 
-    // ── Latest-with-contributions slot ───────────────────────────────────────
-    // Updated exclusively by Push() (15-second ADS-B cadence).
-    // These observations carry the full per-aircraft Contributions list and
-    // are what the popup "Aircraft" tab needs.
-    // The 1-second PushFrame() path intentionally does NOT touch this slot
-    // because its frames have empty Contributions to keep memory low.
-    private readonly Dictionary<string, NoiseObservation> _latestWithContribs =
-        new(StringComparer.OrdinalIgnoreCase);
+    private struct Slot
+    {
+        public double Energy;        // Σ 10^(Lp/10) over the seconds with aircraft
+        public float  Lmax_dB;
+        public byte   Seconds;       // covered by data; the others are unknown, not silent
+        public byte   MaxAircraft;
+        public byte   FirstHeard;    // seconds from the start of the slot, when MaxAircraft > 0
+        public byte   LastHeard;
+    }
 
+    /// <summary>Slot n (counted from the epoch) is at index n % SlotCount.</summary>
+    private sealed class Ring
+    {
+        public readonly Slot[] Slots = new Slot[SlotCount];
+        public long Newest = -1;
+        public int  Seconds;
+    }
+
+    private readonly Dictionary<string, Ring> _points = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _lock = new();
     private readonly ILogger<NoiseHistoryService> _log;
 
@@ -78,155 +52,142 @@ public sealed class NoiseHistoryService
 
     // ─── Write ────────────────────────────────────────────────────────────────
 
-    /// <summary>
-    /// Primary write path.  Called once per second by <see cref="NoiseTickerService"/>
-    /// with the full set of computed point levels.
-    ///
-    /// Operations performed:
-    ///   1. Atomically replaces the live-snapshot slot (lock-free volatile write).
-    ///   2. Under a single lock: appends a lightweight <see cref="NoiseObservation"/>
-    ///      for each point (no per-aircraft contributions) and purges entries
-    ///      older than 24 h.
-    /// </summary>
+    /// <summary>Adds one second. The caller never adds the same second twice.</summary>
     public void PushFrame(NoiseFrame frame)
     {
-        // 2 ── Per-point history (single lock for all points in this frame) ──
-        // Acquiring one lock for the whole frame is more efficient than N
-        // per-point locks when the point count is small (≤ 50).
+        var second = SecondOf(frame.CapturedAtUtc);
         lock (_lock)
         {
-            // Purge uses wall-clock UtcNow (not frame.CapturedAtUtc) so a stray
-            // frame with a future-dated timestamp cannot evict legitimate older
-            // observations from the ring buffer.
-            var purgeCutoff = DateTime.UtcNow;
             foreach (var item in frame.Items)
             {
-                if (!_store.TryGetValue(item.PointId, out var list))
-                {
-                    list = new LinkedList<NoiseObservation>();
-                    _store[item.PointId] = list;
-                }
-
-                // Store a lightweight observation (empty contributions list)
-                // to keep the 1 Hz history compact.
-                var obs = new NoiseObservation(
-                    CapturedAtUtc: frame.CapturedAtUtc,
-                    LpTotal_dB:    item.LpTotal_dB,
-                    AircraftCount: item.AircraftCount,
-                    Contributions: []);
-
-                list.AddLast(obs);
-                Purge(list, purgeCutoff);
+                if (!_points.TryGetValue(item.PointId, out var ring))
+                    _points[item.PointId] = ring = new Ring();
+                Add(ring, second, item.LpTotal_dB, item.AircraftCount);
             }
         }
-
-        _log.LogTrace("[NoiseHistory] Frame {Time:HH:mm:ss.fff} stored – {N} points.",
-            frame.CapturedAtUtc, frame.Items.Count);
     }
 
-    /// <summary>
-    /// Per-point write used by <see cref="VirtualNoiseComputerService.ComputeAndStore"/>
-    /// (15-second ADS-B cadence) and by POST /api/points/noise/compute (1 Hz client path).
-    /// Sanitises non-finite Lp values before storage.
-    /// Does NOT update the live-slot (the ticker owns that).
-    /// DOES update the latest-with-contributions slot so the popup Aircraft tab
-    /// always has the most recent full observation.
-    /// Contributions are stored ONLY in the latest-with-contributions slot; the
-    /// history ring buffer always receives a lightweight observation so memory usage
-    /// stays bounded regardless of the call frequency.
-    /// </summary>
-    public void Push(string pointId, NoiseObservation observation)
+    private static void Add(Ring ring, long second, double level_dB, int aircraft)
     {
-        if (!double.IsFinite(observation.LpTotal_dB))
-            observation = observation with { LpTotal_dB = 0.0 };
+        var n = second / SlotSeconds;
+        if (n <= ring.Newest - SlotCount) return;
 
-        lock (_lock)
+        // The slots passed since the last write still hold yesterday's values.
+        for (var old = Math.Max(ring.Newest + 1, n - SlotCount + 1); old <= n; old++)
         {
-            // Update the contributions slot (used by the popup Aircraft tab)
-            _latestWithContribs[pointId] = observation;
-
-            if (!_store.TryGetValue(pointId, out var list))
-            {
-                list = new LinkedList<NoiseObservation>();
-                _store[pointId] = list;
-            }
-
-            // Strip contributions from the ring-buffer entry to limit memory growth.
-            // The history graph only needs Lp + aircraft count + timestamp.
-            var lightweight = observation.Contributions.Count > 0
-                ? observation with { Contributions = [] }
-                : observation;
-
-            list.AddLast(lightweight);
-            Purge(list, DateTime.UtcNow);
+            ref var expired = ref ring.Slots[old % SlotCount];
+            ring.Seconds -= expired.Seconds;
+            expired = default;
         }
+        ring.Newest = Math.Max(ring.Newest, n);
 
-        _log.LogDebug("[NoiseHistory] {PointId} Lp={Lp:F1} dB  aircraft={N}",
-            pointId, observation.LpTotal_dB, observation.AircraftCount);
+        ref var slot = ref ring.Slots[n % SlotCount];
+        slot.Seconds++;
+        ring.Seconds++;
+        if (aircraft == 0) return;
+
+        var offset = (byte)(second % SlotSeconds);
+        if (slot.MaxAircraft == 0)
+        {
+            slot.Lmax_dB    = (float)level_dB;
+            slot.FirstHeard = slot.LastHeard = offset;
+        }
+        slot.Energy     += Math.Pow(10.0, level_dB / 10.0);
+        slot.Lmax_dB     = Math.Max(slot.Lmax_dB, (float)level_dB);
+        slot.MaxAircraft = (byte)Math.Max(slot.MaxAircraft, Math.Min(aircraft, byte.MaxValue));
+        slot.FirstHeard  = Math.Min(slot.FirstHeard, offset);
+        slot.LastHeard   = Math.Max(slot.LastHeard, offset);
     }
 
     // ─── Read ─────────────────────────────────────────────────────────────────
 
-    /// <summary>
-    /// Returns the most recent observation from the 1Hz history for
-    /// <paramref name="pointId"/> (lightweight — contributions list is empty).
-    /// Used by the Noise tab gauge and the /live endpoint.
-    /// </summary>
-    public NoiseObservation? GetLatest(string pointId)
+    /// <summary>Number of seconds recorded for one point.</summary>
+    public int GetCount(string pointId)
     {
-        lock (_lock)
-            return _store.TryGetValue(pointId, out var list) ? list.Last?.Value : null;
+        lock (_lock) return _points.TryGetValue(pointId, out var ring) ? ring.Seconds : 0;
     }
 
     /// <summary>
-    /// Returns the most recent observation that carries full per-aircraft
-    /// <see cref="NoiseObservation.Contributions"/> (written by the 15s path).
-    /// Returns <c>null</c> when no 15s observation has been stored yet.
-    /// Used by the popup Aircraft tab and <see cref="PointNoiseResponse"/>.
+    /// Noise between two instants, in steps of <paramref name="resolutionSeconds"/> (rounded to
+    /// whole slots), oldest first, with the statistics of the whole period. Steps without any
+    /// data are left out.
     /// </summary>
-    public NoiseObservation? GetLatestWithContributions(string pointId)
+    public (IReadOnlyList<NoiseHistoryStep> Steps, NoiseStatistics Statistics) GetHistory(
+        string pointId, DateTime fromUtc, DateTime toUtc, int resolutionSeconds)
     {
-        lock (_lock)
-            return _latestWithContribs.TryGetValue(pointId, out var obs) ? obs : null;
-    }
+        var perStep = Math.Max(1, resolutionSeconds / SlotSeconds);
+        var steps   = new List<NoiseHistoryStep>();
+        var total   = new Sum();
+        var step    = new Sum();
+        long current = -1;
+        var events  = 0;
+        long? lastHeard = null;
 
-    /// <summary>All 24h observations for one point, oldest-first.</summary>
-    public IReadOnlyList<NoiseObservation> GetHistory(string pointId)
-    {
+        void Close()
+        {
+            if (step.Seconds > 0)
+                steps.Add(new NoiseHistoryStep(
+                    DateTime.UnixEpoch.AddSeconds(current * perStep * SlotSeconds),
+                    step.Leq, step.Lmax, step.Aircraft, step.Seconds));
+            step = new Sum();
+        }
+
         lock (_lock)
         {
-            if (!_store.TryGetValue(pointId, out var list) || list.Count == 0)
-                return [];
+            if (!_points.TryGetValue(pointId, out var ring)) return (steps, total.Statistics(0));
 
-            return list.ToList().AsReadOnly();
+            var first = Math.Max(SecondOf(fromUtc) / SlotSeconds, Math.Max(0, ring.Newest - SlotCount + 1));
+            var last  = Math.Min(SecondOf(toUtc) / SlotSeconds, ring.Newest);
+            for (var n = first; n <= last; n++)
+            {
+                var slot = ring.Slots[n % SlotCount];
+                if (slot.Seconds == 0) continue;
+
+                if (n / perStep != current) { Close(); current = n / perStep; }
+                step.Add(slot);
+                total.Add(slot);
+
+                if (slot.MaxAircraft == 0) continue;
+                if (lastHeard is null || n * SlotSeconds + slot.FirstHeard - lastHeard > EventGapSeconds) events++;
+                lastHeard = n * SlotSeconds + slot.LastHeard;
+            }
         }
+        Close();
+        return (steps, total.Statistics(events));
     }
 
-    /// <summary>Number of distinct points that have received at least one observation.</summary>
-    public int PointCount { get { lock (_lock) return _store.Count; } }
-
     /// <summary>
-    /// Clears ALL stored history and the live frame.
-    /// Called by <see cref="AirportSwitchService"/> when the active airport
-    /// changes so stale point-keyed data from the previous airport is not served.
+    /// Forgets everything. Called by <see cref="AirportSwitchService"/>: another airport has
+    /// other points.
     /// </summary>
     public void Reset()
     {
-        lock (_lock)
-        {
-            _store.Clear();
-            _latestWithContribs.Clear();
-        }
+        lock (_lock) _points.Clear();
         _log.LogInformation("[NoiseHistory] History reset (airport switch).");
     }
 
     // ─── Private ──────────────────────────────────────────────────────────────
 
-    private static void Purge(LinkedList<NoiseObservation> list, DateTime utcNow)
+    private static long SecondOf(DateTime utc)
+        => Math.Max(0, (utc.Ticks - DateTime.UnixEpoch.Ticks) / TimeSpan.TicksPerSecond);
+
+    private struct Sum
     {
-        var cutoff = utcNow - RetentionWindow;
-        while (list.First is { } first && first.Value.CapturedAtUtc < cutoff)
-            list.RemoveFirst();
+        private double _energy;
+        private float  _max;
+        public int Seconds;
+        public int Aircraft;
+
+        public void Add(in Slot slot)
+        {
+            if (slot.MaxAircraft > 0) _max = Aircraft == 0 ? slot.Lmax_dB : Math.Max(_max, slot.Lmax_dB);
+            _energy += slot.Energy;
+            Seconds += slot.Seconds;
+            Aircraft = Math.Max(Aircraft, slot.MaxAircraft);
+        }
+
+        public readonly double? Leq  => Aircraft > 0 ? Math.Round(10.0 * Math.Log10(_energy / Seconds), 2) : null;
+        public readonly double? Lmax => Aircraft > 0 ? Math.Round(_max, 2) : null;
+        public readonly NoiseStatistics Statistics(int events) => new(Leq, Lmax, events, Seconds / 60.0);
     }
 }
-

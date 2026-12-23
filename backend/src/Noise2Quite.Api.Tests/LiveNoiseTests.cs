@@ -12,7 +12,7 @@ namespace Noise2Quite.Api.Tests;
 public class LiveNoiseTests
 {
     private const double Speed = 80;
-    private static readonly DateTime T0 = DateTime.UtcNow.Date.AddMinutes((int)DateTime.UtcNow.TimeOfDay.TotalMinutes - 30);
+    private static readonly DateTime T0 = new(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
     private static readonly Env Host = new();
     private static readonly ResourcePathResolver Files = new(Host);
     private static readonly AircraftCsvMetadataService Aircraft = new(Files, NullLogger<AircraftCsvMetadataService>.Instance);
@@ -60,7 +60,8 @@ public class LiveNoiseTests
         _live.Refresh(at);
     }
 
-    private IReadOnlyList<NoiseObservation> Recorded => _history.GetHistory(Station.Id);
+    private IReadOnlyList<NoiseHistoryStep> Recorded(int resolution = 10) =>
+        _history.GetHistory(Station.Id, T0.AddHours(-1), T0.AddHours(1), resolution).Steps;
 
     [Fact]
     public void EachSecondIsRecordedOnce_WhateverTheNumberOfRefreshes()
@@ -71,7 +72,8 @@ public class LiveNoiseTests
             _live.Refresh(T0.AddSeconds(s + 12.4));   // a station was added, the level was changed…
         }
 
-        Recorded.Select(o => (int)(o.CapturedAtUtc - T0).TotalSeconds).Should().Equal(Enumerable.Range(0, 553));
+        _history.GetCount(Station.Id).Should().Be(553);
+        Recorded().Select(o => o.Seconds).Should().Equal(Enumerable.Repeat(10, 55).Append(3));
     }
 
     [Fact]
@@ -79,9 +81,9 @@ public class LiveNoiseTests
     {
         for (var s = 0; s <= 600; s += 30) Poll(s);
 
-        var loudest = Recorded.MaxBy(o => o.LpTotal_dB)!;
-        (loudest.CapturedAtUtc - T0).TotalSeconds.Should().BeApproximately(200, 10);   // directivity: not exactly above
-        Recorded[0].AircraftCount.Should().Be(0);
+        var loudest = Recorded().MaxBy(o => o.Lmax_dB)!;
+        (loudest.CapturedAtUtc - T0).TotalSeconds.Should().BeInRange(190, 210);   // directivity: not exactly above
+        Recorded()[0].Lmax_dB.Should().BeNull();
     }
 
     [Fact]
@@ -104,11 +106,11 @@ public class LiveNoiseTests
         for (var s = 270; s <= 600; s += 30) _live.Refresh(T0.AddSeconds(s));   // OpenSky no longer answers
 
         _live.FrameShownAt(T0.AddSeconds(600)).Should().BeNull();
-        (Recorded[^1].CapturedAtUtc - T0).TotalSeconds.Should().Be(300);        // two polls after the last snapshot
+        _history.GetCount(Station.Id).Should().Be(301);      // two polls after the last snapshot
 
         for (var s = 630; s <= 720; s += 30) Poll(s);
-        Recorded.Count(o => o.CapturedAtUtc > T0.AddSeconds(300) && o.CapturedAtUtc < T0.AddSeconds(630)).Should().Be(0);
-        Recorded.Count(o => o.CapturedAtUtc >= T0.AddSeconds(630)).Should().Be(31);
+        _history.GetCount(Station.Id).Should().Be(301 + 31);
+        Recorded().Should().NotContain(o => o.CapturedAtUtc > T0.AddSeconds(300) && o.CapturedAtUtc < T0.AddSeconds(630));
     }
 
     private sealed class Env : IHostEnvironment

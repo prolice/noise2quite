@@ -144,10 +144,10 @@ export class ApiService {
       `${this.base}/api/points/${encodeURIComponent(id)}/noise`);
   }
 
-  /** GET /api/points/{id}/history – last 24h observations for a single point. */
-  getPointNoiseHistory(id: string): Observable<PointNoiseHistoryResponse> {
+  /** GET /api/points/{id}/history – last 24 h at one point, in steps of `resolution` seconds. */
+  getPointNoiseHistory(id: string, resolution: number): Observable<PointNoiseHistoryResponse> {
     return this.http.get<PointNoiseHistoryResponse>(
-      `${this.base}/api/points/${encodeURIComponent(id)}/history`);
+      `${this.base}/api/points/${encodeURIComponent(id)}/history`, { params: { resolution } });
   }
 
   /**
