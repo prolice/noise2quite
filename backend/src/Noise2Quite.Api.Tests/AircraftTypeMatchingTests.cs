@@ -11,7 +11,7 @@ namespace Noise2Quite.Api.Tests;
 /// <summary>An aircraft gets the certified levels of its own type, or none.</summary>
 public class AircraftTypeMatchingTests
 {
-    private static readonly NoiseDataService Noise =
+    internal static readonly NoiseDataService Noise =
         new(NullLogger<NoiseDataService>.Instance, new ResourcePathResolver(new Env()));
 
     [Theory]

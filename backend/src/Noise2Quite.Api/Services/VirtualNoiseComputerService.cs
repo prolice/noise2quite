@@ -178,7 +178,7 @@ public sealed class VirtualNoiseComputerService
         epndbAp = reference.Approach_EPNdB;
         maxMtow = reference.MaxMtow_Tons;
 
-        var anp        = AnpAircraft.Find(openSkyMeta?.Typecode);
+        var anp        = _noise.Tables(openSkyMeta?.Typecode);
         var calibrated = AircraftAcousticCalibrator.FromReference(reference, anp: anp);
         var phase      = PhaseSelector.SelectPhase(acSnapshot);
         var selectedPhase = phase.ToString();
@@ -232,7 +232,7 @@ public sealed class VirtualNoiseComputerService
             ResolvedViaPrefix:        resolvedPrefix,
             ResolvedAircraftType:     resolvedType,
             NoiseDbFound:             noiseDbFound,
-            DirectiveType:            anp?.Id,
+            DirectiveType:            anp?.Description,
             Epndb_TakeOff:            epndbTo,
             Epndb_Sideline:           epndbSl,
             Epndb_Approach:           epndbAp,
@@ -295,7 +295,7 @@ public sealed class VirtualNoiseComputerService
     // ─── Private ──────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// Noise of the aircraft: the tables of the directive when it has them (<see cref="AnpAircraft"/>),
+    /// Noise of the aircraft: the tables of the directive when it or a close type has them (<see cref="NoiseDataService.Tables"/>),
     /// else certified levels, from its ICAO designator (see <see cref="CertifiedTypes"/>)
     /// or its exact model name, else those of its class (<see cref="FallbackNoiseReference"/>).
     /// The callsign is never used: it says nothing about the type.
@@ -308,7 +308,7 @@ public sealed class VirtualNoiseComputerService
 
         _log.LogDebug("[NoiseComputer] {Icao24} (typecode={T}) uses the levels of '{Type}'.",
             icao24, meta?.Typecode, reference.AircraftType);
-        return AircraftAcousticCalibrator.FromReference(reference, anp: AnpAircraft.Find(meta?.Typecode));
+        return AircraftAcousticCalibrator.FromReference(reference, anp: _noise.Tables(meta?.Typecode));
     }
 
     private static AircraftSnapshotState Snapshot(AircraftState ac, double height_m) => new()

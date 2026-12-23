@@ -2,6 +2,7 @@
 
 - `anp_aircraft.csv`: weight, maximum thrust and thrust ratings of each aircraft (tables I-2, I-6 and I-7).
 - `anp_lamax.csv`: LAmax in dB(A) by thrust and distance (table I-9).
+- `anp_substitutes.csv`: types without tables, such as the A320neo, and the type whose tables they borrow.
 
 Source: Commission Directive (EU) 2015/996, appendix I, read from
 <https://www.legislation.gov.uk/eudr/2015/996/annex/appendix/I>. The 7378MAX, A350-941 and ATR72 rows come from
@@ -14,4 +15,18 @@ points instead of commas, and only the aircraft and columns used by the model.
 
 Choices: the ICAO designator does not say which engine is fitted, so one variant stands for all (A320: CFM56; A321: V2500;
 A330-300: Trent 700; 757-200: RB211). The departure weight is the one of stage length 2, 500 to 1,000 nautical miles. A type
-that is not listed keeps the levels deduced from its noise certificate.
+in neither list keeps the levels deduced from its noise certificate.
+
+## Substitutes
+
+Method A of [ECAC Doc 29, 5th edition, volume 1](https://www.ecac-ceac.org/images/documents/ECAC-CEAC-DOC_29_5th_Edition-REPORT_ON_STANDARD_METHOD_OF_COMPUTING_NOISE_CONTOURS_AROUND_CIVIL_AIRPORTS-Volume_1-APPLICATIONS_GUIDE.pdf),
+section 6.4.4: the tables of a similar aircraft, shifted by the difference between the certified levels, the mean of
+flyover and lateral for departures and approach for arrivals. Weight and thrust stay those of the substitute.
+
+The pairs are our own choice, not the list of the EASA, whose site refuses automated downloads. Its recent tables, A320neo
+included, are only given on request and under conditions, so they cannot be copied here. Rules: jets of more than 30 t, same number and position
+of engines, maximum weights within 30 %, certified levels as close as possible and within 5 dB, one substitute per family.
+
+Tried on 43 jets of more than 30 t that have tables, each predicted from its closest neighbour: root mean square error of
+1.1 dB on arrival (2.3 with the certificate), 1.2 in level flight (2.6) and 2.2 on departure at 650 m (2.7). It was no better
+than the certificate for lighter jets and propeller aircraft, which are left out. So are the E190-E2 and E195-E2: 6 dB from the E190.

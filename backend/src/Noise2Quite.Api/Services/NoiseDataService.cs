@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Noise2Quite.Acoustics;
 using Noise2Quite.Api.Models;
 
 namespace Noise2Quite.Api.Services;
@@ -18,6 +19,9 @@ public sealed class NoiseDataService
     private readonly Dictionary<string, AggregatedEntry> _byNormKey  = new(StringComparer.OrdinalIgnoreCase);
     // Averages by ICAO designator (A320 → all A320-2xx rows).
     private readonly Dictionary<string, AggregatedEntry> _byDesignator = new(StringComparer.OrdinalIgnoreCase);
+
+    // Tables of the types that borrow those of another one.
+    private readonly Dictionary<string, AnpAircraft> _substitutes = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly ILogger<NoiseDataService> _log;
 
@@ -58,6 +62,14 @@ public sealed class NoiseDataService
         // Short names are ambiguous: 500 is a Cessna and a Hughes.
         return name.Length >= 5 && _byNormKey.TryGetValue(name, out entry) ? ToResponse(entry) : null;
     }
+
+    /// <summary>
+    /// Noise tables of an ICAO designator: its own ones in the directive, else those of the closest
+    /// type, shifted by the difference between their certified levels. Null when it has neither.
+    /// </summary>
+    public AnpAircraft? Tables(string? designator)
+        => AnpAircraft.Find(designator)
+        ?? (designator is null ? null : _substitutes.GetValueOrDefault(designator.Trim()));
 
     // ─── Private ──────────────────────────────────────────────────────────────
 
@@ -130,6 +142,11 @@ public sealed class NoiseDataService
             if (family.Count > 0) _byDesignator[designator] = Average(designator, family);
         }
 
+        foreach (var (missing, substitute) in AnpAircraft.Substitutes)
+            if (_byDesignator.TryGetValue(missing, out var levels) && _byDesignator.TryGetValue(substitute, out var own)
+                && AnpAircraft.Find(substitute) is { } tables)
+                _substitutes[missing] = tables.StandingFor(ToReference(levels), ToReference(own));
+
         _log.LogInformation("[NoiseData] Loaded {Count} distinct aircraft types from noise_raw.csv.", _byNormKey.Count);
     }
 
@@ -154,6 +171,15 @@ public sealed class NoiseDataService
             Count:        count,
             CertSource:   variants[0].CertSource);
     }
+
+    private static AircraftNoiseReference ToReference(AggregatedEntry e) => new()
+    {
+        AircraftType   = e.OriginalType,
+        TakeOff_EPNdB  = e.AvgTakeoff,
+        Sideline_EPNdB = e.AvgSideline,
+        Approach_EPNdB = e.AvgApproach,
+        MaxMtow_Tons   = e.MaxMtow,
+    };
 
     private static NoiseDataResponse ToResponse(AggregatedEntry e) =>
         new(
