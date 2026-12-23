@@ -110,14 +110,24 @@ public static class AircraftEndpoints
 
     // ─── Handlers ─────────────────────────────────────────────────────────────
 
+    private static readonly IResult InvalidIcao24 = Results.BadRequest("Invalid ICAO24: 6 hexadecimal digits.");
+
+    /// <summary>Refuses anything else before it reaches a cache or another service.</summary>
+    private static bool IsIcao24(string? icao24)
+        => icao24?.Trim() is { Length: 6 } hex && hex.All(char.IsAsciiHexDigit);
+
+    private static void KeepForADay(HttpResponse response)
+        => response.Headers.CacheControl = "public,max-age=86400";
+
     private static async Task<IResult> GetPhoto(
         string               icao24,
         PlanespottersService svc,
+        HttpResponse         response,
         CancellationToken    ct)
     {
-        if (string.IsNullOrWhiteSpace(icao24) || icao24.Length > 10)
-            return Results.BadRequest("Invalid ICAO24 hex code.");
+        if (!IsIcao24(icao24)) return InvalidIcao24;
         var photo = await svc.GetPhotoAsync(icao24, ct);
+        if (photo is not null) KeepForADay(response);
         return photo is not null
             ? Results.Ok(photo)
             : Results.NotFound(new { message = $"No photo found for {icao24.ToUpperInvariant()}." });
@@ -139,7 +149,7 @@ public static class AircraftEndpoints
         string                     icao24,
         AircraftCsvMetadataService metaSvc)
     {
-        if (string.IsNullOrWhiteSpace(icao24)) return Results.BadRequest("ICAO24 required.");
+        if (!IsIcao24(icao24)) return InvalidIcao24;
         var meta = metaSvc.Lookup(icao24.Trim());
         return meta is not null ? Results.Ok(meta) : Results.NoContent();
     }
@@ -150,8 +160,7 @@ public static class AircraftEndpoints
         OpenSkyFlightInfoService  flightSvc,
         CancellationToken         ct)
     {
-        if (string.IsNullOrWhiteSpace(icao24))
-            return Results.BadRequest("ICAO24 hex code is required.");
+        if (!IsIcao24(icao24)) return InvalidIcao24;
         var route = await flightSvc.GetFlightRouteAsync(icao24.Trim(), callsign?.Trim(), ct);
         return route is not null
             ? Results.Ok(route)
@@ -166,8 +175,7 @@ public static class AircraftEndpoints
         AircraftEnrichmentService enrichSvc,
         CancellationToken         ct)
     {
-        if (string.IsNullOrWhiteSpace(icao24))
-            return Results.BadRequest("ICAO24 hex code is required.");
+        if (!IsIcao24(icao24)) return InvalidIcao24;
         var result = await enrichSvc.EnrichAsync(
             icao24.Trim(), typeHint?.Trim(),
             callsign?.Trim(), originCountry?.Trim(), ct);
@@ -210,11 +218,13 @@ public static class AircraftEndpoints
     private static async Task<IResult> GetFlagImage(
         string             country,
         CountryFlagService svc,
+        HttpResponse       response,
         CancellationToken  ct)
     {
         if (string.IsNullOrWhiteSpace(country))
             return Results.BadRequest("Country name is required.");
         var png = await svc.GetFlagPngAsync(country, ct);
+        if (png is not null) KeepForADay(response);
         return png is not null
             ? Results.Bytes(png, contentType: "image/png",
                             fileDownloadName: null,

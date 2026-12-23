@@ -34,12 +34,14 @@ namespace Noise2Quite.Api.Services;
 /// </summary>
 public sealed class WikidataAircraftService
 {
-    private readonly HttpClient                      _http;
+    private readonly IHttpClientFactory              _clients;
     private readonly ILogger<WikidataAircraftService> _log;
 
-    // Loaded once; null means "not yet loaded".
-    private volatile WikidataIndex? _index;
-    private readonly SemaphoreSlim  _loadLock = new(1, 1);
+    private static readonly TimeSpan RetryAfterFailure = TimeSpan.FromMinutes(15);
+
+    private readonly Lock         _lock = new();
+    private Task<WikidataIndex?>? _loading;
+    private DateTime              _startedUtc;
 
     private const string SparqlEndpoint = "https://query.wikidata.org/sparql";
 
@@ -69,10 +71,10 @@ public sealed class WikidataAircraftService
         """;
 
     public WikidataAircraftService(
-        HttpClient                       http,
+        IHttpClientFactory               clients,
         ILogger<WikidataAircraftService> log)
     {
-        _http = http;
+        _clients = clients;
         _log  = log;
     }
 
@@ -126,21 +128,18 @@ public sealed class WikidataAircraftService
 
     // ─── Internal load / parse ────────────────────────────────────────────────
 
-    private async Task<WikidataIndex?> EnsureLoadedAsync(CancellationToken ct)
+    /// <summary>
+    /// One download for everybody. A visitor who leaves does not stop it, and a failure is
+    /// remembered: one aircraft asks up to three times in a row.
+    /// </summary>
+    private Task<WikidataIndex?> EnsureLoadedAsync(CancellationToken ct)
     {
-        if (_index is not null) return _index;
-
-        await _loadLock.WaitAsync(ct);
-        try
+        lock (_lock)
         {
-            if (_index is not null) return _index;   // double-check after lock
-
-            _index = await FetchAndBuildIndexAsync(ct);
-            return _index;
-        }
-        finally
-        {
-            _loadLock.Release();
+            var failed = _loading is { IsCompleted: true, Result: null };
+            if (_loading is null || failed && DateTime.UtcNow - _startedUtc > RetryAfterFailure)
+                (_loading, _startedUtc) = (FetchAndBuildIndexAsync(CancellationToken.None), DateTime.UtcNow);
+            return _loading.WaitAsync(ct);
         }
     }
 
@@ -155,7 +154,7 @@ public sealed class WikidataAircraftService
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/sparql-results+json"));
 
-            using var response = await _http.SendAsync(request, ct);
+            using var response = await _clients.CreateClient(nameof(WikidataAircraftService)).SendAsync(request, ct);
             response.EnsureSuccessStatusCode();
 
             var json = await response.Content.ReadAsStringAsync(ct);

@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+using Microsoft.Extensions.Caching.Memory;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -18,11 +18,11 @@ namespace Noise2Quite.Api.Services;
 /// </summary>
 public sealed class PlanespottersService
 {
-    private readonly HttpClient                              _http;
+    private readonly IHttpClientFactory                      _clients;
     private readonly ILogger<PlanespottersService>          _log;
 
-    /// <summary>icao24 (upper) → resolved photo, or null if none found.</summary>
-    private readonly ConcurrentDictionary<string, PlanePhotoResponse?> _cache = new();
+    /// <summary>icao24 (upper) → photo, or null when there is none.</summary>
+    private readonly MemoryCache _cache = new(new MemoryCacheOptions { SizeLimit = 2000 });
 
     private static readonly JsonSerializerOptions _json = new()
     {
@@ -32,9 +32,9 @@ public sealed class PlanespottersService
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
-    public PlanespottersService(HttpClient http, ILogger<PlanespottersService> log)
+    public PlanespottersService(IHttpClientFactory clients, ILogger<PlanespottersService> log)
     {
-        _http = http;
+        _clients = clients;
         _log  = log;
     }
 
@@ -43,14 +43,14 @@ public sealed class PlanespottersService
     /// <summary>
     /// Returns the first available photo for the given ICAO24 hex code,
     /// or <c>null</c> when no photo is found or the request fails.
-    /// Results are cached for the lifetime of the application.
+    /// Kept for a day, or for an hour when there is no photo.
     /// </summary>
     public async Task<PlanePhotoResponse?> GetPhotoAsync(
         string icao24, CancellationToken ct = default)
     {
         var key = icao24.ToUpperInvariant();
 
-        if (_cache.TryGetValue(key, out var cached))
+        if (_cache.TryGetValue(key, out PlanePhotoResponse? cached))
         {
             _log.LogDebug("[Planespotters] Cache hit for {Icao24}.", key);
             return cached;
@@ -61,7 +61,7 @@ public sealed class PlanespottersService
 
         try
         {
-            raw = await _http.GetFromJsonAsync<PlanespottersResponse>(url, _json, ct);
+            raw = await _clients.CreateClient(nameof(PlanespottersService)).GetFromJsonAsync<PlanespottersResponse>(url, _json, ct);
         }
         catch (Exception ex)
         {
@@ -73,7 +73,7 @@ public sealed class PlanespottersService
         if (first is null)
         {
             _log.LogDebug("[Planespotters] No photo found for {Icao24}.", key);
-            _cache[key] = null;
+            Keep(key, null, TimeSpan.FromHours(1));
             return null;
         }
 
@@ -89,12 +89,14 @@ public sealed class PlanespottersService
             Airline:      first.Airline?.Name
         );
 
-        _cache[key] = photo;
+        Keep(key, photo, TimeSpan.FromDays(1));
         _log.LogInformation(
             "[Planespotters] Photo fetched for {Icao24} – {Reg} by {Photographer}.",
             key, photo.AircraftReg ?? "?", photo.Photographer);
 
         return photo;
     }
-}
 
+    private void Keep(string key, PlanePhotoResponse? photo, TimeSpan duration)
+        => _cache.Set(key, photo, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = duration });
+}

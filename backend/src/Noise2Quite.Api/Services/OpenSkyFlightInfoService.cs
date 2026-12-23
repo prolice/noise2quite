@@ -22,7 +22,7 @@ namespace Noise2Quite.Api.Services;
 /// </summary>
 public sealed class OpenSkyFlightInfoService
 {
-    private readonly HttpClient              _http;
+    private readonly IHttpClientFactory      _clients;
     private readonly OpenSkyService          _openSky;   // used only for token acquisition
     private readonly OpenSkyOptions          _opts;
     private readonly ILogger<OpenSkyFlightInfoService> _log;
@@ -40,12 +40,12 @@ public sealed class OpenSkyFlightInfoService
     };
 
     public OpenSkyFlightInfoService(
-        HttpClient                      http,
+        IHttpClientFactory              clients,
         OpenSkyService                  openSky,
         IOptions<OpenSkyOptions>        opts,
         ILogger<OpenSkyFlightInfoService> log)
     {
-        _http    = http;
+        _clients    = clients;
         _openSky = openSky;
         _opts    = opts.Value;
         _log     = log;
@@ -117,7 +117,7 @@ public sealed class OpenSkyFlightInfoService
         HttpResponseMessage response;
         try
         {
-            response = await _http.SendAsync(request, ct);
+            response = await _clients.CreateClient(nameof(OpenSkyFlightInfoService)).SendAsync(request, ct);
         }
         catch (Exception ex)
         {
