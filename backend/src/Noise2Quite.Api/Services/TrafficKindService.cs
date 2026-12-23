@@ -21,14 +21,14 @@ public enum TrafficKind
 public sealed partial class TrafficKindService(AircraftRegistryService registry, IRawPresenceService presence)
 {
     public TrafficKind Of(string icao24, bool onGround)
-        => Classify(registry.Lookup(icao24), presence.GetCategory(icao24), presence.GetCallsign(icao24), onGround);
+        => Classify(icao24, registry.Lookup(icao24), presence.GetCategory(icao24), presence.GetCallsign(icao24), onGround);
 
     public bool IsAircraft(string icao24, bool onGround) => IsAircraft(Of(icao24, onGround));
 
     public static bool IsAircraft(TrafficKind kind) => kind < TrafficKind.FireVehicle;
 
     /// <param name="category">ADS-B emitter category, such as A3 or C2. Null when unknown.</param>
-    public static TrafficKind Classify(AircraftRecord? record, string? category, string? callsign, bool onGround)
+    public static TrafficKind Classify(string icao24, AircraftRecord? record, string? category, string? callsign, bool onGround)
     {
         var typecode = record?.Typecode?.ToUpperInvariant();
         if (typecode == "TWR") return TrafficKind.Beacon;
@@ -43,6 +43,8 @@ public sealed partial class TrafficKindService(AircraftRegistryService registry,
             if (c[0] is 'H' or 'G') return TrafficKind.Helicopter;   // G: gyrocopter
             return c[2] is 'P' or 'T' or 'E' ? TrafficKind.Propeller : TrafficKind.Jet;
         }
+
+        if (typecode is null && IsVehicleAddress(icao24)) return Vehicle(category == "C1", callsign, null);
 
         switch (category)
         {
@@ -61,6 +63,12 @@ public sealed partial class TrafficKindService(AircraftRegistryService registry,
     }
 
     /// <summary>
+    /// Belgium keeps 448100 to 4481FF for airport vehicles: in the registry, those addresses are
+    /// vehicles or unknown, never aircraft.
+    /// </summary>
+    private static bool IsVehicleAddress(string icao24) => icao24.StartsWith("4481", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
     /// The name sent now comes first: a transponder can move to another vehicle, and the registry
     /// still has the old one (448171 is FIRE021 there and calls itself BIRD395).
     /// </summary>
@@ -75,12 +83,13 @@ public sealed partial class TrafficKindService(AircraftRegistryService registry,
          : Service().IsMatch(text) ? TrafficKind.ServiceVehicle
          : null;
 
-    // Names used at Brussels according to the registry (BIRD391, FIRE021, MAIN475, SUPP23, ENV1419),
+    // Names used at Brussels according to the registry (BIRD391, FIRE021, MAIN475, SUPP23, ENV1419)
+    // or seen there (INSP381),
     // and FOLLOW ME cars.
-    [GeneratedRegex(@"^((BIRD|FIRE|MAIN|SUPP|ENV)\d+|FOLLOW ?ME.*)$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^((BIRD|FIRE|MAIN|SUPP|ENV|INSP)\d+|FOLLOW ?ME.*)$", RegexOptions.IgnoreCase)]
     private static partial Regex VehicleName();
 
-    [GeneratedRegex(@"^((MAIN|SUPP|ENV)\d+|FOLLOW ?ME.*)$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^((MAIN|SUPP|ENV|INSP)\d+|FOLLOW ?ME.*)$", RegexOptions.IgnoreCase)]
     private static partial Regex Service();
 
     [GeneratedRegex(@"\bFIRE|RESCUE|FEUER|POMPIER", RegexOptions.IgnoreCase)]

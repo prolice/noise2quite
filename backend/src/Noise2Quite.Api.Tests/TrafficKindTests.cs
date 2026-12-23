@@ -21,6 +21,12 @@ public class TrafficKindTests(ApiFactory api) : IClassFixture<ApiFactory>
     [InlineData("448171", "C2", "MAIN12", true, TrafficKind.ServiceVehicle)]
     [InlineData("4481c9", "C1", "FIRE3", true, TrafficKind.FireVehicle)]
     [InlineData("448141", null, "SUPP23", true, TrafficKind.ServiceVehicle)]
+    // In the block of airport vehicles, without any type in the registry.
+    [InlineData("4481ae", null, "INSP381", true, TrafficKind.ServiceVehicle)]
+    [InlineData("4481df", null, null, false, TrafficKind.ServiceVehicle)]
+    [InlineData("4481ab", null, "BIRD7", true, TrafficKind.BirdControl)]
+    [InlineData("448200", null, null, true, TrafficKind.Jet)]
+    [InlineData("zzz000", null, "INSP381", true, TrafficKind.ServiceVehicle)]
     [InlineData("448160", null, null, true, TrafficKind.ServiceVehicle)]
     [InlineData("44c46d", null, null, true, TrafficKind.Beacon)]
     [InlineData("4ca24e", null, "RYR92VY", true, TrafficKind.Jet)]
@@ -35,7 +41,7 @@ public class TrafficKindTests(ApiFactory api) : IClassFixture<ApiFactory>
     [InlineData("zzz000", null, "RYR12", true, TrafficKind.Jet)]
     [InlineData("zzz000", null, null, true, TrafficKind.Jet)]
     public void KindIsFound(string address, string? category, string? callsign, bool onGround, TrafficKind expected)
-        => TrafficKindService.Classify(Record(address), category, callsign, onGround).Should().Be(expected);
+        => TrafficKindService.Classify(address, Record(address), category, callsign, onGround).Should().Be(expected);
 
     [Theory]
     [InlineData("L2J", "B738", TrafficKind.Jet)]
@@ -44,7 +50,7 @@ public class TrafficKindTests(ApiFactory api) : IClassFixture<ApiFactory>
     [InlineData(null, "GLID", TrafficKind.Glider)]
     [InlineData(null, "BALL", TrafficKind.Balloon)]
     public void AircraftGetThePictureOfTheirType(string? aircraftClass, string typecode, TrafficKind expected)
-        => TrafficKindService.Classify(new("abc123", null, null, null, null, typecode, null, null, null, aircraftClass), null, null, false)
+        => TrafficKindService.Classify("abc123", new("abc123", null, null, null, null, typecode, null, null, null, aircraftClass), null, null, false)
             .Should().Be(expected);
 
     [Theory]
