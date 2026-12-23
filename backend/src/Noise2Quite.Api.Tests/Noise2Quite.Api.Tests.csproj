@@ -24,6 +24,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Noise2Quite.Api\Noise2Quite.Api.csproj" />
+    <ProjectReference Include="..\Noise2Quite.Tracks\Noise2Quite.Tracks.csproj" />
   </ItemGroup>
 
 </Project>

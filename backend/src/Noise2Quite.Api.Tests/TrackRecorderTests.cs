@@ -1,0 +1,204 @@
+using System.Buffers.Binary;
+using System.IO.Compression;
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Noise2Quite.Tracks;
+
+namespace Noise2Quite.Api.Tests;
+
+/// <summary>The daily agent, on a small archive built like the ones of adsb.lol.</summary>
+public class TrackRecorderTests
+{
+    private const double Lat = 50.4592, Lon = 4.4525;
+    private static readonly DateOnly Day = new(2026, 12, 22);
+    private static readonly double Midnight = new DateTimeOffset(2026, 12, 22, 0, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+    private const string Weather = "station,valid,metar\nEBCI,2026-12-22 00:20,EBCI 220020Z 06005KT 3500 BR NSC M01/M01 Q1018 NOSIG\n";
+
+    private static byte[] Zip(byte[] data)
+    {
+        using var buffer = new MemoryStream();
+        using (var zip = new GZipStream(buffer, CompressionLevel.Fastest)) zip.Write(data);
+        return buffer.ToArray();
+    }
+
+    /// <summary>An approach from the west, in steps of 5 s.</summary>
+    private static byte[] Trace(string icao24, int fromFt, int toFt) => Zip(JsonSerializer.SerializeToUtf8Bytes(new
+    {
+        icao = icao24, r = "EI-ABC", t = "B738", timestamp = Midnight,
+        trace = Enumerable.Range(0, 120).Select(i => i / 119.0).Select((x, i) => new object?[]
+            { 36000.0 + i * 5, Lat, Lon - 0.8 * (1 - x), (int)(fromFt + (toFt - fromFt) * x), 180.0, 90.0, 0, -700,
+              i == 0 ? new { flight = "RYR92VY " } : null, "adsb_icao", null, null, null, null }),
+    }));
+
+    private static byte[] Entry(uint address, int lat, int lon, short level)
+    {
+        var e = new byte[16];
+        BinaryPrimitives.WriteUInt32LittleEndian(e, address);
+        BinaryPrimitives.WriteInt32LittleEndian(e.AsSpan(4), lat);
+        BinaryPrimitives.WriteInt32LittleEndian(e.AsSpan(8), lon);
+        BinaryPrimitives.WriteInt16LittleEndian(e.AsSpan(12), level);
+        return e;
+    }
+
+    private static byte[] HeatmapAt(int hour, params (uint Address, double Lat, double Lon, int Ft)[] aircraft)
+    {
+        var ms = (long)((Midnight + hour * 3600) * 1000);
+        return Zip([.. Entry(0x0e7f7c9d, (int)(ms >> 32), unchecked((int)(ms & 0xffffffff)), 0),
+            .. Entry(0x4ca24e, 1 << 30, 0, 0),                    // a callsign, not a position
+            .. aircraft.SelectMany(a => Entry(a.Address, (int)Math.Round(a.Lat * 1e6), (int)Math.Round(a.Lon * 1e6), (short)(a.Ft / 25)))]);
+    }
+
+    private static byte[] Tar(params (string Name, byte[] Data)[] files)
+    {
+        using var tar = new MemoryStream();
+        foreach (var (name, data) in files)
+        {
+            var header = new byte[512];
+            Encoding.ASCII.GetBytes(name).CopyTo(header, 0);
+            Encoding.ASCII.GetBytes(Convert.ToString(data.Length, 8).PadLeft(11, '0')).CopyTo(header, 124);
+            "ustar"u8.CopyTo(header.AsSpan(257));
+            header.AsSpan(148, 8).Fill((byte)' ');
+            Encoding.ASCII.GetBytes(Convert.ToString(header.Sum(b => b), 8).PadLeft(6, '0') + "\0 ").CopyTo(header, 148);
+            tar.Write(header);
+            tar.Write(data);
+            tar.Write(new byte[(512 - data.Length % 512) % 512]);
+        }
+        return tar.ToArray();
+    }
+
+    private static readonly byte[] Archive = Tar([("README.txt", "hello"u8.ToArray()), .. Traces, .. Heatmaps]);
+
+    private static (string, byte[])[] Traces =>
+    [
+        ("traces/4e/trace_full_4ca24e.json", Trace("4ca24e", 9000, 900)),
+        ("traces/00/trace_full_4d0000.json", Trace("4d0000", 38000, 38000)),
+        ("traces/01/trace_full_4d0001.json", Trace("4d0001", 12000, 12000)),
+    ];
+
+    private static (string, byte[])[] Heatmaps =>
+    [
+        ("heatmap/20.bin.ttf", HeatmapAt(10, (0x4ca24e, Lat, Lon - 0.1, 2000), (0x4d0000, Lat, Lon, 38000),
+            (0x4d0001, Lat, Lon, 12000), (0x4d0002, 48, 2, 3000), (0x14d0003, Lat, Lon, 2000))),
+        ("heatmap/21.bin.ttf", HeatmapAt(11)),
+    ];
+
+    /// <summary>GitHub, with the archive in two parts. A connection gives this many bytes, then ends without an error.</summary>
+    private static FakeWeb Web(byte[] archive, int bytesPerConnection = int.MaxValue, string weather = Weather)
+    {
+        var cut = archive.Length / 2;
+        return new FakeWeb(r =>
+        {
+            if (r.RequestUri!.Host.Contains("mesonet")) return FakeWeb.Json(weather);
+            var part = r.RequestUri.AbsolutePath[^1] switch { 'a' => archive[..cut], 'b' => archive[cut..], _ => [] };
+            if (part.Length == 0 || !r.RequestUri.AbsolutePath.Contains("/v2026.12.22-")) return new HttpResponseMessage(HttpStatusCode.NotFound);
+            var range = r.Headers.Range!.Ranges.Single();
+            var (from, to) = ((int)range.From!, (int)(range.To ?? part.Length - 1));
+            var response = new HttpResponseMessage(HttpStatusCode.PartialContent)
+                { Content = new ByteArrayContent(part[from..Math.Min(to + 1, (int)Math.Min(part.Length, (long)from + bytesPerConnection))]) };
+            response.Content.Headers.ContentRange = new(from, to, part.Length);
+            return response;
+        });
+    }
+
+    private static TrackRecorder Recorder(FakeWeb web, long heatmapBytes = 1_000_000)
+        => new(web.CreateClient(""), NullLogger.Instance, new TrackedAirport("EBCI", Lat, Lon, 187), new TrackArea())
+            { HeatmapBytes = heatmapBytes, RetryDelay = TimeSpan.Zero };
+
+    private static void ShouldBeComplete(TrackDay? day)
+    {
+        var track = day!.Tracks.Should().ContainSingle().Subject;
+        (track.Icao24, track.Callsign, track.Kind).Should().Be(("4ca24e", "RYR92VY", TrackKind.Arrival));
+        TrackPoints.Read(track.Points, track.StartUtc).Should().HaveCount(track.PointCount);
+        day.Snapshots.Should().HaveCount(24);
+        day.Snapshots.Select((n, hour) => (n, hour)).Where(h => h.n > 0).Select(h => h.hour).Should().Equal(10, 11);
+        day.Weather.Should().ContainSingle().Which.Utc.Should().Be(new DateTime(2026, 12, 22, 0, 20, 0, DateTimeKind.Utc));
+    }
+
+    [Fact]
+    public async Task Archive_GivesTheLowPassagesNearTheAirport() => ShouldBeComplete(await Recorder(Web(Archive)).ReadAsync(Day, default));
+
+    [Fact]
+    public async Task ConnectionCutWithoutAnError_LosesNothing()
+        => ShouldBeComplete(await Recorder(Web(Archive, bytesPerConnection: 700)).ReadAsync(Day, default));
+
+    [Fact]
+    public async Task DownloadThatNeverMoves_Fails()
+        => await FluentActions.Awaiting(() => Recorder(Web(Archive, bytesPerConnection: 0)).ReadAsync(Day, default)).Should().ThrowAsync<IOException>();
+
+    [Fact]
+    public async Task HeatmapLargerThanExpected_IsReadFromItsStart()
+        => ShouldBeComplete(await Recorder(Web(Archive), heatmapBytes: 700).ReadAsync(Day, default));
+
+    [Fact]
+    public async Task ArchiveStillBeingPublished_IsLeftForLater()
+        => (await Recorder(Web(Tar(("README.txt", [1]), ("traces/4e/trace_full_4ca24e.json", Trace("4ca24e", 9000, 900))))).ReadAsync(Day, default))
+            .Should().BeNull();
+
+    /// <summary>As on 18 and 20 December 2026.</summary>
+    [Fact]
+    public async Task HeatmapBeforeTheTraces_GivesTheSameDay()
+    {
+        ShouldBeComplete(await Recorder(Web(Tar([("heatmap/", []), .. Heatmaps, .. Traces])), heatmapBytes: 700).ReadAsync(Day, default));
+        ShouldBeComplete(await Recorder(Web(Tar([("README.txt", "hello"u8.ToArray()), .. Heatmaps, .. Traces])), heatmapBytes: 700).ReadAsync(Day, default));
+    }
+
+    [Fact]
+    public async Task ManyAircraftWithoutATrace_IsAnError_NotAnEmptyDay()
+    {
+        var seen = Enumerable.Range(0, 10).Select(i => (0x4e0000u + (uint)i, Lat, Lon, 2000)).ToArray();
+        var archive = Tar([.. Traces, ("heatmap/20.bin.ttf", HeatmapAt(10, seen))]);
+        await FluentActions.Awaiting(() => Recorder(Web(archive)).ReadAsync(Day, default)).Should().ThrowAsync<InvalidDataException>();
+    }
+
+    /// <summary>As on 18 December 2026: the traces of some aircraft are not in the archive.</summary>
+    [Theory]
+    [InlineData(29, false)]                                      // 6 of 30 are missing
+    [InlineData(19, true)]                                       // 6 of 20
+    public async Task SomeAircraftWithoutATrace_AreCounted_UpToAQuarter(int others, bool refused)
+    {
+        var there = Enumerable.Range(0, others).Select(i => 0x4e0000u + (uint)i).ToArray();
+        var seen  = there.Append(0x4ca24eu).Select(a => (a, Lat, Lon, 2000)).ToArray();
+        var archive = Tar([.. Traces, .. there.Skip(6).Select(a => ($"traces/{a & 0xff:x2}/trace_full_{a:x6}.json", Trace($"{a:x6}", 38000, 38000))),
+            ("heatmap/20.bin.ttf", HeatmapAt(10, seen))]);
+        var read = () => Recorder(Web(archive)).ReadAsync(Day, default);
+        if (refused) await read.Should().ThrowAsync<InvalidDataException>();
+        else (await read())!.Missing.Should().Be(6);
+    }
+
+    private sealed class Store : ITrackStore
+    {
+        public List<TrackDay> Saved { get; } = [];
+        public Task<bool> HasAsync(string airport, DateOnly day, CancellationToken ct) => Task.FromResult(Saved.Any(d => d.Day == day));
+        public Task SaveAsync(TrackDay day, CancellationToken ct) { Saved.Add(day); return Task.CompletedTask; }
+    }
+
+    [Fact]
+    public async Task MissingDay_IsSavedOnce_AndUnpublishedOnesAreSkipped()
+    {
+        var (web, store) = (Web(Archive), new Store());
+        for (var i = 0; i < 2; i++) await Recorder(web).SaveMissingAsync(store, Day.AddDays(3), 5, default);
+        store.Saved.Should().ContainSingle().Which.Day.Should().Be(Day);
+        web.Calls.Count(u => u.Host.Contains("mesonet")).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task DayWithoutWeather_FailsBeforeTheDownload_AndIsNotSaved()
+    {
+        var (web, store) = (Web(Archive, weather: "station,valid,metar\n"), new Store());
+        await FluentActions.Awaiting(() => Recorder(web).SaveMissingAsync(store, Day.AddDays(1), 1, default)).Should().ThrowAsync<AggregateException>();
+        store.Saved.Should().BeEmpty();
+        web.Calls.Should().HaveCount(4);                         // three looks for parts, one for the weather
+    }
+
+    [Theory]
+    [InlineData("2026-12-22", 31)]
+    [InlineData("2026-11-22", 1)]
+    public void SavedDay_IsDeleted_CountingFromItsFlights(string day, int daysLeft)
+        => new CosmosTrackStore(null!, 31, new Fixed(new DateTimeOffset(2026, 12, 23, 0, 0, 0, TimeSpan.Zero)))
+            .SecondsToKeep(DateOnly.Parse(day)).Should().Be(daysLeft * 86400);
+
+    private sealed class Fixed(DateTimeOffset now) : TimeProvider { public override DateTimeOffset GetUtcNow() => now; }
+}

@@ -25,6 +25,10 @@
     <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\Noise2Quite.Tracks\Noise2Quite.Tracks.csproj" />
+  </ItemGroup>
+
   <!--
     Runtime resource files.
     ────────────────────────────────────────────────────────────────────────────
