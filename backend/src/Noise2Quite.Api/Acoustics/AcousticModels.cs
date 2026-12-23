@@ -56,6 +56,9 @@ public sealed class AircraftNoiseReference
     /// <summary>Maximum take-off weight (metric tonnes).</summary>
     public double MaxMtow_Tons   { get; init; }
 
+    /// <summary>Propeller aircraft are about as loud ahead as behind, unlike jets.</summary>
+    public bool   IsPropeller    { get; init; }
+
     /// <summary>Number of certification samples from which the averages are derived.</summary>
     public int    SamplesCount   { get; init; }
 }
@@ -114,6 +117,12 @@ public sealed class AircraftAcousticParameters
     /// aircraft climbs, 0 otherwise. See <see cref="AircraftNoiseModel.RollDirectivity_dB"/>.
     /// </summary>
     public double RollDirectivity { get; init; }
+
+    /// <summary>
+    /// Share of the climb directivity to apply, from 0 to 1. With <see cref="RollDirectivity"/>
+    /// it never exceeds 1. See <see cref="AircraftNoiseModel.ClimbDirectivity_dB"/>.
+    /// </summary>
+    public double ClimbDirectivity { get; init; }
 
     /// <summary>Optional aircraft identifier (ICAO24 or type).</summary>
     public string? AircraftId { get; init; }

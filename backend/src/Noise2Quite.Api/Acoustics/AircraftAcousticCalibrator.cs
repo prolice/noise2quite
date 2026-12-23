@@ -181,6 +181,13 @@ public static class AircraftAcousticCalibrator
         => Math.Clamp((verticalRate_mps - PhaseSelector.VerticalRateThreshold_mps)
                     / (FullClimbRate_mps - PhaseSelector.VerticalRateThreshold_mps), 0.0, 1.0);
 
+    /// <summary>
+    /// Heights above ground (m) between which the climb directivity fades out: 5 000 and
+    /// 10 000 ft. Its sources describe departures near airports and say nothing higher up, so
+    /// the fading is an assumption.
+    /// </summary>
+    public const double ClimbDirectivityMaxHeight_m = 1524.0, NoClimbDirectivityHeight_m = 3048.0;
+
     // ── Acoustic conversion offsets ───────────────────────────────────────────
 
     /// <summary>
@@ -263,6 +270,7 @@ public static class AircraftAcousticCalibrator
                                                   MtowScaling_Approach_dBperDecade),
             MaxMtow_Tons      = reference.MaxMtow_Tons,
             ActualMtow_Tons   = actual,
+            IsPropeller       = reference.IsPropeller,
         };
     }
 
@@ -302,14 +310,20 @@ public static class AircraftAcousticCalibrator
                 // Unknown vertical rate: height alone cannot tell the two apart, so energy mean.
                 : 10.0 * Math.Log10((Math.Pow(10.0, departure / 10.0) + Math.Pow(10.0, arrival / 10.0)) / 2.0);
 
+        var climb = ClimbShare(vz ?? 0.0);
+        var roll  = snapshot.TakeoffRoll ? 1.0
+            : climb * Math.Clamp(1.0 - snapshot.Alt_m / FullPowerMaxHeight_m, 0.0, 1.0);
+        var low   = Math.Clamp((NoClimbDirectivityHeight_m - snapshot.Alt_m)
+                             / (NoClimbDirectivityHeight_m - ClimbDirectivityMaxHeight_m), 0.0, 1.0);
+
         return new AircraftAcousticParameters
         {
             AircraftId          = aircraftId,
             Lw_dB               = lw,
             ComputationMode     = NoiseComputationMode.CalibratedEpnDbMode,
             ReferenceDistance_m = SidelineRef_m,
-            RollDirectivity     = snapshot.TakeoffRoll ? 1.0
-                : ClimbShare(vz ?? 0.0) * Math.Clamp(1.0 - snapshot.Alt_m / FullPowerMaxHeight_m, 0.0, 1.0),
+            RollDirectivity     = roll,
+            ClimbDirectivity    = calibrated.IsPropeller ? 0.0 : Math.Max(0.0, climb - roll) * low,
         };
     }
 
@@ -399,6 +413,9 @@ public sealed class AircraftAcousticParametersV2
     /// Equals <see cref="MaxMtow_Tons"/> when no per-flight weight is available.
     /// </summary>
     public double ActualMtow_Tons   { get; init; }
+
+    /// <inheritdoc cref="AircraftNoiseReference.IsPropeller"/>
+    public bool IsPropeller         { get; init; }
 }
 
 /// <summary>What the aircraft is doing, as far as its noise source is concerned.</summary>

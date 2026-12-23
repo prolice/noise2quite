@@ -628,6 +628,10 @@
               <!-- Propagation -->
               <div class="noise-trace__section">PROPAGATION COMPONENTS</div>
               <div class="noise-trace__row">
+                <span class="noise-trace__lbl">Sound emitted</span>
+                <span class="noise-trace__val">{{ r.soundDelay_s | number:'1.1-1' }} s ago, from {{ r.emissionDistance_m | number:'1.0-0' }} m</span>
+              </div>
+              <div class="noise-trace__row">
                 <span class="noise-trace__lbl">Directivity angle</span>
                 <span class="noise-trace__val">{{ r.directivityAngle_deg | number:'1.1-1' }}°</span>
               </div>

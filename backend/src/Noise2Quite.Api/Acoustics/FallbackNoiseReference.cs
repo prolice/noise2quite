@@ -15,13 +15,13 @@ public static class FallbackNoiseReference
     public static readonly AircraftNoiseReference WideBody = Of("Default: wide-body jet", 89.5, 96.0, 98.5, 227);
 
     /// <summary>Heavy propeller aircraft. Also used for helicopters, by assumption.</summary>
-    public static readonly AircraftNoiseReference Turboprop = Of("Default: turboprop", 82.5, 86.0, 94.2, 20);
+    public static readonly AircraftNoiseReference Turboprop = Of("Default: turboprop", 82.5, 86.0, 94.2, 20, propeller: true);
 
     /// <summary>
     /// Light aircraft. They are not certified in EPNdB, so this is an assumption: about
     /// 14 dB below a turboprop at full power.
     /// </summary>
-    public static readonly AircraftNoiseReference Light = Of("Default: light aircraft", 72.0, 72.0, 78.0, 1.2);
+    public static readonly AircraftNoiseReference Light = Of("Default: light aircraft", 72.0, 72.0, 78.0, 1.2, propeller: true);
 
     // ICAO designators for whole families, which have no class: balloon, glider, microlight,
     // parachute, drone, autogyro, ultralight helicopter, airship.
@@ -46,10 +46,15 @@ public static class FallbackNoiseReference
         };
     }
 
-    private static AircraftNoiseReference Of(string name, double takeoff, double sideline, double approach, double mtow)
+    /// <summary>Whether an ICAO aircraft description, such as L2T, is not the one of a jet.</summary>
+    public static bool IsPropeller(string? icaoClass)
+        => icaoClass is { Length: 3 } && char.ToUpperInvariant(icaoClass[2]) is 'T' or 'P' or 'E';
+
+    private static AircraftNoiseReference Of(string name, double takeoff, double sideline, double approach, double mtow,
+        bool propeller = false)
         => new()
         {
             AircraftType = name, TakeOff_EPNdB = takeoff, Sideline_EPNdB = sideline,
-            Approach_EPNdB = approach, MaxMtow_Tons = mtow,
+            Approach_EPNdB = approach, MaxMtow_Tons = mtow, IsPropeller = propeller,
         };
 }

@@ -41,4 +41,34 @@ public class MeasuredLevelTests
 
         Assert.InRange(peak, expected - 3, expected + 3);
     }
+
+    [Fact]
+    public void Climb_RisesAndFallsLikeTheRecordedDepartures()
+    {
+        // Mean of the 17 readable curves of the same Manchester departures, 5, 10 and 15 s before
+        // and after the loudest moment, relative to it. Digitised from fig. 9 of the paper.
+        // Only the shape is tested: when each aircraft was overhead was not published.
+        (int Second, double Level)[] recorded =
+            [(-15, -13.7), (-10, -7.5), (-5, -2.7), (5, -4.8), (10, -11.7), (15, -17.5)];
+        const double height = 650, speed = 85, climb = 8, background = 45.4;
+
+        var profile = AircraftAcousticCalibrator.FromReference(new AircraftNoiseReference
+        {
+            AircraftType = "737-800", TakeOff_EPNdB = 85.1, Sideline_EPNdB = 93.7, Approach_EPNdB = 96.3, MaxMtow_Tons = 79,
+        });
+        double Level(double second)
+        {
+            var h      = height + climb * second;
+            var source = AircraftAcousticCalibrator.SelectAndBuild(
+                profile, new AircraftSnapshotState { Alt_m = h, VerticalRate_mps = climb }, "737-800");
+            var lp     = AircraftNoiseModel.ComputeAircraftNoiseWithDetail(new Vec3(0, speed * second, h),
+                new Vec3(0, speed, climb), new Vec3(0, 0, 1.2), source, AirAbsorption.Standard).Lp_dB;
+            return 10 * Math.Log10(Math.Pow(10, lp / 10) + Math.Pow(10, background / 10));
+        }
+
+        var loudest = Enumerable.Range(-100, 201).Select(i => i / 10.0).MaxBy(Level);
+        Assert.InRange(loudest, 1.0, 5.0);   // seconds after the pass
+        foreach (var (second, level) in recorded)
+            Assert.InRange(Level(loudest + second) - Level(loudest) - level, -3.0, 3.0);
+    }
 }

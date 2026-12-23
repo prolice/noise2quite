@@ -290,7 +290,9 @@ public static class TrafficEndpoints
         var profile = footprint.GetOrCompute(
             acParams,
             height_m / 0.3048,
-            meteo);
+            meteo,
+            ac.Velocity     ?? 0.0,
+            ac.VerticalRate ?? 0.0);
 
         return Results.Ok(profile);
     }

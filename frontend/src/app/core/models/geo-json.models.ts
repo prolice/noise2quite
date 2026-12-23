@@ -147,6 +147,8 @@ export interface NoiseDebugResult {
   lw_dB:                   number;
   horizDistance_km:        number;
   slantDistance_m:         number;
+  soundDelay_s:            number;
+  emissionDistance_m:      number;
   aircraftAlt_m:           number;
   receiverHeight_m:        number;
   influenceRadiusKm:       number;

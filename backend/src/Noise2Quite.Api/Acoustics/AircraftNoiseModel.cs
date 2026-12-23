@@ -31,9 +31,6 @@ public static class AircraftNoiseModel
     /// Directivity of a jet rolling for takeoff (dB): ECAC Doc 29, 5th ed., vol. 2, eq. 4-24a
     /// and 4-25. Loudest about 120° from the nose (+0.9 dB), much quieter straight behind
     /// (−13.5 dB), fading beyond 762 m. Zero in the front half, as in Doc 29.
-    ///
-    /// There is none in flight: measured 737-800 departures are about as loud before the pass
-    /// as after it, and a rear-biased pattern fits them worse than none (MeasuredLevelTests).
     /// </summary>
     /// <param name="angleRad">Angle from the tail: 0 behind, π ahead.</param>
     public static double RollDirectivity_dB(double angleRad, double distance_m)
@@ -45,6 +42,42 @@ public static class AircraftNoiseModel
         var gain = 2329.44 - 8.0573 * deg + 11.51 * Math.Exp(rad)
                  - 3.4601 * deg / ln - 17403338.3 * ln / (deg * deg);
         return gain * Math.Min(1.0, 762.0 / distance_m);
+    }
+
+    /// <summary>
+    /// Directivity of a jet climbing after takeoff (dB): the one of the German regulation
+    /// AzB 2008 (eq. 33 and 34, factors {1, −1, 1}) for the departures of every modern jet
+    /// class. Loudest 106° from the nose, so once the aircraft has passed: 0 dB there,
+    /// −0.9 dB abeam, −4 dB ahead, −13 dB straight behind. AzB has none for arrivals.
+    ///
+    /// Ahead of 53° the formula rises again. The level is held there instead: the A320
+    /// departures measured for sonAIR (Zellmann, 2018, fig. 5.6) keep falling, and holding it
+    /// fits the recorded 737-800 departures of Manchester better.
+    /// </summary>
+    /// <param name="angleRad">Angle from the tail: 0 behind, π ahead.</param>
+    public static double ClimbDirectivity_dB(double angleRad)
+    {
+        const double quietestAhead = 52.58 * Math.PI / 180.0, loudest = 3.947;
+        var rad = Math.Max(Math.PI - Math.Clamp(angleRad, 0.0, Math.PI), quietestAhead);   // from the nose
+        return 3.0 * (Math.Cos(rad) - Math.Cos(2.0 * rad) + Math.Cos(3.0 * rad)) - loudest;
+    }
+
+    /// <summary>Speed of sound (m/s) at about 15 °C. It changes by 2 % for 10 °C.</summary>
+    public const double SpeedOfSound_mps = 340.0;
+
+    /// <summary>
+    /// How long ago (s) the aircraft emitted the sound now heard, flying straight at a constant
+    /// speed until then: |receiver − aircraft + velocity·t| = c·t. At 600 m overhead this is
+    /// 1.8 s, or 150 m of flight: an aircraft is always heard behind where it is seen.
+    /// Zero at speeds no airliner has: the position is then suspect too.
+    /// </summary>
+    public static double SoundDelay_s(Vec3 toReceiver, Vec3 velocity)
+    {
+        var v2 = Vec3.Dot(velocity, velocity);
+        if (v2 >= 0.95 * 0.95 * SpeedOfSound_mps * SpeedOfSound_mps) return 0.0;
+        var rate  = SpeedOfSound_mps * SpeedOfSound_mps - v2;
+        var along = Vec3.Dot(toReceiver, velocity);
+        return (along + Math.Sqrt(along * along + rate * Vec3.Dot(toReceiver, toReceiver))) / rate;
     }
 
     /// <summary>Geometric (spherical) spreading attenuation (dB).</summary>
@@ -85,6 +118,7 @@ public static class AircraftNoiseModel
     /// </summary>
     public sealed record PropagationDetail(
         double Distance_m,
+        double SoundDelay_s,
         double DirectivityAngle_deg,
         double Directivity_dB,
         double GeometricSpreading_dB,
@@ -103,6 +137,9 @@ public static class AircraftNoiseModel
     /// Formula: Lp = Lw_dB + D(ψ) − (Adiv + Aatm + Aground), in dB(A): the instantaneous level,
     /// whose highest value over a pass is the LAmax.
     ///
+    /// The aircraft is given where it is now. The distance and the angles are those of where it
+    /// was when it emitted the sound heard now, see <see cref="SoundDelay_s"/>.
+    ///
     /// Used for the stations, the footprint and the debug trace, so they always agree.
     /// </summary>
     public static PropagationDetail ComputeAircraftNoiseWithDetail(
@@ -112,7 +149,12 @@ public static class AircraftNoiseModel
         AircraftAcousticParameters source,
         AirAbsorption air)
     {
-        var propagation = Vec3.Sub(receiverPos, aircraftPos);
+        var delay   = SoundDelay_s(Vec3.Sub(receiverPos, aircraftPos), aircraftVel);
+        var emitted = Vec3.Sub(aircraftPos, Vec3.Scale(aircraftVel, delay));
+        // An aircraft that has just lifted off was on the runway, not below it.
+        emitted = new Vec3(emitted.X, emitted.Y, Math.Max(emitted.Z, Math.Min(aircraftPos.Z, AircraftHeight.Min_m)));
+
+        var propagation = Vec3.Sub(receiverPos, emitted);
         var distance    = Math.Max(Vec3.Norm(propagation), 1.0);
         var propDir     = Vec3.Normalize(propagation);
 
@@ -125,7 +167,8 @@ public static class AircraftNoiseModel
             var cosPsi   = Math.Clamp(Vec3.Dot(backAxis, propDir), -1.0, 1.0);
             var psi      = Math.Acos(cosPsi);
             psiDeg       = psi * 180.0 / Math.PI;
-            d_dB         = source.RollDirectivity * RollDirectivity_dB(psi, distance);
+            d_dB         = source.RollDirectivity  * RollDirectivity_dB(psi, distance)
+                         + source.ClimbDirectivity * ClimbDirectivity_dB(psi);
         }
 
         var aDiv    = GeometricSpreading_dB(distance, source.ComputationMode, source.ReferenceDistance_m ?? 1.0);
@@ -138,6 +181,7 @@ public static class AircraftNoiseModel
 
         return new PropagationDetail(
             Distance_m:               distance,
+            SoundDelay_s:             delay,
             DirectivityAngle_deg:     psiDeg,
             Directivity_dB:           d_dB,
             GeometricSpreading_dB:    aDiv,
@@ -186,7 +230,7 @@ public static class AircraftNoiseModel
             ReceiverId      = receiver.Id,
             AircraftId      = aircraft.AircraftId,
             Lp_dB          = detail.Lp_dB,
-            Distance_m     = detail.Distance_m,
+            Distance_m     = Vec3.Norm(Vec3.Sub(receiverPos, aircraftPos)),   // to where it is shown
             ReceiverLatDeg = receiver.LatDeg,
             ReceiverLonDeg = receiver.LonDeg,
             SnapshotLatDeg = snapshot.LatDeg,
