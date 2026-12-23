@@ -61,8 +61,9 @@ export class AdminService {
     return this.http.delete<void>(`${this.base}/users/${userId}/permissions/${permissionId}`);
   }
 
-  triggerPasswordReset(userId: string): Observable<{ resetToken: string }> {
-    return this.http.post<{ resetToken: string }>(`${this.base}/users/${userId}/reset-password`, {});
+  /** Sends a reset link to the user by email. */
+  triggerPasswordReset(userId: string): Observable<void> {
+    return this.http.post<void>(`${this.base}/users/${userId}/reset-password`, {});
   }
 
   deleteUser(userId: string): Observable<void> {

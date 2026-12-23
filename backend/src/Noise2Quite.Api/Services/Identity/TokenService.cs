@@ -174,6 +174,11 @@ public sealed class TokenService
         return true;
     }
 
+    /// <summary>Ends every session of a user. The access tokens already given last a few minutes more.</summary>
+    public Task RevokeAllAsync(string userId)
+        => _db.RefreshTokens.Where(rt => rt.UserId == userId && rt.RevokedAt == null)
+            .ExecuteUpdateAsync(rt => rt.SetProperty(x => x.RevokedAt, DateTimeOffset.UtcNow));
+
     // ── Private helpers ───────────────────────────────────────────────────────
 
     private string GenerateAccessToken(AppUser user, string accessLevel, IReadOnlyList<string> permissions, bool mustChangePassword)

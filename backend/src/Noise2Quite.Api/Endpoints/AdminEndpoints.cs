@@ -379,17 +379,20 @@ public static class AdminEndpoints
     private static async Task<IResult> TriggerPasswordReset(
         string id,
         UserManager<AppUser> userManager,
+        PasswordResetMailer mailer,
         AdminGuard guard)
     {
         var user = await userManager.FindByIdAsync(id);
         if (user is null) return Results.NotFound();
         if (await guard.TakeOverAsync(user, "ResetPassword") is { } refused) return refused;
+        if (!mailer.Enabled) return AuthEndpoints.MailUnavailable;
 
-        var token = await userManager.GeneratePasswordResetTokenAsync(user);
-        // In production, send this via email. For now, return it.
+        // Only the owner of the address receives the link, never the administrator.
+        if (!await mailer.SendAsync(user, await userManager.GeneratePasswordResetTokenAsync(user)))
+            return Results.Json(new { error = "The email could not be sent. Please try again later." }, statusCode: StatusCodes.Status502BadGateway);
+
         guard.Done("ResetPassword", id);
-
-        return Results.Ok(new { resetToken = token });
+        return Results.NoContent();
     }
 
     // ── Access levels ─────────────────────────────────────────────────────────

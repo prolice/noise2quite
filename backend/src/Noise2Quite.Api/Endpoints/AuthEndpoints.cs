@@ -151,30 +151,22 @@ public static class AuthEndpoints
 
     // ── Forgot password ───────────────────────────────────────────────────────
 
+    /// <summary>The same for every address, known or not.</summary>
+    private const string NoMail = "Passwords cannot be reset by email on this server.";
+
+    internal static IResult MailUnavailable => Results.Json(new { error = NoMail }, statusCode: StatusCodes.Status503ServiceUnavailable);
+
     private static async Task<IResult> ForgotPassword(
         ForgotPasswordRequest req,
         UserManager<AppUser> userManager,
-        ILogger<Program> log)
+        PasswordResetMailer mailer)
     {
-        var user = await userManager.FindByEmailAsync(req.Email);
-        if (user is not null)
-        {
-            // Generate token even when we don't deliver it yet, so the cryptographic
-            // cost of GeneratePasswordResetTokenAsync is paid on both branches.
-            // This blunts a "user exists?" timing oracle.
-            _ = await userManager.GeneratePasswordResetTokenAsync(user);
-            // TODO: deliver the token via email once the email provider is wired up.
-            // The token is intentionally NOT logged — even at Debug level it would land
-            // in App Service log streams and become an account-takeover vector for any
-            // operator with log-read access.
-            log.LogInformation("[Auth] Password reset requested for a known email");
-        }
-        else
-        {
-            log.LogInformation("[Auth] Password reset requested for unknown email");
-        }
+        if (!mailer.Enabled) return MailUnavailable;
 
-        // Always return OK to prevent email enumeration
+        var user = await userManager.FindByEmailAsync(req.Email);
+        if (user is { AccountStatus: AccountStatus.Active }) await mailer.RequestAsync(userManager, user);
+
+        // The same answer for an unknown address, so as not to tell which accounts exist.
         return Results.Ok(new { message = "If an account with that email exists, a reset link has been sent." });
     }
 
@@ -182,13 +174,14 @@ public static class AuthEndpoints
 
     private static async Task<IResult> ResetPassword(
         ResetPasswordRequest req,
-        UserManager<AppUser> userManager)
+        UserManager<AppUser> userManager,
+        TokenService tokenService)
     {
-        var user = await userManager.FindByEmailAsync(req.Email);
-        if (user is null)
-            return Results.Ok(new { message = "Password has been reset." }); // Prevent enumeration
-
-        var result = await userManager.ResetPasswordAsync(user, req.Token, req.NewPassword);
+        // An unknown address gets the answer of a wrong token.
+        var user   = await userManager.FindByEmailAsync(req.Email);
+        var result = user is null
+            ? IdentityResult.Failed(userManager.ErrorDescriber.InvalidToken())
+            : await userManager.ResetPasswordAsync(user, req.Token, req.NewPassword);
         if (!result.Succeeded)
         {
             var errors = result.Errors.Select(e => e.Description).ToList();
@@ -196,7 +189,17 @@ public static class AuthEndpoints
                 new Dictionary<string, string[]> { ["errors"] = errors.ToArray() });
         }
 
-        await PasswordChange.DoneAsync(userManager, user);
+        await PasswordChange.DoneAsync(userManager, user!);
+        // The link came by email: the address is theirs. Whoever was signed in before is not trusted.
+        if (!user!.EmailConfirmed)
+        {
+            // Until now anyone could have opened this account with their own external login.
+            foreach (var login in await userManager.GetLoginsAsync(user))
+                await userManager.RemoveLoginAsync(user, login.LoginProvider, login.ProviderKey);
+            user.EmailConfirmed = true;
+            await userManager.UpdateAsync(user);
+        }
+        await tokenService.RevokeAllAsync(user.Id);
         return Results.Ok(new { message = "Password has been reset." });
     }
 

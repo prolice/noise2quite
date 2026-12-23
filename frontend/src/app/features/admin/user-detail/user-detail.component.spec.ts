@@ -14,7 +14,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { TestBed, ComponentFixture } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { ActivatedRoute } from '@angular/router';
-import { of, throwError } from 'rxjs';
+import { Observable, of, throwError } from 'rxjs';
 import { AdminUserDetailComponent } from './user-detail.component';
 import { AdminService } from '../../../core/services/admin.service';
 import {
@@ -87,7 +87,7 @@ function createMockAdminService(user: AdminUserDetail = REGULAR_USER) {
     setStatus:               vi.fn(() => of(undefined)),
     setPermissionOverride:   vi.fn(() => of(undefined)),
     removePermissionOverride: vi.fn(() => of(undefined)),
-    triggerPasswordReset:    vi.fn(() => of({ resetToken: 'tok-abc-123' })),
+    triggerPasswordReset:    vi.fn((): Observable<void> => of(undefined)),
     deleteUser:              vi.fn(() => of(undefined)),
   };
 }
@@ -199,23 +199,23 @@ describe('AdminUserDetailComponent — system account protection', () => {
 
 describe('AdminUserDetailComponent — password reset', () => {
 
-  it('should show reset token after clicking Generate Reset Token', async () => {
+  it('should say that the link was sent, and to whom', async () => {
     const { fixture, svc } = await createComponent(REGULAR_USER);
-    // Initially no token
-    expect(fixture.componentInstance.resetToken()).toBeNull();
-    // Trigger reset
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.textContent).not.toContain('Link sent');
     fixture.componentInstance.onResetPassword();
     fixture.detectChanges();
     expect(svc.triggerPasswordReset).toHaveBeenCalledWith('usr-2');
-    expect(fixture.componentInstance.resetToken()).toBe('tok-abc-123');
+    expect(el.textContent).toContain(`Link sent to ${REGULAR_USER.email}`);
   });
 
-  it('should display the reset token in the template', async () => {
-    const { fixture } = await createComponent(REGULAR_USER);
+  it('should show why nothing was sent', async () => {
+    const { fixture, svc } = await createComponent(REGULAR_USER);
+    svc.triggerPasswordReset.mockReturnValueOnce(throwError(() => ({ error: { error: 'No mail server.' } })));
     fixture.componentInstance.onResetPassword();
     fixture.detectChanges();
-    const el = fixture.nativeElement as HTMLElement;
-    expect(el.textContent).toContain('tok-abc-123');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('No mail server.');
+    expect(fixture.componentInstance.resetSent()).toBe(false);
   });
 });
 

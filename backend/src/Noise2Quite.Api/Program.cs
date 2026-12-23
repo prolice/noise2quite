@@ -232,6 +232,9 @@ foreach (var (policy, permission) in policyMap)
 builder.Services.AddScoped<TokenService>();
 builder.Services.AddScoped<PermissionService>();
 builder.Services.AddScoped<AdminGuard>();
+builder.Services.Configure<EmailSettings>(builder.Configuration.GetSection(EmailSettings.Section));
+builder.Services.Configure<DataProtectionTokenProviderOptions>(o => o.TokenLifespan = PasswordResetMailer.LinkLifetime);
+builder.Services.AddSingleton<PasswordResetMailer>();
 
 // Points data – loaded once from JSON resource file at startup
 builder.Services.AddSingleton<ResourcePathResolver>();
