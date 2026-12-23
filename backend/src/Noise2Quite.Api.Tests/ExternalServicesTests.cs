@@ -10,7 +10,6 @@ namespace Noise2Quite.Api.Tests;
 public class ExternalServicesTests(ApiFactory api) : IClassFixture<ApiFactory>
 {
     [Theory]
-    [InlineData(nameof(WikidataAircraftService), 30)]
     [InlineData(nameof(MetarService), 15)]
     [InlineData(nameof(PlanespottersService), 10)]
     [InlineData(nameof(CountryFlagService), 10)]
@@ -36,17 +35,6 @@ public class ExternalServicesTests(ApiFactory api) : IClassFixture<ApiFactory>
         var service = new PlanespottersService(web, NullLogger<PlanespottersService>.Instance);
         await service.GetPhotoAsync("4ca24e");
         await service.GetPhotoAsync("4CA24E");
-        web.Calls.Should().ContainSingle();
-    }
-
-    [Fact]
-    public async Task WikidataFailureIsNotRetriedAtOnce()
-    {
-        var web     = new FakeWeb(_ => new(HttpStatusCode.ServiceUnavailable));
-        var service = new WikidataAircraftService(web, NullLogger<WikidataAircraftService>.Instance);
-        (await service.GetByIcaoDesignatorAsync("B738")).Should().BeNull();
-        (await service.GetByIataCodeAsync("738")).Should().BeNull();
-        (await service.GetByLabelAsync("Boeing 737-800")).Should().BeNull();
         web.Calls.Should().ContainSingle();
     }
 

@@ -5,7 +5,7 @@ import { environment } from '../../../environments/environment';
 import { NoiseMeasurementCollection, NoiseMeasurementFeature, PointNoiseResponse, PointNoiseHistoryResponse, NoiseDebugRequest, NoiseDebugResult } from '../models/geo-json.models';
 import { TrackLevel, DelayedTrafficResponse, SmoothedTrafficResponse, LiveView } from '../models/traffic.models';
 import { NoiseDataResponse } from '../models/noise.models';
-import { AircraftTypeResponse, FlightRouteInfo } from '../models/wikidata.models';
+import { AircraftTypeResponse, FlightRouteInfo } from '../models/aircraft.models';
 import { AirportDto, ActiveAirportDto, SetActiveAirportRequest } from '../models/airport.models';
 import { RawTrackResponse, InterpolatedTrackResponse } from '../models/trajectory.models';
 import { FootprintProfileDto } from '../models/footprint.models';
@@ -93,20 +93,18 @@ export class ApiService {
 
   /**
    * GET /api/aircraft/{icao24}/enrich?typeHint=...
-   * Resolves Wikidata metadata + noise data in one call.
-   * typeHint: ICAO designator, model name, IATA code, or raw icao24 hex.
+   * Registry record, certified noise levels and route in one call.
+   * typeHint: type written on the photo, for aircraft missing from the registry.
    */
   getAircraftEnrich(
-    icao24:        string,
-    typeHint?:     string,
-    callsign?:     string,
-    originCountry?: string
+    icao24:    string,
+    typeHint?: string,
+    callsign?: string
   ): Observable<AircraftTypeResponse> {
     let url = `${this.base}/api/aircraft/${encodeURIComponent(icao24)}/enrich`;
     const params: string[] = [];
     if (typeHint)      params.push(`typeHint=${encodeURIComponent(typeHint)}`);
     if (callsign)      params.push(`callsign=${encodeURIComponent(callsign)}`);
-    if (originCountry) params.push(`originCountry=${encodeURIComponent(originCountry)}`);
     if (params.length) url += '?' + params.join('&');
     return this.http.get<AircraftTypeResponse>(url);
   }

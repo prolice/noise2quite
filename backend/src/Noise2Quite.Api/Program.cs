@@ -244,15 +244,7 @@ builder.Services.AddSingleton<AirportSwitchService>();
 // Noise certification database – loaded once from noise_raw.csv at startup
 builder.Services.AddSingleton<NoiseDataService>();
 
-// Wikidata aircraft type database – fetched lazily on first request and cached
-builder.Services.AddHttpClient(nameof(WikidataAircraftService), c =>
-{
-    c.Timeout = TimeSpan.FromSeconds(30);
-    c.DefaultRequestHeaders.UserAgent.ParseAdd("Noise2Quite/1.0 (https://github.com/noise2quite)");
-});
-builder.Services.AddSingleton<WikidataAircraftService>();
-
-// Aircraft enrichment – ties Wikidata metadata to the noise CSV
+// Aircraft card: registry, certified levels and route
 builder.Services.AddSingleton<AircraftEnrichmentService>();
 
 // Virtual noise point 24h history store

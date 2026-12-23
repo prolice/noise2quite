@@ -7,7 +7,7 @@ import { PlanespottersService } from '../../../../core/services/planespotters.se
 import { AircraftNoiseService } from '../../services/aircraft-noise.service';
 import { InterpolatedAircraft } from '../../services/aircraft-interpolation.service';
 import { NoiseDataResponse } from '../../../../core/models/noise.models';
-import { AircraftTypeResponse, WikidataAircraftType, OpenSkyAircraftMetadata } from '../../../../core/models/wikidata.models';
+import { AircraftTypeResponse } from '../../../../core/models/aircraft.models';
 import { countryFlag, getFlagImageUrl } from '../../../../core/utils/country-flag';
 import { environment } from '../../../../../environments/environment';
 import { NoiseFootprintLayerService } from '../../services/noise-footprint-layer.service';
@@ -206,7 +206,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
           </div>
         </div>
 
-        <!-- ── OpenSky metadata card ──────────────────────────────────────── -->
+        <!-- ── Registry card ─────────────────────────────────────────────── -->
         @if (enrichData()?.metadata; as meta) {
           <!-- Compact teaser row — full detail in Aircraft tab -->
           <div class="acp__meta-teaser" (click)="activeTab.set('aircraft')" role="button" tabindex="0"
@@ -220,8 +220,8 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
             @if (meta.model) {
               <span class="acp__meta-teaser-model">{{ meta.model }}</span>
             }
-            @if (meta.operator) {
-              <span class="acp__meta-teaser-op">· {{ meta.operator }}</span>
+            @if (meta.operatorName) {
+              <span class="acp__meta-teaser-op">· {{ meta.operatorName }}</span>
             }
             <span class="acp__meta-teaser-caret">›</span>
           </div>
@@ -260,7 +260,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
       @if (activeTab() === 'aircraft') {
         <div class="acp__aircraft-body">
 
-          <!-- ── OpenSky metadata ─────────────────────────────────────────── -->
+          <!-- ── Aircraft registry ────────────────────────────────────────── -->
           @if (noiseLoading() && !enrichData()) {
             <div class="acp__aircraft-section">
               <div class="acp__skeleton" style="height:120px;border-radius:7px;">
@@ -284,47 +284,30 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
                   <span class="acp__meta-key">Model</span>
                   <span class="acp__meta-val">{{ meta.model }}</span>
                 }
-                @if (meta.manufacturerName) {
+                @if (meta.manufacturerName ?? meta.manufacturerCode; as maker) {
                   <span class="acp__meta-key">Manufacturer</span>
-                  <span class="acp__meta-val">{{ meta.manufacturerName }}</span>
+                  <span class="acp__meta-val">{{ maker }}</span>
                 }
-                @if (meta.operator) {
+                @if (meta.operatorName) {
                   <span class="acp__meta-key">Operator</span>
-                  <span class="acp__meta-val">{{ meta.operator }}</span>
+                  <span class="acp__meta-val">{{ meta.operatorName }}</span>
                 }
-                @if (meta.operatorIcao || meta.operatorIata) {
-                  <span class="acp__meta-key">Airline codes</span>
+                @if (meta.operatorIcao) {
+                  <span class="acp__meta-key">Airline code</span>
                   <span class="acp__meta-val">
-                    @if (meta.operatorIcao) {
-                      <span class="acp__meta-pill acp__meta-pill--icao">{{ meta.operatorIcao }}</span>
-                    }
-                    @if (meta.operatorIata) {
-                      <span class="acp__meta-pill acp__meta-pill--iata">{{ meta.operatorIata }}</span>
-                    }
+                    <span class="acp__meta-pill acp__meta-pill--icao">{{ meta.operatorIcao }}</span>
                   </span>
                 }
-                @if (meta.icaoAircraftClass) {
+                @if (meta.aircraftClass) {
                   <span class="acp__meta-key">Aircraft class</span>
                   <span class="acp__meta-val acp__meta-val--mono">
-                    {{ meta.icaoAircraftClass }}
-                    <em class="acp__meta-class-label">{{ icaoClassLabel(meta.icaoAircraftClass) }}</em>
+                    {{ meta.aircraftClass }}
+                    <em class="acp__meta-class-label">{{ icaoClassLabel(meta.aircraftClass) }}</em>
                   </span>
-                }
-                @if (meta.serialNumber) {
-                  <span class="acp__meta-key">Serial no.</span>
-                  <span class="acp__meta-val acp__meta-val--mono">{{ meta.serialNumber }}</span>
-                }
-                @if (meta.lineNumber) {
-                  <span class="acp__meta-key">Line no.</span>
-                  <span class="acp__meta-val acp__meta-val--mono">{{ meta.lineNumber }}</span>
                 }
                 @if (meta.country) {
                   <span class="acp__meta-key">Country</span>
                   <span class="acp__meta-val">{{ meta.country }}</span>
-                }
-                @if (meta.categoryDescription) {
-                  <span class="acp__meta-key">ADS-B category</span>
-                  <span class="acp__meta-val acp__meta-val--muted">{{ meta.categoryDescription }}</span>
                 }
 
               </div>
@@ -332,7 +315,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
           } @else {
             <div class="acp__aircraft-empty">
               <span>🛩</span>
-              <span>No aircraft record available from OpenSky.</span>
+              <span>This aircraft is not in the registry.</span>
             </div>
           }
 
@@ -540,47 +523,25 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
 
           } @else {
 
-            <!-- ── Block A0: OpenSky metadata — priority source ───────────── -->
+            <!-- ── Block A0: aircraft registry ─────────────────────────────── -->
             <!-- Always shown when metadata resolved; gives typecode + model + operator -->
             @if (enrichData()?.metadata; as meta) {
               <div class="acp__noise-meta-src">
                 <div class="acp__noise-meta-src-top">
-                  <span class="acp__noise-meta-src-label">OpenSky metadata</span>
+                  <span class="acp__noise-meta-src-label">Aircraft registry</span>
                   @if (meta.typecode) {
-                    <span class="acp__noise-wd-pill acp__noise-wd-pill--icao">{{ meta.typecode }}</span>
+                    <span class="acp__noise-meta-src-pill acp__noise-meta-src-pill--icao">{{ meta.typecode }}</span>
                   }
                 </div>
                 <div class="acp__noise-meta-src-body">
                   @if (meta.model) {
                     <span class="acp__noise-meta-src-model">{{ meta.model }}</span>
                   }
-                  @if (meta.manufacturerName) {
-                    <span class="acp__noise-wd-mfr">{{ meta.manufacturerName }}</span>
+                  @if (meta.manufacturerName ?? meta.manufacturerCode; as maker) {
+                    <span class="acp__noise-meta-src-mfr">{{ maker }}</span>
                   }
-                  @if (meta.operator) {
-                    <span class="acp__noise-meta-src-op">· {{ meta.operator }}</span>
-                  }
-                </div>
-              </div>
-            }
-
-            <!-- ── Block A1: Wikidata type card (shown when resolved) ───────── -->
-            @if (enrichData()?.wikidataType; as wd) {
-              <div class="acp__noise-wikidata">
-                <div class="acp__noise-wd-top">
-                  <span class="acp__noise-wd-label">{{ wd.label }}</span>
-                  <a [href]="wd.wikidataUri" target="_blank" rel="noopener"
-                     class="acp__noise-wd-link" title="Open on Wikidata">🔗</a>
-                </div>
-                <div class="acp__noise-wd-meta">
-                  @if (wd.icaoDesignator) {
-                    <span class="acp__noise-wd-pill acp__noise-wd-pill--icao">ICAO {{ wd.icaoDesignator }}</span>
-                  }
-                  @if (wd.iataCode) {
-                    <span class="acp__noise-wd-pill acp__noise-wd-pill--iata">IATA {{ wd.iataCode }}</span>
-                  }
-                  @if (wd.manufacturer) {
-                    <span class="acp__noise-wd-mfr">{{ wd.manufacturer }}</span>
+                  @if (meta.operatorName) {
+                    <span class="acp__noise-meta-src-op">· {{ meta.operatorName }}</span>
                   }
                 </div>
               </div>
@@ -645,9 +606,9 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
               </div>
               <div class="acp__noise-cert">{{ nd.certSource }}</div>
 
-            } @else if (!enrichData()?.metadata && !enrichData()?.wikidataType) {
+            } @else if (!enrichData()?.metadata) {
 
-              <!-- ── Block C: total miss — no metadata, no Wikidata, no noise ── -->
+              <!-- ── Block C: unknown aircraft, no noise ───────────────── -->
               <div class="acp__noise-empty">
                 <span class="acp__noise-empty-icon">🔕</span>
                 <span>No noise data found</span>
@@ -677,24 +638,14 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
 
             }
 
-            <!-- ── Footer: resolution source + hints ───────────────────────── -->
+            <!-- ── Footer: who gave the type ───────────────────────────────── -->
             @if (enrichData(); as enrich) {
               <div class="acp__noise-divider"></div>
               <div class="acp__noise-footer">
                 <div class="acp__noise-source">
                   <span class="acp__noise-source-label">Resolved via</span>
-                  <span class="acp__noise-source-val">{{ enrich.typeSource }}</span>
+                  <span class="acp__noise-source-val">{{ { registry: 'aircraft registry', photo: 'type on the photo', none: 'nothing' }[enrich.typeSource] }}</span>
                 </div>
-                @if (enrich.hintsTried.length) {
-                  <details class="acp__noise-hints">
-                    <summary>{{ enrich.hintsTried.length }} hint(s) tried</summary>
-                    <ul class="acp__noise-hints-list">
-                      @for (h of enrich.hintsTried; track h) {
-                        <li>{{ h }}</li>
-                      }
-                    </ul>
-                  </details>
-                }
               </div>
             }
 
@@ -1175,7 +1126,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
     }
     .acp__noise-divider { height: 1px; background: #f1f5f9; margin: 0.1rem 0; }
 
-    /* Block A0 – OpenSky metadata source card */
+    /* Block A0 – aircraft registry */
     .acp__noise-meta-src {
       background: linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%);
       border: 1px solid #86efac;
@@ -1198,29 +1149,12 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
     }
     .acp__noise-meta-src-op { font-size: 0.65rem; color: #4b7c5e; }
 
-    /* Block A1 – Wikidata card */
-    .acp__noise-wikidata {
-      background: #f8faff; border: 1px solid #dbeafe;
-      border-radius: 7px; padding: 0.45rem 0.6rem 0.4rem;
-      display: flex; flex-direction: column; gap: 0.25rem;
-    }
-    .acp__noise-wd-top {
-      display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
-    }
-    .acp__noise-wd-label { font-size: 0.78rem; font-weight: 700; color: #1e3a8a; line-height: 1.3; }
-    .acp__noise-wd-link {
-      font-size: 0.72rem; color: #2563eb; text-decoration: none; flex-shrink: 0;
-      opacity: 0.7; transition: opacity 0.15s;
-      &:hover { opacity: 1; }
-    }
-    .acp__noise-wd-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 0.3rem; }
-    .acp__noise-wd-pill {
+    .acp__noise-meta-src-pill {
       font-size: 0.58rem; font-weight: 700; border-radius: 9999px;
       padding: 0.06rem 0.4rem; white-space: nowrap;
       &--icao { background: #dbeafe; color: #1d4ed8; }
-      &--iata { background: #ede9fe; color: #6d28d9; }
     }
-    .acp__noise-wd-mfr { font-size: 0.65rem; color: #6b7280; }
+    .acp__noise-meta-src-mfr { font-size: 0.65rem; color: #6b7280; }
 
     /* Block B – Noise certification */
     .acp__noise-match { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
@@ -1274,7 +1208,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
       em { font-style: normal; font-family: 'Cascadia Code', monospace; color: #94a3b8; }
     }
 
-    /* Block D – Wikidata found but no noise record */
+    /* Block D – type known but no noise record */
     .acp__noise-partial {
       display: flex; align-items: flex-start; gap: 0.5rem;
       background: #fffbeb; border: 1px solid #fde68a; border-radius: 6px;
@@ -1282,7 +1216,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
     }
     .acp__noise-partial-icon { font-size: 1rem; flex-shrink: 0; margin-top: 0.05rem; }
 
-    /* Footer – resolution source + hints */
+    /* Footer – who gave the type */
     .acp__noise-footer { display: flex; flex-direction: column; gap: 0.3rem; }
     .acp__noise-source {
       display: flex; align-items: center; gap: 0.35rem; font-size: 0.6rem; color: #94a3b8;
@@ -1290,15 +1224,6 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
     .acp__noise-source-label { opacity: 0.7; }
     .acp__noise-source-val {
       font-family: 'Cascadia Code', 'Fira Code', monospace; color: #6366f1; font-weight: 600;
-    }
-    .acp__noise-hints {
-      font-size: 0.6rem; color: #9ca3af;
-      summary { cursor: pointer; color: #94a3b8; &:hover { color: #6366f1; } }
-    }
-    .acp__noise-hints-list {
-      margin: 0.25rem 0 0 0.75rem; padding: 0; list-style: disc;
-      display: flex; flex-direction: column; gap: 0.1rem;
-      li { font-family: 'Cascadia Code', 'Fira Code', monospace; font-size: 0.58rem; color: #94a3b8; }
     }
 
     /* ── Footprint toggle ─────────────────────────────────────────────────── */
@@ -1448,7 +1373,7 @@ export class AircraftPopupComponent implements OnInit {
       }
       this.photoLoading.set(false);
 
-      // ── Background enrichment (flight route + Wikidata + noise) ──────────
+      // ── Background enrichment (registry + flight route + noise) ──────────
       // Fetch eagerly so the flight route card appears on the Info tab
       // without the user having to click the Noise tab first.
       if (!this._noiseFetched) {
@@ -1457,10 +1382,9 @@ export class AircraftPopupComponent implements OnInit {
         const a             = this._aircraft();
         const typeHint      = p?.aircraftType?.trim()  ?? undefined;
         const callsign      = a.callsign?.trim()       || undefined;
-        const originCountry = a.originCountry?.trim()  || undefined;
         this.noiseQueried.set(typeHint ?? callsign ?? a.icao24);
 
-        this.noiseSvc.getEnriched(a.icao24, typeHint, callsign, originCountry)
+        this.noiseSvc.getEnriched(a.icao24, typeHint, callsign)
           .subscribe(enrich => {
             this.enrichData.set(enrich);
             this.noiseData.set(enrich?.noiseData ?? null);

@@ -53,7 +53,6 @@ public class RouteAccessTests(ApiFactory api) : IClassFixture<ApiFactory>
     [InlineData("GET",  "/api/debug/tracks/stats")]
     [InlineData("GET",  "/api/aircraft/db/status")]
     [InlineData("GET",  "/api/aircraft/4ca123/flightinfo")]
-    [InlineData("GET",  "/api/wikidata/aircraft")]
     [InlineData("GET",  "/api/user/profile")]
     [InlineData("GET",  "/api/admin/users")]
     public async Task Visitor_IsRefused(string method, string path)

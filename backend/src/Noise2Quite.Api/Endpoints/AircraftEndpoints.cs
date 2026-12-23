@@ -4,7 +4,7 @@ using Noise2Quite.Api.Services;
 
 namespace Noise2Quite.Api.Endpoints;
 
-/// <summary>Registers aircraft, wikidata, and country-flag endpoints.</summary>
+/// <summary>Registers aircraft and country-flag endpoints.</summary>
 public static class AircraftEndpoints
 {
     public static IEndpointRouteBuilder MapAircraftEndpoints(this IEndpointRouteBuilder app)
@@ -30,10 +30,7 @@ public static class AircraftEndpoints
 
         aircraft.MapGet("{icao24}/enrich", EnrichAircraftType)
                 .WithName("EnrichAircraftType").RequireRateLimiting(RateLimits.Expensive).AllowAnonymous()
-                .WithSummary("Enriches a type hint with Wikidata metadata, noise data and flight route.")
-                .WithDescription(
-                    "Phase 0: OpenSky flights/aircraft for route + authoritative callsign. " +
-                    "Then typeHint, Wikidata and noise DB, exact matches only.")
+                .WithSummary("Returns the registry record, certified noise levels and flight route of an aircraft.")
                 .Produces<AircraftTypeResponse>(200);
 
         aircraft.MapGet("{icao24}/flightinfo", GetFlightInfo)
@@ -70,24 +67,6 @@ public static class AircraftEndpoints
                 .WithName("GetAircraftDbStatus").RequireAuthorization(Policies.AdminPanel)
                 .WithSummary("Returns the current aircraft database status: record count and part file names.")
                 .Produces<AircraftDbStatusResult>(200);
-
-        // ── Wikidata group ────────────────────────────────────────────────────
-        var wikidata = app.MapGroup("/api/wikidata")
-                          .WithTags("Wikidata");
-
-        wikidata.MapGet("aircraft", GetWikidataAircraft)
-                .WithName("GetWikidataAircraftTypes").RequireRateLimiting(RateLimits.Expensive)
-                .WithSummary("Returns all aircraft types from the Wikidata SPARQL database.")
-                .WithDescription(
-                    "Loaded lazily on first request, cached in memory thereafter. " +
-                    "Filter with ?icao= or ?iata= query params.")
-                .Produces<IReadOnlyList<WikidataAircraftType>>(200);
-
-        wikidata.MapGet("aircraft/{icaoDesignator}", GetWikidataByIcao)
-                .WithName("GetWikidataByIcao").RequireRateLimiting(RateLimits.Expensive)
-                .WithSummary("Looks up a single aircraft type by ICAO designator (e.g. B738).")
-                .Produces<WikidataAircraftType>(200)
-                .Produces(404);
 
         // ── Countries group ───────────────────────────────────────────────────
         var countries = app.MapGroup("/api/countries")
@@ -171,48 +150,14 @@ public static class AircraftEndpoints
         string                    icao24,
         string?                   typeHint,
         string?                   callsign,
-        string?                   originCountry,
         AircraftEnrichmentService enrichSvc,
         CancellationToken         ct)
     {
         if (!IsIcao24(icao24)) return InvalidIcao24;
         var result = await enrichSvc.EnrichAsync(
             icao24.Trim(), typeHint?.Trim(),
-            callsign?.Trim(), originCountry?.Trim(), ct);
+            callsign?.Trim(), ct);
         return Results.Ok(result);
-    }
-
-    private static async Task<IResult> GetWikidataAircraft(
-        WikidataAircraftService wikidataSvc,
-        string?                 icao,
-        string?                 iata,
-        CancellationToken       ct)
-    {
-        if (!string.IsNullOrWhiteSpace(icao))
-        {
-            var single = await wikidataSvc.GetByIcaoDesignatorAsync(icao, ct);
-            return Results.Ok(single is not null ? new[] { single } : []);
-        }
-        if (!string.IsNullOrWhiteSpace(iata))
-        {
-            var single = await wikidataSvc.GetByIataCodeAsync(iata, ct);
-            return Results.Ok(single is not null ? new[] { single } : []);
-        }
-        var all = await wikidataSvc.GetAllAsync(ct);
-        return Results.Ok(all);
-    }
-
-    private static async Task<IResult> GetWikidataByIcao(
-        string                  icaoDesignator,
-        WikidataAircraftService wikidataSvc,
-        CancellationToken       ct)
-    {
-        if (string.IsNullOrWhiteSpace(icaoDesignator))
-            return Results.BadRequest("ICAO designator is required.");
-        var result = await wikidataSvc.GetByIcaoDesignatorAsync(icaoDesignator, ct);
-        return result is not null
-            ? Results.Ok(result)
-            : Results.NotFound(new { message = $"No Wikidata entry for '{icaoDesignator.ToUpperInvariant()}'." });
     }
 
     private static async Task<IResult> GetFlagImage(

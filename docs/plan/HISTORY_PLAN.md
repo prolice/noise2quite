@@ -90,7 +90,7 @@ The critical distinction the user called out: **aircraft outlive flights**. A 73
 
 #### `Aircraft`
 - One row per `Icao24` — the indelible identity.
-- Fields are populated/enriched from the existing `AircraftCsvMetadataService`, `WikidataAircraftService`, `PlanespottersService`. **No new enrichment logic** — we just persist what is already computed in-memory.
+- Fields are populated/enriched from the existing `AircraftCsvMetadataService`, `PlanespottersService`. **No new enrichment logic** — we just persist what is already computed in-memory.
 - `FirstObservedUtc` / `LastObservedUtc` updated by the persistence service on every flight closure.
 - `TotalFlightCount` is a denormalised counter for fast "frequent flyer" queries.
 
