@@ -40,8 +40,8 @@ public static class AircraftEndpoints
                 .WithName("GetFlightInfo").RequireRateLimiting(RateLimits.Expensive)
                 .WithSummary("Returns the most recent flight route (origin/destination) for an aircraft.")
                 .WithDescription(
-                    "Calls OpenSky flights/aircraft with a ±2-hour window. " +
-                    "Results are cached for 5 minutes per ICAO24. " +
+                    "Usual route of the callsign when the track agrees with it, otherwise OpenSky (±2 h). " +
+                    "OpenSky answers are cached for 5 minutes per ICAO24. " +
                     "Returns 204 when no flight data is available.")
                 .Produces<FlightRouteInfo>(200)
                 .Produces(204);
@@ -157,11 +157,11 @@ public static class AircraftEndpoints
     private static async Task<IResult> GetFlightInfo(
         string                    icao24,
         string?                   callsign,
-        OpenSkyFlightInfoService  flightSvc,
+        FlightRouteService        routes,
         CancellationToken         ct)
     {
         if (!IsIcao24(icao24)) return InvalidIcao24;
-        var route = await flightSvc.GetFlightRouteAsync(icao24.Trim(), callsign?.Trim(), ct);
+        var route = await routes.GetAsync(icao24.Trim(), callsign?.Trim(), ct);
         return route is not null
             ? Results.Ok(route)
             : Results.NoContent();

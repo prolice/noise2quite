@@ -48,6 +48,12 @@ public sealed class AirportsDatService
         return _byIcao.TryGetValue(icao.Trim(), out var r) ? r : null;
     }
 
+    /// <summary>What to show for an ICAO code: the code alone when the airport is unknown.</summary>
+    public AirportInfo? Describe(string? icao)
+        => string.IsNullOrWhiteSpace(icao) ? null
+         : FindByIcao(icao) is { } a ? new AirportInfo(a.Icao, a.Iata is { Length: > 0 } ? a.Iata : null, a.Name, a.City, a.Country)
+         : new AirportInfo(icao.Trim().ToUpperInvariant(), null, null, null, null);
+
     /// <summary>
     /// Full-text search across ICAO, IATA, name, and city.
     /// Returns up to <paramref name="maxResults"/> results, scored by relevance.

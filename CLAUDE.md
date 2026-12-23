@@ -66,7 +66,7 @@ Each tracked aircraft is enriched from multiple sources, merged in `AircraftEnri
 2. `AircraftCsvMetadataService` — registration data from the split OpenSky CSV DB (`resources/OpenSkyAircraftCompleteDb/`)
 3. `PlanespottersService` — live photo fetch (external API)
 4. `WikidataAircraftService` — type metadata (manufacturer, ICAO type) from Wikidata
-5. `OpenSkyMetadataService` / `OpenSkyFlightInfoService` — route/operator from OpenSky REST metadata
+5. `FlightRouteService` — origin and destination: usual route of the callsign (`RouteTableService`, `resources/routes.csv.gz`, refreshed with `scripts/update-routes.py`) only when `RouteCheck` finds that the track agrees; otherwise `OpenSkyFlightInfoService` (30 credits per flight)
 
 ### Authorization Model
 Permission-based, not role-based. Defined in `AppDbContext.cs` seed data:

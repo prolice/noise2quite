@@ -274,6 +274,10 @@ builder.Services.AddHttpClient(nameof(OpenSkyFlightInfoService), c =>
 });
 builder.Services.AddSingleton<OpenSkyFlightInfoService>();
 
+// Routes: usual one of the callsign when the track agrees, otherwise OpenSky
+builder.Services.AddSingleton<RouteTableService>();
+builder.Services.AddSingleton<FlightRouteService>();
+
 // ── Aircraft CSV metadata (replaces OpenSkyMetadataService) ──────────────────
 builder.Services.AddSingleton<AircraftCsvMetadataService>();
 

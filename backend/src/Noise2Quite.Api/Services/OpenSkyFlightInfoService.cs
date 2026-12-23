@@ -25,6 +25,7 @@ public sealed class OpenSkyFlightInfoService
     private readonly IHttpClientFactory      _clients;
     private readonly OpenSkyService          _openSky;   // used only for token acquisition
     private readonly OpenSkyOptions          _opts;
+    private readonly AirportsDatService      _airports;
     private readonly ILogger<OpenSkyFlightInfoService> _log;
 
     // Per-icao24 cache entry
@@ -43,11 +44,13 @@ public sealed class OpenSkyFlightInfoService
         IHttpClientFactory              clients,
         OpenSkyService                  openSky,
         IOptions<OpenSkyOptions>        opts,
+        AirportsDatService              airports,
         ILogger<OpenSkyFlightInfoService> log)
     {
         _clients    = clients;
         _openSky = openSky;
         _opts    = opts.Value;
+        _airports = airports;
         _log     = log;
     }
 
@@ -153,11 +156,13 @@ public sealed class OpenSkyFlightInfoService
             return null;
         }
 
-        // Use the most recent flight (last in list)
-        var flight = flights[^1];
+        // The most recent flight, but not the previous one of this aircraft under another callsign.
+        var flight = string.IsNullOrWhiteSpace(callsignHint) ? flights[^1]
+            : flights.LastOrDefault(f => string.Equals(f.Callsign?.Trim(), callsignHint, StringComparison.OrdinalIgnoreCase));
+        if (flight is null) return null;
 
-        var originAirport = ResolveAirport(flight.EstDepartureAirport);
-        var destAirport   = ResolveAirport(flight.EstArrivalAirport);
+        var originAirport = _airports.Describe(flight.EstDepartureAirport);
+        var destAirport   = _airports.Describe(flight.EstArrivalAirport);
 
         var resolvedCallsign = !string.IsNullOrWhiteSpace(flight.Callsign)
             ? flight.Callsign!.Trim()
@@ -181,19 +186,6 @@ public sealed class OpenSkyFlightInfoService
         );
     }
 
-    /// <summary>
-    /// Resolves an ICAO code to an AirportInfo using the embedded airport table.
-    /// Falls back to an AirportInfo with only the ICAO code when not found.
-    /// </summary>
-    private static AirportInfo? ResolveAirport(string? icao)
-    {
-        if (string.IsNullOrWhiteSpace(icao)) return null;
-        var key = icao.Trim().ToUpperInvariant();
-        return AirportDb.TryGet(key, out var info)
-            ? info
-            : new AirportInfo(Icao: key, Iata: null, Name: null, City: null, Country: null);
-    }
-
     // ─── Raw OpenSky DTO ──────────────────────────────────────────────────────
 
     private sealed class OpenSkyFlightRecord
@@ -206,114 +198,3 @@ public sealed class OpenSkyFlightInfoService
         [JsonPropertyName("callsign")]             public string? Callsign             { get; init; }
     }
 }
-
-/// <summary>
-/// Minimal embedded airport database covering the most common European + world hubs.
-/// Extend as needed; a full OurAirports CSV import can replace this at any time.
-/// </summary>
-internal static class AirportDb
-{
-    private static readonly Dictionary<string, AirportInfo> _db =
-        new(StringComparer.OrdinalIgnoreCase)
-    {
-        // ── Belgium ───────────────────────────────────────────────────────────
-        ["EBBR"] = new("EBBR", "BRU", "Brussels Airport",              "Brussels",      "Belgium"),
-        ["EBCI"] = new("EBCI", "CRL", "Brussels South Charleroi Airport","Charleroi",   "Belgium"),
-        ["EBOS"] = new("EBOS", "OST", "Ostend-Bruges Airport",          "Ostend",       "Belgium"),
-        ["EBLG"] = new("EBLG", "LGG", "Liège Airport",                  "Liège",        "Belgium"),
-        ["EBAW"] = new("EBAW", "ANR", "Antwerp International Airport",   "Antwerp",      "Belgium"),
-
-        // ── France ────────────────────────────────────────────────────────────
-        ["LFPG"] = new("LFPG", "CDG", "Charles de Gaulle Airport",      "Paris",        "France"),
-        ["LFPO"] = new("LFPO", "ORY", "Paris Orly Airport",             "Paris",        "France"),
-        ["LFMN"] = new("LFMN", "NCE", "Nice Côte d'Azur Airport",       "Nice",         "France"),
-        ["LFLL"] = new("LFLL", "LYS", "Lyon–Saint Exupéry Airport",     "Lyon",         "France"),
-        ["LFTW"] = new("LFTW", "FNI", "Nîmes–Alès–Camargue–Cévennes Airport","Nîmes",  "France"),
-        ["LFBD"] = new("LFBD", "BOD", "Bordeaux–Mérignac Airport",      "Bordeaux",     "France"),
-        ["LFRS"] = new("LFRS", "NTE", "Nantes Atlantique Airport",      "Nantes",       "France"),
-        ["LFML"] = new("LFML", "MRS", "Marseille Provence Airport",     "Marseille",    "France"),
-
-        // ── Netherlands ───────────────────────────────────────────────────────
-        ["EHAM"] = new("EHAM", "AMS", "Amsterdam Airport Schiphol",     "Amsterdam",    "Netherlands"),
-        ["EHEH"] = new("EHEH", "EIN", "Eindhoven Airport",              "Eindhoven",    "Netherlands"),
-
-        // ── Germany ───────────────────────────────────────────────────────────
-        ["EDDF"] = new("EDDF", "FRA", "Frankfurt Airport",              "Frankfurt",    "Germany"),
-        ["EDDM"] = new("EDDM", "MUC", "Munich Airport",                 "Munich",       "Germany"),
-        ["EDDB"] = new("EDDB", "BER", "Berlin Brandenburg Airport",     "Berlin",       "Germany"),
-        ["EDDH"] = new("EDDH", "HAM", "Hamburg Airport",                "Hamburg",      "Germany"),
-        ["EDDK"] = new("EDDK", "CGN", "Cologne Bonn Airport",           "Cologne",      "Germany"),
-        ["EDDL"] = new("EDDL", "DUS", "Düsseldorf Airport",             "Düsseldorf",   "Germany"),
-
-        // ── United Kingdom ────────────────────────────────────────────────────
-        ["EGLL"] = new("EGLL", "LHR", "Heathrow Airport",               "London",       "United Kingdom"),
-        ["EGKK"] = new("EGKK", "LGW", "London Gatwick Airport",         "London",       "United Kingdom"),
-        ["EGSS"] = new("EGSS", "STN", "London Stansted Airport",        "London",       "United Kingdom"),
-        ["EGGW"] = new("EGGW", "LTN", "London Luton Airport",           "London",       "United Kingdom"),
-        ["EGCC"] = new("EGCC", "MAN", "Manchester Airport",             "Manchester",   "United Kingdom"),
-        ["EGPF"] = new("EGPF", "GLA", "Glasgow Airport",               "Glasgow",      "United Kingdom"),
-        ["EGPH"] = new("EGPH", "EDI", "Edinburgh Airport",             "Edinburgh",    "United Kingdom"),
-
-        // ── Ireland ───────────────────────────────────────────────────────────
-        ["EIDW"] = new("EIDW", "DUB", "Dublin Airport",                "Dublin",       "Ireland"),
-        ["EICK"] = new("EICK", "ORK", "Cork Airport",                  "Cork",         "Ireland"),
-
-        // ── Spain ─────────────────────────────────────────────────────────────
-        ["LEMD"] = new("LEMD", "MAD", "Adolfo Suárez Madrid-Barajas",  "Madrid",       "Spain"),
-        ["LEBL"] = new("LEBL", "BCN", "Barcelona–El Prat Airport",     "Barcelona",    "Spain"),
-        ["LEPA"] = new("LEPA", "PMI", "Palma de Mallorca Airport",     "Palma",        "Spain"),
-        ["LEAL"] = new("LEAL", "ALC", "Alicante–Elche Airport",        "Alicante",     "Spain"),
-        ["LEMG"] = new("LEMG", "AGP", "Málaga Airport",                "Málaga",       "Spain"),
-
-        // ── Italy ─────────────────────────────────────────────────────────────
-        ["LIRF"] = new("LIRF", "FCO", "Leonardo da Vinci–Fiumicino",   "Rome",         "Italy"),
-        ["LIML"] = new("LIML", "LIN", "Milan Linate Airport",          "Milan",        "Italy"),
-        ["LIMC"] = new("LIMC", "MXP", "Milan Malpensa Airport",        "Milan",        "Italy"),
-        ["LIPZ"] = new("LIPZ", "VCE", "Venice Marco Polo Airport",     "Venice",       "Italy"),
-
-        // ── Portugal ──────────────────────────────────────────────────────────
-        ["LPPT"] = new("LPPT", "LIS", "Lisbon Humberto Delgado Airport","Lisbon",      "Portugal"),
-        ["LPFR"] = new("LPFR", "FAO", "Faro Airport",                  "Faro",        "Portugal"),
-
-        // ── Switzerland / Austria ─────────────────────────────────────────────
-        ["LSZH"] = new("LSZH", "ZRH", "Zurich Airport",                "Zurich",       "Switzerland"),
-        ["LSGG"] = new("LSGG", "GVA", "Geneva Airport",                "Geneva",       "Switzerland"),
-        ["LOWW"] = new("LOWW", "VIE", "Vienna International Airport",  "Vienna",       "Austria"),
-
-        // ── Scandinavia ───────────────────────────────────────────────────────
-        ["EKCH"] = new("EKCH", "CPH", "Copenhagen Airport",            "Copenhagen",   "Denmark"),
-        ["ENGM"] = new("ENGM", "OSL", "Oslo Gardermoen Airport",       "Oslo",         "Norway"),
-        ["ESSA"] = new("ESSA", "ARN", "Stockholm Arlanda Airport",     "Stockholm",    "Sweden"),
-        ["EFHK"] = new("EFHK", "HEL", "Helsinki-Vantaa Airport",      "Helsinki",     "Finland"),
-
-        // ── Eastern Europe ────────────────────────────────────────────────────
-        ["EPWA"] = new("EPWA", "WAW", "Warsaw Chopin Airport",         "Warsaw",       "Poland"),
-        ["LKPR"] = new("LKPR", "PRG", "Václav Havel Airport Prague",  "Prague",       "Czech Republic"),
-        ["LHBP"] = new("LHBP", "BUD", "Budapest Ferenc Liszt Airport","Budapest",     "Hungary"),
-        ["LROP"] = new("LROP", "OTP", "Henri Coandă International",   "Bucharest",    "Romania"),
-        ["UKBB"] = new("UKBB", "KBP", "Boryspil International Airport","Kyiv",        "Ukraine"),
-
-        // ── Middle East ───────────────────────────────────────────────────────
-        ["OMDB"] = new("OMDB", "DXB", "Dubai International Airport",  "Dubai",        "UAE"),
-        ["OMAA"] = new("OMAA", "AUH", "Abu Dhabi International Airport","Abu Dhabi",  "UAE"),
-        ["OERK"] = new("OERK", "RUH", "King Khalid International",    "Riyadh",       "Saudi Arabia"),
-
-        // ── USA ───────────────────────────────────────────────────────────────
-        ["KJFK"] = new("KJFK", "JFK", "John F. Kennedy International","New York",     "United States"),
-        ["KLAX"] = new("KLAX", "LAX", "Los Angeles International",    "Los Angeles",  "United States"),
-        ["KORD"] = new("KORD", "ORD", "O'Hare International Airport", "Chicago",      "United States"),
-        ["KATL"] = new("KATL", "ATL", "Hartsfield-Jackson Atlanta",   "Atlanta",      "United States"),
-        ["KMIA"] = new("KMIA", "MIA", "Miami International Airport",  "Miami",        "United States"),
-        ["KEWR"] = new("KEWR", "EWR", "Newark Liberty International", "Newark",       "United States"),
-
-        // ── Asia Pacific ──────────────────────────────────────────────────────
-        ["VHHH"] = new("VHHH", "HKG", "Hong Kong International Airport","Hong Kong",  "China"),
-        ["RJTT"] = new("RJTT", "HND", "Tokyo Haneda Airport",         "Tokyo",        "Japan"),
-        ["WSSS"] = new("WSSS", "SIN", "Singapore Changi Airport",     "Singapore",    "Singapore"),
-        ["YSSY"] = new("YSSY", "SYD", "Sydney Kingsford Smith Airport","Sydney",      "Australia"),
-    };
-
-    public static bool TryGet(string icao, out AirportInfo info)
-        => _db.TryGetValue(icao, out info!);
-}
-

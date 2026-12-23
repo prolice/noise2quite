@@ -18,7 +18,7 @@ public class OpenSkyQuotaTests
     {
         var opts = Options.Create(new OpenSkyOptions { ApiBaseUrl = "http://opensky.test/api" });
         _states  = new(_openSky, opts, NullLogger<OpenSkyService>.Instance);
-        _flights = new(_openSky, _states, opts, NullLogger<OpenSkyFlightInfoService>.Instance);
+        _flights = new(_openSky, _states, opts, null!, NullLogger<OpenSkyFlightInfoService>.Instance);
     }
 
     [Fact]
