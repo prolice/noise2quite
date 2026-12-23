@@ -4,12 +4,12 @@
  * Mirrors the C# FootprintProfileDto.  Describes, for each azimuth angle,
  * the ground distance at which SPL crosses each threshold (40/50/60/70 dB).
  *
- * **Coordinate frame: BODY FRAME (rear-biased)**
+ * **Coordinate frame: BODY FRAME**
  * - Azimuth 0° = aircraft nose (forward).
- * - Azimuth 180° = aircraft tail (rear, strongest noise lobe).
+ * - Azimuth 180° = aircraft tail (rear).
  *
  * The frontend must rotate the polygon by the aircraft heading so that
- * the rear lobe appears behind the direction of travel.
+ * the pattern of a takeoff roll follows the direction of travel.
  */
 export interface FootprintProfileDto {
   /** Angular resolution in degrees (e.g. 2). */
@@ -32,7 +32,7 @@ export interface FootprintProfileDto {
   // ── Debug / orientation fields ──────────────────────────────────────────────
 
   /**
-   * Coordinate frame: "body-frame rear-biased".
+   * Coordinate frame: "body-frame".
    * Azimuth 0° = nose, 180° = tail. Frontend rotates by heading.
    */
   orientationMode?: string;

@@ -51,7 +51,7 @@ export interface FootprintDebugState {
 
   // ── Orientation / physics model info ──────────────────────────────────────
   /**
-   * Coordinate frame used for the profile: "body-frame rear-biased".
+   * Coordinate frame used for the profile: "body-frame".
    * Azimuth 0° = nose, 180° = tail. Frontend rotates by heading.
    */
   orientationMode:        string | null;

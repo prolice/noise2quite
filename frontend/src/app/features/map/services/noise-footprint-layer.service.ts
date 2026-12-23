@@ -485,7 +485,7 @@ export class NoiseFootprintLayerService implements OnDestroy {
           absDeltaFt:         0,
           needsRecompute:     false,
           // ── Orientation / physics model info ────────────────────────────
-          orientationMode:       dto.orientationMode       ?? 'body-frame rear-biased',
+          orientationMode:       dto.orientationMode       ?? 'body-frame',
         });
 
         this.recreateLayers(state);
@@ -603,7 +603,7 @@ export class NoiseFootprintLayerService implements OnDestroy {
    * (East/North) displacement vectors:
    *   dxWorld = sin(az) * cos(H) + cos(az) * sin(H)   [East component]
    *   dyWorld = cos(az) * cos(H) − sin(az) * sin(H)   [North component]
-   * This places the rear lobe (az=180°) behind the direction of travel.
+   * This places the tail (az=180°) behind the direction of travel.
    *
    * Does NOT create new LatLng objects — reuses pre-allocated arrays.
    */

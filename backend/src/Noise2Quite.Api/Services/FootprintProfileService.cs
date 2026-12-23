@@ -15,10 +15,10 @@ namespace Noise2Quite.Api.Services;
 /// which the SPL crosses each threshold.  This is the "heavy" part of the footprint
 /// computation and is cached by <see cref="FootprintProfileService"/>.
 ///
-/// <b>Coordinate frame (BODY FRAME — rear-biased):</b>
+/// <b>Coordinate frame (BODY FRAME):</b>
 /// Azimuth 0° = aircraft nose (forward); 180° = aircraft tail (rear).
 /// The frontend must rotate the polygon by the aircraft heading so that the
-/// rear lobe (strongest) appears behind the direction of travel.
+/// pattern of a takeoff roll follows the direction of travel.
 /// </summary>
 /// <param name="AzimuthStepDeg">Angular resolution (e.g. 2°).</param>
 /// <param name="ThresholdsDb">Threshold levels in ascending order, e.g. [40,50,60,70].</param>
@@ -32,7 +32,7 @@ namespace Noise2Quite.Api.Services;
 /// <param name="ComputedAtUtc">UTC timestamp of the computation.</param>
 /// <param name="CacheKey">Opaque key that uniquely identifies this profile configuration.</param>
 /// <param name="OrientationMode">
-///   Debug: describes how azimuths are expressed.  Value: "body-frame rear-biased".
+///   Debug: describes how azimuths are expressed.  Value: "body-frame".
 ///   Azimuth 0° = nose, 180° = tail.  Frontend must rotate by heading.
 /// </param>
 public sealed record FootprintProfileDto(
@@ -43,7 +43,7 @@ public sealed record FootprintProfileDto(
     DateTime   ComputedAtUtc,
     string     CacheKey,
     // ── Debug / orientation info ──────────────────────────────────────────────
-    string                   OrientationMode              = "body-frame rear-biased"
+    string                   OrientationMode              = "body-frame"
 );
 
 // ─── Service ──────────────────────────────────────────────────────────────────
@@ -207,15 +207,15 @@ public sealed class FootprintProfileService
     /// Heavy computation: for each azimuth 0..360° and each threshold, find the
     /// ground distance r at which SPL equals the threshold using binary search.
     ///
-    /// Coordinate system (BODY FRAME — rear-biased):
+    /// Coordinate system (BODY FRAME):
     ///   • Azimuth 0°   = aircraft nose (forward axis, +Y).
-    ///   • Azimuth 180° = aircraft tail (rear axis, −Y) — strongest noise lobe.
+    ///   • Azimuth 180° = aircraft tail (rear axis, −Y).
     ///   • Aircraft is at (0, 0, alt_m) in a flat-earth local frame.
     ///   • Receiver is placed at ground level at body-frame coordinates
     ///     (r·sin(azBody), r·cos(azBody), ReceiverHeight_m) where X=right, Y=forward.
     ///   • Aircraft velocity always points along +Y (forward) in body frame.
     ///   • The frontend rotates the profile polygon by the aircraft heading so the
-    ///     rear lobe appears behind the direction of travel.
+    ///     pattern of a takeoff roll follows the direction of travel.
     /// </summary>
     private static FootprintProfileDto Compute(
         AircraftAcousticParameters acParams,
@@ -281,7 +281,7 @@ public sealed class FootprintProfileService
             ProfileAltitudeFt:         altBucketFt,
             ComputedAtUtc:             DateTime.UtcNow,
             CacheKey:                  cacheKey,
-            OrientationMode:           "body-frame rear-biased"
+            OrientationMode:           "body-frame"
         );
     }
 
@@ -401,7 +401,7 @@ public sealed class FootprintProfileService
     {
         // Encode acoustic params as a stable string
         var acKey = FormattableString.Invariant(
-            $"lw{acParams.Lw_dB:F1}_mode{(int)acParams.ComputationMode}_ref{acParams.ReferenceDistance_m?.ToString("F0") ?? "x"}_dmax{acParams.DirectivityMax_dB:F1}");
+            $"lw{acParams.Lw_dB:F1}_mode{(int)acParams.ComputationMode}_ref{acParams.ReferenceDistance_m?.ToString("F0") ?? "x"}_roll{acParams.RollDirectivity:F1}");
 
         var raw = $"{acKey}|alt{altBucketFt}|w{weatherKey}";
 

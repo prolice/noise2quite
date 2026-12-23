@@ -39,7 +39,6 @@ public class FootprintProfileTests
             Lw_dB               = 155.0,
             ComputationMode     = NoiseComputationMode.CalibratedEpnDbMode,
             ReferenceDistance_m = AircraftAcousticCalibrator.TakeoffRef_m,
-            DirectivityMax_dB   = 6.0,
         };
 
     /// <summary>
@@ -353,47 +352,47 @@ public class FootprintProfileTests
                          $"threshold=AltitudeBucketFt={_B}");
     }
 
-    // ── 11. Rear-bias orientation: body-frame azimuth ────────────────────────
+    // ── 11. Orientation: body-frame azimuth ────────────────────────
 
     [Fact]
-    public void OrientationMode_IsBodyFrameRearBiased()
+    public void OrientationMode_IsBodyFrame()
     {
         var svc     = CreateService();
         var profile = svc.GetOrCompute(TypicalParams(), altitudeFt: 3000.0, meteo: null);
 
-        profile.OrientationMode.Should().Be("body-frame rear-biased",
+        profile.OrientationMode.Should().Be("body-frame",
             because: "profile must be expressed in aircraft body frame (az0=nose, az180=tail)");
     }
 
     [Fact]
     public void BodyFrame_Azimuth0IsFront_Azimuth90IsRight_Azimuth180IsRear()
     {
-        // In body frame with directivity (rear-biased), the radii at azimuth 180°
-        // (tail) should be on average larger than at azimuth 0° (nose).
+        // During the takeoff roll the noise is weakest straight behind and strongest
+        // 120° from the nose, the same on both sides.
         var svc     = CreateService();
         var params_ = new AircraftAcousticParameters
         {
             AircraftId          = "ORIENT-TEST",
             // 737-800 at full power; louder values saturate the search window.
-            Lw_dB               = 71.0,
+            Lw_dB               = 81.7,
             ComputationMode     = NoiseComputationMode.CalibratedEpnDbMode,
             ReferenceDistance_m = AircraftAcousticCalibrator.TakeoffRef_m,
-            DirectivityMax_dB   = 12.0,    // strong directivity to make the test decisive
+            RollDirectivity     = 1.0,
         };
 
-        var profile = svc.GetOrCompute(params_, altitudeFt: 3000.0, meteo: null);
+        var profile = svc.GetOrCompute(params_, altitudeFt: 0.0, meteo: null);
 
         // Azimuth step 2° → azimuth 0° is index 0, azimuth 180° is index 90
         var aziStep   = profile.AzimuthStepDeg;
         var noseIdx   = 0;
         var tailIdx   = (int)Math.Round(180.0 / aziStep);
 
-        // For the 40 dB contour (outermost, most sensitive to directivity):
-        var r40AtNose = profile.RadiiMetersByThresh[0][noseIdx];
-        var r40AtTail = profile.RadiiMetersByThresh[0][tailIdx];
+        // The 70 dB contour is close enough for the directivity to be at full strength.
+        double R70(int idx) => profile.RadiiMetersByThresh[3][idx];
 
-        r40AtTail.Should().BeGreaterThan(r40AtNose,
-            because: "rear-biased directivity: footprint must extend farther behind (az=180°) than in front (az=0°)");
+        R70(tailIdx).Should().BeLessThan(R70(noseIdx) * 0.7);
+        R70((int)(120 / aziStep)).Should().BeGreaterThan(R70((int)(90 / aziStep)));
+        R70((int)(240 / aziStep)).Should().BeApproximately(R70((int)(120 / aziStep)), 1);
     }
 
     [Fact]

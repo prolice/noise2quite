@@ -79,32 +79,31 @@ public class AcousticModelTests
     /// End-to-end Lp sanity check in CalibratedEpnDbMode with a realistic
     /// aircraft (B737-like: takeoff EPNdB ≈ 92 dB, r_ref = 450 m).
     ///
-    /// Source level = EPNdB + EpndbToLpPeak_Offset = 92 + (−23) = 69 dB at r_ref.
+    /// Source level = EPNdB + EpndbToLpPeak_Offset = 92 + (−12) = 80 dB at r_ref.
     /// Spreading formula: 20·log10(d / 450).
     ///
     /// Expected Lp (rough calculation, aircraft flying East, receiver to the North):
-    ///   500 m horiz + 300 m alt → slant ≈ 583 m → spread=2.2, Lp≈60–70 dB
-    ///   2000 m horiz + 300 m alt → slant ≈ 2022 m → spread=13, Lp≈48–58 dB
-    ///   6500 m horiz + 300 m alt → slant ≈ 6507 m → spread=23, air≈15, ground≈8 → Lp≈29 dB
+    ///   500 m horiz + 300 m alt → slant ≈ 583 m → spread=2.2, Lp≈70–80 dB
+    ///   2000 m horiz + 300 m alt → slant ≈ 2022 m → spread=13, Lp≈58–68 dB
+    ///   6500 m horiz + 300 m alt → slant ≈ 6507 m → spread=23, air≈15, ground≈8 → Lp≈40 dB
     /// </summary>
     [Theory]
-    [InlineData(500.0,   55.0, 75.0)]
-    [InlineData(2_000.0, 43.0, 63.0)]
-    [InlineData(6_500.0, 23.0, 43.0)]
+    [InlineData(500.0,   68.0, 82.0)]
+    [InlineData(2_000.0, 52.0, 66.0)]
+    [InlineData(6_500.0, 33.0, 47.0)]
     public void Lp_CalibratedMode_SaneRange_AtTypicalDistances(
         double horizDist_m, double minLp, double maxLp)
     {
-        // Lp at reference = EPNdB + EpndbToLpPeak_Offset = 92 - 23 = 69 dB
+        // Lp at reference = EPNdB + EpndbToLpPeak_Offset = 92 - 12 = 80 dB
         const double altM = 300.0;
         const double epndb = 92.0;
-        var lp_at_ref = epndb + AircraftAcousticCalibrator.EpndbToLpPeak_Offset; // 69 dB
+        var lp_at_ref = epndb + AircraftAcousticCalibrator.EpndbToLpPeak_Offset; // 80 dB
 
         var aircraft = new AircraftAcousticParameters
         {
             Lw_dB               = lp_at_ref,
             ComputationMode     = NoiseComputationMode.CalibratedEpnDbMode,
             ReferenceDistance_m = AircraftAcousticCalibrator.TakeoffRef_m,
-            DirectivityMax_dB   = 6.0,
         };
 
         var acPos  = new Vec3(horizDist_m, 0, altM);
@@ -198,9 +197,9 @@ public class AcousticModelTests
         var result = AircraftNoiseModel.ComputeVirtualNoiseSnapshot(acParams, snapshot, receiver);
 
         double.IsFinite(result.Lp_dB).Should().BeTrue("Lp must be finite");
-        // Dornier 328 EPNdB=81.7 → Lp_at_ref = 81.7 - 23 = 58.7 dB.
-        // At ~500 m slant distance from r_ref=450: spread ≈ 1.7 dB → Lp ≈ 50–70 dB
-        result.Lp_dB.Should().BeInRange(35.0, 75.0,
+        // Dornier 328 EPNdB=81.7 → Lp_at_ref = 81.7 - 12 = 69.7 dB.
+        // At ~500 m slant distance from r_ref=450: spread ≈ 1.7 dB → Lp ≈ 65–75 dB
+        result.Lp_dB.Should().BeInRange(60.0, 80.0,
             because: "Lp for a Dornier 328 at ~500 m with correct EPNdB calibration");
     }
 

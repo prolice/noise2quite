@@ -10,7 +10,8 @@ namespace Noise2Quite.Acoustics;
 //  1. Lw  — Sound Power Level  (dB re 1 pW, or dB re 10⁻¹² W)
 //     Source property. Describes the total acoustic power emitted by the aircraft
 //     (engines + airframe) in all directions. Independent of distance and receiver.
-//     Typical commercial jet: 155–175 dB re 1 pW during takeoff.
+//     A 737-800 at full power comes out near 146 dB(A) here, deduced from its
+//     certified level: no published measurement was found for its engines.
 //
 //  2. Lp  — Sound Pressure Level  (dB re 20 µPa)
 //     Receiver property. What a microphone actually measures at a given position.
@@ -25,7 +26,7 @@ namespace Noise2Quite.Acoustics;
 //       EPNL = PNLM + 10·log10(∫ 10^(PN(t)/10) dt / d₀)  − C_tone
 //     where d₀ = 10 s (reference duration, ICAO Annex 16 §A.1).
 //     EPNL ≈ Lp + duration_correction + weighting_correction
-//     Empirically, EPNL ≈ Lp_peak + 10–15 dB for a typical flyover.
+//     Empirically, EPNL ≈ LAmax + 11 to 14 dB for a flyover.
 //     This is a RECEIVER-SIDE, TIME-INTEGRATED, PERCEPTUAL metric.
 //     It CANNOT be used directly as Lw.
 //
@@ -56,60 +57,24 @@ namespace Noise2Quite.Acoustics;
 //
 //  WHICH LEVEL APPLIES WHEN
 //  ────────────────────────
-//  Departure: the lateral level is the full-power level. The flyover level is
-//  measured after cutback, so it only applies once thrust has been reduced.
+//  Departure: the lateral level is the full-power level. Higher up the thrust is reduced
+//  to climb thrust, about 1.5 dB quieter. The flyover level is quieter still: it is measured
+//  after a cutback to the lowest thrust the certification allows, which airliners do not
+//  climb with. Used for the climb, it gave 5 to 7 dB less than the ANP levels.
 //  Arrival: the approach level.
 //  Brought back to the same distance, a 737-800 at full power is about 9 dB
 //  louder than on approach.
 //
-//  EPNdB → Lp_peak CORRECTION
-//  ────────────────────────────
-//  EPNL includes a time-integration bonus relative to the instantaneous peak Lp.
-//  For a typical commercial flyover at 200–300 kt the aircraft is overhead for
-//  roughly 10–15 seconds, giving a duration correction of approximately:
-//    EPNL ≈ Lp_peak + D_corr
-//  where D_corr ≈ +10 to +13 dB (we use +13 dB as a conservative mid-point
-//  consistent with ICAO Annex 16 data for Chapter-3/Chapter-14 aircraft).
-//  This correction must be SUBTRACTED when recovering Lp from EPNL.
-//
-//  EPNdB → PNdB WEIGHTING CORRECTION
-//  ────────────────────────────────────
-//  EPNL uses Perceived Noise level (PNdB), which is roughly A-weighting + 13 dB
-//  at typical aircraft noise spectra (mid-frequency dominated).
-//  PNdB ≈ LpA + 13 dB  (empirical, ±2 dB for modern turbofan spectra)
-//  Therefore EPNL ≈ LpA_peak + 13 + D_corr
-//  → LpA_peak ≈ EPNL − 13 − D_corr
-//  → Lp_broadband ≈ LpA_peak + 3  (rough A→broadband inversion, ±3 dB)
-//
-//  COMBINED EPNdB → Lp_peak_broadband OFFSET
-//  ───────────────────────────────────────────
-//  Lp_peak_broadband ≈ EPNL − ΔW − D_corr + ΔSpec
-//  where:
-//    ΔW    = PNdB weighting vs broadband:  13 dB
-//    D_corr= duration correction:          13 dB (conservative)
-//    ΔSpec = A→broadband spectral:         +3 dB
-//  → Lp_peak ≈ EPNL − 23 dB   (we use −23 as the default EpndbToLp offset)
-//
-//  Lp → Lw BACK-CALCULATION (per-phase)
-//  ──────────────────────────────────────
-//  From free-field point source:  Lp = Lw − 20·log10(r) − 11
-//  Rearranged:                    Lw = Lp + 20·log10(r) + 11
-//
-//  Phase       r (m)    20·log10(r)+11   Net Lw offset from Lp
-//  ─────────────────────────────────────────────────────────────
-//  Takeoff     450      65.1             +65.1
-//  Sideline    450      65.1             +65.1
-//  Approach    120      52.6             +52.6
-//
-//  TOTAL EPNdB → Lw OFFSETS (per phase)
-//  ──────────────────────────────────────
-//  Lw = EPNL − 23 + (20·log10(r) + 11)
-//
-//  Phase       r (m)    EpndbToLw offset
-//  ──────────────────────────────────────
-//  Takeoff     450      −23 + 65.1 = +42.1  → rounded to +42
-//  Sideline    450      −23 + 65.1 = +42.1  → rounded to +42
-//  Approach    120      −23 + 52.6 = +29.6  → rounded to +30
+//  EPNdB → LAmax
+//  ─────────────
+//  There is no exact conversion: it depends on the spectrum and on the pass. We use
+//    LAmax ≈ EPNL − 12 dB
+//  PNdB reads about 12 dB above dB(A) for jet noise, tones add a little, and the
+//  duration correction is close to zero: its 10 s reference is about the length of a
+//  pass. Published differences (MDPI Aerospace 2022, 9, 27): 12.2 dB flyover, 11.3 dB
+//  lateral, 13.9 dB approach, for one simulated aircraft.
+//  Checked against measured 737-800 passes, see MeasuredLevelTests. The former −23 dB
+//  counted 13 dB of duration correction and gave levels about 11 dB too low.
 //
 //  MTOW SCALING
 //  ─────────────
@@ -140,11 +105,11 @@ namespace Noise2Quite.Acoustics;
 //     In practice the actual aircraft trajectory can deviate substantially.
 //  •  EPNdB integrates perceived noise over the whole flyover event.
 //     Using it to derive an INSTANTANEOUS Lw introduces a fundamental
-//     approximation — the D_corr term is event-specific.
-//  •  Directivity is NOT captured in a single Lw value.  The propagation model
-//     adds directivity on top of Lw, which partially compensates.
+//     approximation, see EPNdB → LAmax above.
+//  •  Directivity is NOT captured in a single Lw value: the propagation model only
+//     adds the one of the takeoff roll.
 //  •  Tone corrections (ΔC) embedded in EPNdB can be +2–5 dB for some aircraft.
-//     We absorb this into ΔW (broadband → perceived weighting) without explicit
+//     They are part of the 12 dB, without explicit
 //     separation — acceptable at this accuracy level.
 //  •  This model provides a first-order approximation (±5–8 dB) suitable for
 //     relative comparisons and community noise index computation.
@@ -192,11 +157,17 @@ public static class AircraftAcousticCalibrator
     public const double FullPowerMaxHeight_m = 300.0;
 
     /// <summary>
-    /// Height above ground (m) from which the post-cutback level applies.
-    /// About 3 000 ft. The level is blended in between because the actual thrust
-    /// is unknown, which also avoids a step in the computed noise.
+    /// Height above ground (m) from which a departure is at climb thrust. About 3 000 ft.
+    /// The level is blended in between because the actual thrust is unknown, which also
+    /// avoids a step in the computed noise.
     /// </summary>
     public const double ReducedPowerMinHeight_m = 900.0;
+
+    /// <summary>
+    /// How much quieter climb thrust is than takeoff thrust (dB). An estimate, which gives
+    /// back the ANP departure levels of the 737 MAX 8 and A320 within 3 dB up to 2 300 m.
+    /// </summary>
+    public const double ClimbThrustReduction_dB = 1.5;
 
     /// <summary>
     /// Vertical rate (m/s) from which an aircraft is at departure power. About 500 ft/min.
@@ -213,46 +184,10 @@ public static class AircraftAcousticCalibrator
     // ── Acoustic conversion offsets ───────────────────────────────────────────
 
     /// <summary>
-    /// EPNdB → instantaneous broad-band Lp_peak offset (dB, to be subtracted).
-    ///
-    /// Breakdown:
-    ///   −13 dB  PNdB weighting correction (PNdB ≈ LpA + 13; turbofan spectrum)
-    ///   −13 dB  EPNL duration correction  (10-s reference, typical 10–15 s flyover)
-    ///   + 3 dB  A-weighting → broadband spectral inversion
-    ///   ────────
-    ///   −23 dB  total  (EPNL − 23 ≈ Lp_peak_broadband)
+    /// EPNdB → LAmax (dB). An average, right within about 2 dB: see the notes at the top.
+    /// Every level computed from it is in dB(A).
     /// </summary>
-    public const double EpndbToLpPeak_Offset = -23.0;
-
-    /// <summary>
-    /// Lp → Lw spherical-spreading back-calculation: Lw = Lp + 20·log10(r) + 11.
-    /// Pre-computed for each certification distance.
-    ///
-    ///   Takeoff/Sideline (r = 450 m): 20·log10(450) + 11 ≈ 65.1 dB → +65
-    ///   Approach         (r = 120 m): 20·log10(120) + 11 ≈ 52.6 dB → +53
-    /// </summary>
-    public static double SpreadingOffset_dB(double refDistance_m)
-        => 20.0 * Math.Log10(Math.Max(refDistance_m, 1.0)) + 11.0;
-
-    /// <summary>
-    /// Combined EPNdB → Lw offset for a given certification phase.
-    ///   Lw = EPNdB + EpndbToLpPeak_Offset + SpreadingOffset(r_phase)
-    ///
-    /// Approximate values:
-    ///   Takeoff  : −23 + 65.1 = +42.1 dB
-    ///   Sideline : −23 + 65.1 = +42.1 dB
-    ///   Approach : −23 + 52.6 = +29.6 dB
-    /// </summary>
-    public static double EpndbToLw_Offset(CertificationPhase phase)
-    {
-        var r = phase switch
-        {
-            CertificationPhase.Sideline => SidelineRef_m,
-            CertificationPhase.Approach => ApproachRef_m,
-            _                           => TakeoffRef_m,   // Takeoff
-        };
-        return EpndbToLpPeak_Offset + SpreadingOffset_dB(r);
-    }
+    public const double EpndbToLpPeak_Offset = -12.0;
 
     // ── MTOW scaling coefficients ─────────────────────────────────────────────
 
@@ -284,7 +219,7 @@ public static class AircraftAcousticCalibrator
     /// Algorithm per phase p ∈ {Takeoff, Sideline, Approach}:
     ///
     ///   Step 1 — EPNdB → Lp peak (back-strip the EPNL integration and weighting):
-    ///     Lp_peak = EPNdB_p + EpndbToLpPeak_Offset          (−23 dB)
+    ///     Lp_peak = EPNdB_p + EpndbToLpPeak_Offset          (−12 dB)
     ///
     ///   Step 2 — Lp peak → Lw (spherical-spreading back-calculation):
     ///     Lw_p = Lp_peak + 20·log10(r_p) + 11
@@ -299,7 +234,6 @@ public static class AircraftAcousticCalibrator
     /// <see cref="PhaseSelector.SelectPhase"/>.
     /// </summary>
     /// <param name="reference">Raw certification data from noise_raw.csv.</param>
-    /// <param name="directivityMax_dB">Maximum rear-arc directivity (dB). Default 6.</param>
     /// <param name="actualMtow_tons">
     ///   Actual (or estimated) takeoff weight for this flight (tonnes).
     ///   When null, defaults to <see cref="AircraftNoiseReference.MaxMtow_Tons"/>
@@ -307,7 +241,6 @@ public static class AircraftAcousticCalibrator
     /// </param>
     public static AircraftAcousticParametersV2 FromReference(
         AircraftNoiseReference reference,
-        double directivityMax_dB = 6.0,
         double? actualMtow_tons  = null)
     {
         var actual = actualMtow_tons ?? reference.MaxMtow_Tons;
@@ -328,7 +261,6 @@ public static class AircraftAcousticCalibrator
                                                   CertificationPhase.Approach,
                                                   actual, wRef,
                                                   MtowScaling_Approach_dBperDecade),
-            DirectivityMax_dB = directivityMax_dB,
             MaxMtow_Tons      = reference.MaxMtow_Tons,
             ActualMtow_Tons   = actual,
         };
@@ -362,9 +294,10 @@ public static class AircraftAcousticCalibrator
         // Every level is taken at the same distance, so that they can be blended.
         var departure = DepartureLevel_dB(calibrated, snapshot.Alt_m);
         var arrival   = At450m_dB(calibrated.Lw_Approach_dB, ApproachRef_m);
+        // Use the explicit parameter if provided; fall back to what's in the snapshot.
+        var vz = verticalRate_mps ?? snapshot.VerticalRate_mps;
         var lw = snapshot.TakeoffRoll ? departure
-            // Use the explicit parameter if provided; fall back to what's in the snapshot.
-            : (verticalRate_mps ?? snapshot.VerticalRate_mps) is { } rate
+            : vz is { } rate
                 ? arrival + ClimbShare(rate) * (departure - arrival)
                 // Unknown vertical rate: height alone cannot tell the two apart, so energy mean.
                 : 10.0 * Math.Log10((Math.Pow(10.0, departure / 10.0) + Math.Pow(10.0, arrival / 10.0)) / 2.0);
@@ -375,20 +308,20 @@ public static class AircraftAcousticCalibrator
             Lw_dB               = lw,
             ComputationMode     = NoiseComputationMode.CalibratedEpnDbMode,
             ReferenceDistance_m = SidelineRef_m,
-            DirectivityMax_dB   = calibrated.DirectivityMax_dB,
+            RollDirectivity     = snapshot.TakeoffRoll ? 1.0
+                : ClimbShare(vz ?? 0.0) * Math.Clamp(1.0 - snapshot.Alt_m / FullPowerMaxHeight_m, 0.0, 1.0),
         };
     }
 
     // ── Private helpers ───────────────────────────────────────────────────────
 
     /// <summary>
-    /// Departure source level at 450 m: lateral (full power) near the ground,
-    /// flyover (post-cutback) higher up, linear in dB in between.
+    /// Departure source level at 450 m: lateral (full power) near the ground, climb thrust
+    /// higher up, linear in dB in between. Never below the certified flyover level.
     /// </summary>
     private static double DepartureLevel_dB(AircraftAcousticParametersV2 c, double height_m)
     {
-        // Same distance for both ends of the blend.
-        var reduced = At450m_dB(c.Lw_TakeOff_dB, TakeoffRef_m);
+        var reduced = Math.Max(c.Lw_Sideline_dB - ClimbThrustReduction_dB, At450m_dB(c.Lw_TakeOff_dB, TakeoffRef_m));
         var t = Math.Clamp(
             (height_m - FullPowerMaxHeight_m) / (ReducedPowerMinHeight_m - FullPowerMaxHeight_m), 0.0, 1.0);
         return c.Lw_Sideline_dB + t * (reduced - c.Lw_Sideline_dB);
@@ -405,7 +338,7 @@ public static class AircraftAcousticCalibrator
     /// <see cref="NoiseComputationMode.CalibratedEpnDbMode"/>.
     ///
     /// The stored value is <b>Lp at the ICAO reference microphone</b>:
-    ///   Lp_ref = EPNdB + EpndbToLpPeak_Offset   (−23 dB)
+    ///   Lp_ref = EPNdB + EpndbToLpPeak_Offset   (−12 dB)
     ///
     /// This is NOT an absolute Lw.  The spreading formula in
     /// <see cref="NoiseComputationMode.CalibratedEpnDbMode"/> uses
@@ -426,7 +359,7 @@ public static class AircraftAcousticCalibrator
         // Step 1: EPNdB → Lp at reference microphone (strip the perceptual
         // and duration corrections; do NOT add the spreading back-calculation
         // because the relative spreading formula handles propagation at runtime).
-        var lpRef = epndb + EpndbToLpPeak_Offset;   // −23 dB
+        var lpRef = epndb + EpndbToLpPeak_Offset;   // −12 dB
 
         // Step 2 (optional): MTOW scaling (0 when actual == reference)
         if (actualMtow > 0 && referenceMtow > 0 && Math.Abs(actualMtow - referenceMtow) > 0.01)
@@ -458,9 +391,6 @@ public sealed class AircraftAcousticParametersV2
     /// <summary>Lw derived from the ICAO approach EPNdB (dB re 1 pW).</summary>
     public double Lw_Approach_dB   { get; init; }
 
-    /// <summary>Maximum rear-arc directivity gain (dB).</summary>
-    public double DirectivityMax_dB { get; init; } = 6.0;
-
     /// <summary>Reference MTOW from the certification database (tonnes).</summary>
     public double MaxMtow_Tons      { get; init; }
 
@@ -481,7 +411,7 @@ public enum FlightPhase
     /// <summary>
     /// Level flight. Uses the arrival level: near an airport this is mostly an
     /// intermediate approach, and at equal distance it is close to the
-    /// post-cutback level (0.3 dB apart for a 737-800).
+    /// certified flyover level (0.3 dB apart for a 737-800).
     /// </summary>
     Level,
     /// <summary>No vertical rate available.</summary>

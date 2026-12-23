@@ -64,9 +64,7 @@ public static class AcousticEndpoints
             SamplesCount   = noiseRow.SampleCount,
         };
         // Proper ICAO Annex 16 calibration – replaces flat +50 dB placeholder
-        var calibrated = AircraftAcousticCalibrator.FromReference(
-            reference,
-            directivityMax_dB: req.DirectivityMax_dB ?? 6.0);
+        var calibrated = AircraftAcousticCalibrator.FromReference(reference);
         var paramsForPhase = AircraftAcousticCalibrator.SelectAndBuild(
             calibrated,
             req.Snapshot,
@@ -106,6 +104,5 @@ public sealed record NoiseCertRequest(
     Meteo?                Meteo             = null,
     string?               AircraftId        = null,
     string?               Phase             = null,
-    double?               EpndbToLwOffset   = null,
-    double?               DirectivityMax_dB  = null);
+    double?               EpndbToLwOffset   = null);
 
