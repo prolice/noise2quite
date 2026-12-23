@@ -3,10 +3,9 @@ namespace Noise2Quite.Api.Models;
 // ─── Aircraft registry ────────────────────────────────────────────────────────
 
 /// <summary>
-/// A single row from aircraft-database-complete-2025-08.csv (OpenSky full DB).
-/// Column indices are fixed; see AircraftCsvMetadataService for the mapping.
+/// One aircraft of the OpenSky database, read by <see cref="Services.AircraftRegistryService"/>.
 /// </summary>
-public sealed record CsvAircraftRecord(
+public sealed record AircraftRecord(
     string  Icao24,
     string? Registration,
     string? ManufacturerCode,

@@ -235,16 +235,16 @@ public static class TracksEndpoints
         .WithName("GetSmoothedInterpolatedTrack").RequireRateLimiting(RateLimits.Expensive).AllowAnonymous()
         .WithSummary("Tier 3 – Smooth Interpolated (4 s): Hermite curve on Gaussian pre-smoothed points. Preferred for noise computation.");
 
-        // ── Aircraft metadata from CSV ────────────────────────────────────────
+        // ── Aircraft registry ────────────────────────────────────────────────
         grp.MapGet("{icao24}/metadata", (
             string icao24,
-            [FromServices] AircraftCsvMetadataService csvMeta) =>
+            [FromServices] AircraftRegistryService registry) =>
         {
-            var meta = csvMeta.Lookup(icao24);
+            var meta = registry.Lookup(icao24);
             return meta is null ? Results.NotFound() : Results.Ok(meta);
         })
         .WithName("GetAircraftCsvMetadata").AllowAnonymous()
-        .WithSummary("Returns CSV aircraft metadata (typecode, model, operator) — no OpenSky call.");
+        .WithSummary("Returns the aircraft from the embedded registry (typecode, model, operator).");
 
         return app;
     }

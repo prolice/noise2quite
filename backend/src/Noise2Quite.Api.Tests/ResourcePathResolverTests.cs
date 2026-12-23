@@ -64,12 +64,8 @@ public sealed class ResourcePathResolverTests
     }
 
     [Fact]
-    public void OpenSkyAircraftDbDir_ResolvedPath_DirectoryExists()
-    {
-        var resolver = CreateResolver();
-        Assert.True(Directory.Exists(resolver.OpenSkyAircraftDbDir),
-            $"OpenSkyAircraftCompleteDb/ directory not found at: {resolver.OpenSkyAircraftDbDir}");
-    }
+    public void AircraftRegistry_Exists()
+        => Assert.True(File.Exists(CreateResolver().AircraftRegistry));
 
     // ── Image files ───────────────────────────────────────────────────────────
 

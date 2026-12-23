@@ -15,7 +15,7 @@ public class LiveNoiseTests
     private static readonly DateTime T0 = new(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
     private static readonly Env Host = new();
     private static readonly ResourcePathResolver Files = new(Host);
-    private static readonly AircraftCsvMetadataService Aircraft = new(Files, NullLogger<AircraftCsvMetadataService>.Instance);
+    private static readonly AircraftRegistryService Aircraft = new(Files, NullLogger<AircraftRegistryService>.Instance);
     private static readonly NoiseDataService Certified = new(NullLogger<NoiseDataService>.Instance, Files);
 
     private readonly TrajectoryStoreService _store;

@@ -266,18 +266,8 @@ builder.Services.AddSingleton<OpenSkyFlightInfoService>();
 builder.Services.AddSingleton<RouteTableService>();
 builder.Services.AddSingleton<FlightRouteService>();
 
-// ── Aircraft CSV metadata ──────────────────
-builder.Services.AddSingleton<AircraftCsvMetadataService>();
-
-// Allow large file uploads for the aircraft DB endpoint (up to 200 MB raw body)
-builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(o =>
-{
-    o.MultipartBodyLengthLimit = 200L * 1024 * 1024; // 200 MB
-});
-builder.WebHost.ConfigureKestrel(k =>
-{
-    k.Limits.MaxRequestBodySize = 200L * 1024 * 1024; // 200 MB
-});
+// ── Aircraft registry ─────────────────────────────────────────────────────────
+builder.Services.AddSingleton<AircraftRegistryService>();
 
 // ── Outlier filter ────────────────────────────────────────────────────────────
 builder.Services.Configure<OutlierFilterOptions>(

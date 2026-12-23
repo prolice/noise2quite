@@ -32,13 +32,8 @@ az-err.txt
 git-status.txt
 
 
-# Large OpenSky aircraft database files (> 100 MB, exceeds GitHub limit)
-# Only the original unsplit file is excluded; the part_NNN.csv split files ARE committed.
-**/OpenSkyAircraftCompleteDb/aircraft-database-complete*.csv
-**/OpenSkyAircraftCompleteDb/*.zip
-**/*aircraft-database-complete*.csv
-# Allow the split parts (part_001.csv … part_NNN.csv) — each ≤ 20 MB
-!**/OpenSkyAircraftCompleteDb/part_*.csv
+# Source of resources/aircraft-registry.zip (> 100 MB)
+aircraft-database-complete*.csv
 
 # ── Local runtime data (never commit: accounts, tokens, caches) ───────────────
 *.db

@@ -51,7 +51,6 @@ public class RouteAccessTests(ApiFactory api) : IClassFixture<ApiFactory>
     [InlineData("POST", "/api/points/noise/debug")]
     [InlineData("POST", "/api/noise/traffic")]
     [InlineData("GET",  "/api/debug/tracks/stats")]
-    [InlineData("GET",  "/api/aircraft/db/status")]
     [InlineData("GET",  "/api/aircraft/4ca123/flightinfo")]
     [InlineData("GET",  "/api/user/profile")]
     [InlineData("GET",  "/api/admin/users")]

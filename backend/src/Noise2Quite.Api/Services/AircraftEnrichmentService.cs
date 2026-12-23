@@ -9,7 +9,7 @@ namespace Noise2Quite.Api.Services;
 public sealed class AircraftEnrichmentService(
     NoiseDataService                   noise,
     FlightRouteService                 routes,
-    AircraftCsvMetadataService         registry,
+    AircraftRegistryService         registry,
     ILogger<AircraftEnrichmentService> log)
 {
     /// <param name="typeHint">Type written on the photo, for aircraft missing from the registry.</param>

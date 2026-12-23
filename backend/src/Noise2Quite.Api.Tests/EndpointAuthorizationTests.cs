@@ -118,19 +118,6 @@ public class EndpointAuthorizationTests
         Assert.Contains("GetGeoJson",  source, StringComparison.Ordinal);
     }
 
-    // ── AircraftEndpoints ─────────────────────────────────────────────────────
-
-    [Fact]
-    public void AircraftEndpoints_DbUploadRequiresAdminPanelPermission()
-    {
-        var source = TryReadEndpointSource("AircraftEndpoints.cs");
-        if (source is null) return;
-
-        // The aircraft DB upload is admin-only (replaces the full database)
-        Assert.Contains("UploadAircraftDb", source, StringComparison.Ordinal);
-        Assert.Contains(".RequireAuthorization(\"AdminPanel\")", source, StringComparison.Ordinal);
-    }
-
     // ── PointsEndpoints ───────────────────────────────────────────────────────
 
     [Fact]
