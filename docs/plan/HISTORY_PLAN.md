@@ -9,6 +9,10 @@
 > - **What to persist:** raw + smoothed points; interpolation rebuilt on read
 > - **Permissions:** view = Member+, configure = SuperAdmin
 
+> **Update 2026-12-23:** the noise history is stored, in Azure Table Storage and not in SQLite (`TableNoiseArchive`, issue #80):
+> tables `NoiseHours` (one row per station and hour) and `NoisePasses` (one row per aircraft heard). Nothing is purged yet.
+> The plan below, about trajectories, is not implemented; it assumes a smoothing that no longer exists.
+
 ---
 
 ## Implementation Status (audited 2026-05-26)

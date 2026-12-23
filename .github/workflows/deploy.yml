@@ -103,7 +103,14 @@ jobs:
       - name: Build (Release)
         run: dotnet build noise2quite.sln --no-restore --configuration Release
 
+      - name: Start Azurite (Table Storage emulator)
+        run: >
+          docker run -d -p 10002:10002 mcr.microsoft.com/azure-storage/azurite:3.35.0
+          azurite-table --tableHost 0.0.0.0 --skipApiVersionCheck --inMemoryPersistence
+
       - name: Test
+        env:
+          N2Q_TEST_TABLES: UseDevelopmentStorage=true
         run: dotnet test noise2quite.sln --no-build --configuration Release --logger "trx;LogFileName=test-results.trx"
 
       - name: Publish API

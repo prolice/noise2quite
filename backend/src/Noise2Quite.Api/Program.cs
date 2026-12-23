@@ -259,8 +259,16 @@ builder.Services.AddSingleton<NoiseDataService>();
 // Aircraft card: registry, certified levels and route
 builder.Services.AddSingleton<AircraftEnrichmentService>();
 
-// Virtual noise point 24h history store
-builder.Services.AddSingleton<NoiseHistoryService>();
+// Noise history: the last 24 h in memory, and everything in Table Storage when it is configured
+builder.Services.Configure<NoiseArchiveOptions>(builder.Configuration.GetSection(NoiseArchiveOptions.Section));
+var noiseArchived = builder.Configuration.GetSection(NoiseArchiveOptions.Section).Get<NoiseArchiveOptions>()?.Enabled ?? false;
+builder.Services.AddSingleton(sp =>
+    new NoiseHistoryService(sp.GetRequiredService<ILogger<NoiseHistoryService>>(), noiseArchived));
+if (noiseArchived)
+{
+    builder.Services.AddSingleton<INoiseArchive, TableNoiseArchive>();
+    builder.Services.AddHostedService<NoiseArchiveService>();
+}
 
 // Virtual noise computer – energetic aggregation per point
 builder.Services.AddSingleton<VirtualNoiseComputerService>();
