@@ -1,8 +1,11 @@
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Noise2Quite.Api.Models.Auth;
 
 namespace Noise2Quite.Api.Tests;
 
@@ -43,5 +46,19 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         if (!disposing) return;
         SqliteConnection.ClearAllPools();
         foreach (var suffix in new[] { "", "-wal", "-shm" }) File.Delete(_db + suffix);
+    }
+}
+
+internal static class ApiFactoryExtensions
+{
+    /// <summary>Client signed in with this account; fails when the login is refused.</summary>
+    public static async Task<HttpClient> SignInAsync(this ApiFactory api, string user, string password)
+    {
+        var client = api.CreateClient();
+        var answer = await client.PostAsJsonAsync("/api/auth/login", new { EmailOrUsername = user, Password = password });
+        answer.EnsureSuccessStatusCode();
+        var tokens = await answer.Content.ReadFromJsonAsync<TokenResponse>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokens!.AccessToken);
+        return client;
     }
 }

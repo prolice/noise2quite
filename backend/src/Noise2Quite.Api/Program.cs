@@ -451,34 +451,10 @@ using (var scope = app.Services.CreateScope())
         app.Logger.LogInformation("[Startup] Database schema is up to date.");
     }
 
-    // Seed a default admin user if none exists
-    var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
-    if (!await dbContext.Users.AnyAsync())
-    {
-        var admin = new AppUser
-        {
-            UserName        = "admin",
-            Email           = "admin@noise2quite.local",
-            DisplayName     = "Administrator",
-            AccessLevelId   = 6,  // SuperAdmin
-            AccountStatus   = AccountStatus.Active,
-            EmailConfirmed  = true,
-            IsSystemAccount = true,   // Protected — cannot be deleted
-        };
-        await userManager.CreateAsync(admin, "Admin123!");
-        app.Logger.LogInformation("[Seed] Created default admin user: admin / Admin123!");
-    }
-    else
-    {
-        // Ensure existing admin is marked as system account (idempotent)
-        var existingAdmin = await dbContext.Users.FirstOrDefaultAsync(u => u.UserName == "admin" && u.AccessLevelId == 6);
-        if (existingAdmin != null && !existingAdmin.IsSystemAccount)
-        {
-            existingAdmin.IsSystemAccount = true;
-            await dbContext.SaveChangesAsync();
-            app.Logger.LogInformation("[Seed] Marked existing admin user as system account.");
-        }
-    }
+    await AdminSeeder.EnsureAdminAsync(
+        dbContext,
+        scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>(),
+        app.Configuration, app.Environment.IsDevelopment(), app.Logger);
 }
 
 // ─── Middleware pipeline ───────────────────────────────────────────────────────

@@ -32,7 +32,7 @@ ng lint                # Lint
 Run backend first, then frontend. The frontend dev proxy (`proxy.conf.json`) forwards `/api` requests to `localhost:5000`.
 
 ### Database
-SQLite in development — DB file created automatically at `backend/src/Noise2Quite.Api/Data/noise2quite.db`. Migrations auto-apply on startup. Default admin: `admin` / `Admin123!`.
+SQLite in development — DB file created automatically at `backend/src/Noise2Quite.Api/Data/noise2quite.db`. Migrations auto-apply on startup. Default admin, in Development only: `admin` / `Admin123!`; elsewhere the first super administrator comes from `InitialAdmin:Email` / `InitialAdmin:Password` and must change the password at first login.
 
 ## Architecture
 

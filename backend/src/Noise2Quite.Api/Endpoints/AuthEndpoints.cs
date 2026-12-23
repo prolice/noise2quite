@@ -201,6 +201,7 @@ public static class AuthEndpoints
                 new Dictionary<string, string[]> { ["errors"] = errors.ToArray() });
         }
 
+        await PasswordChange.DoneAsync(userManager, user);
         return Results.Ok(new { message = "Password has been reset." });
     }
 

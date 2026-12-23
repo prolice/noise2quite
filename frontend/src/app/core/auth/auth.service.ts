@@ -51,7 +51,7 @@ export class AuthService implements OnDestroy {
       this.http.post<TokenResponse>(`${this.base}/api/auth/login`, body)
     );
     this.handleTokens(tokens);
-    this.router.navigate(['/map']);
+    this.router.navigate([this.currentUser()?.mustChangePassword ? '/account' : '/map']);
   }
 
   /** Register a new local account. */
@@ -150,15 +150,7 @@ export class AuthService implements OnDestroy {
 
     const payload = this.decodeToken(tokens.accessToken);
     if (payload) {
-      this._user.set({
-        id:          payload.sub,
-        username:    payload.username,
-        email:       payload.email,
-        displayName: payload.display_name || null,
-        avatarUrl:   payload.avatar_url || null,
-        accessLevel: payload.access_level,
-        permissions: this.normalizePermissions(payload.permission),
-      });
+      this._user.set(this.toUser(payload));
     }
 
     this.scheduleRefresh(tokens.expiresAt);
@@ -182,15 +174,7 @@ export class AuthService implements OnDestroy {
       return;
     }
 
-    this._user.set({
-      id:          payload.sub,
-      username:    payload.username,
-      email:       payload.email,
-      displayName: payload.display_name || null,
-      avatarUrl:   payload.avatar_url || null,
-      accessLevel: payload.access_level,
-      permissions: this.normalizePermissions(payload.permission),
-    });
+    this._user.set(this.toUser(payload));
 
     const expiresAt = localStorage.getItem(TOKEN_EXPIRY_KEY);
     if (expiresAt) this.scheduleRefresh(expiresAt);
@@ -227,6 +211,19 @@ export class AuthService implements OnDestroy {
     } catch {
       return null;
     }
+  }
+
+  private toUser(payload: JwtPayload): AuthUser {
+    return {
+      id:          payload.sub,
+      username:    payload.username,
+      email:       payload.email,
+      displayName: payload.display_name || null,
+      avatarUrl:   payload.avatar_url || null,
+      accessLevel: payload.access_level,
+      permissions: this.normalizePermissions(payload.permission),
+      mustChangePassword: payload.must_change_password === 'true',
+    };
   }
 
   private normalizePermissions(perm: string | string[] | undefined): string[] {

@@ -13,7 +13,10 @@
     "openSkyUser":     { "value": "" },
     "openSkyPassword": { "value": "" },
 
-    "jwtSecretKey":    { "value": "GENERATE_WITH__openssl_rand_base64_48__AT_LEAST_32_CHARS!" }
+    "jwtSecretKey":    { "value": "GENERATE_WITH__openssl_rand_base64_48__AT_LEAST_32_CHARS!" },
+
+    "initialAdminEmail":    { "value": "" },
+    "initialAdminPassword": { "value": "" }
   }
 }
 
