@@ -31,9 +31,7 @@ public sealed record GeoJsonFeatureCollection<TProperties>(
 
 /// <summary>
 /// Properties attached to each virtual noise measurement point.
-/// <see cref="InfluenceRadiusKm"/> is computed once at startup based on the
-/// distance of the point from the reference airport:
-///   closer → larger radius (max 5 km), farther → smaller (min 1 km), base 3 km.
+/// The listening cone is the one in use: the point's own values, or the defaults.
 /// </summary>
 public sealed record PointProperties(
     string          Id,
@@ -42,8 +40,10 @@ public sealed record PointProperties(
     string?         Category,           // "Low" | "Medium" | "High"
     DateTimeOffset? MeasuredAt,         // null when not yet measured
     bool            Enabled   = true,
-    /// <summary>Influence circle radius (km) used for aircraft-noise calculation.</summary>
-    double          InfluenceRadiusKm = 3.0
+    /// <summary>Length of the listening cone (km).</summary>
+    double          InfluenceRadiusKm = 5.0,
+    /// <summary>Half-angle of the listening cone, from the vertical (degrees).</summary>
+    double          ConeHalfAngleDeg  = Noise2Quite.Acoustics.ListeningCone.DefaultHalfAngle_deg
 );
 
 // ─── Raw resource models ──────────────────────────────────────────────────────
@@ -56,10 +56,12 @@ public sealed record VirtualNoisePoint(
     double Lon,
     bool   Enabled,
     /// <summary>
-    /// Optional explicit influence radius (km).
+    /// Length of the listening cone (km).
     /// When 0 (omitted in JSON) the service computes it from distance to the airport.
     /// </summary>
-    double InfluenceRadiusKm = 0
+    double InfluenceRadiusKm = 0,
+    /// <summary>Half-angle of the listening cone, from the vertical (degrees). 0: the default one.</summary>
+    double ConeHalfAngleDeg  = 0
 );
 
 // ─── Noise history ────────────────────────────────────────────────────────────
@@ -210,6 +212,8 @@ public sealed record NoiseDebugResult(
     double  ReceiverHeight_m,
 
     // ── Filter ─────────────────────────────────────────────────────────────────
+    double  Elevation_deg,        // above the horizon, where the sound arrives from
+    double  ConeHalfAngleDeg,
     double  InfluenceRadiusKm,
     bool    PassedInfluenceFilter,
 

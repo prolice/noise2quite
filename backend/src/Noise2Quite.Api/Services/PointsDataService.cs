@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
+using Noise2Quite.Acoustics;
 using Noise2Quite.Api.Models;
 
 namespace Noise2Quite.Api.Services;
@@ -88,16 +89,7 @@ public sealed class PointsDataService
     }
 
     /// <summary>The radii depend on the distance to this airport (called under write lock).</summary>
-    private void MoveAirport(double lat, double lon) => _airport = new AirportReferenceOptions
-    {
-        Lat             = lat,
-        Lon             = lon,
-        BaseRadiusKm    = _airport.BaseRadiusKm,
-        MaxRadiusKm     = _airport.MaxRadiusKm,
-        MinRadiusKm     = _airport.MinRadiusKm,
-        NearThresholdKm = _airport.NearThresholdKm,
-        FarThresholdKm  = _airport.FarThresholdKm,
-    };
+    private void MoveAirport(double lat, double lon) => _airport = _airport with { Lat = lat, Lon = lon };
 
     /// <summary>Removes all points from memory (called when no VNP file exists for the airport).</summary>
     public void Clear(double airportLat, double airportLon)
@@ -198,6 +190,7 @@ public sealed class PointsDataService
 
     private GeoJsonFeature<PointProperties> ToFeature(VirtualNoisePoint p)
     {
+        var cone = ConeOf(p);
         return new GeoJsonFeature<PointProperties>(
             Type:       GeoJsonType.Feature,
             Geometry:   new PointGeometry(GeometryType.Point, [p.Lon, p.Lat]),
@@ -208,15 +201,19 @@ public sealed class PointsDataService
                 Category:          null,
                 MeasuredAt:        null,
                 Enabled:           p.Enabled,
-                InfluenceRadiusKm: InfluenceRadiusKm(p)));
+                InfluenceRadiusKm: cone.Length_km,
+                ConeHalfAngleDeg:  cone.HalfAngle_deg));
     }
 
     /// <summary>
-    /// Radius (km) within which a point hears an aircraft: its own value when it has one,
-    /// otherwise from its distance to the active airport. Used by the map and by the noise
-    /// model. By default every point gets 5 km.
+    /// What a point listens to: its own angle and length when it has them, otherwise the
+    /// default angle and a length that depends on its distance to the active airport (5 km
+    /// everywhere by default). Used by the map and by the noise model.
     /// </summary>
-    public double InfluenceRadiusKm(VirtualNoisePoint p)
+    public ListeningCone ConeOf(VirtualNoisePoint p) => new(
+        p.ConeHalfAngleDeg > 0 ? p.ConeHalfAngleDeg : _airport.ConeHalfAngleDeg, InfluenceRadiusKm(p));
+
+    private double InfluenceRadiusKm(VirtualNoisePoint p)
         => p.InfluenceRadiusKm > 0
             ? p.InfluenceRadiusKm
             : ComputeRadius(HaversineKm(p.Lat, p.Lon, _airport.Lat, _airport.Lon));

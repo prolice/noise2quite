@@ -1,4 +1,5 @@
 using Noise2Quite.Api.Data.Entities;
+using Noise2Quite.Acoustics;
 using Noise2Quite.Api.Models;
 using Noise2Quite.Api.Services;
 namespace Noise2Quite.Api.Endpoints;
@@ -156,6 +157,7 @@ public static class PointsEndpoints
     {
         if (string.IsNullOrWhiteSpace(point.Id) || string.IsNullOrWhiteSpace(point.Name))
             return Results.BadRequest("Id and Name are required.");
+        if (ConeError(point) is { } error) return Results.BadRequest(error);
         if (!svc.Create(point)) return Results.Conflict($"A point with id '{point.Id}' already exists.");
         live.Refresh();
         return Results.Created($"/api/points/{point.Id}", point);
@@ -163,11 +165,20 @@ public static class PointsEndpoints
 
     private static IResult UpdatePoint(string id, VirtualNoisePoint point, PointsDataService svc, LiveSnapshotService live)
     {
+        if (ConeError(point) is { } error) return Results.BadRequest(error);
         var toUpdate = point with { Id = id };
         if (!svc.Update(toUpdate)) return Results.NotFound();
         live.Refresh();
         return Results.Ok(toUpdate);
     }
+
+    /// <summary>Why the listening cone of a point is refused, null when it is fine. 0 asks for the default.</summary>
+    public static string? ConeError(VirtualNoisePoint p)
+        => p.ConeHalfAngleDeg != 0 && p.ConeHalfAngleDeg is not (>= ListeningCone.NarrowestHalfAngle_deg and <= ListeningCone.WidestHalfAngle_deg)
+            ? $"The cone half-angle must be between {ListeningCone.NarrowestHalfAngle_deg} and {ListeningCone.WidestHalfAngle_deg} degrees."
+         : p.InfluenceRadiusKm is not (>= 0 and <= ListeningCone.Longest_km)
+            ? $"The cone length must be between 0 and {ListeningCone.Longest_km} km."
+         : null;
 
     private static IResult DeletePoint(string id, PointsDataService svc, LiveSnapshotService live)
     {

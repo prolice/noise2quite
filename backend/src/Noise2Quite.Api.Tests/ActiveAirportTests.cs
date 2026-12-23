@@ -23,7 +23,7 @@ public class ActiveAirportTests
         var opts     = Options.Create(new TrafficPollerOptions
         {
             // Radii that do depend on the distance, unlike the default ones.
-            AirportReference = new() { MinRadiusKm = 2, MaxRadiusKm = 8, NearThresholdKm = 1, FarThresholdKm = 20 },
+            AirportReference = new() { MinRadiusKm = 2, MaxRadiusKm = 8, NearThresholdKm = 1, FarThresholdKm = 20, ConeHalfAngleDeg = 40 },
         });
         _points   = new(NullLogger<PointsDataService>.Instance, opts, resolver);
         _airports = new(new(NullLogger<AirportsDatService>.Instance, resolver), _points,
@@ -37,8 +37,18 @@ public class ActiveAirportTests
     {
         _airports.Switch("LFPG", 50);
         var airport = _airports.Current;
-        Assert.Equal(8, _points.InfluenceRadiusKm(Point(airport.Lat, airport.Lon)));
-        Assert.Equal(2, _points.InfluenceRadiusKm(Point(50.4592, 4.4525)));
+        Assert.Equal(8, _points.ConeOf(Point(airport.Lat, airport.Lon)).Length_km);
+        Assert.Equal(2, _points.ConeOf(Point(50.4592, 4.4525)).Length_km);
+    }
+
+    [Fact]
+    public void ListeningCone_IsTheOneOfThePointOrTheDefault_EvenAfterASwitch()
+    {
+        Assert.Equal(40, _points.ConeOf(Point(50, 4)).HalfAngle_deg);
+        _airports.Switch("LFPG", 50);
+        Assert.Equal(40, _points.ConeOf(Point(50, 4)).HalfAngle_deg);
+        Assert.Equal(new ListeningCone(75, 12),
+            _points.ConeOf(Point(50, 4) with { ConeHalfAngleDeg = 75, InfluenceRadiusKm = 12 }));
     }
 
     [Fact]

@@ -119,6 +119,8 @@ public static class AircraftNoiseModel
     public sealed record PropagationDetail(
         double Distance_m,
         double SoundDelay_s,
+        /// <summary>Angle above the horizon the sound arrives from.</summary>
+        double Elevation_deg,
         double DirectivityAngle_deg,
         double Directivity_dB,
         double GeometricSpreading_dB,
@@ -175,13 +177,14 @@ public static class AircraftNoiseModel
         // The certified levels already include the absorption up to their reference distance.
         var aAtm    = air.Loss_dB(distance) - (source.ComputationMode == NoiseComputationMode.CalibratedEpnDbMode
             ? AirAbsorption.Certification.Loss_dB(source.ReferenceDistance_m ?? 1.0) : 0.0);
-        var aGround = LateralAttenuation_dB(
-            Math.Sqrt(propagation.X * propagation.X + propagation.Y * propagation.Y), -propagation.Z);
+        var horizontal = Math.Sqrt(propagation.X * propagation.X + propagation.Y * propagation.Y);
+        var aGround = LateralAttenuation_dB(horizontal, -propagation.Z);
         var att     = aDiv + aAtm + aGround;
 
         return new PropagationDetail(
             Distance_m:               distance,
             SoundDelay_s:             delay,
+            Elevation_deg:            Math.Atan2(-propagation.Z, horizontal) * 180.0 / Math.PI,
             DirectivityAngle_deg:     psiDeg,
             Directivity_dB:           d_dB,
             GeometricSpreading_dB:    aDiv,
@@ -231,6 +234,8 @@ public static class AircraftNoiseModel
             AircraftId      = aircraft.AircraftId,
             Lp_dB          = detail.Lp_dB,
             Distance_m     = Vec3.Norm(Vec3.Sub(receiverPos, aircraftPos)),   // to where it is shown
+            EmissionDistance_m = detail.Distance_m,
+            Elevation_deg  = detail.Elevation_deg,
             ReceiverLatDeg = receiver.LatDeg,
             ReceiverLonDeg = receiver.LonDeg,
             SnapshotLatDeg = snapshot.LatDeg,

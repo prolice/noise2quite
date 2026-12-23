@@ -280,6 +280,12 @@ public sealed class NoiseAtReceiverResult
     /// <summary>Slant distance from aircraft to receiver (metres).</summary>
     public double          Distance_m      { get; init; }
 
+    /// <summary>Slant distance from where the sound now heard was emitted (metres).</summary>
+    public double          EmissionDistance_m { get; init; }
+
+    /// <summary>Angle above the horizon the sound arrives from (degrees).</summary>
+    public double          Elevation_deg   { get; init; }
+
     /// <summary>Receiver latitude (decimal degrees).</summary>
     public double          ReceiverLatDeg  { get; init; }
 

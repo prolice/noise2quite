@@ -15,7 +15,7 @@ public sealed class TrafficPollerOptions
     public BoundingBoxOptions      BoundingBox      { get; init; } = new();
     public AirportReferenceOptions AirportReference { get; init; } = new();
 }
-public sealed class AirportReferenceOptions
+public sealed record AirportReferenceOptions
 {
     public double Lat              { get; init; } = 50.4592;
     public double Lon              { get; init; } = 4.4525;
@@ -24,6 +24,8 @@ public sealed class AirportReferenceOptions
     public double MinRadiusKm      { get; init; } = 5.0;
     public double NearThresholdKm  { get; init; } = 5.0;
     public double FarThresholdKm   { get; init; } = 30.0;
+    /// <summary>Half-angle of the listening cone of the stations that have none of their own.</summary>
+    public double ConeHalfAngleDeg { get; init; } = Noise2Quite.Acoustics.ListeningCone.DefaultHalfAngle_deg;
 }
 public sealed class BoundingBoxOptions
 {

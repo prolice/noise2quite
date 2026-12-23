@@ -33,8 +33,10 @@ export interface PointProperties {
   category: 'Low' | 'Medium' | 'High' | null;
   /** ISO 8601 – null until a measurement is available */
   measuredAt: string | null;
-  /** Influence radius (km) computed from distance to reference airport */
+  /** Length of the listening cone (km) */
   influenceRadiusKm: number;
+  /** Half-angle of the listening cone, from the vertical (degrees) */
+  coneHalfAngleDeg: number;
 }
 
 /** Convenience alias for a typed noise-point feature */
@@ -151,6 +153,8 @@ export interface NoiseDebugResult {
   emissionDistance_m:      number;
   aircraftAlt_m:           number;
   receiverHeight_m:        number;
+  elevation_deg:           number;
+  coneHalfAngleDeg:        number;
   influenceRadiusKm:       number;
   passedInfluenceFilter:   boolean;
   directivity_dB:          number;

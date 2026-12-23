@@ -28,6 +28,7 @@ import { haversineM as haversineMetres } from '../../../../core/geo/geo';
 import { DebugPanelService, LogEntry } from '../../../../core/services/debug-panel.service';
 import { NoiseMeasurementFeature, PointProperties } from '../../../../core/models/geo-json.models';
 import { AircraftPopupComponent } from '../aircraft-popup/aircraft-popup.component';
+import { CONE_HEIGHTS_M, DEFAULT_CONE, ListeningConeComponent, MAIN_CONE_HEIGHT_M, coneReachM } from '../listening-cone/listening-cone';
 import { NoisePointPopupComponent } from '../noise-point-popup/noise-point-popup.component';
 import { NoiseTickService } from '../../services/noise-tick.service';
 import { AuthService } from '../../../../core/auth/auth.service';
@@ -196,7 +197,7 @@ function buildAircraftIcon(headingDeg: number, onGround: boolean): L.DivIcon {
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── VNP config types ──────────────────────────────────────────────────────────
-interface VnpFormPoint { id: string; name: string; lat: number; lon: number; enabled: boolean; influenceRadiusKm: number; }
+interface VnpFormPoint { id: string; name: string; lat: number; lon: number; enabled: boolean; influenceRadiusKm: number; coneHalfAngleDeg: number; }
 interface VnpFormState extends VnpFormPoint { isNew: boolean; }
 
 // The animation loop is driven by `requestAnimationFrame` (typically 60 Hz),
@@ -205,7 +206,7 @@ interface VnpFormState extends VnpFormPoint { isNew: boolean; }
 @Component({
   selector: 'app-map',
   standalone: true,
-  imports: [CommonModule, FormsModule, DatePipe],
+  imports: [CommonModule, FormsModule, DatePipe, ListeningConeComponent],
   templateUrl: './map.component.html',
   styleUrl: './map.component.scss',
 })
@@ -484,7 +485,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
   // ── Display Settings modal ─────────────────────────────────────────────────
   readonly settingsOpen        = signal(false);
-  /** Show/hide the influence circle around each VNP on the map. */
+  /** Show/hide the listening cone of each VNP on the map. */
   readonly vnpCirclesVisible   = signal(true);
   /** Show/hide the VNP markers themselves. */
   readonly vnpMarkersVisible   = signal(true);
@@ -505,6 +506,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
   // ── VNP Configuration ─────────────────────────────────────────────────────
   readonly vnpConfigOpen = signal(false);
+  readonly defaultCone   = DEFAULT_CONE;
   readonly vnpPlacing    = signal(false);
   readonly vnpSaving     = signal(false);
   readonly vnpPoints     = signal<VnpFormPoint[]>([]);
@@ -668,13 +670,13 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         const name = feature?.properties?.name ?? pointId;
         let reason = '';
         if (item.hasData) {
-          reason = `${item.aircraftCount} aircraft in radius → Lp computed`;
+          reason = `${item.aircraftCount} aircraft in the cone → Lp computed`;
         } else if (airborne === 0) {
           reason = 'No airborne aircraft visible on map';
         } else if (item.aircraftCount === 0) {
           // Aircraft were evaluated but none reached MinContributionLp
-          // (could be outside radius, or inside radius but too far/quiet)
-          reason = `${airborne} airborne evaluated — all outside radius or below noise threshold`;
+          // (could be outside the cone, or inside but too far/quiet)
+          reason = `${airborne} airborne evaluated — all outside the cone or below noise threshold`;
         } else {
           reason = `${airborne} airborne on screen — being computed`;
         }
@@ -1375,26 +1377,11 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     }).addTo(this.bboxLayer);
   }
 
-  /**
-   * Toggle the dashed influence circles around each VNP marker.
-   * Circles are drawn as Leaflet Circle layers inside this.markersLayer.
-   * We control them via CSS display on a dedicated pane class rather than
-   * adding/removing layers (avoids churn when there are many points).
-   */
+  /** Show or hide the listening cones, those of the popup that is open included. */
   toggleVnpCircles(enabled: boolean): void {
     this.vnpCirclesVisible.set(enabled);
-    // Apply visibility to all influence-circle layers via CSS class on the pane
-    const pane = this.map?.getPane('overlayPane');
-    if (pane) {
-      const circles = pane.querySelectorAll<SVGElement>('.vnp-influence-circle');
-      circles.forEach(el => { el.style.display = enabled ? '' : 'none'; });
-    }
-    // Also toggle the SVG paths via a CSS class on the map container
-    const container = this.mapContainer?.nativeElement;
-    if (container) {
-      container.classList.toggle('vnp-circles-hidden', !enabled);
-    }
-    this.debugSvc.info(`[Settings] VNP circles ${enabled ? 'ON' : 'OFF'}`);
+    this.mapContainer?.nativeElement.classList.toggle('vnp-cones-hidden', !enabled);
+    this.debugSvc.info(`[Settings] VNP cones ${enabled ? 'ON' : 'OFF'}`);
   }
 
   /**
@@ -1432,13 +1419,13 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     this.vnpFormError.set(null);
     this.vnpConfigOpen.set(true);
 
-    // Load from API (includes disabled + stored influenceRadiusKm)
+    // Load from API (includes disabled points and the stored cone: 0 is the default)
     this.api.getAllPointsRaw().subscribe({
       next: pts => this.vnpPoints.set(pts.map(p => ({
         id: p.id, name: p.name,
         lat: p.lat, lon: p.lon,
         enabled: p.enabled,
-        influenceRadiusKm: p.influenceRadiusKm || 3,
+        influenceRadiusKm: p.influenceRadiusKm, coneHalfAngleDeg: p.coneHalfAngleDeg,
       }))),
       error: () => this.vnpFormError.set('Could not load points from server.'),
     });
@@ -1460,7 +1447,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       this.vnpForm.set({
         isNew: true, id: '', name: '',
         lat, lon: lat, // lon patched below
-        enabled: true, influenceRadiusKm: 3,
+        enabled: true, influenceRadiusKm: 0, coneHalfAngleDeg: 0,   // the defaults
       } as any);
     });
   }
@@ -1496,7 +1483,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         // New point form
         this.vnpForm.set({
           isNew: true, id: '', name: '',
-          lat, lon, enabled: true, influenceRadiusKm: 3,
+          lat, lon, enabled: true, influenceRadiusKm: 0, coneHalfAngleDeg: 0,   // the defaults
         });
       }
       this.vnpFormError.set(null);
@@ -1543,6 +1530,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       lat: f.lat, lon: f.lon,
       enabled: f.enabled,
       influenceRadiusKm: f.influenceRadiusKm,
+      coneHalfAngleDeg:  f.coneHalfAngleDeg,
     };
 
     this.vnpSaving.set(true);
@@ -1556,36 +1544,12 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       next: saved => {
         this.vnpSaving.set(false);
 
-        if (f.isNew) {
-          // Add live marker to map
-          const feat: NoiseMeasurementFeature = {
-            type: 'Feature' as any,
-            geometry: { type: 'Point' as any, coordinates: [saved.lon, saved.lat] },
-            properties: {
-              id: saved.id, name: saved.name,
-              noiseLevel: null, category: null, measuredAt: null,
-              enabled: saved.enabled,
-              influenceRadiusKm: saved.influenceRadiusKm || 3,
-            },
-          };
-          this.addNoiseMarker(feat);
-          this.vnpPoints.update(pts => [...pts, {
-            id: saved.id, name: saved.name,
-            lat: saved.lat, lon: saved.lon,
-            enabled: saved.enabled,
-            influenceRadiusKm: saved.influenceRadiusKm || 3,
-          }]);
-        } else {
-          // Update marker position if coordinates changed
-          const marker = this.noiseMarkers[id];
-          if (marker) marker.setLatLng([saved.lat, saved.lon]);
-          this.vnpPoints.update(pts =>
-            pts.map(p => p.id === id
-              ? { id: saved.id, name: saved.name, lat: saved.lat, lon: saved.lon,
-                  enabled: saved.enabled, influenceRadiusKm: saved.influenceRadiusKm || 3 }
-              : p));
-        }
-
+        const point: VnpFormPoint = {
+          id: saved.id, name: saved.name, lat: saved.lat, lon: saved.lon, enabled: saved.enabled,
+          influenceRadiusKm: saved.influenceRadiusKm, coneHalfAngleDeg: saved.coneHalfAngleDeg,
+        };
+        this.vnpPoints.update(pts => f.isNew ? [...pts, point] : pts.map(p => p.id === id ? point : p));
+        this.mapData.reload();          // its marker, its cone and its details
         this.orchestration.refresh();   // its noise is already computed
 
         this.vnpForm.set(null);
@@ -1593,7 +1557,9 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       error: err => {
         this.vnpSaving.set(false);
         this.vnpFormError.set(
-          err.status === 409 ? `ID "${id}" already exists.` : 'Save failed — check server logs.');
+          err.status === 409 ? `ID "${id}" already exists.`
+          : err.status === 400 && typeof err.error === 'string' ? err.error
+          : 'Save failed — check server logs.');
       },
     });
   }
@@ -1607,9 +1573,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   vnpDelete(id: string): void {
     this.api.deletePoint(id).subscribe({
       next: () => {
-        const marker = this.noiseMarkers[id];
-        if (marker) { this.markersLayer.removeLayer(marker); delete this.noiseMarkers[id]; }
-        this.destroyNoisePopupRef(id);
+        this.mapData.reload();
         this.vnpPoints.update(pts => pts.filter(p => p.id !== id));
         if (this.vnpForm()?.id === id) this.vnpForm.set(null);
         this.orchestration.refresh();
@@ -2452,25 +2416,30 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       this.destroyNoisePopupRef(props.id);
     });
 
-    // Draw influence circle (visual only, not interactive)
-    const circle = L.circle([lat, lng], {
-      radius:      props.influenceRadiusKm * 1000,
+    // Its listening cone from above (not interactive): where it hears an aircraft at 600 m.
+    // The other heights only show with its popup, not to cover the map with circles.
+    const reach = (height: number) => coneReachM(height, props.coneHalfAngleDeg, props.influenceRadiusKm);
+    const ring  = (height: number, main = false) => L.circle([lat, lng], {
+      radius:      reach(height),
       color:       '#2563eb',
-      weight:      1,
-      opacity:     0.35,
+      weight:      main ? 1 : 1.5,
+      opacity:     main ? 0.35 : 0.7,
       fillColor:   '#3b82f6',
       fillOpacity: 0.04,
       dashArray:   '4 3',
       interactive: false,
-      className:   'vnp-influence-circle',
+      className:   'vnp-cone',
     });
-    // Apply current visibility state immediately
-    circle.addTo(this.markersLayer);
-    if (!this.vnpCirclesVisible()) {
-      // Hide after adding (Leaflet assigns the element after addTo)
-      const el = (circle as any)._path as SVGElement | undefined;
-      if (el) el.style.display = 'none';
+    if (reach(MAIN_CONE_HEIGHT_M) > 0) ring(MAIN_CONE_HEIGHT_M, true).addTo(this.markersLayer);
+
+    const details = L.layerGroup();
+    for (const height of CONE_HEIGHTS_M.filter(h => reach(h) > 0)) {
+      details.addLayer(ring(height));
+      details.addLayer(L.tooltip({ permanent: true, direction: 'center', className: 'vnp-cone-label' })
+        .setLatLng([lat - reach(height) / 111_195, lng]).setContent(`aircraft at ${height} m`));
     }
+    marker.on('popupopen',  () => details.addTo(this.markersLayer));
+    marker.on('popupclose', () => this.markersLayer.removeLayer(details));
 
     marker.addTo(this.markersLayer);
     this.noiseMarkers[props.id] = marker;
