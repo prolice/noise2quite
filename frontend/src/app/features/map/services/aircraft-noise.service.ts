@@ -3,10 +3,10 @@ import { Observable, of } from 'rxjs';
 import { tap, catchError } from 'rxjs/operators';
 import { ApiService } from '../../../core/services/api.service';
 import { NoiseDataResponse } from '../../../core/models/noise.models';
-import { AircraftTypeResponse } from '../../../core/models/wikidata.models';
+import { AircraftTypeResponse } from '../../../core/models/aircraft.models';
 
 /**
- * Fetches and caches enriched aircraft type data (Wikidata + noise certification).
+ * Fetches and caches enriched aircraft type data (registry, noise certification and route).
  * Uses GET /api/aircraft/{icao24}/enrich for the richest possible resolution.
  * Falls back to GET /api/aircraft/noise/{type} when icao24 is not available.
  * One HTTP request per distinct key per app session.
@@ -21,14 +21,13 @@ export class AircraftNoiseService {
   private readonly noiseCache  = new Map<string, NoiseDataResponse | null>();
 
   /**
-   * Returns enriched aircraft type info (Wikidata + noise) for an icao24 + optional type hint.
+   * Returns enriched aircraft type info (registry, noise and route) for an icao24 + optional type hint.
    * Emits null on error or when no data is found.
    */
   getEnriched(
-    icao24:        string,
-    typeHint?:     string | null,
-    callsign?:     string | null,
-    originCountry?: string | null
+    icao24:    string,
+    typeHint?: string | null,
+    callsign?: string | null
   ): Observable<AircraftTypeResponse | null> {
     const key = `${icao24}|${typeHint ?? ''}|${callsign ?? ''}`.toLowerCase();
 
@@ -37,8 +36,7 @@ export class AircraftNoiseService {
     return this.api.getAircraftEnrich(
       icao24,
       typeHint  ?? undefined,
-      callsign  ?? undefined,
-      originCountry ?? undefined
+      callsign  ?? undefined
     ).pipe(
       tap(data => this.enrichCache.set(key, data)),
       catchError(() => {

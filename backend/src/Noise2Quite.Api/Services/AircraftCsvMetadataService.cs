@@ -260,11 +260,10 @@ public sealed class AircraftCsvMetadataService : IDisposable
             foreach (var rawLine in File.ReadLines(path))
             {
                 total++;
-                var parts = rawLine.Split(',');
-                if (parts.Length < 31) { skipped++; continue; }
-
-                var icao24 = Strip(parts[0]);
-                if (string.IsNullOrWhiteSpace(icao24)) { skipped++; continue; }
+                var parts = SplitLine(rawLine);
+                if (parts.Count != ColumnCount || Strip(parts[0]) is not { Length: 6 } icao24
+                    || !icao24.All(char.IsAsciiHexDigit)) { skipped++; continue; }
+                var operatorIcao = Strip(parts[21]);
 
                 db[icao24] = new CsvAircraftRecord(
                     Icao24:           icao24,
@@ -273,8 +272,9 @@ public sealed class AircraftCsvMetadataService : IDisposable
                     ManufacturerName: Strip(parts[13]),
                     Model:            Strip(parts[14]),
                     Typecode:         Strip(parts[30]),
-                    OperatorIcao:     Strip(parts[21]),
-                    OperatorName:     Strip(parts[18]),
+                    OperatorIcao:     operatorIcao,
+                    // Often empty. With an airline code the owner is the airline; without one it may be a person.
+                    OperatorName:     Strip(parts[18]) ?? (operatorIcao is null ? null : Strip(parts[22])),
                     Country:          Strip(parts[6]),
                     AircraftClass:    Strip(parts[10])
                 );
@@ -367,6 +367,26 @@ public sealed class AircraftCsvMetadataService : IDisposable
     }
 
     /// <summary>Removes surrounding single-quotes and whitespace; returns null for empty / placeholder values.</summary>
+    private const int ColumnCount = 32;
+
+    /// <summary>
+    /// Fields of a line. Quoted ones may contain commas and lone quotes: a quote only closes
+    /// a field when a comma or the end of the line follows.
+    /// </summary>
+    public static List<string> SplitLine(string line)
+    {
+        var fields = new List<string>(ColumnCount);
+        for (var start = 0; start <= line.Length;)
+        {
+            var quoted = start < line.Length && line[start] == '\'';
+            var end    = line.IndexOf(quoted ? "'," : ",", quoted ? start + 1 : start, StringComparison.Ordinal);
+            if (end < 0) end = line.Length; else if (quoted) end++;
+            fields.Add(line[start..end]);
+            start = end + 1;
+        }
+        return fields;
+    }
+
     private static string? Strip(string s)
     {
         var v = s.Trim().Trim('\'').Trim();
