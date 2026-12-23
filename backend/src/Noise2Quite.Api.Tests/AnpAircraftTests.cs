@@ -6,9 +6,9 @@ namespace Noise2Quite.Api.Tests;
 /// <summary>Noise tables of Directive (EU) 2015/996, appendix I, and the levels the model gets from them.</summary>
 public class AnpAircraftTests
 {
-    private static AnpAircraft Anp(string designator) => AnpAircraft.Find(designator)!;
+    private static AnpAircraft Anp(string designator) => AircraftTypeMatchingTests.Noise.Tables(designator)!;
 
-    public static TheoryData<string> All => [.. AnpAircraft.Designators];
+    public static TheoryData<string> All => [.. AnpAircraft.Designators, .. AnpAircraft.Substitutes.Keys];
 
     private static AircraftAcousticParameters Source(string designator, double height, double? verticalRate, double speed, bool rolling = false)
         => AircraftAcousticCalibrator.SelectAndBuild(

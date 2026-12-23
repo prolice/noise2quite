@@ -28,6 +28,8 @@ public sealed class NoiseCurve
     public static NoiseCurve Blend(NoiseCurve from, NoiseCurve to, double share)
         => new([.. from._levels.Zip(to._levels, (a, b) => a + share * (b - a))]);
 
+    public NoiseCurve Plus(double level_dB) => new([.. _levels.Select(l => l + level_dB)]);
+
     /// <summary>Mean of the energies.</summary>
     public static NoiseCurve Mean(NoiseCurve a, NoiseCurve b)
         => new([.. a._levels.Zip(b._levels, (x, y) => 10.0 * Math.Log10((Math.Pow(10.0, x / 10.0) + Math.Pow(10.0, y / 10.0)) / 2.0))]);
@@ -72,12 +74,22 @@ public sealed class AnpAircraft
     private readonly bool _powerIsPercent;
     private readonly Rating _takeoff, _climb;
     private readonly IReadOnlyList<Row> _approachRows, _departureRows;
+    private readonly string[] _data;
+    private readonly IReadOnlyList<Row> _approach, _departure;
 
     /// <summary>Name in the ANP database, such as 737800.</summary>
     public string Id { get; }
 
+    /// <summary>What was added to the departure and approach tables (dB). Null for an aircraft of the directive.</summary>
+    public (double Departure_dB, double Approach_dB)? Adjustment { get; private init; }
+
+    /// <summary>Which tables are used, for the noise trace.</summary>
+    public string Description => Adjustment is not { } a ? Id : string.Create(CultureInfo.InvariantCulture,
+        $"{Id} as the closest type ({a.Departure_dB:+0.0;-0.0;0.0} dB leaving, {a.Approach_dB:+0.0;-0.0;0.0} dB arriving)");
+
     private AnpAircraft(string[] c, IReadOnlyList<Row> approach, IReadOnlyList<Row> departure)
     {
+        (_data, _approach, _departure) = (c, approach, departure);
         Id                  = c[1];
         _engines            = int.Parse(c[3], CultureInfo.InvariantCulture);
         _maxThrust_lb       = Number(c[4]);
@@ -89,6 +101,21 @@ public sealed class AnpAircraft
         // Each set is extended by the other one where it has no thrust of its own.
         _approachRows  = [.. approach, .. departure.Where(r => r.Power > approach[^1].Power)];
         _departureRows = [.. approach.Where(r => r.Power < departure[0].Power), .. departure];
+    }
+
+    // ── Substitution ──────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Tables for an aircraft that has none, made from those of this one: ECAC Doc 29, 5th ed.,
+    /// vol. 1, section 6.4.4, method A. The noise is shifted by the difference between the certified
+    /// levels (eq. 6-1 and 6-2); weight and thrust are kept.
+    /// </summary>
+    public AnpAircraft StandingFor(AircraftNoiseReference missing, AircraftNoiseReference own)
+    {
+        var departure = (missing.TakeOff_EPNdB + missing.Sideline_EPNdB - own.TakeOff_EPNdB - own.Sideline_EPNdB) / 2.0;
+        var approach  = missing.Approach_EPNdB - own.Approach_EPNdB;
+        static IReadOnlyList<Row> Shift(IReadOnlyList<Row> rows, double by) => [.. rows.Select(r => new Row(r.Power, r.Curve.Plus(by)))];
+        return new AnpAircraft(_data, Shift(_approach, approach), Shift(_departure, departure)) { Adjustment = (departure, approach) };
     }
 
     // ── Thrust ────────────────────────────────────────────────────────────────
@@ -142,6 +169,12 @@ public sealed class AnpAircraft
     /// <summary>The aircraft of an ICAO type designator, such as B738. Null when the directive has none.</summary>
     public static AnpAircraft? Find(string? designator)
         => designator is null ? null : ByDesignator.Value.GetValueOrDefault(designator.Trim());
+
+    /// <summary>Types without tables → the closest type that has some. See Anp/README.md.</summary>
+    public static IReadOnlyDictionary<string, string> Substitutes => SubstituteOf.Value;
+
+    private static readonly Lazy<Dictionary<string, string>> SubstituteOf = new(()
+        => Read("anp_substitutes.csv").ToDictionary(c => c[0], c => c[1], StringComparer.OrdinalIgnoreCase));
 
     private static Dictionary<string, AnpAircraft> Load()
     {

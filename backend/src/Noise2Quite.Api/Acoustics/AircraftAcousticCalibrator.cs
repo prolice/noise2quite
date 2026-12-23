@@ -69,7 +69,8 @@ namespace Noise2Quite.Acoustics;
 //  TABLES OF THE DIRECTIVE
 //  ───────────────────────
 //  Types listed in AnpAircraft do not use any of this: their level comes from the thrust and
-//  distance tables of Directive (EU) 2015/996. The certified levels are for all the others.
+//  distance tables of Directive (EU) 2015/996. Neither do those that borrow the tables of a
+//  similar type, such as the A320neo. The certified levels are for all the others.
 //
 //  EPNdB → LAmax
 //  ─────────────

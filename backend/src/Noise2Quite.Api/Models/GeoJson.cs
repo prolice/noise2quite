@@ -194,7 +194,7 @@ public sealed record NoiseDebugResult(
     string? ResolvedAircraftType,
     /// <summary>True if noise DB lookup succeeded; false = levels of the aircraft's class used.</summary>
     bool    NoiseDbFound,
-    /// <summary>Aircraft of Directive (EU) 2015/996 whose tables are used; null = certified levels.</summary>
+    /// <summary>Aircraft of Directive (EU) 2015/996 whose tables are used, and the shift when it is only the closest type; null = certified levels.</summary>
     string? DirectiveType,
 
     // ── Certification data ────────────────────────────────────────────────────

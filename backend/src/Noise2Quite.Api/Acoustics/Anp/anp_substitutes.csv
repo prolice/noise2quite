@@ -1,0 +1,32 @@
+# Aircraft without tables of their own, and the closest one that has some: ECAC Doc 29, 5th ed., vol. 1, section 6.4.4.
+# Own choice, not the list of the EASA. See README.md.
+designator,substitute
+A19N,B38M
+A20N,B38M
+A21N,B38M
+B39M,B38M
+BCS1,B38M
+BCS3,B38M
+B736,B737
+B739,B738
+A332,A333
+A337,A333
+A338,B788
+A339,B788
+B789,B788
+B78X,B788
+A35K,A359
+A343,A342
+A345,A346
+A3ST,A306
+B77L,B77W
+DC10,MD11
+MD87,MD82
+MD88,MD83
+CRJ7,CRJ9
+CRJX,CRJ9
+F70,F100
+B461,B462
+RJ70,B462
+RJ85,B462
+RJ1H,B463
