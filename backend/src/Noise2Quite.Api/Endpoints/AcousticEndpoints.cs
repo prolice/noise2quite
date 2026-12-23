@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using Noise2Quite.Acoustics;
 using Noise2Quite.Api.Data.Entities;
 using Noise2Quite.Api.Models;
@@ -30,23 +31,16 @@ public static class AcousticEndpoints
     }
     private static IResult ComputeSnapshot(NoiseSnapshotRequest req)
     {
-        if (!req.Validate(out var err)) return Results.BadRequest(new { error = err });
         return Results.Ok(AircraftNoiseModel.ComputeVirtualNoiseSnapshot(
             req.Aircraft, req.Snapshot, req.Receiver, req.Meteo));
     }
     private static IResult ComputeAtReceivers(NoiseAtReceiversRequest req)
     {
-        if (req.Receivers is not { Count: > 0 })
-            return Results.BadRequest(new { error = "At least one receiver is required." });
         return Results.Ok(AircraftNoiseModel.ComputeNoiseForAircraftAtReceivers(
             req.Aircraft, req.Snapshot, req.Receivers, req.Meteo));
     }
     private static IResult ComputeTraffic(NoiseTrafficRequest req)
     {
-        if (req.Traffic is not { Count: > 0 })
-            return Results.BadRequest(new { error = "At least one traffic entry is required." });
-        if (req.Receivers is not { Count: > 0 })
-            return Results.BadRequest(new { error = "At least one receiver is required." });
         return Results.Ok(AircraftNoiseModel.ComputeNoiseForTrafficSnapshot(
             req.Traffic, req.Receivers, req.Meteo));
     }
@@ -74,35 +68,24 @@ public static class AcousticEndpoints
     }
 }
 public sealed record NoiseSnapshotRequest(
-    AircraftAcousticParameters Aircraft,
-    AircraftSnapshotState      Snapshot,
-    Receiver                   Receiver,
-    Meteo?                     Meteo = null)
-{
-    public bool Validate(out string error)
-    {
-        error = string.Empty;
-        if (Aircraft is null) { error = "aircraft is required."; return false; }
-        if (Snapshot  is null) { error = "snapshot is required.";  return false; }
-        if (Receiver  is null) { error = "receiver is required.";  return false; }
-        return true;
-    }
-}
+    [Required] AircraftAcousticParameters Aircraft,
+    [Required] AircraftSnapshotState      Snapshot,
+    [Required] Receiver                   Receiver,
+    Meteo?                                Meteo = null);
 public sealed record NoiseAtReceiversRequest(
-    AircraftAcousticParameters  Aircraft,
-    AircraftSnapshotState       Snapshot,
-    IReadOnlyList<Receiver>     Receivers,
-    Meteo?                      Meteo = null);
+    [Required] AircraftAcousticParameters         Aircraft,
+    [Required] AircraftSnapshotState              Snapshot,
+    [Required, MinLength(1)] IReadOnlyList<Receiver> Receivers,
+    Meteo?                                        Meteo = null);
 public sealed record NoiseTrafficRequest(
-    IReadOnlyList<TrafficEntry> Traffic,
-    IReadOnlyList<Receiver>     Receivers,
-    Meteo?                      Meteo = null);
+    [Required, MinLength(1)] IReadOnlyList<TrafficEntry> Traffic,
+    [Required, MinLength(1)] IReadOnlyList<Receiver>     Receivers,
+    Meteo?                                               Meteo = null);
 public sealed record NoiseCertRequest(
-    string                AircraftType,
-    AircraftSnapshotState Snapshot,
-    Receiver              Receiver,
+    [Required] string                AircraftType,
+    [Required] AircraftSnapshotState Snapshot,
+    [Required] Receiver              Receiver,
     Meteo?                Meteo             = null,
     string?               AircraftId        = null,
     string?               Phase             = null,
     double?               EpndbToLwOffset   = null);
-

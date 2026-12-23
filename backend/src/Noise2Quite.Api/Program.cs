@@ -23,6 +23,12 @@ builder.Configuration.AddJsonFile("appsettings.OpenSky.json", optional: true, re
 
 builder.Services.AddEndpointsApiExplorer();
 
+// Checks the annotations of the request bodies before the handlers run.
+builder.Services.AddValidation();
+
+// No route needs more, except the upload of a map layer, which says so itself.
+builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = 1024 * 1024);
+
 // ── Global JSON serialiser options ────────────────────────────────────────────
 builder.Services.ConfigureHttpJsonOptions(o =>
 {

@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using Noise2Quite.Api.Models;
 using Noise2Quite.Api.Services;
 
@@ -80,6 +81,8 @@ public static class OverlayEndpoints
              .Produces<OverlayUploadDto>(201)
              .Produces<object>(400)
              .Produces(413)
+             // The file, plus some room for the other fields of the form.
+             .WithMetadata(new RequestSizeLimitAttribute(OverlayUploadService.MaxFileSizeBytes + 64 * 1024))
              .DisableAntiforgery();
 
         group.MapGet("/uploads", ListUploads)
