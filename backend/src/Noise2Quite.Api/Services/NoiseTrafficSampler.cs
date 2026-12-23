@@ -17,6 +17,12 @@ public sealed class NoiseTrafficSampler
     /// <summary>Ground speed (m/s) above which an accelerating aircraft is taking off, not taxiing.</summary>
     public const double MinRollSpeed_mps = 30.0;
 
+    /// <summary>
+    /// No aircraft climbs faster (m/s) right after takeoff. A parked one that reports 13,788 m is
+    /// not taking off: its transponder is wrong.
+    /// </summary>
+    private const double MaxClimb_mps = 60.0;
+
     /// <summary>Longest gap between two samples that is still bridged.</summary>
     private static readonly TimeSpan MaxGap = TrajectoryInterpolationService.MaxGap;
 
@@ -69,12 +75,13 @@ public sealed class NoiseTrafficSampler
             if (!_kinds.IsAircraft(icao24, window[^1].OnGround)) continue;
 
             var callsign = _presence.GetCallsign(icao24);
+            var ground_m = _computer.GroundElevation_m(window[^1].Lat, window[^1].Lon);
             for (var s = 0; s < seconds; s++)
             {
                 var utc   = fromUtc.AddSeconds(s);
                 var state = level == PositionTier.Raw
                     ? RawStateAt(icao24, window, utc)
-                    : StateAt(icao24, window, utc, _interpolator, _computer.HeightAboveGround_m);
+                    : StateAt(icao24, window, utc, _interpolator, altitude => AircraftHeight.AboveGround_m(altitude, ground_m));
                 if (state is not null) result[s].Add(state with { Callsign = callsign });
             }
         }
@@ -176,6 +183,7 @@ public sealed class NoiseTrafficSampler
         {
             // Climb back from the first airborne sample at its own rate to find lift-off.
             var span  = (to.TimestampUtc - from.TimestampUtc).TotalSeconds;
+            if (to.AltM is { } height && heightAboveGround_m(height) > MaxClimb_mps * Math.Max(span, 1)) return null;
             var climb = to.VerticalRateMs is > 0.5 and { } rate
                 ? rate
                 : to.AltM is { } reached ? heightAboveGround_m(reached) / span : 0;

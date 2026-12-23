@@ -144,4 +144,13 @@ public class NoiseTrafficSamplerTests
         // A gap too long to bridge counts as lost, too.
         Assert.Null(At([Departing(60), Departing(90), Departing(300)], 150));
     }
+
+    /// <summary>THY4LD, parked at Brussels, suddenly reported 13,788 m: 56 dB(A) at a station.</summary>
+    [Fact]
+    public void AParkedAircraftWithAnAbsurdAltitude_DoesNotTakeOff()
+    {
+        var samples = new[] { Point(0, 0, 0, 0, 0, true), Point(19, 0, 13_600, 0, 0, false) };
+        for (var s = 0; s < 19; s++)
+            Assert.Null(NoiseTrafficSampler.StateAt("abc", samples, T0.AddSeconds(s), Interpolator, Height));
+    }
 }

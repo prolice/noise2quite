@@ -276,7 +276,8 @@ public static class TrafficEndpoints
             {
                 error = $"Aircraft '{icao24}' reports no altitude — footprint not applicable.",
             });
-        var height_m = noiseComputer.HeightAboveGround_m(altitude_m);
+        var height_m = AircraftHeight.AboveGround_m(
+            altitude_m, noiseComputer.GroundElevation_m(ac.Latitude.Value, ac.Longitude.Value));
 
         // ── 3. Resolve acoustic parameters ────────────────────────────────────
         AircraftAcousticParameters acParams;

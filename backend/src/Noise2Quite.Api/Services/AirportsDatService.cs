@@ -48,6 +48,27 @@ public sealed class AirportsDatService
         return _byIcao.TryGetValue(icao.Trim(), out var r) ? r : null;
     }
 
+    /// <summary>
+    /// Elevation (m) of the airport nearest to a place, for the ground there. The airport shown may
+    /// be another one: Brussels is 131 m lower than Charleroi, so an aircraft on final approach there
+    /// would be under the ground of Charleroi. Null when no elevation is known.
+    /// </summary>
+    public double? NearestElevation_m(double lat, double lon)
+    {
+        double? elevation = null;
+        var nearest = double.MaxValue;
+        var shrink  = Math.Cos(lat * Math.PI / 180.0);
+        foreach (var a in _airports)
+        {
+            if (a.ElevationM is null) continue;
+            var north = a.Lat - lat;
+            var east  = (a.Lon - lon) * shrink;
+            var d     = north * north + east * east;
+            if (d < nearest) (nearest, elevation) = (d, a.ElevationM);
+        }
+        return elevation;
+    }
+
     /// <summary>What to show for an ICAO code: the code alone when the airport is unknown.</summary>
     public AirportInfo? Describe(string? icao)
         => string.IsNullOrWhiteSpace(icao) ? null
