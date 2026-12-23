@@ -72,7 +72,8 @@ function barPct(lp: number): number {
             {{ point.coneHalfAngleDeg }}° · {{ point.influenceRadiusKm.toFixed(1) }} km
           </div>
           <!-- Collapse to compact mode -->
-          <button class="npp__collapse-btn" (click)="compact.set(true)" title="Collapse popup">⤡</button>
+          <button class="npp__collapse-btn" (click)="compact.set(true)" title="Collapse popup" aria-label="Collapse popup">⤡</button>
+          <button class="npp__collapse-btn" (click)="closeRequested.emit()" title="Close popup" aria-label="Close popup">✕</button>
         </div>
       </div>
 
@@ -316,7 +317,7 @@ function barPct(lp: number): number {
     .npp {
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       width: 100%;
-      min-width: 300px;   /* ensures full popup is 300px+ even with auto Leaflet width */
+      min-width: 340px;   /* ensures full popup is 340px+ even with auto Leaflet width */
       box-sizing: border-box;
       color: #1f2937;
       background: #fff;
@@ -518,7 +519,7 @@ function barPct(lp: number): number {
       display: flex;
       flex-direction: column;
       gap: 0.7rem;
-      max-height: 300px;
+      max-height: calc(100dvh - 310px);   /* scrolls only when the window is too low for the content */
       overflow-y: auto;
       overflow-x: hidden;   /* never let content blow out horizontally */
       box-sizing: border-box;

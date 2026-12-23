@@ -22,6 +22,7 @@ import { catchError, filter, first } from 'rxjs/operators';
 import { MapDataService }  from '../../services/map-data.service';
 import { TrafficService }  from '../../services/traffic.service';
 import { TRAFFIC_KINDS, buildTrafficIcon, trafficSvg } from './traffic-icon';
+import { keepPopupFitted } from '../../services/popup-fit';
 import { TrafficOrchestrationService } from '../../services/traffic-orchestration.service';
 import { sampleSmoothedTrackAt, nextPointInSeries } from '../../services/smooth-track-sampler';
 import { AircraftInterpolationService, InterpolatedAircraft, TrailPoint, FuturePosition, TrackSeries, TrackSourceInfo } from '../../services/aircraft-interpolation.service';
@@ -1947,7 +1948,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         // Popup – no fixed min/maxWidth so compact mode can shrink freely.
         // autoPanPadding: extra bottom padding so the popup stays above the topbar.
         const popup = L.popup({
-          maxWidth:       320,
+          maxWidth:       400,
+          closeButton:    false,   // the header has its own
           minWidth:       0,
           autoPan:        true,
           autoPanPadding: [20, 60],
@@ -2002,7 +2004,9 @@ export class MapComponent implements AfterViewInit, OnDestroy {
             marker.closePopup();
           });
 
-          // Watch for compact toggle: save preference + reposition popup tip.
+          const stopFitting = keepPopupFitted(popup, host);
+
+          // Watch for compact toggle: save the preference.
           const compactSig = ref.instance.compact;
           let prevCompact  = compactSig();
           const pollCompact = setInterval(() => {
@@ -2012,13 +2016,13 @@ export class MapComponent implements AfterViewInit, OnDestroy {
               // ── Persist preference for all future aircraft popups ────────
               this._aircraftPopupCompact = cur;
               ref.changeDetectorRef.detectChanges();
-              setTimeout(() => popup.update(), 20);
             }
           }, 80);
 
           // Clean up the interval when popup closes
           marker.once('popupclose', () => {
             clearInterval(pollCompact);
+            stopFitting();
             closeSub.unsubscribe();
           });
         });
@@ -2353,7 +2357,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     });
 
     const popup = L.popup({
-      maxWidth:       320,
+      maxWidth:       400,
+      closeButton:    false,   // the header has its own
       minWidth:       0,
       autoPan:        true,
       autoPanPadding: [20, 60],
@@ -2390,7 +2395,9 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         marker.closePopup();
       });
 
-      // Watch for compact toggle: save preference + reposition popup tip.
+      const stopFitting = keepPopupFitted(popup, host);
+
+      // Watch for compact toggle: save the preference.
       const compactSig  = ref.instance.compact;
       let prevCompact   = compactSig();
       const pollCompact = setInterval(() => {
@@ -2400,12 +2407,12 @@ export class MapComponent implements AfterViewInit, OnDestroy {
           // ── Persist preference for all future VNP popups ────────────────
           this._vnpPopupCompact = cur;
           ref.changeDetectorRef.detectChanges();
-          setTimeout(() => popup.update(), 20);
         }
       }, 80);
 
       marker.once('popupclose', () => {
         clearInterval(pollCompact);
+        stopFitting();
         closeSub.unsubscribe();
       });
     });
