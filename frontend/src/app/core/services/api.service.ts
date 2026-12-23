@@ -3,7 +3,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { NoiseMeasurementCollection, NoiseMeasurementFeature, PointNoiseResponse, PointNoiseHistoryResponse, PointNoiseLiveItem, VisibleAircraftPosition, NoiseDebugRequest, NoiseDebugResult } from '../models/geo-json.models';
-import { TrackLevel, TrafficResponse, DelayedTrafficResponse, SmoothedTrafficResponse, WindowSmoothCacheRequest, WindowSmoothCacheStats, WindowViewResponse } from '../models/traffic.models';
+import { TrackLevel, TrafficResponse, DelayedTrafficResponse, SmoothedTrafficResponse, WindowViewResponse } from '../models/traffic.models';
 import { NoiseDataResponse } from '../models/noise.models';
 import { AircraftTypeResponse, FlightRouteInfo } from '../models/wikidata.models';
 import { AirportDto, ActiveAirportDto, SetActiveAirportRequest } from '../models/airport.models';
@@ -319,32 +319,9 @@ export class ApiService {
 
   // ── Window pipeline (deterministic traffic pipeline) ─────────────────────
 
-  /**
-   * POST /api/traffic/window/smooth-cache
-   *
-   * Triggers Tier 2 smooth cache computation for [nowUtc − lag .. nowUtc].
-   * Call every 4 s; immediately follow with getWindowView().
-   *
-   * @param displayLagSeconds How far behind now Tdisplay sits (default 60).
-   */
-  postWindowSmoothCache(displayLagSeconds = 60): Observable<WindowSmoothCacheStats> {
-    const body: WindowSmoothCacheRequest = { displayLagSeconds };
-    return this.http.post<WindowSmoothCacheStats>(
-      `${this.base}/api/traffic/window/smooth-cache`, body);
-  }
-
-  /**
-   * GET /api/traffic/window/view?displayLagSeconds=60
-   *
-   * Reads the latest Tier 2 snapshot and returns each aircraft's position
-   * at Tdisplay = nowUtc − displayLagSeconds.
-   * Returns null when the cache is not yet warm (HTTP 204).
-   */
-  getWindowView(displayLagSeconds = 60): Observable<WindowViewResponse | null> {
-    const params = new HttpParams().set('displayLagSeconds', displayLagSeconds);
-    return this.http.get<WindowViewResponse | null>(
-      `${this.base}/api/traffic/window/view`,
-      { observe: 'body', params });
+  /** GET /api/traffic/window/view – aircraft to show, computed once per poll. Null before the first one (204). */
+  getWindowView(): Observable<WindowViewResponse | null> {
+    return this.http.get<WindowViewResponse | null>(`${this.base}/api/traffic/window/view`);
   }
 
   /** PUT /api/traffic/level: moves the map and every noise figure, for all visitors. */

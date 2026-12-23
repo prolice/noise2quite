@@ -193,27 +193,27 @@ public static class PointsEndpoints
     private static IResult GetAllRaw(PointsDataService svc)
         => Results.Ok(svc.GetAllRaw());
 
-    private static IResult CreatePoint(VirtualNoisePoint point, PointsDataService svc, LiveNoiseService noise)
+    private static IResult CreatePoint(VirtualNoisePoint point, PointsDataService svc, LiveSnapshotService live)
     {
         if (string.IsNullOrWhiteSpace(point.Id) || string.IsNullOrWhiteSpace(point.Name))
             return Results.BadRequest("Id and Name are required.");
         if (!svc.Create(point)) return Results.Conflict($"A point with id '{point.Id}' already exists.");
-        noise.Refresh(DateTime.UtcNow);
+        live.Refresh();
         return Results.Created($"/api/points/{point.Id}", point);
     }
 
-    private static IResult UpdatePoint(string id, VirtualNoisePoint point, PointsDataService svc, LiveNoiseService noise)
+    private static IResult UpdatePoint(string id, VirtualNoisePoint point, PointsDataService svc, LiveSnapshotService live)
     {
         var toUpdate = point with { Id = id };
         if (!svc.Update(toUpdate)) return Results.NotFound();
-        noise.Refresh(DateTime.UtcNow);
+        live.Refresh();
         return Results.Ok(toUpdate);
     }
 
-    private static IResult DeletePoint(string id, PointsDataService svc, LiveNoiseService noise)
+    private static IResult DeletePoint(string id, PointsDataService svc, LiveSnapshotService live)
     {
         if (!svc.Delete(id)) return Results.NotFound();
-        noise.Refresh(DateTime.UtcNow);
+        live.Refresh();
         return Results.NoContent();
     }
 }

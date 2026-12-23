@@ -69,7 +69,7 @@ public static class AirportEndpoints
         AirportsDatService       airports,
         AirportSwitchService     airportSwitch,
         MetarService             metar,
-        LiveNoiseService         noise,
+        LiveSnapshotService      live,
         CancellationToken        ct)
     {
         if (string.IsNullOrWhiteSpace(request.Icao))
@@ -85,7 +85,7 @@ public static class AirportEndpoints
         if (dto is not null)
         {
             await metar.RefreshAsync(ct);
-            noise.Refresh(DateTime.UtcNow);
+            live.Refresh();
         }
         return dto is not null
             ? Results.Ok(dto)

@@ -845,17 +845,17 @@
 
                 <!-- Card 4 – Window Pipeline (new deterministic pipeline) -->
                 @if (useNewPipeline) {
-                  <div class="dstats-card" [class.dstats-card--ok]="!!windowPipelineStats">
+                  <div class="dstats-card" [class.dstats-card--ok]="!!windowView">
                     <div class="dstats-card__head">
                       <span class="dstats-card__icon">🔒</span>
                       <span class="dstats-card__title">Window Pipeline</span>
                       <span class="dstats-card__badge"
-                            [class.dstats-card__badge--ok]="!!windowPipelineStats"
-                            [class.dstats-card__badge--warn]="!windowPipelineStats">
-                        {{ windowPipelineStats ? 'ACTIVE' : 'WARMING UP' }}
+                            [class.dstats-card__badge--ok]="!!windowView"
+                            [class.dstats-card__badge--warn]="!windowView">
+                        {{ windowView ? 'ACTIVE' : 'WARMING UP' }}
                       </span>
                     </div>
-                    @if (windowPipelineStats; as w) {
+                    @if (windowView; as w) {
                       <div class="dstats-big">
                         <span class="dstats-big__num">{{ w.aircraftCount }}</span>
                         <span class="dstats-big__unit">aircraft<br>at Tdisplay</span>
@@ -870,16 +870,12 @@
                           <span class="dstats-val">{{ w.displayTimeUtc | date:'HH:mm:ss' : 'UTC' }}</span>
                         </div>
                         <div class="dstats-row">
-                          <span class="dstats-lbl">WindowStart</span>
-                          <span class="dstats-val">{{ w.windowStartUtc | date:'HH:mm:ss' : 'UTC' }}</span>
-                        </div>
-                        <div class="dstats-row">
-                          <span class="dstats-lbl">Raw last fetch</span>
-                          <span class="dstats-val">{{ (w.rawLastFetchUtc | date:'HH:mm:ss' : 'UTC') ?? '—' }}</span>
+                          <span class="dstats-lbl">Computed at</span>
+                          <span class="dstats-val">{{ (w.cacheComputedAtUtc | date:'HH:mm:ss' : 'UTC') ?? '—' }}</span>
                         </div>
                         <div class="dstats-row">
                           <span class="dstats-lbl">Raw aircraft</span>
-                          <span class="dstats-val">{{ w.rawAircraftCount }}</span>
+                          <span class="dstats-val">{{ w.rawCount }}</span>
                         </div>
                         <div class="dstats-row">
                           <span class="dstats-lbl">Interp (T1) aircraft</span>
@@ -893,30 +889,12 @@
                           <span class="dstats-lbl">SmoothLatest</span>
                           <span class="dstats-val">{{ (w.smoothLatestPointUtc | date:'HH:mm:ss' : 'UTC') ?? '—' }}</span>
                         </div>
-                        <div class="dstats-row">
-                          <span class="dstats-lbl">Compute time</span>
-                          <span class="dstats-val">{{ w.computeMs }} ms</span>
-                        </div>
-                        <div class="dstats-row">
-                          <span class="dstats-lbl">Tier1 pts total</span>
-                          <span class="dstats-val">{{ w.tier1CacheSize | number }}</span>
-                        </div>
-                        @if (windowView; as v) {
-                          <div class="dstats-row">
-                            <span class="dstats-lbl">Freeze boundary</span>
-                            <span class="dstats-val">{{ v.displayTimeUtc | date:'HH:mm:ss' : 'UTC' }}</span>
-                          </div>
-                          <div class="dstats-row">
-                            <span class="dstats-lbl">GET serverNow</span>
-                            <span class="dstats-val">{{ v.serverNowUtc | date:'HH:mm:ss' : 'UTC' }}</span>
-                          </div>
-                        }
                         <!-- Sample aircraft diagnostics (1–3 aircraft) -->
-                        @if (w.sampleAircraft.length > 0) {
+                        @if (w.aircraft.length > 0) {
                           <div class="dstats-row dstats-row--section">
                             <span class="dstats-lbl" style="font-weight:600">Sample aircraft</span>
                           </div>
-                          @for (s of w.sampleAircraft; track s.icao24) {
+                          @for (s of w.aircraft.slice(0, 3); track s.icao24) {
                             <div class="dstats-row">
                               <span class="dstats-lbl">{{ s.icao24.toUpperCase() }}</span>
                               <span class="dstats-val" style="font-size:10px">
@@ -931,7 +909,7 @@
                     } @else {
                       <div class="dstats-rows">
                         <div class="dstats-row">
-                          <span class="dstats-lbl">Waiting for first POST…</span>
+                          <span class="dstats-lbl">Waiting for the first view…</span>
                           <span class="dstats-val">⏳</span>
                         </div>
                       </div>

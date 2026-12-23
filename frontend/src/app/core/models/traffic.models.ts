@@ -94,56 +94,17 @@ export interface SmoothedTrafficResponse {
 
 // ── Window pipeline DTOs (new deterministic pipeline) ────────────────────────
 
-/** Request body for POST /api/traffic/window/smooth-cache */
-export interface WindowSmoothCacheRequest {
-  displayLagSeconds: number;
-}
-
-/** Stats returned from POST /api/traffic/window/smooth-cache (extended) */
-export interface WindowSmoothCacheStats {
-  computedAtUtc:        string;
-  displayTimeUtc:       string;
-  displayLagSeconds:    number;
-  aircraftCount:        number;
-  totalPointCount:      number;
-  computeMs:            number;
-  tier1AircraftCount:   number;
-  tier1CacheSize:       number;
-  /** Server UTC now at the time of the POST call. */
-  serverNowUtc:         string;
-  /** Start of the active recompute window (now − lag). */
-  windowStartUtc:       string;
-  /** End of the active recompute window (= serverNowUtc). */
-  windowEndUtc:         string;
-  /** UTC of the last raw OpenSky fetch. */
-  rawLastFetchUtc:      string | null;
-  /** Number of raw aircraft in the last fetch. */
-  rawAircraftCount:     number;
-  /** Number of aircraft in Tier1 interpolated cache. */
-  interpCount:          number;
-  /** Number of aircraft in Tier2 smooth cache output. */
-  smoothCount:          number;
-  /** UTC of the newest point across all Tier2 smooth cache entries. */
-  smoothLatestPointUtc: string | null;
-  /** Sample diagnostics for 1–3 aircraft. */
-  sampleAircraft:       WindowSmoothCacheSampleDiag[];
-}
-
-/** Per-aircraft sample diagnostic entry in POST response. */
-export interface WindowSmoothCacheSampleDiag {
-  icao24:           string;
-  callsign:         string | null;
-  tierUsed:         string;
-  selectedPointUtc: string;
-  nextPointUtc:     string | null;
-}
-
 /** A single trail point in a WindowViewItem */
 export interface WindowTrailPoint {
   t:   string;          // ISO 8601 UTC
   lat: number;
   lon: number;
   alt: number | null;
+  /** Only for samples shown as received; elsewhere they follow from the track. */
+  heading?:      number;
+  velocity?:     number;
+  verticalRate?: number;
+  onGround?:     boolean;
 }
 
 /** A single aircraft entry from GET /api/traffic/window/view */
@@ -160,7 +121,7 @@ export interface WindowViewItem {
   /** Vertical rate (m/s, positive = climbing), null when unknown. */
   verticalRate:     number | null;
   onGround:         boolean;
-  /** UTC timestamp of p0 (the selected position ≤ Tdisplay). */
+  /** UTC of p0: the last position before Tdisplay, or the first one after it for an aircraft about to appear. */
   timestamp:        string;
   tierUsed:         string;
   trail:            WindowTrailPoint[];

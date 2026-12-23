@@ -197,20 +197,28 @@ public class WindowPipelineTests
         snap.Entries.Should().BeEmpty("no data in any tier → no aircraft in output");
     }
 
-    [Fact]
-    public void Compute_WhenTier1HasNoPointAtDisplayTime_IsOmitted()
+    /// <summary>The next computation comes after the takeoff is shown: it must be in this one.</summary>
+    [Theory]
+    [InlineData(-90)]   // on the ground before
+    [InlineData(-25)]   // first seen in the air
+    public void AircraftThatAppearsAfterTheDisplayTime_IsAnnounced(int firstSeen)
     {
-        // Tier1 has only FUTURE points (all > Tdisplay) → no point ≤ Tdisplay
-        var rawStore = CreateEmptyRawStore();
-        var tier1    = CreateFutureFakeTier1(rawStore);
-        var tier2    = new Tier2SmoothCacheService(tier1, rawStore,
+        var store = CreateEmptyRawStore();
+        var now   = DateTime.UtcNow;
+        foreach (var s in new[] { -90, -60, -25, 0 }.Where(s => s >= firstSeen))
+            store.Ingest([new AircraftState("abc001", "TST001", null, 4.43, 50.45 + s * 0.0007, s < -30 ? 187 : 600, 78, 0, OnGround: s < -30)],
+                now.AddSeconds(s));
+        var tier2 = new Tier2SmoothCacheService(CreateFakeTier1(store), store,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<Tier2SmoothCacheService>.Instance);
 
         tier2.Compute(displayLagSeconds: 60);
-        var snap = tier2.GetCurrentSnapshot()!;
 
-        snap.Entries.Should().BeEmpty(
-            "all Tier1 points are after Tdisplay → ClosestWithoutExceeding returns null → aircraft omitted");
+        var entry = tier2.GetCurrentSnapshot()!.Entries.Values.Should().ContainSingle().Subject;
+        entry.OnGround.Should().Be(firstSeen < -30);
+        var track = entry.Trail.Append(entry.Position).Concat(entry.ForwardTrail!).ToList();
+        (now - track[^1].TimestampUtc).TotalSeconds.Should().BeInRange(-1, 8);
+        track.Where(p => p.TimestampUtc > now.AddSeconds(-20)).Should().OnlyContain(p => !p.OnGround && p.Tier != PositionTier.Raw);
+        if (firstSeen > -60) entry.Position.TimestampUtc.Should().BeAfter(now.AddSeconds(-30));
     }
 
     // ─── 4. POST + GET integration ────────────────────────────────────────────
@@ -486,36 +494,4 @@ public class WindowPipelineTests
         // Don't call Refresh → cache is empty
         return new Tier1InterpolatedCacheService(store, interpolator, log);
     }
-
-    /// <summary>
-    /// Creates a Tier1 cache with only FUTURE points (all > nowUtc).
-    /// Tests that ClosestWithoutExceeding returns null and the aircraft is omitted.
-    /// </summary>
-    private static Tier1InterpolatedCacheService CreateFutureFakeTier1(TrajectoryStoreService store)
-    {
-        var filterOpts   = Microsoft.Extensions.Options.Options.Create(new OutlierFilterOptions());
-        var storeOpts    = Microsoft.Extensions.Options.Options.Create(new TrajectoryStoreOptions());
-        var filter       = new OutlierFilterService(filterOpts,
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<OutlierFilterService>.Instance);
-        var smoother     = new PathSmootherService();
-        var storeForFuture = new TrajectoryStoreService(filter, smoother, new TrajectoryInterpolationService(), storeOpts, filterOpts,
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<TrajectoryStoreService>.Instance,
-            new TrackDiagnosticsService(), new TrafficRevisionService());
-
-        // Ingest points 2 minutes in the future
-        var t0 = DateTime.UtcNow.AddSeconds(120);
-        for (var i = 0; i < 5; i++)
-        {
-            var ts  = t0.AddSeconds(i * 15);
-            var ac  = new AircraftState("future001", "FUT001", "Belgium", 4.43 + i * 0.001, 50.45, 2000.0, 200.0, 90.0, false);
-            storeForFuture.Ingest([ac], ts);
-        }
-
-        var interpolator = new TrajectoryInterpolationService();
-        var log          = Microsoft.Extensions.Logging.Abstractions.NullLogger<Tier1InterpolatedCacheService>.Instance;
-        var tier1        = new Tier1InterpolatedCacheService(storeForFuture, interpolator, log);
-        tier1.Refresh();
-        return tier1;
-    }
 }
-

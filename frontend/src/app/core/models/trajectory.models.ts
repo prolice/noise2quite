@@ -56,6 +56,9 @@ export interface InterpolatedTrajectoryPoint {
   lon:          number;
   altM:         number | null;
   headingDeg:   number | null;
+  speedMs?:        number | null;
+  verticalRateMs?: number | null;
+  onGround?:       boolean;
   quality:      TrackQuality;
   tier:         PositionTier;
 }

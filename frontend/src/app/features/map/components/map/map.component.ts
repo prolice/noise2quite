@@ -407,14 +407,6 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   readonly useNewPipeline = environment.useNewTrafficPipeline;
 
   /**
-   * Latest stats from the window pipeline's POST smooth-cache call.
-   * Bound to the debug panel stats card (new pipeline only).
-   */
-  get windowPipelineStats() {
-    return this.orchestration.lastComputeStats$.value;
-  }
-
-  /**
    * Latest window view response (tier breakdown, display time).
    */
   get windowView() {

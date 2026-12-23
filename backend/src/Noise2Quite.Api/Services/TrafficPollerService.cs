@@ -9,8 +9,7 @@ public sealed class TrafficPollerService : BackgroundService
     private readonly TrajectoryStoreService           _trajectoryStore;
     private readonly AltitudeService                  _altitudes;
     private readonly RawPresenceService               _rawPresence;
-    private readonly Tier1InterpolatedCacheService    _tier1Cache;
-    private readonly LiveNoiseService                 _liveNoise;
+    private readonly LiveSnapshotService              _live;
     private readonly TrafficPollerOptions             _opts;
     private readonly ILogger<TrafficPollerService>    _log;
     // Minimum 15 s allowed (configurable); honours OpenSky quota when set ≥ 15 s
@@ -22,8 +21,7 @@ public sealed class TrafficPollerService : BackgroundService
         TrajectoryStoreService            trajectoryStore,
         AltitudeService                   altitudes,
         RawPresenceService                rawPresence,
-        Tier1InterpolatedCacheService     tier1Cache,
-        LiveNoiseService                  liveNoise,
+        LiveSnapshotService               live,
         IOptions<TrafficPollerOptions>    opts,
         ILogger<TrafficPollerService>     log)
     {
@@ -33,8 +31,7 @@ public sealed class TrafficPollerService : BackgroundService
         _trajectoryStore = trajectoryStore;
         _altitudes       = altitudes;
         _rawPresence     = rawPresence;
-        _tier1Cache      = tier1Cache;
-        _liveNoise       = liveNoise;
+        _live            = live;
         _opts            = opts.Value;
         _log             = log;
         // Enforce 15-second minimum to respect OpenSky quota
@@ -93,12 +90,7 @@ public sealed class TrafficPollerService : BackgroundService
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             catch (Exception ex) { _log.LogError(ex, "[TrafficPoller] Poll error – will retry."); }
 
-            // Refresh the 4 s cache from the updated trajectories. Also when the poll failed:
-            // aircraft we no longer hear from must leave the map.
-            try { _tier1Cache.Refresh(); }
-            catch (Exception ex) { _log.LogError(ex, "[TrafficPoller] Tier 1 refresh failed."); }
-            try { _liveNoise.Refresh(DateTime.UtcNow); }
-            catch (Exception ex) { _log.LogError(ex, "[TrafficPoller] Noise refresh failed."); }
+            _live.Refresh();   // also when the poll failed
             var remaining = _pollInterval - sw.Elapsed;
             if (remaining > TimeSpan.Zero)
                 await Task.Delay(remaining, stoppingToken);

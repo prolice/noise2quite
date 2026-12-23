@@ -354,6 +354,9 @@ builder.Services.AddSingleton<Tier1InterpolatedCacheService>();
 // ── Tier 2 smooth cache (freeze-window cache, source of truth for viewport) ──
 builder.Services.AddSingleton<Tier2SmoothCacheService>();
 
+// Rebuilds the tracks and the noise after every poll
+builder.Services.AddSingleton<LiveSnapshotService>();
+
 // OpenSky – credentials bound from appsettings.OpenSky.json
 builder.Services.Configure<OpenSkyOptions>(
     builder.Configuration.GetSection(OpenSkyOptions.Section));

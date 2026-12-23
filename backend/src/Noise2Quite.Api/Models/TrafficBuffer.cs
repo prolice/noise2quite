@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 namespace Noise2Quite.Api.Models;
 
 // ─── Buffer DTOs ──────────────────────────────────────────────────────────────
@@ -131,15 +132,6 @@ public sealed record SmoothedTrafficResponse(
 // ─── Window pipeline DTOs (new deterministic pipeline) ───────────────────────
 
 /// <summary>
-/// Request body for <c>POST /api/traffic/window/smooth-cache</c>.
-/// Tells the backend how far back from now to place the display freeze line.
-/// </summary>
-public sealed record WindowSmoothCacheRequest(
-    /// <summary>Seconds to subtract from UtcNow to get Tdisplay. Default = 60.</summary>
-    int DisplayLagSeconds = 60
-);
-
-/// <summary>
 /// A single aircraft entry returned by
 /// <c>GET /api/traffic/window/view</c>.
 /// </summary>
@@ -159,7 +151,10 @@ public sealed record WindowViewItem(
     /// <summary>Vertical rate (m/s, positive = climbing), or null when unknown.</summary>
     double?            VerticalRate,
     bool               OnGround,
-    /// <summary>UTC timestamp of p0 — the selected position (≤ Tdisplay).</summary>
+    /// <summary>
+    /// UTC timestamp of p0: the last position before Tdisplay, or the first one after it for an
+    /// aircraft that is about to appear.
+    /// </summary>
     DateTimeOffset     Timestamp,
     string             TierUsed,
     WindowTrailPoint[] Trail,
@@ -181,7 +176,12 @@ public sealed record WindowTrailPoint(
     DateTimeOffset T,
     double         Lat,
     double         Lon,
-    double?        Alt
+    double?        Alt,
+    /// <summary>As received; only for raw samples, otherwise they follow from the track.</summary>
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? Heading = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? Velocity = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? VerticalRate = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool OnGround = false
 );
 
 /// <summary>
@@ -193,7 +193,7 @@ public sealed record WindowViewResponse(
     int                           AircraftCount,
     IReadOnlyList<WindowViewItem> Aircraft,
     DateTimeOffset?               CacheComputedAtUtc,
-    /// <summary>Server UTC now at the time of the GET call.</summary>
+    /// <summary>Server UTC now at the time of the GET call: the reference for all the other times.</summary>
     DateTimeOffset                ServerNowUtc,
     /// <summary>Number of aircraft in Tier2 smooth cache.</summary>
     int                           SmoothCount,
@@ -209,50 +209,3 @@ public sealed record WindowViewResponse(
 
 /// <summary>Body and response of <c>/api/traffic/level</c>.</summary>
 public sealed record TrackLevelDto(PositionTier Level);
-
-/// <summary>
-/// Extended stats returned from <c>POST /api/traffic/window/smooth-cache</c>.
-/// Includes all pipeline counters needed by the frontend debug window.
-/// </summary>
-public sealed record WindowSmoothCacheStatsExtended(
-    DateTimeOffset ComputedAtUtc,
-    DateTimeOffset DisplayTimeUtc,
-    int            DisplayLagSeconds,
-    int            AircraftCount,
-    int            TotalPointCount,
-    long           ComputeMs,
-    int            Tier1AircraftCount,
-    int            Tier1CacheSize,
-    /// <summary>Server UTC now at the time of the POST call.</summary>
-    DateTimeOffset ServerNowUtc,
-    /// <summary>Start of the active recompute window (now − lag).</summary>
-    DateTimeOffset WindowStartUtc,
-    /// <summary>End of the active recompute window (= ServerNowUtc).</summary>
-    DateTimeOffset WindowEndUtc,
-    /// <summary>UTC of the last raw OpenSky fetch.</summary>
-    DateTimeOffset? RawLastFetchUtc,
-    /// <summary>Number of raw aircraft in the last fetch.</summary>
-    int             RawAircraftCount,
-    /// <summary>Number of aircraft in Tier1 interpolated cache (alias for Tier1AircraftCount).</summary>
-    int             InterpCount,
-    /// <summary>Number of aircraft in Tier2 smooth cache output.</summary>
-    int             SmoothCount,
-    /// <summary>UTC of the newest point across all Tier2 smooth cache entries.</summary>
-    DateTimeOffset? SmoothLatestPointUtc,
-    /// <summary>
-    /// Sample diagnostics for 1–3 aircraft: p0/p1 timestamps and tier used.
-    /// Useful for confirming the pipeline is producing fresh data.
-    /// </summary>
-    IReadOnlyList<WindowSmoothCacheSampleDiag> SampleAircraft
-);
-
-/// <summary>Per-aircraft sample diagnostic entry inside <see cref="WindowSmoothCacheStatsExtended"/>.</summary>
-public sealed record WindowSmoothCacheSampleDiag(
-    string         Icao24,
-    string?        Callsign,
-    string         TierUsed,
-    DateTimeOffset SelectedPointUtc,
-    DateTimeOffset? NextPointUtc
-);
-
-
