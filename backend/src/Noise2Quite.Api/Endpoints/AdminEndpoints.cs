@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Noise2Quite.Api.Data;
@@ -18,7 +17,11 @@ public static class AdminEndpoints
     {
         var group = app.MapGroup("/api/admin")
                        .WithTags("Admin")
-                       .RequireAuthorization("AdminPanel");
+                       .RequireAuthorization("AdminPanel")
+                       .AddEndpointFilter(async (context, next) =>
+                           await context.HttpContext.RequestServices.GetRequiredService<AdminGuard>().TokenIsCurrentAsync()
+                               ? await next(context)
+                               : Results.Unauthorized());
 
         // ── Users ─────────────────────────────────────────────────────────────
         group.MapGet("users",                         ListUsers).WithName("AdminListUsers");
@@ -191,6 +194,7 @@ public static class AdminEndpoints
     private static async Task<IResult> SetAccessLevel(
         string id,
         SetAccessLevelRequest req,
+        AdminGuard guard,
         AppDbContext db)
     {
         var user = await db.Users.FindAsync(id);
@@ -199,10 +203,13 @@ public static class AdminEndpoints
         var level = await db.AccessLevels.FindAsync(req.AccessLevelId);
         if (level is null)
             return Results.BadRequest(new { error = "Invalid access level ID." });
+        if (await guard.AssignAsync(user, level, "SetAccessLevel") is { } refused) return refused;
 
+        var previous = user.AccessLevelId;
         user.AccessLevelId = req.AccessLevelId;
         user.UpdatedAt     = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync();
+        guard.Done("SetAccessLevel", id, $"{previous} -> {level.Id}");
 
         return Results.NoContent();
     }
@@ -210,6 +217,7 @@ public static class AdminEndpoints
     private static async Task<IResult> SetStatus(
         string id,
         SetAccountStatusRequest req,
+        AdminGuard guard,
         AppDbContext db)
     {
         if (!Enum.TryParse<AccountStatus>(req.Status, true, out var status))
@@ -222,9 +230,14 @@ public static class AdminEndpoints
         if (user.IsSystemAccount && status != AccountStatus.Active)
             return Results.BadRequest(new { error = "System accounts cannot be disabled or locked." });
 
+        if (await guard.ActOnAsync(user, "SetStatus") is { } refused) return refused;
+        if (status != AccountStatus.Active && await guard.KeepASuperAdminAsync(user, "SetStatus") is { } last) return last;
+
+        var previous = user.AccountStatus;
         user.AccountStatus = status;
         user.UpdatedAt     = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync();
+        guard.Done("SetStatus", id, $"{previous} -> {status}");
 
         return Results.NoContent();
     }
@@ -234,6 +247,7 @@ public static class AdminEndpoints
     private static async Task<IResult> DeleteUser(
         string id,
         UserManager<AppUser> userManager,
+        AdminGuard guard,
         AppDbContext db)
     {
         var user = await db.Users.FindAsync(id);
@@ -241,6 +255,8 @@ public static class AdminEndpoints
 
         if (user.IsSystemAccount)
             return Results.BadRequest(new { error = "System accounts cannot be deleted." });
+        if (await guard.ActOnAsync(user, "DeleteUser") is { } refused) return refused;
+        if (await guard.KeepASuperAdminAsync(user, "DeleteUser") is { } last) return last;
 
         var result = await userManager.DeleteAsync(user);
         if (!result.Succeeded)
@@ -248,6 +264,7 @@ public static class AdminEndpoints
             var errors = string.Join("; ", result.Errors.Select(e => e.Description));
             return Results.BadRequest(new { error = $"Failed to delete user: {errors}" });
         }
+        guard.Done("DeleteUser", id, $"level {user.AccessLevelId}");
 
         return Results.NoContent();
     }
@@ -276,14 +293,24 @@ public static class AdminEndpoints
     private static async Task<IResult> SetPermissionOverride(
         string id,
         SetPermissionOverrideRequest req,
-        ClaimsPrincipal principal,
+        AdminGuard guard,
         AppDbContext db)
     {
         var perm = await db.Permissions.FindAsync(req.PermissionId);
         if (perm is null) return Results.BadRequest(new { error = "Unknown permission ID." });
 
-        var adminId = principal.FindFirstValue(ClaimTypes.NameIdentifier)
-                   ?? principal.FindFirstValue("sub");
+        var grant = req.Type.Equals("Grant", StringComparison.OrdinalIgnoreCase);
+        if (!grant && !req.Type.Equals("Deny", StringComparison.OrdinalIgnoreCase))
+            return Results.BadRequest(new { error = "Type must be 'Grant' or 'Deny'." });
+
+        var user = await db.Users.FindAsync(id);
+        if (user is null) return Results.NotFound();
+
+        if (await guard.ActOnAsync(user, "SetPermission") is { } refused) return refused;
+        if ((grant ? await guard.GiveAsync([perm.Id], id, "SetPermission")
+                   : await guard.KeepASuperAdminAsync(user, "SetPermission")) is { } notAllowed) return notAllowed;
+
+        var adminId = guard.ActorId;
 
         // Remove any existing override
         var existingGrant = await db.UserPermissionGrants
@@ -295,7 +322,7 @@ public static class AdminEndpoints
         if (existingDeny is not null) db.UserPermissionDenies.Remove(existingDeny);
 
         // Add new override
-        if (req.Type.Equals("Grant", StringComparison.OrdinalIgnoreCase))
+        if (grant)
         {
             db.UserPermissionGrants.Add(new UserPermissionGrant
             {
@@ -304,7 +331,7 @@ public static class AdminEndpoints
                 GrantedBy    = adminId,
             });
         }
-        else if (req.Type.Equals("Deny", StringComparison.OrdinalIgnoreCase))
+        else
         {
             db.UserPermissionDenies.Add(new UserPermissionDeny
             {
@@ -313,29 +340,37 @@ public static class AdminEndpoints
                 DeniedBy     = adminId,
             });
         }
-        else
-        {
-            return Results.BadRequest(new { error = "Type must be 'Grant' or 'Deny'." });
-        }
 
         await db.SaveChangesAsync();
+        guard.Done("SetPermission", id, $"{(grant ? "Grant" : "Deny")} {perm.Code}");
         return Results.NoContent();
     }
 
     private static async Task<IResult> RemovePermissionOverride(
         string id,
         int pid,
+        AdminGuard guard,
         AppDbContext db)
     {
+        var user = await db.Users.FindAsync(id);
+        if (user is null) return Results.NotFound();
+        if (await guard.ActOnAsync(user, "ClearPermission") is { } refused) return refused;
+
         var grant = await db.UserPermissionGrants
             .FirstOrDefaultAsync(g => g.UserId == id && g.PermissionId == pid);
         if (grant is not null) db.UserPermissionGrants.Remove(grant);
 
         var deny = await db.UserPermissionDenies
             .FirstOrDefaultAsync(d => d.UserId == id && d.PermissionId == pid);
-        if (deny is not null) db.UserPermissionDenies.Remove(deny);
+        if (deny is not null)
+        {
+            // Lifting a deny gives the permission back.
+            if (await guard.GiveAsync([pid], id, "ClearPermission") is { } notAllowed) return notAllowed;
+            db.UserPermissionDenies.Remove(deny);
+        }
 
         await db.SaveChangesAsync();
+        guard.Done("ClearPermission", id, $"permission {pid}");
         return Results.NoContent();
     }
 
@@ -344,14 +379,15 @@ public static class AdminEndpoints
     private static async Task<IResult> TriggerPasswordReset(
         string id,
         UserManager<AppUser> userManager,
-        ILogger<Program> log)
+        AdminGuard guard)
     {
         var user = await userManager.FindByIdAsync(id);
         if (user is null) return Results.NotFound();
+        if (await guard.TakeOverAsync(user, "ResetPassword") is { } refused) return refused;
 
         var token = await userManager.GeneratePasswordResetTokenAsync(user);
         // In production, send this via email. For now, return it.
-        log.LogInformation("[Admin] Password reset token generated for user {Id}", id);
+        guard.Done("ResetPassword", id);
 
         return Results.Ok(new { resetToken = token });
     }
@@ -388,8 +424,12 @@ public static class AdminEndpoints
 
     private static async Task<IResult> CreateAccessLevel(
         CreateAccessLevelRequest req,
+        AdminGuard guard,
         AppDbContext db)
     {
+        if (await guard.EditLevelAsync(req.SortOrder, "a new level", "CreateLevel") is { } refused) return refused;
+        if (await guard.GiveAsync(req.PermissionIds, "a new level", "CreateLevel") is { } notAllowed) return notAllowed;
+
         if (await db.AccessLevels.AnyAsync(al => al.Name == req.Name))
             return Results.Conflict(new { error = "An access level with this name already exists." });
 
@@ -403,7 +443,7 @@ public static class AdminEndpoints
         await db.SaveChangesAsync();
 
         // Add permissions
-        foreach (var pid in req.PermissionIds)
+        foreach (var pid in req.PermissionIds.Distinct())
         {
             if (await db.Permissions.AnyAsync(p => p.Id == pid))
             {
@@ -415,6 +455,7 @@ public static class AdminEndpoints
             }
         }
         await db.SaveChangesAsync();
+        guard.Done("CreateLevel", $"level {level.Id}", $"rank {level.SortOrder}, permissions {string.Join(',', req.PermissionIds)}");
 
         return Results.Created($"/api/admin/access-levels", new { id = level.Id });
     }
@@ -422,10 +463,24 @@ public static class AdminEndpoints
     private static async Task<IResult> UpdateAccessLevel(
         int id,
         UpdateAccessLevelRequest req,
+        AdminGuard guard,
         AppDbContext db)
     {
         var level = await db.AccessLevels.FindAsync(id);
         if (level is null) return Results.NotFound();
+
+        var existing = await db.AccessLevelPermissions
+            .Where(alp => alp.AccessLevelId == id)
+            .ToListAsync();
+        var current = existing.Select(alp => alp.PermissionId).ToHashSet();
+        var wanted  = req.PermissionIds?.ToHashSet() ?? current;
+        var rank    = req.SortOrder ?? level.SortOrder;
+
+        var target = $"level {id}";
+        if (await guard.EditLevelAsync(Math.Max(level.SortOrder, rank), target, "UpdateLevel") is { } refused) return refused;
+        if (await guard.GiveAsync(wanted.Except(current), target, "UpdateLevel") is { } notAllowed) return notAllowed;
+        if ((rank != level.SortOrder || !wanted.IsSupersetOf(current))
+            && guard.KeepSuperAdminLevel(id, "UpdateLevel") is { } locked) return locked;
 
         if (req.Name is not null)        level.Name        = req.Name;
         if (req.Description is not null) level.Description = req.Description;
@@ -433,13 +488,9 @@ public static class AdminEndpoints
 
         if (req.PermissionIds is not null)
         {
-            // Replace all permissions
-            var existing = await db.AccessLevelPermissions
-                .Where(alp => alp.AccessLevelId == id)
-                .ToListAsync();
-            db.AccessLevelPermissions.RemoveRange(existing);
+            db.AccessLevelPermissions.RemoveRange(existing.Where(alp => !wanted.Contains(alp.PermissionId)));
 
-            foreach (var pid in req.PermissionIds)
+            foreach (var pid in wanted.Except(current))
             {
                 if (await db.Permissions.AnyAsync(p => p.Id == pid))
                 {
@@ -453,6 +504,7 @@ public static class AdminEndpoints
         }
 
         await db.SaveChangesAsync();
+        guard.Done("UpdateLevel", target, $"rank {rank}, permissions {string.Join(',', wanted.Order())}");
         return Results.NoContent();
     }
 
@@ -473,13 +525,16 @@ public static class AdminEndpoints
     // ── Access level individual permission management ─────────────────────────
 
     private static async Task<IResult> AddAccessLevelPermission(
-        int id, int pid, AppDbContext db)
+        int id, int pid, AdminGuard guard, AppDbContext db)
     {
         var level = await db.AccessLevels.FindAsync(id);
         if (level is null) return Results.NotFound(new { error = "Access level not found." });
 
         var perm = await db.Permissions.FindAsync(pid);
         if (perm is null) return Results.NotFound(new { error = "Permission not found." });
+
+        if (await guard.EditLevelAsync(level.SortOrder, $"level {id}", "AddLevelPermission") is { } refused) return refused;
+        if (await guard.GiveAsync([pid], $"level {id}", "AddLevelPermission") is { } notAllowed) return notAllowed;
 
         var exists = await db.AccessLevelPermissions
             .AnyAsync(alp => alp.AccessLevelId == id && alp.PermissionId == pid);
@@ -492,14 +547,20 @@ public static class AdminEndpoints
                 PermissionId  = pid,
             });
             await db.SaveChangesAsync();
+            guard.Done("AddLevelPermission", $"level {id}", perm.Code);
         }
 
         return Results.NoContent();
     }
 
     private static async Task<IResult> RemoveAccessLevelPermission(
-        int id, int pid, AppDbContext db)
+        int id, int pid, AdminGuard guard, AppDbContext db)
     {
+        var level = await db.AccessLevels.FindAsync(id);
+        if (level is null) return Results.NotFound(new { error = "Access level not found." });
+        if (await guard.EditLevelAsync(level.SortOrder, $"level {id}", "RemoveLevelPermission") is { } refused) return refused;
+        if (guard.KeepSuperAdminLevel(id, "RemoveLevelPermission") is { } locked) return locked;
+
         var existing = await db.AccessLevelPermissions
             .FirstOrDefaultAsync(alp => alp.AccessLevelId == id && alp.PermissionId == pid);
 
@@ -507,6 +568,7 @@ public static class AdminEndpoints
 
         db.AccessLevelPermissions.Remove(existing);
         await db.SaveChangesAsync();
+        guard.Done("RemoveLevelPermission", $"level {id}", $"permission {pid}");
 
         return Results.NoContent();
     }

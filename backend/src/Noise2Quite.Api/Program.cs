@@ -223,6 +223,7 @@ foreach (var (policy, permission) in policyMap)
 // ── Identity services ─────────────────────────────────────────────────────────
 builder.Services.AddScoped<TokenService>();
 builder.Services.AddScoped<PermissionService>();
+builder.Services.AddScoped<AdminGuard>();
 
 // Points data – loaded once from JSON resource file at startup
 builder.Services.AddSingleton<ResourcePathResolver>();

@@ -73,6 +73,7 @@ Permission-based, not role-based. Defined in `AppDbContext.cs` seed data:
 - **AccessLevels** in ascending order: `Guest → Member → Premium → PowerUser → Admin → SuperAdmin` — each grants a default permission set
 - **Per-user overrides:** explicit grants and denies (deny wins)
 - **Backend:** custom `PermissionAuthorizationHandler` checks claims; policies defined in `Program.cs`
+- **Hierarchy:** every route of `AdminEndpoints` that changes something asks `AdminGuard` first — nobody acts on an account or level above their own, gives a permission they lack, or removes the last active super administrator — and calls `guard.Done(...)`, which writes the audit log (`Noise2Quite.Audit`)
 - **Frontend:** `permissionGuard` on routes, `auth.interceptor.ts` attaches JWT
 - **`AccountStatus`** enum controls lifecycle: `Pending → Active → Disabled → Locked`
 

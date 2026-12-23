@@ -2,6 +2,7 @@ import { Component, inject, OnInit, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { Observable } from 'rxjs';
 import { AdminService } from '../../../core/services/admin.service';
 import {
   AdminUserDetail,
@@ -80,6 +81,10 @@ import {
                   }
                 </div>
               </div>
+            }
+
+            @if (actionError()) {
+              <div class="admin-error" role="alert">⚠ {{ actionError() }}</div>
             }
 
             <!-- Access level -->
@@ -212,6 +217,7 @@ export class AdminUserDetailComponent implements OnInit {
   loading        = signal(true);
   resetToken     = signal<string | null>(null);
   deleteError    = signal<string | null>(null);
+  actionError    = signal<string | null>(null);
   selectedLevelId = 2;
 
   private userId = '';
@@ -238,26 +244,39 @@ export class AdminUserDetailComponent implements OnInit {
   }
 
   onChangeLevel(): void {
-    this.admin.setAccessLevel(this.userId, { accessLevelId: this.selectedLevelId })
-      .subscribe(() => this.loadUser());
+    this.run(this.admin.setAccessLevel(this.userId, { accessLevelId: this.selectedLevelId }));
   }
 
   setStatus(status: string): void {
-    this.admin.setStatus(this.userId, { status }).subscribe(() => this.loadUser());
+    this.run(this.admin.setStatus(this.userId, { status }));
   }
 
   setOverride(permId: number, type: 'Grant' | 'Deny'): void {
-    this.admin.setPermissionOverride(this.userId, { permissionId: permId, type })
-      .subscribe(() => this.loadUser());
+    this.run(this.admin.setPermissionOverride(this.userId, { permissionId: permId, type }));
   }
 
   removeOverride(permId: number): void {
-    this.admin.removePermissionOverride(this.userId, permId)
-      .subscribe(() => this.loadUser());
+    this.run(this.admin.removePermissionOverride(this.userId, permId));
+  }
+
+  /** Reloads the user afterwards, or says why the server refused. */
+  private run(change: Observable<unknown>): void {
+    this.actionError.set(null);
+    change.subscribe({
+      next:  () => this.loadUser(),
+      error: err => this.showRefusal(err),
+    });
+  }
+
+  private showRefusal(err: { error?: { error?: string } }): void {
+    this.actionError.set(err?.error?.error ?? 'The change was not made. Please try again.');
   }
 
   onResetPassword(): void {
-    this.admin.triggerPasswordReset(this.userId).subscribe(r => this.resetToken.set(r.resetToken));
+    this.admin.triggerPasswordReset(this.userId).subscribe({
+      next:  r => { this.actionError.set(null); this.resetToken.set(r.resetToken); },
+      error: err => this.showRefusal(err),
+    });
   }
 
   onDeleteUser(): void {

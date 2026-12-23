@@ -248,3 +248,14 @@ describe('AdminUserDetailComponent — effective permissions', () => {
 
 
 
+
+describe('AdminUserDetailComponent — refusals', () => {
+
+  it('shows why the server refused a change', async () => {
+    const { fixture, svc } = await createComponent(REGULAR_USER);
+    svc.setAccessLevel.mockReturnValue(throwError(() => ({ status: 403, error: { error: 'This account or level is above yours.' } })));
+    fixture.componentInstance.onChangeLevel();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[role=alert]').textContent).toContain('above yours');
+  });
+});
