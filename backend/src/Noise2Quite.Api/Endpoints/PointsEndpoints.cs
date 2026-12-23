@@ -23,6 +23,10 @@ public static class PointsEndpoints
              .WithName("GetPointNoiseHistory").RequireRateLimiting(RateLimits.Expensive).AllowAnonymous()
              .WithSummary("Noise of the last 24 hours at this point: ?from=&to= (UTC), ?resolution= step in seconds (10 to 3600, default 60).")
              .Produces<PointNoiseHistoryResponse>(200).Produces(400).Produces(404);
+        group.MapGet("/{id}/indicators", GetPointIndicators)
+             .WithName("GetPointNoiseIndicators").RequireRateLimiting(RateLimits.Expensive).AllowAnonymous()
+             .WithSummary("Lden, levels by day, evening and night over the last year, and aircraft heard in the last 24 hours.")
+             .Produces<NoiseIndicators>(200).Produces(404);
         group.MapGet("/noise", GetAllPointsNoise)
              .WithName("GetAllPointsNoise").AllowAnonymous()
              .WithSummary("Latest noise level for every virtual noise point (dashboard overview).")
@@ -108,6 +112,10 @@ public static class PointsEndpoints
         return Results.Ok(new PointNoiseHistoryResponse(
             id, f.Properties.Name, f.Properties.InfluenceRadiusKm, step, steps, statistics));
     }
+
+    private static async Task<IResult> GetPointIndicators(
+        string id, NoiseIndicatorService indicators, CancellationToken ct)
+        => await indicators.GetAsync(id, ct) is { } found ? Results.Ok(found) : Results.NotFound();
 
     private static IResult GetAllPointsNoise(
         PointsDataService points, NoiseHistoryService history, LiveNoiseService noise)

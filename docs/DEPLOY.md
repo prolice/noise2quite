@@ -27,12 +27,14 @@
 | Static Web Apps | Free | **$0/mo** |
 | App Service Plan | F1 Free | **$0/mo** |
 | App Service | F1 Free | **$0/mo** |
-| **Total** | | **$0/mo** |
+| Storage account (noise history) | Standard LRS, Table Storage | a few cents |
+| **Total** | | **a few cents** |
 
 > ⚠ **F1 limitation – no Always On:** The process sleeps after ~20 min of
 > inactivity. Background services (traffic poller, METAR, noise ticker) pause
 > while asleep. The GitHub Actions **keep-warm** cron job pings `/health` every
 > 14 minutes between 06:00–22:00 UTC to prevent sleep during active hours.
+> The nights are then not recorded: Lnight and Lden stay empty.
 > If you need 24/7 background services, upgrade to **B1 (~$13/mo)**.
 
 ---
@@ -99,6 +101,7 @@ This creates:
 - `noise2quite-plan` – App Service Plan (Linux, F1 Free)
 - `noise2quite-api`  – App Service (.NET 10)
 - `noise2quite-web`  – Static Web App (Free)
+- `n2q…`             – Storage account; the API opens it with its managed identity, so whoever deploys needs the right to assign roles
 
 Note the outputs — you'll need them in later steps:
 ```

@@ -113,7 +113,7 @@ public sealed class VirtualNoiseComputerService
             AircraftCount: heard?.Count ?? 0,
             CapturedAtUtc: utc,
             HasData:       heard is not null,
-            Contributions: heard ?? []);
+            Contributions: heard ?? []) { Series = meta.Series };
     }
 
     /// <summary>
@@ -352,18 +352,21 @@ public sealed class VirtualNoiseComputerService
     private IReadOnlyList<PointMeta> BuildPointMetas()
     {
         var raw  = _points.GetAllRaw();
+        var icao = _airports.Current.Icao;
         var list = new List<PointMeta>(raw.Count);
 
         foreach (var p in raw)
         {
             if (!p.Enabled) continue;
 
+            var cone = _points.ConeOf(p);
             list.Add(new PointMeta(
                 Id:               p.Id,
                 Name:             p.Name,
                 Lat:              p.Lat,
                 Lon:              p.Lon,
-                Cone:             _points.ConeOf(p)));
+                Cone:             cone,
+                Series:           NoiseSeries.Of(icao, p, cone)));
         }
 
         return list.AsReadOnly();
@@ -379,6 +382,7 @@ public sealed class VirtualNoiseComputerService
         string Name,
         double Lat,
         double Lon,
-        ListeningCone Cone);
+        ListeningCone Cone,
+        string Series);
 }
 

@@ -5,8 +5,7 @@
 //   • Azure App Service Plan (Linux, F1 Free)
 //   • Azure App Service  (backend .NET 10 API)
 //   • Azure Static Web App (frontend Angular, Free tier)
-//
-// Total cost: $0/month
+//   • Storage account    (noise history, Table Storage: a few cents a month)
 //
 // ⚠ F1 Free has no "Always On". The process sleeps after ~20 min of inactivity.
 //   Background services (traffic poller, METAR, noise ticker) will pause while
@@ -73,6 +72,9 @@ param initialAdminEmail string = ''
 @secure()
 param initialAdminPassword string = ''
 
+// Built-in role "Storage Table Data Contributor"
+var storageTableDataContributor = '0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3'
+
 // ============================================================================
 // Azure Static Web App – Angular frontend (Free tier)
 // Declared first so apiApp can reference its hostname for CORS.
@@ -136,6 +138,33 @@ resource appServicePlan 'Microsoft.Web/serverfarms@2023-01-01' = {
 }
 
 // ============================================================================
+// Storage account – noise history in Table Storage
+// Opened with the identity of the application only: there is no key to keep secret.
+// ============================================================================
+resource noiseStorage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
+  name: 'n2q${uniqueString(resourceGroup().id, appName)}'
+  location: location
+  kind: 'StorageV2'
+  sku: { name: 'Standard_LRS' }
+  properties: {
+    allowSharedKeyAccess: false
+    allowBlobPublicAccess: false
+    minimumTlsVersion: 'TLS1_2'
+    supportsHttpsTrafficOnly: true
+  }
+}
+
+resource apiWritesNoise 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(noiseStorage.id, apiApp.id, storageTableDataContributor)
+  scope: noiseStorage
+  properties: {
+    principalId: apiApp.identity.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', storageTableDataContributor)
+  }
+}
+
+// ============================================================================
 // App Service – .NET 10 backend
 // alwaysOn: false  – not supported on F1 (would cause deployment error)
 // ============================================================================
@@ -143,6 +172,7 @@ resource apiApp 'Microsoft.Web/sites@2023-01-01' = {
   name: '${appName}-api'
   location: location
   kind: 'app,linux'
+  identity: { type: 'SystemAssigned' }
   properties: {
     serverFarmId: appServicePlan.id
     httpsOnly: true
@@ -161,6 +191,7 @@ resource apiApp 'Microsoft.Web/sites@2023-01-01' = {
         { name: 'AllowedHosts',                            value: '${appName}-api.azurewebsites.net' }
         { name: 'ExternalAuth__FrontendBaseUrl',           value: 'https://${staticWebApp.properties.defaultHostname}' }
         { name: 'Cors__AllowedOrigins__0',                 value: 'https://${staticWebApp.properties.defaultHostname}' }
+        { name: 'NoiseArchive__Endpoint',                  value: noiseStorage.properties.primaryEndpoints.table }
         { name: 'Metar__RefreshIntervalMinutes',           value: '15' }
         { name: 'TrafficPoller__BoundingBox__CenterLat',   value: trafficCenterLat }
         { name: 'TrafficPoller__BoundingBox__CenterLon',   value: trafficCenterLon }

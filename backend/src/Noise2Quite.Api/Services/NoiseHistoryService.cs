@@ -10,7 +10,8 @@ public sealed class NoiseFrame
 }
 
 /// <summary>
-/// Noise of the last 24 hours at every point, in memory.
+/// Noise of the last 24 hours at every point, in memory. <see cref="NoiseArchiveService"/> puts it in
+/// durable storage and brings it back after a restart.
 ///
 /// Every second goes into a slot of <see cref="SlotSeconds"/> seconds that keeps its energy,
 /// its loudest second and how many seconds it covers. That is all a Leq, an Lmax and a count
@@ -20,35 +21,41 @@ public sealed class NoiseFrame
 /// </summary>
 public sealed class NoiseHistoryService
 {
-    public const int SlotSeconds = 10;
+    public const int SlotSeconds = NoiseSlot.Seconds10;
     private const int SlotCount = 24 * 3600 / SlotSeconds;
 
     /// <summary>Silence that separates two events, in seconds.</summary>
     private const int EventGapSeconds = 30;
 
-    private struct Slot
-    {
-        public double Energy;        // Σ 10^(Lp/10) over the seconds with aircraft
-        public float  Lmax_dB;
-        public byte   Seconds;       // covered by data; the others are unknown, not silent
-        public byte   MaxAircraft;
-        public byte   FirstHeard;    // seconds from the start of the slot, when MaxAircraft > 0
-        public byte   LastHeard;
-    }
-
     /// <summary>Slot n (counted from the epoch) is at index n % SlotCount.</summary>
     private sealed class Ring
     {
-        public readonly Slot[] Slots = new Slot[SlotCount];
+        public readonly NoiseSlot[] Slots = new NoiseSlot[SlotCount];
         public long Newest = -1;
         public int  Seconds;
+
+        public required string Series;
+        public bool Restored;
+        public readonly HashSet<long> ChangedHours = [];   // counted from the epoch
+        public readonly List<NoisePass> Passes = [];       // of the last 24 hours
     }
 
     private readonly Dictionary<string, Ring> _points = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _lock = new();
     private readonly ILogger<NoiseHistoryService> _log;
+    private readonly NoisePassTracker _tracker = new();
 
-    public NoiseHistoryService(ILogger<NoiseHistoryService> log) => _log = log;
+    /// <summary>After a longer failure of the storage, what could not be saved is given up.</summary>
+    private static readonly TimeSpan LongestOutage = TimeSpan.FromDays(3);
+
+    // To be saved, for the archive only.
+    private readonly bool _archived;
+    private readonly Dictionary<(string Series, DateTime StartUtc), NoiseHour> _unsavedHours = [];
+    private readonly List<(string Series, NoisePass Pass)> _unsavedPasses = [];
+
+    /// <param name="archived">False: nothing is set aside for <see cref="NoiseArchiveService"/>.</param>
+    public NoiseHistoryService(ILogger<NoiseHistoryService> log, bool archived = false)
+        => (_log, _archived) = (log, archived);
 
     // ─── Write ────────────────────────────────────────────────────────────────
 
@@ -58,11 +65,18 @@ public sealed class NoiseHistoryService
         var second = SecondOf(frame.CapturedAtUtc);
         lock (_lock)
         {
+            KeepEndedPasses(frame.CapturedAtUtc);   // first: an aircraft that comes back is another pass
             foreach (var item in frame.Items)
             {
-                if (!_points.TryGetValue(item.PointId, out var ring))
-                    _points[item.PointId] = ring = new Ring();
+                var series = item.Series ?? item.PointId;
+                if (!_points.TryGetValue(item.PointId, out var ring) || ring.Series != series)
+                {
+                    if (ring is not null) SetAside(ring);   // the point was moved
+                    _points[item.PointId] = ring = new Ring { Series = series };
+                }
                 Add(ring, second, item.LpTotal_dB, item.AircraftCount);
+                if (_archived) ring.ChangedHours.Add(second / 3600);
+                if (item.Contributions is { Count: > 0 } heard) _tracker.Add(item.PointId, series, frame.CapturedAtUtc, heard);
             }
         }
     }
@@ -99,7 +113,105 @@ public sealed class NoiseHistoryService
         slot.LastHeard   = Math.Max(slot.LastHeard, offset);
     }
 
+    private void KeepEndedPasses(DateTime utc)
+    {
+        foreach (var (series, pass) in _tracker.Ended(utc))
+        {
+            if (_archived) _unsavedPasses.Add((series, pass));
+            if (_points.Values.FirstOrDefault(r => r.Series == series) is not { } ring) continue;
+            ring.Passes.RemoveAll(p => p.StartUtc < utc.AddHours(-24));
+            ring.Passes.Add(pass);
+        }
+    }
+
+    // ─── Archive ──────────────────────────────────────────────────────────────
+
+    /// <summary>What changed since the last call. To be given back when it could not be saved.</summary>
+    public (IReadOnlyList<NoiseHour> Hours, IReadOnlyList<(string Series, NoisePass Pass)> Passes) TakeUnsaved()
+    {
+        lock (_lock)
+        {
+            foreach (var ring in _points.Values) SetAside(ring);
+            var taken = (_unsavedHours.Values.ToList(), _unsavedPasses.ToList());
+            _unsavedHours.Clear();
+            _unsavedPasses.Clear();
+            return taken;
+        }
+    }
+
+    public void GiveBack(IEnumerable<NoiseHour> hours, IEnumerable<(string Series, NoisePass Pass)> passes, DateTime utcNow)
+    {
+        lock (_lock)
+        {
+            foreach (var hour in hours.Where(h => h.StartUtc > utcNow - LongestOutage)) SetAside(hour);
+            _unsavedPasses.InsertRange(0, passes.Where(p => p.Pass.StartUtc > utcNow - LongestOutage));
+        }
+    }
+
+    /// <summary>The series that are being recorded without what was saved before the start of the server.</summary>
+    public IReadOnlyList<string> SeriesToRestore()
+    {
+        lock (_lock) return _points.Values.Where(r => !r.Restored).Select(r => r.Series).ToList();
+    }
+
+    /// <summary>Fills the slots that this process did not record itself.</summary>
+    public void Restore(string series, IEnumerable<NoiseHour> hours, IEnumerable<NoisePass> passes)
+    {
+        lock (_lock)
+        {
+            if (_points.Values.FirstOrDefault(r => r.Series == series) is not { } ring) return;
+            ring.Restored = true;
+            foreach (var hour in hours)
+            {
+                var first = SecondOf(hour.StartUtc) / SlotSeconds;
+                for (var i = 0; i < hour.Slots.Length; i++)
+                {
+                    var n = first + i;
+                    if (n > ring.Newest || n <= ring.Newest - SlotCount) continue;
+                    ref var slot = ref ring.Slots[n % SlotCount];
+                    if (slot.Seconds > 0) continue;
+                    slot = hour.Slots[i];
+                    ring.Seconds += slot.Seconds;
+                }
+            }
+            ring.Passes.InsertRange(0, passes.Where(p => !ring.Passes.Contains(p)).ToList());
+        }
+    }
+
+    private void SetAside(Ring ring)
+    {
+        foreach (var h in ring.ChangedHours)
+            SetAside(HourOf(ring, h));
+        ring.ChangedHours.Clear();
+    }
+
+    private void SetAside(NoiseHour hour)
+        => _unsavedHours[(hour.Series, hour.StartUtc)] = hour.MergedWith(_unsavedHours.GetValueOrDefault((hour.Series, hour.StartUtc)));
+
+    private static NoiseHour HourOf(Ring ring, long hour)
+    {
+        var slots = new NoiseSlot[NoiseHour.SlotCount];
+        for (var i = 0; i < slots.Length; i++)
+        {
+            var n = hour * NoiseHour.SlotCount + i;
+            if (n <= ring.Newest && n > ring.Newest - SlotCount) slots[i] = ring.Slots[n % SlotCount];
+        }
+        return new NoiseHour(ring.Series, DateTime.UnixEpoch.AddHours(hour), slots);
+    }
+
     // ─── Read ─────────────────────────────────────────────────────────────────
+
+    /// <summary>The last 24 hours of a series: total of each hour, and passes, oldest first.</summary>
+    public (IReadOnlyList<NoiseHourTotal> Hours, IReadOnlyList<NoisePass> Passes) GetRecent(string series, DateTime utcNow)
+    {
+        lock (_lock)
+        {
+            if (_points.Values.FirstOrDefault(r => r.Series == series) is not { } ring) return ([], []);
+            var last = ring.Newest / NoiseHour.SlotCount;
+            return (Enumerable.Range(0, 25).Select(i => HourOf(ring, last - i).Total).Where(t => t.Seconds > 0).ToList(),
+                    ring.Passes.Where(p => p.StartUtc >= utcNow.AddHours(-24)).ToList());
+        }
+    }
 
     /// <summary>Number of seconds recorded for one point.</summary>
     public int GetCount(string pointId)
@@ -162,7 +274,11 @@ public sealed class NoiseHistoryService
     /// </summary>
     public void Reset()
     {
-        lock (_lock) _points.Clear();
+        lock (_lock)
+        {
+            foreach (var ring in _points.Values) SetAside(ring);
+            _points.Clear();
+        }
         _log.LogInformation("[NoiseHistory] History reset (airport switch).");
     }
 
@@ -178,7 +294,7 @@ public sealed class NoiseHistoryService
         public int Seconds;
         public int Aircraft;
 
-        public void Add(in Slot slot)
+        public void Add(in NoiseSlot slot)
         {
             if (slot.MaxAircraft > 0) _max = Aircraft == 0 ? slot.Lmax_dB : Math.Max(_max, slot.Lmax_dB);
             _energy += slot.Energy;

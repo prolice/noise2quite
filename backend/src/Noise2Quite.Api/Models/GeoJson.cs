@@ -138,7 +138,12 @@ public sealed record PointNoiseLiveItem(
     bool     HasData,
     /// <summary>What each aircraft adds.</summary>
     IReadOnlyList<AircraftNoiseContribution>? Contributions = null
-);
+)
+{
+    /// <summary>What the level describes, see <see cref="NoiseSeries"/>. The point itself when null.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? Series { get; init; }
+}
 
 /// <summary>One aircraft as shown on the map, sent for the step-by-step trace.</summary>
 public sealed record VisibleAircraftPosition(

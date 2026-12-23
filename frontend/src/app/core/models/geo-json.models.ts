@@ -98,6 +98,40 @@ export interface NoiseStatistics {
   recordedMinutes: number;
 }
 
+/** GET /api/points/{id}/indicators: aircraft noise of the last 365 days. */
+export interface NoiseIndicators {
+  pointId:      string;
+  /** Null until day, evening and night have each been recorded, or when no aircraft was heard. */
+  lden_dB:      number | null;
+  /** Zone of the Walloon noise exposure plan: A' to D', '' outside, null at other airports. */
+  zone:         string | null;
+  day:          NoisePeriodLevel;
+  evening:      NoisePeriodLevel;
+  night:        NoisePeriodLevel;
+  daysRecorded: number;
+  /** Too little of the year is recorded to stand for it. */
+  partial:      boolean;
+  /** False when a restart of the server erases the history. */
+  durable:      boolean;
+  /** Aircraft heard in the last 24 hours; `passes` has the latest, newest first. */
+  passCount:    number;
+  passes:       NoisePass[];
+}
+
+export interface NoisePeriodLevel { leq_dB: number | null; hoursRecorded: number; }
+
+export interface NoisePass {
+  icao24:          string;
+  callsign:        string | null;
+  startUtc:        string;
+  loudestUtc:      string;
+  lmax_dB:         number;
+  /** Level of one second that carries the energy of the whole pass. */
+  sel_dB:          number;
+  distance_m:      number;
+  durationSeconds: number;
+}
+
 /** Noise at one point during one second. */
 export interface PointNoiseLiveItem {
   pointId:       string;

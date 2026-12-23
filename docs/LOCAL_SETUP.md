@@ -32,6 +32,18 @@ Without this file the app runs fine but shows no aircraft. Create `backend/src/N
 }
 ```
 
+### (Optional) Noise history that survives a restart
+
+Without it, the last 24 hours of noise are kept in memory and a restart erases them. To keep them, start the Azure storage emulator in a folder of your choice, outside the repository:
+
+```bash
+npx -p azurite azurite-table --skipApiVersionCheck
+```
+
+Then run the API with `NoiseArchive__ConnectionString=UseDevelopmentStorage=true` in its environment. Nothing is created in Azure.
+
+The test of Table Storage is skipped unless `N2Q_TEST_TABLES` holds a connection string.
+
 ### Run the API
 
 ```bash
