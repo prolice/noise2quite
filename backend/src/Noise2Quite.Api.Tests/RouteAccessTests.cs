@@ -17,6 +17,7 @@ public class RouteAccessTests(ApiFactory api) : IClassFixture<ApiFactory>
         "GET /health",
         "GET /api/live", "GET /api/metar",
         "GET /api/points", "GET /api/points/{id}", "GET /api/points/{id}/noise", "GET /api/points/{id}/history",
+        "GET /api/points/{id}/indicators",
         "GET /api/points/noise", "GET /api/points/noise/live",
         "GET /api/traffic/delayed", "GET /api/traffic/smooth", "GET /api/traffic/delayed/smooth",
         "GET /api/traffic/stats", "GET /api/traffic/{icao24}/footprint-profile",

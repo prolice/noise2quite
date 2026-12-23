@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import { NoiseMeasurementCollection, NoiseMeasurementFeature, PointNoiseResponse, PointNoiseHistoryResponse, NoiseDebugRequest, NoiseDebugResult } from '../models/geo-json.models';
+import { NoiseMeasurementCollection, NoiseMeasurementFeature, PointNoiseResponse, NoiseIndicators, PointNoiseHistoryResponse, NoiseDebugRequest, NoiseDebugResult } from '../models/geo-json.models';
 import { TrackLevel, DelayedTrafficResponse, SmoothedTrafficResponse, LiveView } from '../models/traffic.models';
 import { NoiseDataResponse } from '../models/noise.models';
 import { AircraftTypeResponse, FlightRouteInfo } from '../models/aircraft.models';
@@ -130,6 +130,11 @@ export class ApiService {
   getPointNoiseHistory(id: string, resolution: number): Observable<PointNoiseHistoryResponse> {
     return this.http.get<PointNoiseHistoryResponse>(
       `${this.base}/api/points/${encodeURIComponent(id)}/history`, { params: { resolution } });
+  }
+
+  /** GET /api/points/{id}/indicators – Lden, levels by period and the latest aircraft heard. */
+  getPointIndicators(id: string): Observable<NoiseIndicators> {
+    return this.http.get<NoiseIndicators>(`${this.base}/api/points/${encodeURIComponent(id)}/indicators`);
   }
 
   /**

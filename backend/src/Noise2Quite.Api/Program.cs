@@ -261,6 +261,7 @@ builder.Services.AddSingleton<AircraftEnrichmentService>();
 
 // Noise history: the last 24 h in memory, and everything in Table Storage when it is configured
 builder.Services.Configure<NoiseArchiveOptions>(builder.Configuration.GetSection(NoiseArchiveOptions.Section));
+builder.Services.AddSingleton<NoiseIndicatorService>();
 var noiseArchived = builder.Configuration.GetSection(NoiseArchiveOptions.Section).Get<NoiseArchiveOptions>()?.Enabled ?? false;
 builder.Services.AddSingleton(sp =>
     new NoiseHistoryService(sp.GetRequiredService<ILogger<NoiseHistoryService>>(), noiseArchived));

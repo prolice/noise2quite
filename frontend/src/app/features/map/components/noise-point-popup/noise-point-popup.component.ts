@@ -4,7 +4,7 @@ import {
 } from '@angular/core';
 import { CommonModule, DecimalPipe, DatePipe } from '@angular/common';
 import { Subscription } from 'rxjs';
-import { PointProperties, NoiseHistoryStep, NoiseStatistics, AircraftNoiseContribution, PointNoiseLiveItem } from '../../../../core/models/geo-json.models';
+import { PointProperties, NoiseHistoryStep, NoiseStatistics, NoiseIndicators, AircraftNoiseContribution, PointNoiseLiveItem } from '../../../../core/models/geo-json.models';
 import { ListeningConeComponent } from '../listening-cone/listening-cone';
 import { NoiseTickService } from '../../services/noise-tick.service';
 import { ApiService } from '../../../../core/services/api.service';
@@ -84,6 +84,8 @@ function barPct(lp: number): number {
                 (click)="onContribTab()">✈ Aircraft</button>
         <button class="npp__tab" [class.npp__tab--active]="activeTab() === 'history'"
                 (click)="onHistoryTab()">📈 History</button>
+        <button class="npp__tab" [class.npp__tab--active]="activeTab() === 'year'"
+                (click)="onYearTab()">📊 Lden</button>
       </div>
 
       <!-- ══ TAB 1: Noise level ═══════════════════════════════════════════ -->
@@ -234,8 +236,59 @@ function barPct(lp: number): number {
           } @else {
             <div class="npp__empty">
               <span class="npp__empty-icon">📈</span>
-              <span>No history yet (< 24h since startup)</span>
+              <span>Nothing recorded in the last 24 hours</span>
             </div>
+          }
+        </div>
+      }
+
+      <!-- ══ TAB 4: yearly indicators and latest aircraft ═════════════════ -->
+      @if (activeTab() === 'year') {
+        <div class="npp__body">
+          @if (indicators(); as y) {
+            <div class="npp__lden">
+              <span class="npp__lden-val">{{ y.lden_dB === null ? '–' : (y.lden_dB | number:'1.1-1') }}</span>
+              <span>
+                <strong>Lden, dB(A)</strong>{{ y.partial ? ' · partial' : '' }}<br>
+                {{ recorded(y.daysRecorded) }} recorded out of 365 days
+              </span>
+            </div>
+            @if (y.lden_dB === null) {
+              <p class="npp__note">It needs some day, evening and night, and at least one aircraft heard.</p>
+            } @else if (y.zone !== null) {
+              <p class="npp__note">{{ y.zone ? "In the range of zone " + y.zone : "Below the zones" }} of the Walloon noise
+                exposure plan. For information only: the official zones come from a ten-year forecast.</p>
+            }
+            <table class="npp__table">
+              <tr><th>Mean level</th><th>dB(A)</th><th>Recorded</th></tr>
+              <tr><td>Day, 7–19 h</td>      <td>{{ level(y.day.leq_dB) }}</td>    <td>{{ y.day.hoursRecorded | number:'1.0-0' }} h</td></tr>
+              <tr><td>Evening, 19–23 h</td> <td>{{ level(y.evening.leq_dB) }}</td><td>{{ y.evening.hoursRecorded | number:'1.0-0' }} h</td></tr>
+              <tr><td>Night, 23–7 h</td>    <td>{{ level(y.night.leq_dB) }}</td>  <td>{{ y.night.hoursRecorded | number:'1.0-0' }} h</td></tr>
+            </table>
+            @if (!y.durable) {
+              <p class="npp__note">⚠ Kept in memory only: a restart of the server erases it.</p>
+            }
+
+            <h4 class="npp__passes-title">{{ y.passCount }} aircraft above 45 dB(A) in 24 h</h4>
+            @if (y.passes.length > 0) {
+              <div class="npp__passes">
+                <table class="npp__table">
+                  <tr><th>UTC</th><th>Flight</th><th title="Loudest second">LAmax</th>
+                      <th title="Sound exposure level: the whole pass, as if it lasted one second">SEL</th><th>km</th></tr>
+                  @for (p of y.passes; track p.startUtc + p.icao24) {
+                    <tr><td>{{ p.loudestUtc | date:'HH:mm' : 'UTC' }}</td><td>{{ p.callsign || p.icao24.toUpperCase() }}</td>
+                        <td>{{ level(p.lmax_dB) }}</td><td>{{ level(p.sel_dB) }}</td><td>{{ p.distance_m / 1000 | number:'1.1-1' }}</td></tr>
+                  }
+                </table>
+              </div>
+            }
+          } @else if (indicatorsFailed()) {
+            <div class="npp__empty">
+              <span>The indicators could not be loaded.</span>
+              <button class="npp__retry" (click)="onYearTab()">Retry</button>
+            </div>
+          } @else {
+            <div class="npp__skeleton"><div class="npp__skeleton-shine"></div></div>
           }
         </div>
       }
@@ -642,6 +695,20 @@ function barPct(lp: number): number {
       font-family: 'Cascadia Code', 'Fira Code', monospace;
     }
 
+    /* ── Yearly indicators ───────────────────────────────────────────────── */
+    .npp__lden { display: flex; align-items: center; gap: 0.7rem; font-size: 0.72rem; line-height: 1.5; color: #4b5563; }
+    .npp__lden-val { font-size: 1.9rem; font-weight: 800; color: #111827; }
+    .npp__note { margin: 0; font-size: 0.68rem; line-height: 1.4; color: #6b7280; }
+    .npp__table {
+      width: 100%; border-collapse: collapse; font-size: 0.72rem;
+      th { font-weight: 600; color: #6b7280; }
+      th, td { padding: 0.18rem 0.3rem 0.18rem 0; text-align: right; border-bottom: 1px solid #f1f5f9; }
+      th:first-child, td:first-child { text-align: left; }
+    }
+    .npp__passes-title { margin: 0; font-size: 0.72rem; font-weight: 700; color: #111827; }
+    .npp__passes { th:nth-child(2), td:nth-child(2) { text-align: left; } }
+    .npp__retry { padding: 0.25rem 0.7rem; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; cursor: pointer; }
+
     /* ── Empty / skeleton ────────────────────────────────────────────────── */
     .npp__empty {
       display: flex; flex-direction: column; align-items: center;
@@ -674,7 +741,7 @@ export class NoisePointPopupComponent implements OnInit, OnDestroy {
   private readonly api       = inject(ApiService);
   private readonly cdr       = inject(ChangeDetectorRef);
 
-  readonly activeTab      = signal<'noise' | 'contrib' | 'history'>('noise');
+  readonly activeTab      = signal<'noise' | 'contrib' | 'history' | 'year'>('noise');
   readonly compact        = signal(false);  // toggle between full and lite popup
   readonly loading        = signal(true);
   readonly historyLoading = signal(false);
@@ -693,8 +760,12 @@ export class NoisePointPopupComponent implements OnInit, OnDestroy {
 
   readonly historyStats = signal<NoiseStatistics | null>(null);
 
+  readonly indicators       = signal<NoiseIndicators | null>(null);
+  readonly indicatorsFailed = signal(false);
+
   private _histSub?:  Subscription;
   private _tickSub?:  Subscription;
+  private _yearSub?:  Subscription;
 
   // ── Expose pure functions to template ─────────────────────────────────
   readonly category      = noiseCategory;
@@ -736,6 +807,23 @@ export class NoisePointPopupComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     this._histSub?.unsubscribe();
     this._tickSub?.unsubscribe();
+    this._yearSub?.unsubscribe();
+  }
+
+  onYearTab(): void {
+    this.activeTab.set('year');
+    this.indicatorsFailed.set(false);
+    this._yearSub?.unsubscribe();
+    this._yearSub = this.api.getPointIndicators(this.point.id).subscribe({
+      next:  found => { this.indicators.set(found); this.cdr.markForCheck(); },
+      error: ()    => { this.indicators.set(null); this.indicatorsFailed.set(true); this.cdr.markForCheck(); },
+    });
+  }
+
+  level(dB: number | null): string { return dB === null ? '–' : dB.toFixed(1); }
+
+  recorded(days: number): string {
+    return days < 2 ? `${Math.round(days * 24)} h` : `${Math.floor(days)} days`;
   }
 
   onContribTab(): void {
