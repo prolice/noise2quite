@@ -8,15 +8,20 @@ export interface LastPollDetails {
   validAirborneCount: number;   // -1 = not yet enriched
   outlierCount:       number;   // -1 = not yet enriched
   onGroundCount:      number;
-  rateLimitAtPoll:    number;
   bbox: { lamin: number; lomin: number; lamax: number; lomax: number };
 }
 
+/** OpenSky counts the positions and the details of a flight apart. */
+export interface OpenSkyQuota {
+  remaining:       number;          // -1 = not known yet
+  limitedUntilUtc: string | null;   // no request before
+}
+
 export interface TrafficStats {
-  rateLimitRemaining:      number;   // -1 = unknown
-  isRateLimited:           boolean;
-  rateLimitRetryAfterUtc:  string | null;
-  retryAfterSeconds:       number;
+  /** OpenSky credits per day, for each of the two quotas below. */
+  dailyCredits:            number;
+  statesQuota:             OpenSkyQuota;
+  flightsQuota:            OpenSkyQuota;
   lastPollUtc:             string | null;
   lastAircraftCount:       number;
   totalPollCount:          number;

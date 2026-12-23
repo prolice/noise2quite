@@ -27,11 +27,6 @@ public sealed class OpenSkyService
     private DateTimeOffset _tokenExpiresAt = DateTimeOffset.MinValue;
     private readonly SemaphoreSlim _tokenLock = new(1, 1);
 
-    // ─── Rate-limit gate (shared across all OpenSky services) ─────────────────
-    // DateTimeOffset cannot be volatile; store the UTC ticks as a long instead
-    // and use Interlocked for lock-free reads/writes.
-    private long _rateLimitedUntilTicks = DateTimeOffset.MinValue.UtcTicks;
-    private int  _rateLimitRemaining    = -1;   // -1 = unknown
     private long _lastPollUtcTicks      = 0;
     private int  _lastAircraftCount     = 0;
     private long _totalPollCount        = 0;
@@ -39,22 +34,24 @@ public sealed class OpenSkyService
     // Richer last-poll snapshot (written atomically via Interlocked on a reference)
     private volatile LastPollDetails? _lastPollDetails;
 
-    private DateTimeOffset RateLimitedUntil
-    {
-        get => new DateTimeOffset(Interlocked.Read(ref _rateLimitedUntilTicks), TimeSpan.Zero);
-        set => Interlocked.Exchange(ref _rateLimitedUntilTicks, value.UtcTicks);
-    }
-
     // ─── Public stats ─────────────────────────────────────────────────────────
 
-    /// <summary>Remaining OpenSky API calls quota (-1 = unknown).</summary>
-    public int  RateLimitRemaining   => Volatile.Read(ref _rateLimitRemaining);
+    /// <summary>Credits for the positions of the aircraft.</summary>
+    public OpenSkyQuota StatesQuota   { get; }
 
-    /// <summary>UTC time until which the rate-limit backoff is active (MinValue = not rate-limited).</summary>
-    public DateTimeOffset RateLimitRetryAfterUtc => RateLimitedUntil;
+    /// <summary>Credits for the details of a flight.</summary>
+    public OpenSkyQuota FlightsQuota  { get; }
 
-    /// <summary>Whether OpenSky is currently rate-limited (retry-after in the future).</summary>
-    public bool IsRateLimited => RateLimitedUntil > DateTimeOffset.UtcNow;
+    /// <summary>Limits on the description of an aircraft.</summary>
+    public OpenSkyQuota MetadataQuota { get; }
+
+    /// <summary>Credits OpenSky gives per day: far fewer without an account.</summary>
+    public int DailyCredits => HasCredentials ? 4000 : 400;
+
+    private bool HasCredentials
+        => !string.IsNullOrWhiteSpace(_opts.ClientId)
+        && !string.IsNullOrWhiteSpace(_opts.ClientSecret)
+        && _opts.ClientId != "YOUR_CLIENT_ID";
 
     /// <summary>UTC time of the last successful OpenSky poll (null = never polled).</summary>
     public DateTime? LastPollUtc
@@ -83,6 +80,9 @@ public sealed class OpenSkyService
         _http = httpFactory.CreateClient("OpenSkyService");
         _opts = opts.Value;
         _log  = log;
+        StatesQuota   = new("States", log);
+        FlightsQuota  = new("Flights", log);
+        MetadataQuota = new("Metadata", log);
     }
 
     // ─── Public API ───────────────────────────────────────────────────────────
@@ -94,7 +94,7 @@ public sealed class OpenSkyService
         double lamin, double lomin, double lamax, double lomax,
         CancellationToken ct = default)
     {
-        await WaitIfRateLimitedAsync("[OpenSky/States]", ct);
+        await StatesQuota.WaitAsync(ct);
 
         // Use InvariantCulture (R = round-trip) to guarantee dot-decimal formatting.
         // Without this, a French/Belgian OS culture would produce "50,302" which
@@ -124,7 +124,7 @@ public sealed class OpenSkyService
             return null;
         }
 
-        RecordRateLimitHeaders(response, "[OpenSky/States]");
+        StatesQuota.Record(response);
 
         if (!response.IsSuccessStatusCode)
         {
@@ -162,7 +162,6 @@ public sealed class OpenSkyService
             PollUtc:              polledAt,
             RawAircraftCount:     aircraft.Count,
             Lamin: lamin, Lomin: lomin, Lamax: lamax, Lomax: lomax,
-            RateLimitRemaining:   Volatile.Read(ref _rateLimitRemaining),
             DurationMs:           0   // filled below if needed, left 0 for now
         );
 
@@ -170,52 +169,6 @@ public sealed class OpenSkyService
             Timestamp: raw.Time ?? (int)DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
             Aircraft:  aircraft
         );
-    }
-
-    // ─── Rate-limit helpers (internal – reused by sibling services) ───────────
-
-    /// <summary>
-    /// If a previous OpenSky response set a Retry-After delay, waits until
-    /// that delay has elapsed before returning.
-    /// </summary>
-    internal async Task WaitIfRateLimitedAsync(string caller, CancellationToken ct)
-    {
-        var until = RateLimitedUntil;
-        if (until <= DateTimeOffset.UtcNow) return;
-
-        var delay = until - DateTimeOffset.UtcNow;
-        if (delay <= TimeSpan.Zero) return;
-
-        _log.LogWarning("{Caller} Rate-limited by OpenSky – waiting {Sec:F1}s before retrying.",
-            caller, delay.TotalSeconds);
-        await Task.Delay(delay, ct);
-    }
-
-    /// <summary>
-    /// Reads X-Rate-Limit-Remaining and X-Rate-Limit-Retry-After-Seconds from
-    /// the response headers and updates the shared rate-limit gate when needed.
-    /// </summary>
-    internal void RecordRateLimitHeaders(HttpResponseMessage response, string caller)
-    {
-        // Log remaining quota whenever the header is present
-        if (response.Headers.TryGetValues("X-Rate-Limit-Remaining", out var remainingValues) &&
-            int.TryParse(remainingValues.FirstOrDefault(), out var remaining))
-        {
-            Volatile.Write(ref _rateLimitRemaining, remaining);
-            _log.LogDebug("{Caller} X-Rate-Limit-Remaining: {Remaining}", caller, remaining);
-        }
-
-        // Set backoff when OpenSky tells us to wait
-        if (response.Headers.TryGetValues("X-Rate-Limit-Retry-After-Seconds", out var retryValues) &&
-            int.TryParse(retryValues.FirstOrDefault(), out var retryAfter) &&
-            retryAfter > 0)
-        {
-            var until = DateTimeOffset.UtcNow.AddSeconds(retryAfter);
-            RateLimitedUntil = until;
-            Volatile.Write(ref _rateLimitRemaining, 0);
-            _log.LogWarning("{Caller} OpenSky rate-limit hit – retry after {Sec}s (until {Until:HH:mm:ss} UTC).",
-                caller, retryAfter, until.UtcDateTime);
-        }
     }
 
     // ─── Token acquisition ────────────────────────────────────────────────────
@@ -227,9 +180,7 @@ public sealed class OpenSkyService
     /// </summary>
     internal async Task<string?> TryGetTokenAsync(CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(_opts.ClientId) ||
-            string.IsNullOrWhiteSpace(_opts.ClientSecret) ||
-            _opts.ClientId == "YOUR_CLIENT_ID")
+        if (!HasCredentials)
         {
             return null; // credentials not configured
         }
@@ -321,7 +272,6 @@ public sealed record LastPollDetails(
     DateTime PollUtc,
     int      RawAircraftCount,
     double   Lamin, double Lomin, double Lamax, double Lomax,
-    int      RateLimitRemaining,
     long     DurationMs)
 {
     /// <summary>Updated by TrafficPollerService after outlier filtering.</summary>

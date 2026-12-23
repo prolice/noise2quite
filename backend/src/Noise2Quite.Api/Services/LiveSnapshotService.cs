@@ -78,7 +78,7 @@ public sealed class LiveSnapshotService
             AircraftCount:        aircraft.Count,
             Aircraft:             aircraft,
             Noise:                NoiseTimeline.From(_noise.Timeline),
-            RateLimitedUntilUtc:  _openSky.IsRateLimited ? _openSky.RateLimitRetryAfterUtc : null,
+            RateLimitedUntilUtc:  _openSky.StatesQuota.IsLimited ? _openSky.StatesQuota.RetryAfterUtc : null,
             CacheComputedAtUtc:   snapshot.ComputedAtUtc,
             ServerNowUtc:         now,
             SmoothLatestPointUtc: _tier2.GetLatestPositionUtc(),
