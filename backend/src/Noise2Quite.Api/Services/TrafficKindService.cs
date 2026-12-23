@@ -33,7 +33,7 @@ public sealed partial class TrafficKindService(AircraftRegistryService registry,
         var typecode = record?.Typecode?.ToUpperInvariant();
         if (typecode == "TWR") return TrafficKind.Beacon;
         if (typecode is "GND" or "GRND" or "SERV" or "EMER" || (record?.AircraftClass == "GRND"))
-            return Vehicle(typecode == "EMER" || category == "C1", record!.Model, record.Registration, callsign);
+            return Vehicle(typecode == "EMER" || category == "C1", callsign, $"{record!.Model} {record.Registration}");
 
         // The type of a known aircraft is surer than a category typed into its transponder.
         if (typecode == "GLID") return TrafficKind.Glider;
@@ -46,7 +46,7 @@ public sealed partial class TrafficKindService(AircraftRegistryService registry,
 
         switch (category)
         {
-            case "C1" or "C2": return Vehicle(category == "C1", callsign);
+            case "C1" or "C2": return Vehicle(category == "C1", callsign, null);
             case "C3":         return TrafficKind.Beacon;
             case "A7":         return TrafficKind.Helicopter;
             case "B1":         return TrafficKind.Glider;
@@ -55,23 +55,33 @@ public sealed partial class TrafficKindService(AircraftRegistryService registry,
         }
 
         // Only on the ground, for a type nobody knows: in the air, FIRE12 is a firefighting aircraft.
-        return onGround && typecode is null && callsign is not null && VehicleName().IsMatch(callsign.Trim())
-            ? Vehicle(false, callsign)
+        return onGround && typecode is null && callsign is not null && VehicleName().IsMatch(callsign)
+            ? Vehicle(false, callsign, null)
             : TrafficKind.Jet;
     }
 
-    private static TrafficKind Vehicle(bool emergency, params string?[] texts)
-    {
-        var text = string.Join(' ', texts);
-        return emergency || Fire().IsMatch(text) ? TrafficKind.FireVehicle
-             : Bird().IsMatch(text)              ? TrafficKind.BirdControl
-             : TrafficKind.ServiceVehicle;
-    }
+    /// <summary>
+    /// The name sent now comes first: a transponder can move to another vehicle, and the registry
+    /// still has the old one (448171 is FIRE021 there and calls itself BIRD395).
+    /// </summary>
+    private static TrafficKind Vehicle(bool emergency, string? callsign, string? registry)
+        => Named(callsign)
+        ?? (emergency ? TrafficKind.FireVehicle : Named(registry) ?? TrafficKind.ServiceVehicle);
+
+    private static TrafficKind? Named(string? text)
+        => text is null            ? null
+         : Bird().IsMatch(text)    ? TrafficKind.BirdControl
+         : Fire().IsMatch(text)    ? TrafficKind.FireVehicle
+         : Service().IsMatch(text) ? TrafficKind.ServiceVehicle
+         : null;
 
     // Names used at Brussels according to the registry (BIRD391, FIRE021, MAIN475, SUPP23, ENV1419),
     // and FOLLOW ME cars.
     [GeneratedRegex(@"^((BIRD|FIRE|MAIN|SUPP|ENV)\d+|FOLLOW ?ME.*)$", RegexOptions.IgnoreCase)]
     private static partial Regex VehicleName();
+
+    [GeneratedRegex(@"^((MAIN|SUPP|ENV)\d+|FOLLOW ?ME.*)$", RegexOptions.IgnoreCase)]
+    private static partial Regex Service();
 
     [GeneratedRegex(@"\bFIRE|RESCUE|FEUER|POMPIER", RegexOptions.IgnoreCase)]
     private static partial Regex Fire();

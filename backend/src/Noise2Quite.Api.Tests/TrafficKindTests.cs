@@ -16,6 +16,10 @@ public class TrafficKindTests(ApiFactory api) : IClassFixture<ApiFactory>
     [InlineData("44813c", null, "BIRD394", true, TrafficKind.BirdControl)]
     [InlineData("4481c9", "C2", "BIRD326", true, TrafficKind.BirdControl)]
     [InlineData("448171", null, null, true, TrafficKind.FireVehicle)]
+    // The transponder has moved to another vehicle since: the name sent now is right.
+    [InlineData("448171", null, "BIRD395", true, TrafficKind.BirdControl)]
+    [InlineData("448171", "C2", "MAIN12", true, TrafficKind.ServiceVehicle)]
+    [InlineData("4481c9", "C1", "FIRE3", true, TrafficKind.FireVehicle)]
     [InlineData("448141", null, "SUPP23", true, TrafficKind.ServiceVehicle)]
     [InlineData("448160", null, null, true, TrafficKind.ServiceVehicle)]
     [InlineData("44c46d", null, null, true, TrafficKind.Beacon)]
