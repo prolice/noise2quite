@@ -2075,25 +2075,15 @@
       <div class="map-legend__body">
 
         <!-- Traffic -->
-        <p class="map-legend__section-label">Traffic</p>
-        <div class="map-legend__aircraft-row">
-          <span class="map-legend__aircraft-icon">
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="22" height="22">
-              <polygon points="50,36 12,62 13,66 50,52 87,66 88,62" fill="#1d4ed8"/>
-              <ellipse cx="50" cy="51" rx="4" ry="37" fill="#1d4ed8"/>
-              <polygon points="50,76 33,86 34,89 50,82 66,89 67,86" fill="#1d4ed8"/>
-              <ellipse cx="27" cy="57" rx="4.5" ry="7.5" fill="#1e3a8a" transform="rotate(-22,27,57)"/>
-              <ellipse cx="73" cy="57" rx="4.5" ry="7.5" fill="#1e3a8a" transform="rotate(22,73,57)"/>
-            </svg>
-          </span>
-          <span>Aircraft ({{ delayS() }} s delayed)</span>
+        <p class="map-legend__section-label">Traffic, {{ delayS() }} s ago</p>
+        <div class="map-legend__traffic-grid">
+          @for (item of trafficLegend; track item.label) {
+            <div class="map-legend__aircraft-row">
+              <span class="map-legend__aircraft-icon" [innerHTML]="item.svg"></span>
+              <span>{{ item.label }}</span>
+            </div>
+          }
         </div>
-        @for (vehicle of vehicleLegend; track vehicle.label) {
-          <div class="map-legend__aircraft-row">
-            <span class="map-legend__aircraft-icon" [innerHTML]="vehicle.svg"></span>
-            <span>{{ vehicle.label }}</span>
-          </div>
-        }
 
         <hr class="map-legend__divider"/>
 

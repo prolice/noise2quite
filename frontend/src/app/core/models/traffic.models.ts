@@ -107,9 +107,11 @@ export interface LiveTrackPoint {
   onGround?:     boolean;
 }
 
-/** What is moving: the last four are not aircraft. */
+/** What is moving: the last four are not aircraft. Jet: an aircraft of unknown size. */
 export type TrafficKind =
-  | 'Jet' | 'Propeller' | 'Helicopter' | 'Glider' | 'Balloon'
+  | 'Jet' | 'QuadJet' | 'WideBody' | 'NarrowBody' | 'RegionalJet' | 'BusinessJet' | 'Fighter'
+  | 'QuadPropeller' | 'LargePropeller' | 'TwinPropeller' | 'LightPropeller'
+  | 'Helicopter' | 'Glider' | 'Balloon'
   | 'FireVehicle' | 'BirdControl' | 'ServiceVehicle' | 'Beacon';
 
 /** A single aircraft entry from GET /api/live */

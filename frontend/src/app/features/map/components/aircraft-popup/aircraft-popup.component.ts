@@ -58,7 +58,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
       <!-- ── Header ──────────────────────────────────────────────────────── -->
       <div class="acp__header">
         <div class="acp__header-left">
-          <span class="acp__plane-icon">{{ kindSign() }}</span>
+          <span class="acp__plane-icon" [title]="kindLabel()">{{ kindSign() }}</span>
           <div class="acp__titles">
             <span class="acp__callsign">{{ _aircraft().callsign?.trim() || '—' }}</span>
             <span class="acp__icao">
@@ -69,17 +69,22 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
             </span>
           </div>
         </div>
-        <div class="acp__header-right">
-          @if (!isAircraft()) {
-            <span class="acp__type-badge">{{ kindLabel() }}</span>
-          } @else if (photo()?.aircraftType) {
-            <span class="acp__type-badge">{{ photo()!.aircraftType }}</span>
-          }
-          <span class="acp__status" [class.acp__status--ground]="_aircraft().onGround">
-            {{ _aircraft().onGround ? '🅿 Ground' : '▲ Airborne' }}
-          </span>
+        <div class="acp__header-buttons">
           <!-- Collapse to compact mode -->
-          <button class="acp__collapse-btn" (click)="compact.set(true)" title="Collapse popup">⤡</button>
+          <button class="acp__header-btn" (click)="compact.set(true)" title="Collapse popup" aria-label="Collapse popup">⤡</button>
+          <button class="acp__header-btn" (click)="closeRequested.emit()" title="Close popup" aria-label="Close popup">✕</button>
+        </div>
+        <div class="acp__badges">
+        @if (!isAircraft()) {
+          <span class="acp__type-badge">{{ kindLabel() }}</span>
+        } @else if (photo()?.aircraftType) {
+          <span class="acp__type-badge">{{ photo()!.aircraftType }}</span>
+        } @else if (kindLabel() !== 'Aircraft') {
+          <span class="acp__type-badge">{{ kindLabel() }}</span>
+        }
+        <span class="acp__status" [class.acp__status--ground]="_aircraft().onGround">
+          {{ _aircraft().onGround ? '🅿 Ground' : '▲ Airborne' }}
+        </span>
         </div>
       </div>
 
@@ -115,6 +120,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
         }
       </div>
 
+      <div class="acp__scroll">
       <!-- ══ TAB 1: Info ═══════════════════════════════════════════════════ -->
       @if (activeTab() === 'info') {
 
@@ -664,6 +670,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
         </div>
       }
 
+      </div>
       } <!-- /full view -->
 
     </div>
@@ -672,7 +679,8 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
     /* ── Root ───────────────────────────────────────────────────────────── */
     .acp {
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      width: 300px;
+      width: 320px;
+      max-height: calc(100dvh - 210px);   /* the map, less its top bar and the margins kept around a popup */
       color: #1f2937;
       background: #fff;
       display: flex;
@@ -747,8 +755,14 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
       &:hover { background: rgba(239,68,68,0.25); color: #fca5a5; border-color: rgba(239,68,68,0.4); }
     }
 
-    /* ── Collapse button inside the full header ──────────────────────────── */
-    .acp__collapse-btn {
+    /* The content decides the height: it scrolls only when the window is too low for it. */
+    .acp__scroll { flex: 0 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #cbd5e1 transparent; }
+    .acp__header, .acp__tabs { flex-shrink: 0; }
+    .acp__header-buttons { display: flex; gap: 0.3rem; align-self: flex-start; }
+    .acp__badges { flex-basis: 100%; display: flex; align-items: center; justify-content: space-between; gap: 0.3rem; }
+
+    /* ── Buttons inside the full header ──────────────────────────── */
+    .acp__header-btn {
       background:    rgba(255,255,255,0.12);
       border:        1px solid rgba(255,255,255,0.2);
       border-radius: 5px;
@@ -766,6 +780,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
     /* ── Header ─────────────────────────────────────────────────────────── */
     .acp__header {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 0.5rem;
@@ -774,7 +789,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
       color: #fff;
     }
     .acp__header-left {
-      display: flex; align-items: center; gap: 0.55rem; min-width: 0;
+      display: flex; align-items: center; gap: 0.55rem; min-width: 0; flex: 1;
     }
     .acp__plane-icon { font-size: 1.25rem; flex-shrink: 0; opacity: 0.9; }
     .acp__titles { display: flex; flex-direction: column; min-width: 0; }
@@ -787,10 +802,6 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
       color: inherit; text-decoration: none;
       font-family: 'Cascadia Code', 'Fira Code', monospace;
       &:hover { text-decoration: underline; opacity: 1; }
-    }
-    .acp__header-right {
-      display: flex; flex-direction: column; align-items: flex-end;
-      gap: 0.3rem; flex-shrink: 0;
     }
     .acp__type-badge {
       font-size: 0.65rem; font-weight: 700;
@@ -816,7 +827,8 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
     }
     .acp__tab {
       flex: 1;
-      padding: 0.45rem 0.5rem;
+      padding: 0.45rem 0.2rem;
+      white-space: nowrap;
       font-size: 0.75rem;
       font-weight: 600;
       font-family: inherit;
@@ -1053,7 +1065,6 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
     .acp__aircraft-body {
       padding: 0.5rem 0.85rem 0.75rem;
       display: flex; flex-direction: column; gap: 0;
-      max-height: 400px; overflow-y: auto;
     }
     .acp__aircraft-section { padding: 0.35rem 0; }
     .acp__aircraft-section-header {
@@ -1338,7 +1349,7 @@ export class AircraftPopupComponent implements OnInit {
   readonly kindLabel     = computed(() => TRAFFIC_KINDS[this._kind()].label);
   readonly kindSign      = computed(() => TRAFFIC_KINDS[this._kind()].sign);
 
-  /** Emitted when the user clicks the close button in compact mode. */
+  /** Emitted when the user clicks the close button. */
   @Output() closeRequested = new EventEmitter<void>();
 
   /** Internal writable signal — OnPush CD picks up every update() call. */

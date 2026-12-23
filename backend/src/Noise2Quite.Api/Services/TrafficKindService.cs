@@ -8,7 +8,11 @@ namespace Noise2Quite.Api.Services;
 [JsonConverter(typeof(JsonStringEnumConverter<TrafficKind>))]
 public enum TrafficKind
 {
-    Jet, Propeller, Helicopter, Glider, Balloon,
+    /// <summary>An aircraft of unknown size.</summary>
+    Jet,
+    QuadJet, WideBody, NarrowBody, RegionalJet, BusinessJet, Fighter,
+    QuadPropeller, LargePropeller, TwinPropeller, LightPropeller,
+    Helicopter, Glider, Balloon,
     // Not aircraft: they make no aircraft noise.
     FireVehicle, BirdControl, ServiceVehicle, Beacon,
 }
@@ -18,17 +22,23 @@ public enum TrafficKind
 /// alone: OpenSky nearly always sends "no information" as the category, and the registry knows only
 /// some of the vehicles. So the registry comes first, then the category, then the name.
 /// </summary>
-public sealed partial class TrafficKindService(AircraftRegistryService registry, IRawPresenceService presence)
+public sealed partial class TrafficKindService(
+    AircraftRegistryService registry, IRawPresenceService presence, NoiseDataService noise)
 {
     public TrafficKind Of(string icao24, bool onGround)
-        => Classify(icao24, registry.Lookup(icao24), presence.GetCategory(icao24), presence.GetCallsign(icao24), onGround);
+    {
+        var record = registry.Lookup(icao24);
+        return Classify(icao24, record, noise.ForAircraft(record?.Typecode, record?.Model)?.MaxMtowTonnes,
+            presence.GetCategory(icao24), presence.GetCallsign(icao24), onGround);
+    }
 
     public bool IsAircraft(string icao24, bool onGround) => IsAircraft(Of(icao24, onGround));
 
     public static bool IsAircraft(TrafficKind kind) => kind < TrafficKind.FireVehicle;
 
+    /// <param name="mtow_t">Maximum takeoff weight of its type, null when unknown.</param>
     /// <param name="category">ADS-B emitter category, such as A3 or C2. Null when unknown.</param>
-    public static TrafficKind Classify(string icao24, AircraftRecord? record, string? category, string? callsign, bool onGround)
+    public static TrafficKind Classify(string icao24, AircraftRecord? record, double? mtow_t, string? category, string? callsign, bool onGround)
     {
         var typecode = record?.Typecode?.ToUpperInvariant();
         if (typecode == "TWR") return TrafficKind.Beacon;
@@ -41,7 +51,7 @@ public sealed partial class TrafficKindService(AircraftRegistryService registry,
         if (record?.AircraftClass is { Length: 3 } c)
         {
             if (c[0] is 'H' or 'G') return TrafficKind.Helicopter;   // G: gyrocopter
-            return c[2] is 'P' or 'T' or 'E' ? TrafficKind.Propeller : TrafficKind.Jet;
+            return AircraftSize.Of(typecode, c, mtow_t, category);
         }
 
         if (typecode is null && IsVehicleAddress(icao24)) return Vehicle(category == "C1", callsign, null);
@@ -53,13 +63,12 @@ public sealed partial class TrafficKindService(AircraftRegistryService registry,
             case "A7":         return TrafficKind.Helicopter;
             case "B1":         return TrafficKind.Glider;
             case "B2":         return TrafficKind.Balloon;
-            case "A1" or "B4": return TrafficKind.Propeller;
         }
 
         // Only on the ground, for a type nobody knows: in the air, FIRE12 is a firefighting aircraft.
         return onGround && typecode is null && callsign is not null && VehicleName().IsMatch(callsign)
             ? Vehicle(false, callsign, null)
-            : TrafficKind.Jet;
+            : AircraftSize.Of(typecode, null, mtow_t, category);
     }
 
     /// <summary>

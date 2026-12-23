@@ -1,3 +1,4 @@
+using Noise2Quite.Api.Common;
 using System.Diagnostics;
 using Noise2Quite.Api.Models;
 using Noise2Quite.Api.Services;
@@ -46,5 +47,21 @@ public class InterpolationRangeTests
         Assert.Empty(service.Interpolate(Track, Start.AddHours(1), DateTime.MaxValue));
         Assert.Empty(service.Interpolate(Track, DateTime.MinValue, Start.AddHours(-1)));
         Assert.Empty(service.Interpolate(Track, Start, Start.AddMinutes(1), TimeSpan.Zero));
+    }
+
+    [Fact]
+    public void AnAircraftNoLongerHeard_KeepsItsSpeed_UntilItDisappears()
+    {
+        // On final approach, 12 s between the last two samples.
+        TrajectoryPoint[] heard =
+        [
+            new(Start, 50.4804, 4.5239, 419, 64.25, 245.9, false, false),
+            new(Start.AddSeconds(12), 50.4775, 4.5136, 419, 64.25, 245.9, false, false),
+        ];
+        var track = new TrajectoryInterpolationService().Interpolate(heard, Start.AddSeconds(12), Start.AddSeconds(60));
+
+        Assert.Equal(Start.AddSeconds(40), track[^1].TimestampUtc);
+        foreach (var (a, b) in track.Zip(track.Skip(1)))
+            Assert.InRange(Geo.HaversineM(a.Lat, a.Lon, b.Lat, b.Lon) / 4, 64, 64.5);
     }
 }

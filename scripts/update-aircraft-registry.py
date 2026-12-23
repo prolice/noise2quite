@@ -71,4 +71,8 @@ with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive
         entry = zipfile.ZipInfo(prefix)
         entry.compress_type = zipfile.ZIP_DEFLATED
         archive.writestr(entry, "".join(lines))
+    # For the types learned elsewhere, which come without a class.
+    entry = zipfile.ZipInfo("types")
+    entry.compress_type = zipfile.ZIP_DEFLATED
+    archive.writestr(entry, "".join(f"{t}\t{classes[t].most_common(1)[0][0]}\n" for t in sorted(classes)))
 print(f"{len(aircraft)} aircraft, {skipped} lines skipped, {OUT.stat().st_size / 1e6:.1f} MB")

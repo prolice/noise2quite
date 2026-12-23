@@ -21,7 +21,7 @@ public sealed class ResourcePathResolverTests
     /// The API .csproj Content items copy all resources there, so the files
     /// should exist at their expected sub-paths.
     /// </summary>
-    private static ResourcePathResolver CreateResolver()
+    internal static ResourcePathResolver CreateResolver()
     {
         var env = new FakeHostEnvironment(AppContext.BaseDirectory);
         return new ResourcePathResolver(env);

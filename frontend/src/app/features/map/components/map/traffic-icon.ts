@@ -1,17 +1,26 @@
 import * as L from 'leaflet';
 import { TrafficKind } from '../../../../core/models/traffic.models';
 
-/** How each kind is called, and the sign it has in lists and titles. */
-export const TRAFFIC_KINDS: Record<TrafficKind, { label: string; sign: string }> = {
-  Jet:            { label: 'Aircraft',        sign: '✈' },
-  Propeller:      { label: 'Propeller',       sign: '🛩' },
-  Helicopter:     { label: 'Helicopter',      sign: '🚁' },
-  Glider:         { label: 'Glider',          sign: '🪂' },
-  Balloon:        { label: 'Balloon',         sign: '🎈' },
-  FireVehicle:    { label: 'Fire vehicle',    sign: '🚒' },
-  BirdControl:    { label: 'Bird control',    sign: '🐦' },
-  ServiceVehicle: { label: 'Airport vehicle', sign: '🚙' },
-  Beacon:         { label: 'Fixed beacon',    sign: '📡' },
+/** How each kind is called, its sign in lists and titles, and its size on the map (px). */
+export const TRAFFIC_KINDS: Record<TrafficKind, { label: string; sign: string; size: number }> = {
+  Jet:            { label: 'Aircraft',              sign: '✈',  size: 42 },
+  QuadJet:        { label: 'Four-engine jet',       sign: '✈',  size: 60 },
+  WideBody:       { label: 'Wide-body jet',         sign: '✈',  size: 54 },
+  NarrowBody:     { label: 'Narrow-body jet',       sign: '✈',  size: 42 },
+  RegionalJet:    { label: 'Regional jet',          sign: '✈',  size: 36 },
+  BusinessJet:    { label: 'Business jet',          sign: '✈',  size: 32 },
+  Fighter:        { label: 'Fighter or jet trainer', sign: '✈', size: 30 },
+  QuadPropeller:  { label: 'Four-engine propeller', sign: '🛩', size: 48 },
+  LargePropeller: { label: 'Large propeller',       sign: '🛩', size: 40 },
+  TwinPropeller:  { label: 'Twin propeller',        sign: '🛩', size: 34 },
+  LightPropeller: { label: 'Light propeller',       sign: '🛩', size: 30 },
+  Helicopter:     { label: 'Helicopter',            sign: '🚁', size: 38 },
+  Glider:         { label: 'Glider',                sign: '🪂', size: 38 },
+  Balloon:        { label: 'Balloon',               sign: '🎈', size: 38 },
+  FireVehicle:    { label: 'Fire vehicle',          sign: '🚒', size: 44 },
+  BirdControl:    { label: 'Bird control',          sign: '🐦', size: 44 },
+  ServiceVehicle: { label: 'Airport vehicle',       sign: '🚙', size: 44 },
+  Beacon:         { label: 'Fixed beacon',          sign: '📡', size: 44 },
 };
 
 /** False for airport vehicles and beacons: no photo, no route, no noise. */
@@ -20,16 +29,17 @@ export const isAircraft = (kind: TrafficKind): boolean =>
 
 /** Marker of the map: seen from above, nose towards the heading. */
 export function buildTrafficIcon(kind: TrafficKind, headingDeg: number, onGround: boolean): L.DivIcon {
+  const { size } = TRAFFIC_KINDS[kind];
   return L.divIcon({
     className:   '',
     html:        `<div class="aircraft-icon" data-kind="${kind}">${trafficSvg(kind, headingDeg, onGround)}</div>`,
-    iconSize:    [44, 44],
-    iconAnchor:  [22, 22],
-    popupAnchor: [0, -24],
+    iconSize:    [size, size],
+    iconAnchor:  [size / 2, size / 2],
+    popupAnchor: [0, -size / 2 - 2],
   });
 }
 
-export function trafficSvg(kind: TrafficKind, headingDeg = 0, onGround = false, size = 44): string {
+export function trafficSvg(kind: TrafficKind, headingDeg = 0, onGround = false, size = TRAFFIC_KINDS[kind].size): string {
   const turn = kind === 'Balloon' || kind === 'Beacon' ? 0 : headingDeg;   // no front
   return `<svg xmlns="http://www.w3.org/2000/svg"
       viewBox="0 0 100 100" width="${size}" height="${size}"
@@ -41,7 +51,6 @@ function shape(kind: TrafficKind, onGround: boolean): string {
   const body = onGround ? '#94a3b8' : '#1d4ed8';
   const dark = onGround ? '#64748b' : '#1e3a8a';
   switch (kind) {
-    case 'Propeller':      return propeller(body, dark);
     case 'Helicopter':     return helicopter(body, dark);
     case 'Glider':         return glider(body, dark);
     case 'Balloon':        return BALLOON;
@@ -49,40 +58,96 @@ function shape(kind: TrafficKind, onGround: boolean): string {
     case 'BirdControl':    return BIRD_CONTROL;
     case 'ServiceVehicle': return SERVICE_VEHICLE;
     case 'Beacon':         return BEACON;
-    default:               return jet(body, dark, onGround ? '#78909c' : '#1e40af');
+    case 'Fighter':        return fighter(body, dark);
+    case 'Jet':            return plane(PLANES.NarrowBody, body, dark);
+    default:               return plane(PLANES[kind], body, dark);
   }
 }
 
-const jet = (body: string, dark: string, wnglet: string) => `
-    <polygon points="50,36  12,62  13,66  50,52  87,66  88,62"
-      fill="${body}" stroke="${dark}" stroke-width="1" stroke-linejoin="round"/>
-    <polygon points="12,62  10,60  9,64  13,66"
-      fill="${wnglet}" stroke="${dark}" stroke-width="0.8"/>
-    <polygon points="88,62  91,60  91,64  87,66"
-      fill="${wnglet}" stroke="${dark}" stroke-width="0.8"/>
-    <ellipse cx="27" cy="57" rx="4.5" ry="7.5"
-      fill="${dark}" stroke="${dark}" stroke-width="0.5" transform="rotate(-22,27,57)"/>
-    <ellipse cx="27" cy="56" rx="3" ry="5.5"
-      fill="${body}" stroke="none" transform="rotate(-22,27,56)"/>
-    <ellipse cx="73" cy="57" rx="4.5" ry="7.5"
-      fill="${dark}" stroke="${dark}" stroke-width="0.5" transform="rotate(22,73,57)"/>
-    <ellipse cx="73" cy="56" rx="3" ry="5.5"
-      fill="${body}" stroke="none" transform="rotate(22,73,56)"/>
-    <ellipse cx="50" cy="51" rx="4" ry="37"
-      fill="${body}" stroke="${dark}" stroke-width="1.2"/>
-    <ellipse cx="50" cy="16" rx="3" ry="4.5" fill="${dark}"/>
-    <ellipse cx="50" cy="21" rx="2" ry="1.5" fill="${wnglet}" opacity="0.7"/>
-    <polygon points="50,76  33,86  34,89  50,82  66,89  67,86"
-      fill="${body}" stroke="${dark}" stroke-width="0.9" stroke-linejoin="round"/>
-    <rect x="48.2" y="74" width="3.6" height="12" rx="1.5" fill="${dark}"/>`;
+/** An aeroplane seen from above, in a box of 100 by 100. Every x is a distance from the axis. */
+interface Plane {
+  /** Half width of the fuselage, then where the nose and the tail end. */
+  body: number; nose: number; end: number;
+  /** Half span, front of the wing at the root and at the tip, then chord at the root and at the tip. */
+  span: number; root: number; tip: number; chord: number; tipChord: number;
+  /** Half span of the tail, and where it starts. */
+  tail: number; tailAt: number;
+  engines: { x: number; y: number; r: number }[];
+  propellers?: boolean;
+}
 
-const propeller = (body: string, dark: string) => `
-    <rect x="10" y="37" width="80" height="13" rx="6" fill="${body}" stroke="${dark}" stroke-width="1.5"/>
-    <path d="M50 18 C57 18 57 34 56 48 L53 84 L47 84 L44 48 C43 34 43 18 50 18Z"
-      fill="${body}" stroke="${dark}" stroke-width="1.5"/>
-    <rect x="33" y="76" width="34" height="9" rx="4" fill="${body}" stroke="${dark}" stroke-width="1.5"/>
-    <rect x="45" y="31" width="10" height="9" rx="3" fill="${dark}"/>
-    <rect x="32" y="14" width="36" height="4" rx="2" fill="${dark}"/>`;
+const PLANES = {
+  // A380, 747
+  QuadJet: {
+    body: 6.5, nose: 6, end: 94, span: 48, root: 34, tip: 66, chord: 25, tipChord: 5, tail: 18, tailAt: 80,
+    engines: [{ x: 18, y: 45, r: 3.6 }, { x: 32, y: 54, r: 3.6 }],
+  },
+  // 777, A330
+  WideBody: {
+    body: 6, nose: 5, end: 95, span: 47, root: 36, tip: 65, chord: 20, tipChord: 4, tail: 17, tailAt: 81,
+    engines: [{ x: 18, y: 45, r: 5 }],
+  },
+  // 737, A320
+  NarrowBody: {
+    body: 4.6, nose: 9, end: 92, span: 42, root: 39, tip: 60, chord: 17, tipChord: 5, tail: 17, tailAt: 79,
+    engines: [{ x: 16, y: 46, r: 4.6 }],
+  },
+  // CRJ, Embraer: thin, engines at the back
+  RegionalJet: {
+    body: 4.8, nose: 5, end: 94, span: 38, root: 44, tip: 62, chord: 15, tipChord: 5, tail: 17, tailAt: 86,
+    engines: [{ x: 9.5, y: 70, r: 4 }],
+  },
+  // Citation, Falcon: short, straight wings, engines at the back
+  BusinessJet: {
+    body: 6.5, nose: 10, end: 90, span: 45, root: 46, tip: 56, chord: 16, tipChord: 7, tail: 21, tailAt: 81,
+    engines: [{ x: 12.5, y: 65, r: 5 }],
+  },
+  // C-130, A400M
+  QuadPropeller: {
+    body: 8, nose: 8, end: 93, span: 48, root: 34, tip: 37, chord: 15, tipChord: 9, tail: 21, tailAt: 80,
+    engines: [{ x: 18, y: 31, r: 3.6 }, { x: 33, y: 32, r: 3.6 }], propellers: true,
+  },
+  // ATR, Dash 8
+  LargePropeller: {
+    body: 6, nose: 6, end: 94, span: 47, root: 39, tip: 41, chord: 13, tipChord: 7, tail: 19, tailAt: 84,
+    engines: [{ x: 19, y: 35, r: 4.5 }], propellers: true,
+  },
+  // King Air, DA42
+  TwinPropeller: {
+    body: 7, nose: 14, end: 88, span: 47, root: 40, tip: 44, chord: 16, tipChord: 8, tail: 21, tailAt: 77,
+    engines: [{ x: 18, y: 36, r: 5.5 }], propellers: true,
+  },
+  // Cessna 172, PC-12
+  LightPropeller: {
+    body: 7.5, nose: 18, end: 88, span: 47, root: 35, tip: 36, chord: 17, tipChord: 14, tail: 20, tailAt: 76,
+    engines: [{ x: 0, y: 20, r: 7 }], propellers: true,
+  },
+} satisfies Partial<Record<TrafficKind, Plane>>;
+
+function plane(p: Plane, body: string, dark: string): string {
+  const paint = `fill="${body}" stroke="${dark}" stroke-width="1.5" stroke-linejoin="round"`;
+  /** Both sides at once: out to the tip, back to the axis, and the mirror of it. */
+  const surface = (span: number, root: number, tip: number, chord: number, tipChord: number) =>
+    `<path d="M50 ${root} L${50 + span} ${tip} V${tip + tipChord} L50 ${root + chord} L${50 - span} ${tip + tipChord} V${tip}Z" ${paint}/>`;
+  const engines = p.engines.flatMap(e => (e.x ? [50 - e.x, 50 + e.x] : [50]).map(x => p.propellers
+    ? `<ellipse cx="${x}" cy="${e.y + 5}" rx="${e.r * 0.8}" ry="9" fill="${dark}"/>
+       <rect x="${x - e.r * 2}" y="${e.y - 6}" width="${e.r * 4}" height="3" rx="1.5" fill="${dark}"/>`
+    : `<rect x="${x - e.r}" y="${e.y - 7}" width="${e.r * 2}" height="15" rx="${e.r * 0.8}" fill="${dark}"/>`)).join('');
+  const { body: w, nose, end } = p;
+  return `${engines}
+    ${surface(p.span, p.root, p.tip, p.chord, p.tipChord)}
+    ${surface(p.tail, p.tailAt, p.tailAt + 6, 9, 4)}
+    <path d="M50 ${nose} C${50 + w} ${nose + 2} ${50 + w} ${nose + 12} ${50 + w} ${nose + 18} V${end - 24}
+      C${50 + w} ${end - 10} ${50 + w * 0.3} ${end} 50 ${end} C${50 - w * 0.3} ${end} ${50 - w} ${end - 10} ${50 - w} ${end - 24}
+      V${nose + 18} C${50 - w} ${nose + 12} ${50 - w} ${nose + 2} 50 ${nose}Z" ${paint}/>
+    <path d="M${50 - w * 0.6} ${nose + 9} Q50 ${nose + 5} ${50 + w * 0.6} ${nose + 9} L${50 + w * 0.5} ${nose + 12} H${50 - w * 0.5}Z" fill="${dark}"/>`;
+}
+
+const fighter = (body: string, dark: string) => `
+    <path d="M50 4 C54 14 55 24 56 34 L88 70 V78 L60 76 L72 90 V94 L50 90 L28 94 V90 L40 76 L12 78 V70 L44 34 C45 24 46 14 50 4Z"
+      fill="${body}" stroke="${dark}" stroke-width="1.5" stroke-linejoin="round"/>
+    <ellipse cx="50" cy="29" rx="3" ry="8" fill="${dark}"/>
+    <path d="M50 62 V90" stroke="${dark}" stroke-width="3"/>`;
 
 const helicopter = (body: string, dark: string) => `
     <rect x="47" y="52" width="6" height="38" rx="2" fill="${body}" stroke="${dark}" stroke-width="1.5"/>

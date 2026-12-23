@@ -240,10 +240,16 @@ public sealed class TrajectoryInterpolationService
             var alpha = (t - prev.TimestampUtc).TotalSeconds
                       / (last.TimestampUtc - prev.TimestampUtc).TotalSeconds;
             alpha = Math.Min(alpha, 2.0); // cap extrapolation at 1× segment length
+
+            // The position goes on at the last known speed: stopped by the cap, an aircraft that
+            // is no longer heard on final approach would hang in the air.
+            var (lat, lon) = last is { SpeedMs: { } speed, TrackDeg: { } track }
+                ? Ahead(last, speed * (t - last.TimestampUtc).TotalSeconds, track)
+                : (Lerp(prev.Lat, last.Lat, alpha), Lerp(prev.Lon, last.Lon, alpha));
             return new InterpolatedPoint(
                 TimestampUtc: t,
-                Lat:          Lerp(prev.Lat, last.Lat, alpha),
-                Lon:          Lerp(prev.Lon, last.Lon, alpha),
+                Lat:          lat,
+                Lon:          lon,
                 AltM:         LerpNullable(prev.AltM, last.AltM, alpha),
                 HeadingDeg:   last.TrackDeg,
                 Quality:      q,
@@ -251,6 +257,14 @@ public sealed class TrajectoryInterpolationService
         }
 
         return null;
+    }
+
+    private static (double Lat, double Lon) Ahead(TrajectoryPoint p, double distance_m, double track_deg)
+    {
+        const double rad = Math.PI / 180.0;
+        var perDegree = Geo.EarthRadius_m * rad;
+        return (p.Lat + distance_m * Math.Cos(track_deg * rad) / perDegree,
+                p.Lon + distance_m * Math.Sin(track_deg * rad) / (perDegree * Math.Cos(p.Lat * rad)));
     }
 
     private static InterpolatedPoint? CatmullRomInterpolate(
