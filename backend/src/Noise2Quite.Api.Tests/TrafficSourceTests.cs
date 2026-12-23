@@ -118,7 +118,7 @@ public class TrafficSourceTests
     {
         _states = _ => new(HttpStatusCode.BadGateway);
         var source = Source();
-        (await Poll(source)).Should().HaveCount(2);
+        (await Poll(source)).Should().HaveCount(3);
         await Poll(source);
         (Calls("/states/"), Calls("adsb.lol"), source.TotalPollCount).Should().Be((1, 2, 2L));
 
@@ -161,7 +161,8 @@ public class TrafficSourceTests
     {
         Source();
         var aircraft = (await _backup.GetStatesAsync(50, 4, 51, 5))!;
-        aircraft.Select(a => a.Icao24).Should().Equal("4ca24e", "44d1a2");   // no vehicle, no false address, inside the box
+        aircraft.Select(a => a.Icao24).Should().Equal("4ca24e", "44d1a2", "44aaaa");   // no false address, inside the box
+        aircraft.Select(a => a.Category).Should().Equal("A3", "A3", "C2");
 
         var flying = aircraft[0];
         flying.Callsign.Should().Be("RYR92VY");

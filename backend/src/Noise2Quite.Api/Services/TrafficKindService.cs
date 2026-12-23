@@ -1,0 +1,81 @@
+using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
+using Noise2Quite.Api.Models;
+
+namespace Noise2Quite.Api.Services;
+
+/// <summary>What is moving, as far as the picture on the map is concerned.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<TrafficKind>))]
+public enum TrafficKind
+{
+    Jet, Propeller, Helicopter, Glider, Balloon,
+    // Not aircraft: they make no aircraft noise.
+    FireVehicle, BirdControl, ServiceVehicle, Beacon,
+}
+
+/// <summary>
+/// Tells aircraft from airport vehicles, which carry the same transponders. No source is enough
+/// alone: OpenSky nearly always sends "no information" as the category, and the registry knows only
+/// some of the vehicles. So the registry comes first, then the category, then the name.
+/// </summary>
+public sealed partial class TrafficKindService(AircraftRegistryService registry, IRawPresenceService presence)
+{
+    public TrafficKind Of(string icao24, bool onGround)
+        => Classify(registry.Lookup(icao24), presence.GetCategory(icao24), presence.GetCallsign(icao24), onGround);
+
+    public bool IsAircraft(string icao24, bool onGround) => IsAircraft(Of(icao24, onGround));
+
+    public static bool IsAircraft(TrafficKind kind) => kind < TrafficKind.FireVehicle;
+
+    /// <param name="category">ADS-B emitter category, such as A3 or C2. Null when unknown.</param>
+    public static TrafficKind Classify(AircraftRecord? record, string? category, string? callsign, bool onGround)
+    {
+        var typecode = record?.Typecode?.ToUpperInvariant();
+        if (typecode == "TWR") return TrafficKind.Beacon;
+        if (typecode is "GND" or "GRND" or "SERV" or "EMER" || (record?.AircraftClass == "GRND"))
+            return Vehicle(typecode == "EMER" || category == "C1", record!.Model, record.Registration, callsign);
+
+        // The type of a known aircraft is surer than a category typed into its transponder.
+        if (typecode == "GLID") return TrafficKind.Glider;
+        if (typecode == "BALL") return TrafficKind.Balloon;
+        if (record?.AircraftClass is { Length: 3 } c)
+        {
+            if (c[0] is 'H' or 'G') return TrafficKind.Helicopter;   // G: gyrocopter
+            return c[2] is 'P' or 'T' or 'E' ? TrafficKind.Propeller : TrafficKind.Jet;
+        }
+
+        switch (category)
+        {
+            case "C1" or "C2": return Vehicle(category == "C1", callsign);
+            case "C3":         return TrafficKind.Beacon;
+            case "A7":         return TrafficKind.Helicopter;
+            case "B1":         return TrafficKind.Glider;
+            case "B2":         return TrafficKind.Balloon;
+            case "A1" or "B4": return TrafficKind.Propeller;
+        }
+
+        // Only on the ground, for a type nobody knows: in the air, FIRE12 is a firefighting aircraft.
+        return onGround && typecode is null && callsign is not null && VehicleName().IsMatch(callsign.Trim())
+            ? Vehicle(false, callsign)
+            : TrafficKind.Jet;
+    }
+
+    private static TrafficKind Vehicle(bool emergency, params string?[] texts)
+    {
+        var text = string.Join(' ', texts);
+        return emergency || Fire().IsMatch(text) ? TrafficKind.FireVehicle
+             : Bird().IsMatch(text)              ? TrafficKind.BirdControl
+             : TrafficKind.ServiceVehicle;
+    }
+
+    // Names used at Brussels according to the registry (BIRD391, FIRE021, MAIN475, SUPP23, ENV1419),
+    // and FOLLOW ME cars.
+    [GeneratedRegex(@"^((BIRD|FIRE|MAIN|SUPP|ENV)\d+|FOLLOW ?ME.*)$", RegexOptions.IgnoreCase)]
+    private static partial Regex VehicleName();
+
+    [GeneratedRegex(@"\bFIRE|RESCUE|FEUER|POMPIER", RegexOptions.IgnoreCase)]
+    private static partial Regex Fire();
+
+    [GeneratedRegex(@"\bBIRD|WILDLIFE", RegexOptions.IgnoreCase)]
+    private static partial Regex Bird();
+}

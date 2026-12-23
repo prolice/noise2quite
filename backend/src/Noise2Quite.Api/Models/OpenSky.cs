@@ -52,7 +52,9 @@ public sealed record AircraftState(
     /// <summary>When the aircraft was at this position. Null when OpenSky does not say.</summary>
     DateTime? PositionTimeUtc = null,
     /// <summary>Satellite altitude (m above the WGS-84 ellipsoid), as received.</summary>
-    double? GeoAltitude = null
+    double? GeoAltitude = null,
+    /// <summary>ADS-B emitter category: A3 for an airliner, C2 for a service vehicle. Null when unknown.</summary>
+    string? Category = null
 )
 {
     /// <summary>Parses one raw state-vector array returned by the OpenSky API.</summary>
@@ -77,9 +79,22 @@ public sealed record AircraftState(
             VerticalRate: raw.Count > 11 ? TryDouble(raw[11]) : null,
             // Index 3 = time of the position. Index 4 is the last message of any kind.
             PositionTimeUtc: TryDouble(raw[3]) is { } t ? DateTime.UnixEpoch.AddSeconds(t) : null,
-            GeoAltitude: raw.Count > 13 ? TryDouble(raw[13]) : null
+            GeoAltitude: raw.Count > 13 ? TryDouble(raw[13]) : null,
+            Category: raw.Count > 17 && TryDouble(raw[17]) is { } c ? CategoryCode((int)c) : null
         );
     }
+
+    /// <summary>
+    /// OpenSky numbers the categories: 2 to 8 are A1 to A7, 9 to 15 are B1 to B7 and 16 up are C1 up.
+    /// 0 and 1 mean that there is no information.
+    /// </summary>
+    private static string? CategoryCode(int number) => number switch
+    {
+        >= 2 and <= 8   => $"A{number - 1}",
+        >= 9 and <= 15  => $"B{number - 8}",
+        >= 16 and <= 20 => $"C{number - 15}",
+        _               => null,
+    };
 
     private static double? TryDouble(object? v) =>
         v is System.Text.Json.JsonElement e && e.ValueKind == System.Text.Json.JsonValueKind.Number

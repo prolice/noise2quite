@@ -5,6 +5,7 @@ import { ApiService } from '../../../core/services/api.service';
 import { TrackLevel,
   AircraftState,
   LiveView,
+  TrafficKind,
   LiveTrackPoint,
   LiveAircraft,    // used by _buildTrackFromItem parameter type
 } from '../../../core/models/traffic.models';
@@ -60,6 +61,8 @@ export class TrafficOrchestrationService implements OnDestroy {
   /** Reads that failed in a row; 0 as soon as the server answers. */
   readonly failures = signal(0);
 
+  private _kinds = new Map<string, TrafficKind>();
+
   private _enabled  = false;
   private readonly _refresh$ = new Subject<void>();
   /** Clock of this computer minus that of the server. */
@@ -68,6 +71,9 @@ export class TrafficOrchestrationService implements OnDestroy {
   private _readSub?: Subscription;
 
   get enabled(): boolean { return this._enabled; }
+
+  /** What `icao24` is, for its picture: an aircraft unless the server says otherwise. */
+  kindOf(icao24: string): TrafficKind { return this._kinds.get(icao24) ?? 'Jet'; }
 
   // ── Lifecycle ──────────────────────────────────────────────────────────────
 
@@ -141,6 +147,7 @@ export class TrafficOrchestrationService implements OnDestroy {
         if (!view) return;   // nothing newer
         this._clockOffsetMs = Date.now() - Date.parse(view.serverNowUtc);
         this.interpolation.displayDelayMs.set(view.displayLagSeconds * 1000);
+        this._kinds = new Map(view.aircraft.map(a => [a.icao24, a.kind]));
         this.view$.next(view);
 
         // Convert LiveAircraft → AircraftState for downstream consumers

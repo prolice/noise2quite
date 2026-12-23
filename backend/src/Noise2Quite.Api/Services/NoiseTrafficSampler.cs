@@ -27,17 +27,20 @@ public sealed class NoiseTrafficSampler
     private readonly TrajectoryInterpolationService _interpolator;
     private readonly VirtualNoiseComputerService    _computer;
     private readonly IRawPresenceService            _presence;
+    private readonly TrafficKindService             _kinds;
 
     public NoiseTrafficSampler(
         TrajectoryStoreService         store,
         TrajectoryInterpolationService interpolator,
         VirtualNoiseComputerService    computer,
-        IRawPresenceService            presence)
+        IRawPresenceService            presence,
+        TrafficKindService             kinds)
     {
         _store        = store;
         _interpolator = interpolator;
         _computer     = computer;
         _presence     = presence;
+        _kinds        = kinds;
     }
 
     /// <summary>All noise-emitting aircraft at <paramref name="utc"/>.</summary>
@@ -62,6 +65,8 @@ public sealed class NoiseTrafficSampler
                 window = trajectory.WithGround(level, fromUtc - 2 * MaxGap, fromUtc.AddSeconds(seconds) + 2 * MaxGap);
             }
             if (window.Count == 0) continue;
+            // A fast airport vehicle on the runway would count as a jet taking off.
+            if (!_kinds.IsAircraft(icao24, window[^1].OnGround)) continue;
 
             var callsign = _presence.GetCallsign(icao24);
             for (var s = 0; s < seconds; s++)

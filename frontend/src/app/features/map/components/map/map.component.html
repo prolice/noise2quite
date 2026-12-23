@@ -2083,6 +2083,12 @@
           </span>
           <span>Aircraft ({{ delayS() }} s delayed)</span>
         </div>
+        @for (vehicle of vehicleLegend; track vehicle.label) {
+          <div class="map-legend__aircraft-row">
+            <span class="map-legend__aircraft-icon" [innerHTML]="vehicle.svg"></span>
+            <span>{{ vehicle.label }}</span>
+          </div>
+        }
 
         <hr class="map-legend__divider"/>
 

@@ -14,6 +14,7 @@ public sealed class LiveSnapshotService
     private readonly LiveNoiseService              _noise;
     private readonly TrajectoryStoreService        _store;
     private readonly IRawPresenceService           _presence;
+    private readonly TrafficKindService            _kinds;
     private readonly TrafficSourceService          _source;
     private readonly int                           _delaySeconds;
     private readonly ILogger<LiveSnapshotService>  _log;
@@ -26,6 +27,7 @@ public sealed class LiveSnapshotService
         LiveNoiseService               noise,
         TrajectoryStoreService         store,
         IRawPresenceService            presence,
+        TrafficKindService             kinds,
         TrafficSourceService           source,
         IOptions<TrafficPollerOptions> opts,
         ILogger<LiveSnapshotService>   log)
@@ -35,6 +37,7 @@ public sealed class LiveSnapshotService
         _noise        = noise;
         _store        = store;
         _presence     = presence;
+        _kinds        = kinds;
         _source       = source;
         _delaySeconds = (int)opts.Value.DisplayDelay.TotalSeconds;
         _log          = log;
@@ -90,6 +93,7 @@ public sealed class LiveSnapshotService
     private LiveAircraft ToAircraft(Tier2Entry e) => new(
         Icao24:           e.Icao24,
         Callsign:         _presence.GetCallsign(e.Icao24),
+        Kind:             _kinds.Of(e.Icao24, e.OnGround),
         Lat:              e.Position.Lat,
         Lon:              e.Position.Lon,
         Altitude:         e.Position.AltM,

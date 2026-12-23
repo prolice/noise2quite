@@ -670,4 +670,5 @@ file sealed class FakeRawPresenceService : IRawPresenceService
     public IReadOnlySet<string> CurrentPresence => _presence;
     public bool IsWarmedUp => _isWarmedUp;
     public string? GetCallsign(string icao24) => null; // not needed for sampler tests
+    public string? GetCategory(string icao24) => null;
 }

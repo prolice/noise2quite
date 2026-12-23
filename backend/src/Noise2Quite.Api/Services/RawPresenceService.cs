@@ -34,6 +34,9 @@ public interface IRawPresenceService
     /// or <c>null</c> when the callsign is unknown or has never been set.
     /// </summary>
     string? GetCallsign(string icao24);
+
+    /// <summary>Last ADS-B emitter category received for <paramref name="icao24"/>, or <c>null</c>.</summary>
+    string? GetCategory(string icao24);
 }
 
 /// <summary>
@@ -69,6 +72,9 @@ public sealed class RawPresenceService : IRawPresenceService
     private volatile IReadOnlyDictionary<string, string> _callsigns =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
+    private volatile IReadOnlyDictionary<string, string> _categories =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
     // Set to true after the first successful UpdatePresence call.
     private volatile bool _isWarmedUp;
 
@@ -97,6 +103,9 @@ public sealed class RawPresenceService : IRawPresenceService
         var key = icao24.Trim().ToLowerInvariant();
         return _callsigns.TryGetValue(key, out var cs) ? cs : null;
     }
+
+    /// <inheritdoc/>
+    public string? GetCategory(string icao24) => _categories.GetValueOrDefault(icao24.Trim());
 
     // ─── Write ────────────────────────────────────────────────────────────────
 
@@ -127,9 +136,16 @@ public sealed class RawPresenceService : IRawPresenceService
         foreach (var key in merged.Keys.Where(k => !set.Contains(k)).ToList())
             merged.Remove(key);
 
+        // Same rule as for the callsigns: the last known one, while the aircraft is there.
+        var categories = _categories.Where(c => set.Contains(c.Key))
+            .ToDictionary(c => c.Key, c => c.Value, StringComparer.OrdinalIgnoreCase);
+        foreach (var a in list)
+            if (a.Category is not null) categories[a.Icao24.Trim()] = a.Category;
+
         var previous    = _current;
         _current        = set;
         _callsigns      = merged;
+        _categories     = categories;
         _isWarmedUp     = true;
 
         var added   = set.Count(i => !previous.Contains(i));

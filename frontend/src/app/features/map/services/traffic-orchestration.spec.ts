@@ -51,6 +51,7 @@ describe('TrafficOrchestrationService', () => {
       {
         icao24:           'abc123',
         callsign:         'TST001',
+        kind:             'Jet',
         lat:              50.45,
         lon:              4.43,
         altitude:         2000,
@@ -69,6 +70,7 @@ describe('TrafficOrchestrationService', () => {
       {
         icao24:           'def456',
         callsign:         'TST002',
+        kind:             'BirdControl',
         lat:              50.50,
         lon:              4.50,
         altitude:         3000,
@@ -114,6 +116,15 @@ describe('TrafficOrchestrationService', () => {
     http       = TestBed.inject(HttpTestingController);
     apiService = TestBed.inject(ApiService);
     debugSvc   = TestBed.inject(DebugPanelService);
+  });
+
+  it('knows what each address is, and takes an unknown one for an aircraft', () => {
+    service.enable();
+    vi.advanceTimersByTime(0);
+    http.expectOne(r => r.url.includes('/api/live')).flush(mockView);
+    expect(service.kindOf('def456')).toBe('BirdControl');
+    expect(service.kindOf('abc123')).toBe('Jet');
+    expect(service.kindOf('ffffff')).toBe('Jet');
   });
 
   afterEach(() => {
