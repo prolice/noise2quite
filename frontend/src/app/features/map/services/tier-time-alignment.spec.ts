@@ -4,7 +4,7 @@
  * Unit tests for the time-alignment fix in AircraftInterpolationService.
  *
  * Coverage:
- *   1. Tier 3 uses evalNowMs = renderNowMs - SMOOTH_EVAL_DELAY_MS (60 s).
+ *   1. Tier 3 uses evalNowMs = renderNowMs - displayDelayMs.
  *      Between backend refreshes smoothEvalNowMs can advance 1–4 s beyond
  *      series.lastWallMs; interpolateSeriesAt extrapolates linearly for up
  *      to CHECKPOINT_INTERVAL_MS so the marker slides smoothly.
@@ -16,10 +16,7 @@
  *   3. Reason aggregation counts match expected results for the
  *      time-alignment scenarios.
  *
- *   4. SMOOTH_EVAL_DELAY_MS constant is exactly 60 000 ms (= displayLag).
- *      Short-window extrapolation replaces the old 64 s workaround.
- *
- *   5. TRACK_COVERAGE_TOLERANCE_MS constant is between 1 000 and 10 000 ms.
+ *   4. TRACK_COVERAGE_TOLERANCE_MS constant is between 1 000 and 10 000 ms.
  *
  * Runner: vitest (no Angular TestBed needed — tests the pure logic through
  *         the service interface, using mocked injectable dependencies).
@@ -39,10 +36,6 @@ import { TierDecisionTrace } from '../../../core/models/tier-decision.models';
 // ── Constant sanity checks ──────────────────────────────────────────────────
 
 describe('AircraftInterpolationService constants — time alignment', () => {
-  it('SMOOTH_EVAL_DELAY_MS is exactly 60 000 ms', () => {
-    expect(AircraftInterpolationService.SMOOTH_EVAL_DELAY_MS).toBe(60_000);
-  });
-
   it('TRACK_COVERAGE_TOLERANCE_MS is between 1 000 and 10 000 ms', () => {
     const t = AircraftInterpolationService.TRACK_COVERAGE_TOLERANCE_MS;
     expect(t).toBeGreaterThanOrEqual(1_000);
@@ -82,7 +75,7 @@ describe('Tier 3 uses renderNowMs - 60 s for evaluation (with extrapolation)', (
   /**
    * Scenario: renderNowMs is 90 s beyond smooth track end (stale, not just
    * the 60-s offset). The failure should still be reported, but the message
-   * should reference "RenderNow-60s" / "eval time", not "nowMs".
+   * should reference "the display time" / "eval time", not "nowMs".
    */
   it('reports SmoothTrackStale with smooth-eval-based wording when genuinely stale', () => {
     const staleTrace: TierDecisionTrace = {
@@ -91,7 +84,7 @@ describe('Tier 3 uses renderNowMs - 60 s for evaluation (with extrapolation)', (
       attemptedTiers: [3, 2, 1],
       tier3Failures: [{
         code: 'SmoothTrackStale',
-        message: 'Smooth evaluated at RenderNow-60s; track end too far in the past',
+        message: 'Smooth evaluated at the display time; track end too far in the past',
         details: { smoothEvalNowMs: 1000000, lastWallMs: 900000, ageMs: 100000, thresholdMs: 30000 },
       }],
       tier2Failures: [{ code: 'InterpTrackMissing', message: 'No cached interpolated track — no backend data received yet' }],
@@ -105,7 +98,7 @@ describe('Tier 3 uses renderNowMs - 60 s for evaluation (with extrapolation)', (
     const staleReason = summary.tier3Reasons.find(r => r.code === 'SmoothTrackStale');
     expect(staleReason).toBeDefined();
     // Message should reference the smooth-eval time, not raw nowMs
-    expect(staleReason!.message).toContain('RenderNow-60s');
+    expect(staleReason!.message).toContain('the display time');
     expect(staleReason!.message).not.toContain('nowMs is after');
   });
 
@@ -121,7 +114,7 @@ describe('Tier 3 uses renderNowMs - 60 s for evaluation (with extrapolation)', (
       attemptedTiers: [3, 2],
       tier3Failures: [{
         code: 'SmoothNotCoveringNow',
-        message: "Smooth evaluated at RenderNow-60s; track doesn't cover eval time yet",
+        message: "Smooth evaluated at the display time; track doesn't cover eval time yet",
         details: { smoothEvalNowMs: 1000000, lastWallMs: 999000, deltaMs: 1000 },
       }],
       tier2Failures: [],
@@ -134,7 +127,7 @@ describe('Tier 3 uses renderNowMs - 60 s for evaluation (with extrapolation)', (
     // Must NOT use the old ambiguous "nowMs is after" phrasing
     expect(r!.message).not.toBe('nowMs is after the smoothed series end (series not yet refreshed)');
     // Must reference the smoothEvalNow concept
-    expect(r!.message).toContain('RenderNow-60s');
+    expect(r!.message).toContain('the display time');
   });
 });
 

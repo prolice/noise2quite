@@ -260,20 +260,8 @@ export class AircraftInterpolationService {
   static readonly EXTRAPOLATION_CAP_MS = 8_000;
   static readonly TRAIL_DIST_M = 40;
 
-  /**
-   * Tier 3 (smooth delayed) evaluation offset.
-   *
-   * Set to displayLag = 60 s. The backend delivers smoothed tracks whose
-   * last point is at Tdisplay = serverNow − 60 s, so
-   * series.lastWallMs ≈ renderNowMs − 60 s.
-   *
-   * Between backend refreshes (every ~15 s) renderNowMs advances while
-   * series.lastWallMs stays fixed, so smoothEvalNowMs moves 1–4 s beyond
-   * the series end. Path A handles this via linear extrapolation of the
-   * last track segment (capped at CHECKPOINT_INTERVAL_MS = 4 s) so the
-   * marker continues sliding smoothly instead of freezing at the series end.
-   */
-  static readonly SMOOTH_EVAL_DELAY_MS = 60_000;
+  /** How far behind real time the map is. The server says it with each answer. */
+  readonly displayDelayMs = signal(100_000);
 
   /**
    * Safety margin (ms) added to the actual track-end age when picking the
@@ -544,10 +532,10 @@ export class AircraftInterpolationService {
    * ══════════════════════
    * • renderNowMs — the real-time wall-clock driving the animation.
    * • smoothEvalNowMs — the time used to query Tier 3 smooth series
-   *   (= renderNowMs - SMOOTH_EVAL_DELAY_MS, i.e. 60 s behind).
+   *   (= renderNowMs - displayDelayMs, the time shown).
    *
    * Tier 3 is a "delayed smooth" pipeline: the backend delivers smoothed
-   * tracks that are always ~60 s behind real-time.  Evaluating at renderNowMs
+   * tracks that are always behind real-time.  Evaluating at renderNowMs
    * would always land ahead of the series end.  Using smoothEvalNowMs keeps
    * the evaluation aligned with the data.
    *
@@ -574,11 +562,11 @@ export class AircraftInterpolationService {
     // ── Two-time-concept ────────────────────────────────────────────────────
     // renderNowMs is the wall-clock driving the animation.
     // smoothEvalNowMs is the time at which we sample the Tier 3 smoothed
-    // series. The maximum baseline is renderNowMs - 60 s; the per-aircraft
+    // series. The maximum baseline is renderNowMs − displayDelayMs; the per-aircraft
     // helper `_pickSmoothEvalTime` clamps further when the actual series end
-    // is fresher than 60 s.
+    // is fresher.
     const renderNowMs        = nowMs;
-    const smoothEvalBaseline = renderNowMs - AircraftInterpolationService.SMOOTH_EVAL_DELAY_MS;
+    const smoothEvalBaseline = renderNowMs - this.displayDelayMs();
     const TOLERANCE          = AircraftInterpolationService.TRACK_COVERAGE_TOLERANCE_MS;
 
     const curr    = this.snapshots[this.snapshots.length - 1];
@@ -608,7 +596,7 @@ export class AircraftInterpolationService {
 
       // ── Path A: direct interpolation from smoothed TrackSeries ────────────
       //    Tier 3 (smooth delayed): evaluate at the *dynamic* smooth-eval time.
-      //    Baseline = renderNowMs − 60 s, but if the series end is fresher we
+      //    Baseline = renderNowMs − displayDelayMs, but if the series end is fresher we
       //    pull the sample point forward to renderNowMs − (age + 5 s margin).
       //    This minimises the perceptual lag for slow sectors without ever
       //    sampling beyond the available data.
@@ -643,7 +631,7 @@ export class AircraftInterpolationService {
       } else if (smoothEvalNowMs < series.firstWallMs) {
         tier3Failures.push({
           code: 'SmoothNotCoveringNow',
-          message: `Smooth evaluated at RenderNow-60s; eval time is before series start`,
+          message: `Smooth evaluated at the display time; eval time is before series start`,
           details: {
             smoothEvalNowMs,
             firstWallMs: series.firstWallMs,
@@ -651,14 +639,14 @@ export class AircraftInterpolationService {
           },
         });
       } else if (smoothEvalNowMs > series.lastWallMs) {
-        // Evaluate using smoothEvalNowMs (= renderNowMs - 60s).
+        // Evaluate using smoothEvalNowMs (= the display time).
         // If still beyond the series end, it's a real stale/coverage problem.
         const ageMs = smoothEvalNowMs - series.lastWallMs;
         const STALE_THRESHOLD_MS = AircraftInterpolationService.STALE_GRACE_MS;
         if (ageMs > STALE_THRESHOLD_MS) {
           tier3Failures.push({
             code: 'SmoothTrackStale',
-            message: `Smooth evaluated at RenderNow-60s; track end too far in the past`,
+            message: `Smooth evaluated at the display time; track end too far in the past`,
             details: {
               smoothEvalNowMs,
               lastWallMs: series.lastWallMs,
@@ -669,7 +657,7 @@ export class AircraftInterpolationService {
         } else {
           tier3Failures.push({
             code: 'SmoothNotCoveringNow',
-            message: `Smooth evaluated at RenderNow-60s; track doesn't cover eval time yet`,
+            message: `Smooth evaluated at the display time; track doesn't cover eval time yet`,
             details: { smoothEvalNowMs, lastWallMs: series.lastWallMs, deltaMs: ageMs },
           });
         }
@@ -677,9 +665,9 @@ export class AircraftInterpolationService {
 
       // Tier 3 path: sample at smoothEvalNowMs.
       //
-      // Marker sits at evalMs = renderNowMs − 60 s. With the backend forward
+      // Marker sits at evalMs = renderNowMs − displayDelayMs. With the backend forward
       // trail extending to ≈ serverNow, the orange section runs from evalMs
-      // up to series.lastWallMs, giving ~60 s of look-ahead the animation
+      // up to series.lastWallMs, giving look-ahead the animation
       // continuously slides through. The pink/violet "past" portion is what
       // the aircraft has already flown over.
       //
@@ -687,7 +675,7 @@ export class AircraftInterpolationService {
       // i.e. no track points strictly ahead of the marker), the aircraft is
       // removed from the viewport along with its trail and full-track polylines.
       // No extrapolation past series end — if there's no orange, there's no
-      // aircraft. With the 60 s lag this triggers ~60 s after the last
+      // aircraft. This triggers one display delay after the last
       // backend update for that aircraft.
       //
       // Path B runs only for aircraft that have NO series at all (pure DR).
@@ -947,13 +935,13 @@ export class AircraftInterpolationService {
   /**
    * Wall-clock time at which Tier 3 is sampled.
    *
-   * Always returns the stable 60 s baseline (`renderNowMs − SMOOTH_EVAL_DELAY_MS`).
+   * Always returns the stable baseline (`renderNowMs − displayDelayMs`).
    * The previous "pull-forward" optimisation tried to minimise lag by sampling
    * at `series.lastWallMs − 5 s` when fresh data was available — but with the
-   * 60 s forward look-ahead trail now in the backend response, the marker
+   * forward look-ahead trail now in the backend response, the marker
    * would end up at the very end of the orange section, leaving no visible
-   * look-ahead. A fixed 60 s lag puts the marker exactly at the orange/pink
-   * boundary with a full 60 s of orange data ahead.
+   * look-ahead. A fixed lag puts the marker exactly at the orange/pink
+   * boundary with the whole delay of orange data ahead.
    *
    * The `series` parameter is kept for API symmetry; it is no longer consulted.
    */

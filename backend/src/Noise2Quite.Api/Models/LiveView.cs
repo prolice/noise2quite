@@ -31,7 +31,7 @@ public sealed record LiveAircraft(
     DateTimeOffset?    NextPointUtc,
     /// <summary>
     /// Look-ahead points strictly after p0, ordered ascending by time.
-    /// Covers the 60 s display-lag window so the frontend animation loop can
+    /// Covers the display-lag window so the frontend animation loop can
     /// interpolate smoothly within the series instead of extrapolating.
     /// Empty array when no forward data is available (e.g. aircraft just appeared).
     /// </summary>

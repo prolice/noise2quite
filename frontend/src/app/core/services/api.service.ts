@@ -36,7 +36,7 @@ export class ApiService {
   }
 
   /**
-   * GET /api/traffic/delayed – returns the snapshot from ~60 s ago.
+   * GET /api/traffic/delayed – returns the snapshot of the display time.
    * The backend buffer covers the fixed EBCI bounding box; no bbox params needed.
    * Returns null when the buffer is not yet warm (HTTP 204).
    * @deprecated Use getTrafficDelayedSmooth() for smoothed-track positions.
@@ -50,7 +50,7 @@ export class ApiService {
 
   /**
    * GET /api/traffic/delayed/smooth
-   * Delayed snapshot (~60 s) whose positions are derived from the
+   * Delayed snapshot whose positions are derived from the
    * Gaussian+Chaikin smoothed track — same quality as
    * /api/tracks/{icao}/interpolated/smooth.
    * Aircraft without a usable smoothed track are omitted.

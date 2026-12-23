@@ -292,7 +292,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   /**
    * icao24 → "future" portion of the full track polyline (look-ahead).
    * Spans points whose wallMs ≥ marker.evalMs — i.e. the trajectory the
-   * aircraft will fly over in the next 60 s. Drawn dashed orange.
+   * aircraft will fly over until now. Drawn dashed orange.
    */
   private fullTrackFuturePolylines: Record<string, L.Polyline> = {};
 
@@ -353,7 +353,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     if (this.pointsFailed()) this.mapData.reload();
     if (this.trafficEnabled()) this.orchestration.refresh();
   }
-  // Traffic always-on with mandatory 60s delay — live mode is removed
+  // Traffic always-on with a mandatory delay — live mode is removed
   readonly trafficEnabled = signal(true);
   /** Always true — delay is mandatory. Kept as a signal so templates still compile. */
   readonly delayedEnabled = signal(true);
@@ -456,6 +456,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     { value: 'Raw',                  label: 'Raw data' },
   ];
   readonly trackLevel       = this.orchestration.level;
+  /** How far behind real time the map is, in seconds. */
+  readonly delayS           = computed(() => this.interpolation.displayDelayMs() / 1000);
   readonly trackLevelError  = signal(false);
   /** The level is shared by all visitors, so only administrators change it. */
   readonly canSetTrackLevel = computed(() => this.authSvc.hasPermission('Feature.ViewAdminPanel'));
@@ -948,7 +950,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
    * two segments that join exactly at the moving marker:
    *
    *   ── PAST (≤ evalMs)    violet (Tier3) / sky (Tier2) — already flown
-   *   ── FUTURE (≥ evalMs)  dashed orange — the 60 s look-ahead window
+   *   ── FUTURE (≥ evalMs)  dashed orange — the look-ahead window
    *
    * The split point is the exact wall-clock position of the marker, computed
    * from the same `TrackSeries` the animation loop reads, so the join is
@@ -971,8 +973,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     const pastColor  = isSmooth ? '#a78bfa' : '#38bdf8';  // violet / sky
     const FUTURE_COLOR = '#f97316';                       // orange
 
-    // Marker is at evalMs = monoNow − 60 s (same time the animation reads).
-    const evalMs   = this._monoNow() - AircraftInterpolationService.SMOOTH_EVAL_DELAY_MS;
+    // Marker is at evalMs = monoNow − displayDelayMs (same time the animation reads).
+    const evalMs   = this._monoNow() - this.interpolation.displayDelayMs();
     const pts      = series.points;
 
     // Find the largest index whose wallMs ≤ evalMs (past), or -1 if all future.
@@ -1013,7 +1015,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       delete this.fullTrackPolylines[icao24];
     }
 
-    // ── Future polyline (dashed orange — the 60 s look-ahead) ────────────
+    // ── Future polyline (dashed orange — the look-ahead) ────────────
     if (futureLL.length >= 2) {
       const existing = this.fullTrackFuturePolylines[icao24];
       if (existing) {
@@ -1818,7 +1820,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
    *
    *   1. Reads `getBestVisibleStates(nowMs)` — the unified Catmull-Rom
    *      interpolation over the smoothed TrackSeries (same source as the
-   *      debug full-track polyline). With 60 s of forward look-ahead in the
+   *      debug full-track polyline). With forward look-ahead in the
    *      series the evaluation always lands deep within the spline → no
    *      end-of-series clamping, no jitter.
    *   2. Applies positions to Leaflet markers via `setLatLng`.
@@ -2212,8 +2214,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
    */
   private applyDebugOverlay(states: InterpolatedAircraft[]): void {
     const isDelayed = this.interpolation.isDelayedMode;
-    // Time shown on the map: a smoothed track is drawn 60 s late, and so are its pointers.
-    const shownMs   = this._monoNow() - AircraftInterpolationService.SMOOTH_EVAL_DELAY_MS;
+    // Time shown on the map: a smoothed track is drawn late, and so are its pointers.
+    const shownMs   = this._monoNow() - this.interpolation.displayDelayMs();
 
     // In live mode, remove any leftover cyan target shapes from delayed mode
     if (!isDelayed) {

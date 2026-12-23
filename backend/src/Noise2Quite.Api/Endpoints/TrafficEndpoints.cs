@@ -21,7 +21,7 @@ public static class TrafficEndpoints
         // GET /api/traffic/delayed  (kept as-is for backward compatibility)
         group.MapGet("/delayed", GetTrafficDelayed)
              .WithName("GetTrafficDelayed").AllowAnonymous()
-             .WithSummary("Returns aircraft states with a configurable delay (default 60 s) from the in-memory buffer.");
+             .WithSummary("Returns aircraft states with a configurable delay (default 100 s) from the in-memory buffer.");
 
         // GET /api/traffic/smooth
         group.MapGet("/smooth", GetTrafficSmooth)

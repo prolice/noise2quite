@@ -13,8 +13,17 @@ import { InterpolatedTrajectoryPoint } from '../../../core/models/trajectory.mod
 import { DebugPanelService } from '../../../core/services/debug-panel.service';
 import { retryDelayMs } from '../../../core/services/retry-delay';
 
-/** The server has something new every 30 s, and each answer covers the display time for 60 s. */
+/** Longest wait between two reads. */
 const READ_INTERVAL_MS = 15_000;
+/**
+ * The server has something new every 30 s, plus the time it takes. It is read as soon as it is
+ * there: the end of a track still changes, and the aircraft shown must not reach that part.
+ */
+const SERVER_PERIOD_MS = 32_000;
+/** While it is late. */
+const LATE_READ_MS = 2_000;
+/** Later than this, it is not coming soon. */
+const MAX_LATE_MS = 10_000;
 /** While the server has nothing to show yet. */
 const FIRST_READ_RETRY_MS = 5_000;
 
@@ -89,7 +98,7 @@ export class TrafficOrchestrationService implements OnDestroy {
 
   /** Time shown on the map, on the server's clock. */
   displayTimeMs(): number {
-    return Date.now() - this._clockOffsetMs - (this.view$.value?.displayLagSeconds ?? 60) * 1000;
+    return Date.now() - this._clockOffsetMs - (this.view$.value?.displayLagSeconds ?? 100) * 1000;
   }
 
   /** Reads now, without waiting for the next turn: a point was just changed. */
@@ -100,7 +109,13 @@ export class TrafficOrchestrationService implements OnDestroy {
     return this._read().pipe(
       repeat({ delay: () => timer(
         this.failures() ? retryDelayMs(this.failures())
-        : this.view$.value ? READ_INTERVAL_MS : FIRST_READ_RETRY_MS) }));
+        : this.view$.value ? this._untilNextMs(this.view$.value) : FIRST_READ_RETRY_MS) }));
+  }
+
+  private _untilNextMs(view: LiveView): number {
+    const due = Date.parse(view.cacheComputedAtUtc ?? '') + SERVER_PERIOD_MS - (Date.now() - this._clockOffsetMs);
+    if (!(due > -MAX_LATE_MS)) return READ_INTERVAL_MS;
+    return Math.min(READ_INTERVAL_MS, Math.max(LATE_READ_MS, due));
   }
 
   /** An error is logged and never ends the reads. */
@@ -125,6 +140,7 @@ export class TrafficOrchestrationService implements OnDestroy {
 
         if (!view) return;   // nothing newer
         this._clockOffsetMs = Date.now() - Date.parse(view.serverNowUtc);
+        this.interpolation.displayDelayMs.set(view.displayLagSeconds * 1000);
         this.view$.next(view);
 
         // Convert LiveAircraft → AircraftState for downstream consumers
@@ -193,8 +209,8 @@ export class TrafficOrchestrationService implements OnDestroy {
    *   [Tdisplay]                               ← p0 (display position)
    *   [Tdisplay .. serverNow]                  ← forward trail (look-ahead)
    *
-   * Having 60 s of look-ahead data means the 80 ms animation loop always
-   * evaluates at `renderNowMs − 60 s` well within the series range, giving
+   * Having look-ahead data means the 80 ms animation loop always
+   * evaluates at `renderNowMs − displayDelayMs` well within the series range, giving
    * smooth Catmull-Rom interpolation with no end-of-series clamping.
    */
   private _buildTrackFromItem(item: LiveAircraft): InterpolatedTrajectoryPoint[] {
