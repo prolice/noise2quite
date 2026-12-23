@@ -10,6 +10,7 @@ public sealed class TrafficPollerService : BackgroundService
     private readonly AltitudeService                  _altitudes;
     private readonly RawPresenceService               _rawPresence;
     private readonly LiveSnapshotService              _live;
+    private readonly AircraftTypeFinder               _types;
     private readonly TrafficPollerOptions             _opts;
     private readonly ILogger<TrafficPollerService>    _log;
     // Minimum 15 s allowed (configurable); honours OpenSky quota when set ≥ 15 s
@@ -22,6 +23,7 @@ public sealed class TrafficPollerService : BackgroundService
         AltitudeService                   altitudes,
         RawPresenceService                rawPresence,
         LiveSnapshotService               live,
+        AircraftTypeFinder                types,
         IOptions<TrafficPollerOptions>    opts,
         ILogger<TrafficPollerService>     log)
     {
@@ -32,6 +34,7 @@ public sealed class TrafficPollerService : BackgroundService
         _altitudes       = altitudes;
         _rawPresence     = rawPresence;
         _live            = live;
+        _types           = types;
         _opts            = opts.Value;
         _log             = log;
         // Enforce 15-second minimum to respect OpenSky quota
@@ -78,6 +81,10 @@ public sealed class TrafficPollerService : BackgroundService
                     //    Also caches callsigns for use in smoothed traffic items.
                     _rawPresence.UpdatePresence(aircraft);
 
+                    // 4. Types missing from the registry. Not awaited: the map shows these
+                    //    aircraft later than the answer comes.
+                    _ = FindTypesAsync(aircraft, stoppingToken);
+
                     _log.LogInformation(
                         "[TrafficPoller] Snapshot stored – {Total} aircraft ({Valid} valid airborne, {Outliers} outliers), buffer depth: {Depth}.",
                         aircraft.Count, validAirborne.Count, Math.Max(0, outliers), _buffer.Count);
@@ -96,5 +103,12 @@ public sealed class TrafficPollerService : BackgroundService
                 await Task.Delay(remaining, stoppingToken);
         }
         _log.LogInformation("[TrafficPoller] Stopped.");
+    }
+
+    private async Task FindTypesAsync(IReadOnlyList<AircraftState> aircraft, CancellationToken ct)
+    {
+        try { await _types.FindAsync(aircraft, DateTime.UtcNow, ct); }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { _log.LogError(ex, "[TrafficPoller] Aircraft types not completed."); }
     }
 }

@@ -359,6 +359,7 @@ builder.Services.AddHttpClient(nameof(AdsbLolService), c =>
     c.DefaultRequestHeaders.UserAgent.ParseAdd("Noise2Quite/1.0");
 });
 builder.Services.AddSingleton<AdsbLolService>();
+builder.Services.AddSingleton<AircraftTypeFinder>();
 builder.Services.AddSingleton<TrafficSourceService>();
 
 // Named HttpClient for Planespotters photo proxy

@@ -17,9 +17,12 @@ public sealed class AircraftRegistryService : IDisposable
     private readonly ZipArchive? _archive;
     private readonly Lock        _reading = new();
     private readonly ConcurrentDictionary<string, AircraftRecord?> _known = new();
+    private readonly ConcurrentDictionary<string, AircraftRecord>  _learned = new();
+    private readonly Lazy<Dictionary<string, string>>              _classes;
 
     public AircraftRegistryService(ResourcePathResolver resolver, ILogger<AircraftRegistryService> log)
     {
+        _classes = new(ReadClasses);
         var path = resolver.AircraftRegistry;
         if (File.Exists(path)) _archive = ZipFile.OpenRead(path);
         else log.LogError("[Registry] {Path} not found: no aircraft type will be known.", path);
@@ -30,10 +33,43 @@ public sealed class AircraftRegistryService : IDisposable
     {
         var address = icao24?.Trim().ToLowerInvariant();
         if (address is not { Length: 6 }) return null;
-        if (_known.TryGetValue(address, out var record)) return record;
+        if (_learned.TryGetValue(address, out var record) || _known.TryGetValue(address, out record)) return record;
 
         if (_known.Count >= MaxKept) _known.Clear();
         return _known[address] = Read(address);
+    }
+
+    /// <summary>
+    /// Keeps, until the next start, the type of an aircraft as told by another source. What the
+    /// registry says about another aircraft that had the same address is dropped.
+    /// </summary>
+    public void Learn(string icao24, string typecode, string? registration)
+    {
+        var address = icao24.Trim().ToLowerInvariant();
+        typecode = typecode.Trim().ToUpperInvariant();
+        var old  = Lookup(address);
+        var same = old is not null && (old.Registration is null || old.Registration == registration);
+        var record = same ? old! : new AircraftRecord(address, null, null, null, null, null, null, null, old?.Country, null);
+
+        if (_learned.Count >= MaxKept) _learned.Clear();
+        _learned[address] = record with
+        {
+            Registration  = registration ?? record.Registration,
+            Typecode      = typecode,
+            AircraftClass = _classes.Value.GetValueOrDefault(typecode) ?? record.AircraftClass,
+        };
+    }
+
+    /// <summary>Usual class of each type: A20N is L2J.</summary>
+    private Dictionary<string, string> ReadClasses()
+    {
+        lock (_reading)
+        {
+            if (_archive?.GetEntry("types") is not { } entry) return [];
+            using var lines = new StreamReader(entry.Open());
+            return lines.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                .Select(l => l.Split('\t')).ToDictionary(f => f[0], f => f[1]);
+        }
     }
 
     private AircraftRecord? Read(string address)

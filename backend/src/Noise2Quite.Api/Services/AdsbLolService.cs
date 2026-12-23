@@ -37,32 +37,42 @@ public sealed class AdsbLolService(
         var radiusNm = Math.Min(250, (int)Math.Ceiling(Math.Max(
             Common.Geo.HaversineKm(lat, lon, lamin, lomin), Common.Geo.HaversineKm(lat, lon, lamax, lomin)) / 1.852));
 
-        using var request = new HttpRequestMessage(HttpMethod.Get, string.Create(CultureInfo.InvariantCulture,
-            $"{opts.Value.BaseUrl.TrimEnd('/')}/v2/point/{lat:F4}/{lon:F4}/{radiusNm}"));
-        if (opts.Value.ApiKey is { Length: > 0 } key) request.Headers.Add("x-api-key", key);
+        var answer = await AskAsync(string.Create(CultureInfo.InvariantCulture, $"/v2/point/{lat:F4}/{lon:F4}/{radiusNm}"), ct);
+        if (answer?.Aircraft is not { } aircraft) return null;
 
+        var utc = DateTimeOffset.FromUnixTimeMilliseconds((long)answer.Now).UtcDateTime;
+        return aircraft.Select(a => ToState(a, utc)).OfType<AircraftState>()
+            .Where(a => a.Latitude >= lamin && a.Latitude <= lamax && a.Longitude >= lomin && a.Longitude <= lomax)
+            .ToList();
+    }
+
+    /// <summary>Type and registration of the aircraft in flight with these addresses. Null when there is no answer.</summary>
+    public async Task<IReadOnlyList<(string Address, string Type, string? Registration)>?> GetTypesAsync(
+        IReadOnlyCollection<string> addresses, CancellationToken ct = default)
+    {
+        var answer = await AskAsync($"/v2/hex/{string.Join(',', addresses)}", ct);
+        return answer?.Aircraft?
+            .Where(a => a.Hex is { Length: 6 } && !string.IsNullOrWhiteSpace(a.Type))
+            .Select(a => (a.Hex!.ToLowerInvariant(), a.Type!.Trim(), a.Registration?.Trim()))
+            .ToList();
+    }
+
+    private async Task<Answer?> AskAsync(string path, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, opts.Value.BaseUrl.TrimEnd('/') + path);
+        if (opts.Value.ApiKey is { Length: > 0 } key) request.Headers.Add("x-api-key", key);
         try
         {
             using var response = await clients.CreateClient(nameof(AdsbLolService)).SendAsync(request, ct);
             Quota.Record(response);
-            if (!response.IsSuccessStatusCode)
-            {
-                log.LogWarning("[adsb.lol] API returned {Status}.", response.StatusCode);
-                return null;
-            }
-            var answer = await response.Content.ReadFromJsonAsync<Answer>(ct);
-            if (answer?.Aircraft is not { } aircraft) return null;
-
-            var utc = DateTimeOffset.FromUnixTimeMilliseconds((long)answer.Now).UtcDateTime;
-            return aircraft.Select(a => ToState(a, utc)).OfType<AircraftState>()
-                .Where(a => a.Latitude >= lamin && a.Latitude <= lamax && a.Longitude >= lomin && a.Longitude <= lomax)
-                .ToList();
+            if (response.IsSuccessStatusCode) return await response.Content.ReadFromJsonAsync<Answer>(ct);
+            log.LogWarning("[adsb.lol] API returned {Status}.", response.StatusCode);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             log.LogWarning(ex, "[adsb.lol] Request failed.");
-            return null;
         }
+        return null;
     }
 
     private static AircraftState? ToState(Aircraft a, DateTime utc)
@@ -98,6 +108,8 @@ public sealed class AdsbLolService(
         [property: JsonPropertyName("hex")]          string?      Hex,
         [property: JsonPropertyName("flight")]       string?      Flight,
         [property: JsonPropertyName("category")]     string?      Category,
+        [property: JsonPropertyName("t")]            string?      Type,
+        [property: JsonPropertyName("r")]            string?      Registration,
         [property: JsonPropertyName("lat")]          double?      Lat,
         [property: JsonPropertyName("lon")]          double?      Lon,
         [property: JsonPropertyName("alt_baro")]     JsonElement? AltBaro,
