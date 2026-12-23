@@ -6,6 +6,9 @@ namespace Noise2Quite.Api.Data.Entities;
 /// </summary>
 public sealed class AccessLevel
 {
+    /// <summary>Seeded in AppDbContext; the only level nobody can act on from below.</summary>
+    public const int SuperAdminId = 6;
+
     public int    Id          { get; set; }
     public string Name        { get; set; } = string.Empty;
     public string? Description { get; set; }

@@ -30,6 +30,12 @@ import { environment } from '../../../environments/environment';
           </div>
         </div>
 
+        @if (auth.currentUser()?.mustChangePassword) {
+          <p class="account-card__notice" role="alert">
+            This password was chosen for you. Change it below to get your permissions.
+          </p>
+        }
+
         <!-- Profile info -->
         @if (loadingProfile()) {
           <p class="account-card__loading">Loading…</p>
@@ -201,6 +207,8 @@ import { environment } from '../../../environments/environment';
               dt { font-size: 0.75rem; font-weight: 600; color: #6b7280; white-space: nowrap; }
               dd { font-size: 0.82rem; color: #111827; margin: 0; word-break: break-all; } }
       &__divider { border: none; border-top: 1px solid #f1f5f9; margin: 1rem 0; }
+      &__notice  { font-size: 0.82rem; color: #92400e; background: #fef3c7; border-radius: 8px;
+                   padding: 0.6rem 0.8rem; margin: 0 0 1rem; }
       &__loading { font-size: 0.8rem; color: #6b7280; }
       &__error   { font-size: 0.8rem; color: #dc2626; }
       &__success { font-size: 0.8rem; color: #16a34a; }
@@ -289,6 +297,8 @@ export class AccountComponent implements OnInit {
           this.pwMsg.set('Password changed successfully.');
           this.currentPassword = '';
           this.newPassword = '';
+          // The permissions withheld until now come with a new token.
+          if (this.auth.currentUser()?.mustChangePassword) void this.auth.refreshAccessToken();
         },
         error: (err) => {
           this.pwMsg.set('Error: ' + (err?.error?.errors?.errors?.join(', ') ?? 'Failed to change password.'));

@@ -3,7 +3,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { NoiseMeasurementCollection, NoiseMeasurementFeature, PointNoiseResponse, PointNoiseHistoryResponse, NoiseDebugRequest, NoiseDebugResult } from '../models/geo-json.models';
-import { TrackLevel, TrafficResponse, DelayedTrafficResponse, SmoothedTrafficResponse, LiveView } from '../models/traffic.models';
+import { TrackLevel, DelayedTrafficResponse, SmoothedTrafficResponse, LiveView } from '../models/traffic.models';
 import { NoiseDataResponse } from '../models/noise.models';
 import { AircraftTypeResponse, FlightRouteInfo } from '../models/wikidata.models';
 import { AirportDto, ActiveAirportDto, SetActiveAirportRequest } from '../models/airport.models';
@@ -31,19 +31,6 @@ export class ApiService {
 
   getPointById(id: string): Observable<NoiseMeasurementFeature> {
     return this.http.get<NoiseMeasurementFeature>(`${this.base}/api/points/${id}`);
-  }
-
-  /**
-   * GET /api/traffic – live aircraft states for the visible bounding box.
-   * Uses toFixed(6) to guarantee dot-decimal regardless of browser locale.
-   */
-  getTraffic(lamin: number, lomin: number, lamax: number, lomax: number): Observable<TrafficResponse> {
-    const params = new HttpParams()
-      .set('lamin', lamin.toFixed(6))
-      .set('lomin', lomin.toFixed(6))
-      .set('lamax', lamax.toFixed(6))
-      .set('lomax', lomax.toFixed(6));
-    return this.http.get<TrafficResponse>(`${this.base}/api/traffic`, { params });
   }
 
   /**

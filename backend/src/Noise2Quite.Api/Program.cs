@@ -1,10 +1,8 @@
 using System.Text;
 using System.Text.Json.Serialization;
-using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
@@ -80,34 +78,8 @@ builder.Services.AddCors(options =>
     });
 });
 
-// ── Rate limiting (auth endpoints) ──────────────────────────────────────────
-// Protects /api/auth/login, /api/auth/refresh, /api/auth/forgot-password,
-// /api/auth/exchange-code from credential-stuffing and password-reset flooding.
-// Keyed by remote IP. Behind App Service, X-Forwarded-For is the original client.
-builder.Services.AddRateLimiter(options =>
-{
-    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-
-    options.AddPolicy("auth-login", httpCtx =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            partitionKey: httpCtx.Connection.RemoteIpAddress?.ToString() ?? "anon",
-            factory: _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = 10,
-                Window      = TimeSpan.FromMinutes(1),
-                QueueLimit  = 0,
-            }));
-
-    options.AddPolicy("auth-sensitive", httpCtx =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            partitionKey: httpCtx.Connection.RemoteIpAddress?.ToString() ?? "anon",
-            factory: _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = 5,
-                Window      = TimeSpan.FromMinutes(1),
-                QueueLimit  = 0,
-            }));
-});
+// ── Rate limiting, per client address ───────────────────────────────────────
+builder.Services.AddClientRateLimits(builder.Configuration);
 
 // ── Database – SQLite + EF Core ───────────────────────────────────────────────
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
@@ -235,7 +207,9 @@ var policyMap = new (string Policy, string Permission)[]
 };
 
 var authBuilderPolicies = builder.Services.AddAuthorizationBuilder()
-    .AddPolicy(Policies.AuthenticatedUser, p => p.RequireAuthenticatedUser());
+    .AddPolicy(Policies.AuthenticatedUser, p => p.RequireAuthenticatedUser())
+    // A route that declares nothing needs a login; public ones say AllowAnonymous.
+    .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
 
 foreach (var (policy, permission) in policyMap)
 {
@@ -249,6 +223,7 @@ foreach (var (policy, permission) in policyMap)
 // ── Identity services ─────────────────────────────────────────────────────────
 builder.Services.AddScoped<TokenService>();
 builder.Services.AddScoped<PermissionService>();
+builder.Services.AddScoped<AdminGuard>();
 
 // Points data – loaded once from JSON resource file at startup
 builder.Services.AddSingleton<ResourcePathResolver>();
@@ -449,37 +424,16 @@ using (var scope = app.Services.CreateScope())
         app.Logger.LogInformation("[Startup] Database schema is up to date.");
     }
 
-    // Seed a default admin user if none exists
-    var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
-    if (!await dbContext.Users.AnyAsync())
-    {
-        var admin = new AppUser
-        {
-            UserName        = "admin",
-            Email           = "admin@noise2quite.local",
-            DisplayName     = "Administrator",
-            AccessLevelId   = 6,  // SuperAdmin
-            AccountStatus   = AccountStatus.Active,
-            EmailConfirmed  = true,
-            IsSystemAccount = true,   // Protected — cannot be deleted
-        };
-        await userManager.CreateAsync(admin, "Admin123!");
-        app.Logger.LogInformation("[Seed] Created default admin user: admin / Admin123!");
-    }
-    else
-    {
-        // Ensure existing admin is marked as system account (idempotent)
-        var existingAdmin = await dbContext.Users.FirstOrDefaultAsync(u => u.UserName == "admin" && u.AccessLevelId == 6);
-        if (existingAdmin != null && !existingAdmin.IsSystemAccount)
-        {
-            existingAdmin.IsSystemAccount = true;
-            await dbContext.SaveChangesAsync();
-            app.Logger.LogInformation("[Seed] Marked existing admin user as system account.");
-        }
-    }
+    await AdminSeeder.EnsureAdminAsync(
+        dbContext,
+        scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>(),
+        app.Configuration, app.Environment.IsDevelopment(), app.Logger);
 }
 
 // ─── Middleware pipeline ───────────────────────────────────────────────────────
+
+// First: everything after it needs the address and the scheme of the real client.
+ReverseProxySettings.Use(app);
 
 if (app.Environment.IsDevelopment())
 {
@@ -494,10 +448,7 @@ app.UseCors(CorsPolicy.Name);
 // BEFORE Authentication (so unauthenticated floods are throttled cheaply).
 app.UseRateLimiter();
 
-// Authentication & Authorization must come AFTER CORS and BEFORE endpoint mapping
-app.UseAuthentication();
-app.UseAuthorization();
-
+// Before authorization: files are no endpoint, so the fallback policy would refuse them.
 // ─── Static image assets ───────────────────────────────────────────────────────
 {
     var imagesPhysicalPath = app.Services
@@ -527,9 +478,13 @@ app.UseAuthorization();
     }
 }
 
+// Authentication & Authorization must come AFTER CORS and BEFORE endpoint mapping
+app.UseAuthentication();
+app.UseAuthorization();
+
 // ─── Endpoints ────────────────────────────────────────────────────────────────
 
-app.MapHealthChecks("/health");
+app.MapHealthChecks("/health").AllowAnonymous().DisableRateLimiting();
 app.MapAuthEndpoints();       // /api/auth/...
 app.MapPointsEndpoints();
 app.MapTrafficEndpoints();

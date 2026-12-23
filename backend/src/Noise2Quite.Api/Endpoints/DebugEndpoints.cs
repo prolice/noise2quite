@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Noise2Quite.Api.Data.Entities;
 using Noise2Quite.Api.Services;
 
 namespace Noise2Quite.Api.Endpoints;
@@ -31,7 +32,8 @@ public static class DebugEndpoints
         if (!env.IsDevelopment())
             return app;
 
-        var grp = app.MapGroup("/api/debug").WithTags("Debug");
+        var grp = app.MapGroup("/api/debug").WithTags("Debug")
+                     .RequireAuthorization(Policies.DebugMode);
 
         // ── Per-aircraft diagnostics ──────────────────────────────────────────
         grp.MapGet("aircraft/{icao24}/track-diagnostics", (

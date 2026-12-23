@@ -17,7 +17,7 @@ public static class MetarEndpoints
                 ? Results.NoContent()
                 : Results.Ok(obs);
         })
-        .WithName("GetMetar")
+        .WithName("GetMetar").AllowAnonymous()
         .WithSummary("Returns the latest METAR observation for the active airport.")
         .WithDescription(
             "Cached in-memory and refreshed every 15 minutes. " +

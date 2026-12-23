@@ -25,7 +25,7 @@ public sealed class PermissionService
             .Select(u => new { u.AccessLevelId })
             .FirstOrDefaultAsync();
 
-        if (user is null) return [];
+        if (user is null || await MustChangePasswordAsync(userId)) return [];
 
         var levelPermissions = await _db.AccessLevelPermissions
             .AsNoTracking()
@@ -57,6 +57,10 @@ public sealed class PermissionService
 
         return effective;
     }
+
+    /// <summary>True until the user replaces a password chosen by someone else; no permission meanwhile.</summary>
+    public Task<bool> MustChangePasswordAsync(string userId)
+        => _db.UserClaims.AnyAsync(c => c.UserId == userId && c.ClaimType == PasswordChange.ClaimType);
 
     /// <summary>Checks whether a user has a specific permission.</summary>
     public async Task<bool> HasPermissionAsync(string userId, string permissionCode)

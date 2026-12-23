@@ -78,6 +78,11 @@ az group create `
 | `entraAuthority` | `https://YOUR_TENANT.ciamlogin.com/<REDACTED-TOKEN>/v2.0` |
 | `openSkyUser` | `<REDACTED-OPENSKY-CLIENT-ID>` |
 | `openSkyPassword` | *(set in parameters.json)* |
+| `initialAdminEmail` | E-mail of the first super administrator |
+| `initialAdminPassword` | *(set in parameters.json)* – 12 characters at least |
+
+The first super administrator is created at startup when none exists, signs in as `admin`, and has no
+permission until the password is changed on the account page. Empty both values afterwards.
 
 ---
 

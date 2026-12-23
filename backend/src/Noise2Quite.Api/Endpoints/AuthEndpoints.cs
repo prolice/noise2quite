@@ -7,6 +7,7 @@ using Microsoft.Extensions.Options;
 using Noise2Quite.Api.Data;
 using Noise2Quite.Api.Data.Entities;
 using Noise2Quite.Api.Models.Auth;
+using Noise2Quite.Api.Services;
 using Noise2Quite.Api.Services.Identity;
 
 namespace Noise2Quite.Api.Endpoints;
@@ -17,21 +18,22 @@ public static class AuthEndpoints
     public static IEndpointRouteBuilder MapAuthEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/auth")
-                       .WithTags("Auth");
+                       .WithTags("Auth")
+                       .AllowAnonymous();
 
         group.MapPost("register",         Register).WithName("Register")
-             .RequireRateLimiting("auth-sensitive");
+             .RequireRateLimiting(RateLimits.Sensitive);
         group.MapPost("login",            Login).WithName("Login")
-             .RequireRateLimiting("auth-login");
+             .RequireRateLimiting(RateLimits.Login);
         group.MapPost("refresh",          Refresh).WithName("RefreshToken")
-             .RequireRateLimiting("auth-login");
+             .RequireRateLimiting(RateLimits.Login);
         group.MapPost("revoke",           Revoke).WithName("RevokeToken");
         group.MapPost("forgot-password",  ForgotPassword).WithName("ForgotPassword")
-             .RequireRateLimiting("auth-sensitive");
+             .RequireRateLimiting(RateLimits.Sensitive);
         group.MapPost("reset-password",   ResetPassword).WithName("ResetPassword")
-             .RequireRateLimiting("auth-sensitive");
+             .RequireRateLimiting(RateLimits.Sensitive);
         group.MapPost("exchange-code",    ExchangeCode).WithName("ExchangeCode")
-             .RequireRateLimiting("auth-sensitive");
+             .RequireRateLimiting(RateLimits.Sensitive);
 
         group.MapGet("external/{provider}", ExternalLogin).WithName("ExternalLogin");
         group.MapGet("external/callback",   ExternalCallback).WithName("ExternalCallback")
@@ -91,8 +93,8 @@ public static class AuthEndpoints
     private static async Task<IResult> Login(
         LoginRequest req,
         UserManager<AppUser> userManager,
+        SignInManager<AppUser> signInManager,
         TokenService tokenService,
-        AppDbContext db,
         ILogger<Program> log)
     {
         // Find by email or username
@@ -100,29 +102,23 @@ public static class AuthEndpoints
             ? await userManager.FindByEmailAsync(req.EmailOrUsername)
             : await userManager.FindByNameAsync(req.EmailOrUsername);
 
-        if (user is null)
+        // Every refusal is the same 401 after the same work, so that neither the answer nor
+        // its delay tells whether the account exists, is locked or is disabled.
+        if (user?.PasswordHash is null || await userManager.IsLockedOutAsync(user))
         {
-            // Run a throw-away hash to keep timing constant whether the user exists
-            // or not. Without this an attacker can probe usernames by measuring the
-            // latency gap between "user found, check password" and "user not found,
-            // return immediately". HashPassword is the same expensive PBKDF2 work
-            // CheckPasswordAsync would run on the real-user branch.
+            // The password is not verified here: spend the time a verification takes.
             _ = userManager.PasswordHasher.HashPassword(new AppUser(), req.Password);
+            if (user is not null) log.LogWarning("[Auth] Login refused for {UserId}: locked or without password", user.Id);
             return Results.Unauthorized();
         }
 
-        if (user.AccountStatus != AccountStatus.Active)
-            return Results.Problem("Account is not active.", statusCode: 403);
-
-        var valid = await userManager.CheckPasswordAsync(user, req.Password);
-        if (!valid)
+        // Counts the failures, and locks the account at the fifth.
+        var check = await signInManager.CheckPasswordSignInAsync(user, req.Password, lockoutOnFailure: true);
+        if (!check.Succeeded || user.AccountStatus != AccountStatus.Active)
         {
-            await userManager.AccessFailedAsync(user);
+            log.LogWarning("[Auth] Login refused for {UserId}: {Result}, account {Status}", user.Id, check, user.AccountStatus);
             return Results.Unauthorized();
         }
-
-        // Reset lockout on success
-        await userManager.ResetAccessFailedCountAsync(user);
 
         user.LastLoginAt = DateTimeOffset.UtcNow;
         await userManager.UpdateAsync(user);
@@ -200,6 +196,7 @@ public static class AuthEndpoints
                 new Dictionary<string, string[]> { ["errors"] = errors.ToArray() });
         }
 
+        await PasswordChange.DoneAsync(userManager, user);
         return Results.Ok(new { message = "Password has been reset." });
     }
 

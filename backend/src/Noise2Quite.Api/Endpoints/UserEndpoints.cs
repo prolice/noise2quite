@@ -130,6 +130,10 @@ public static class UserEndpoints
         var user = await userManager.FindByIdAsync(userId);
         if (user is null) return Results.NotFound();
 
+        if (req.NewPassword == req.CurrentPassword)
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+                { ["errors"] = ["The new password must differ from the current one."] });
+
         var result = await userManager.ChangePasswordAsync(user, req.CurrentPassword, req.NewPassword);
         if (!result.Succeeded)
         {
@@ -138,6 +142,7 @@ public static class UserEndpoints
                 new Dictionary<string, string[]> { ["errors"] = errors });
         }
 
+        await PasswordChange.DoneAsync(userManager, user);
         return Results.NoContent();
     }
 

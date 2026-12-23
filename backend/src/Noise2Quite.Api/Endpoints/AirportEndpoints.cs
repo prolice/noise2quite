@@ -1,3 +1,4 @@
+using Noise2Quite.Api.Data.Entities;
 using Noise2Quite.Api.Models;
 using Noise2Quite.Api.Services;
 
@@ -11,26 +12,26 @@ public static class AirportEndpoints
 
         // GET /api/airports/search?q=EBCI&max=10
         group.MapGet("/search", SearchAirports)
-             .WithName("SearchAirports")
+             .WithName("SearchAirports").AllowAnonymous()
              .WithSummary("Search airports by ICAO, IATA, name, or city. Returns up to max results.")
              .Produces<IReadOnlyList<AirportDto>>(200);
 
         // GET /api/airports/active
         group.MapGet("/active", GetActive)
-             .WithName("GetActiveAirport")
+             .WithName("GetActiveAirport").AllowAnonymous()
              .WithSummary("Returns the currently active airport with bounding box and VNP count.")
              .Produces<ActiveAirportDto>(200);
 
         // PUT /api/airports/active
         group.MapPut("/active", SetActive)
-             .WithName("SetActiveAirport")
+             .WithName("SetActiveAirport").RequireAuthorization(Policies.SwitchAirport)
              .WithSummary("Switch the active airport. Reloads VNPs and updates the traffic bounding box.")
              .Produces<ActiveAirportDto>(200)
              .Produces(404);
 
         // GET /api/airports/{icao}
         group.MapGet("/{icao}", GetByIcao)
-             .WithName("GetAirportByIcao")
+             .WithName("GetAirportByIcao").AllowAnonymous()
              .WithSummary("Returns a single airport by its ICAO code.")
              .Produces<AirportDto>(200)
              .Produces(404);

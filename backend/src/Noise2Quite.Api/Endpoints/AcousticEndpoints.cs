@@ -1,4 +1,5 @@
 using Noise2Quite.Acoustics;
+using Noise2Quite.Api.Data.Entities;
 using Noise2Quite.Api.Models;
 using Noise2Quite.Api.Services;
 namespace Noise2Quite.Api.Endpoints;
@@ -6,7 +7,10 @@ public static class AcousticEndpoints
 {
     public static void MapAcousticEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/noise").WithTags("Acoustics");
+        // Computation on demand, used by no page: reserved to diagnostics.
+        var group = app.MapGroup("/api/noise").WithTags("Acoustics")
+                       .RequireAuthorization(Policies.DebugMode)
+                       .RequireRateLimiting(RateLimits.Expensive);
         group.MapPost("snapshot",   ComputeSnapshot)
              .WithName("ComputeNoiseSnapshot")
              .WithSummary("Compute Lp at one receiver from one aircraft.")

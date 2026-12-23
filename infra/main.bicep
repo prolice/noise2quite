@@ -62,6 +62,17 @@ param openSkyPassword string = ''
 @minLength(32)
 param jwtSecretKey string
 
+// ── First super administrator ───────────────────────────────────────────────
+// Read only while no super administrator exists. The password must be changed
+// at first login; empty both values afterwards.
+@description('E-mail of the first super administrator (empty: none is created).')
+@secure()
+param initialAdminEmail string = ''
+
+@description('Password of the first super administrator, 12 characters at least.')
+@secure()
+param initialAdminPassword string = ''
+
 // ============================================================================
 // Azure Static Web App – Angular frontend (Free tier)
 // Declared first so apiApp can reference its hostname for CORS.
@@ -163,6 +174,12 @@ resource apiApp 'Microsoft.Web/sites@2023-01-01' = {
         //      openssl rand -base64 48
         //    Override at deploy time via parameters or pipeline variable group.
         { name: 'Jwt__SecretKey',                          value: jwtSecretKey }
+        { name: 'InitialAdmin__Email',                     value: initialAdminEmail }
+        { name: 'InitialAdmin__Password',                  value: initialAdminPassword }
+        // Only the App Service front end can reach the container, from addresses that
+        // change; it adds the client address last, and one proxy is believed.
+        { name: 'ReverseProxy__TrustedNetworks__0',        value: '0.0.0.0/0' }
+        { name: 'ReverseProxy__TrustedNetworks__1',        value: '::/0' }
         // ── Application Insights wiring (workspace-based) ──
         { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING',   value: appInsights.properties.ConnectionString }
         { name: 'ApplicationInsightsAgent_EXTENSION_VERSION', value: '~3' }

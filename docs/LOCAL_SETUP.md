@@ -41,7 +41,7 @@ dotnet run --project src/Noise2Quite.Api
 
 The API starts on **http://localhost:5000**. The SQLite database is created automatically at `src/Noise2Quite.Api/Data/noise2quite.db` and migrations are applied on startup.
 
-Default admin credentials: `admin` / `Admin123!`
+Default admin credentials: `admin` / `Admin123!` (created in Development only; see `docs/DEPLOY.md` for production)
 
 ---
 

@@ -58,6 +58,14 @@ public sealed class TrajectoryInterpolationService
         var quality = ComputeQuality(history);
         var flights = SplitFlights(history);
 
+        // Nothing exists outside the samples, whatever the caller asks for: the work stays
+        // bounded by the length of the track. Whole steps keep the caller's time grid.
+        var first = history[0].TimestampUtc - MaxExtrapolation;
+        var last  = history[^1].TimestampUtc + MaxExtrapolation;
+        if (step <= TimeSpan.Zero || fromUtc > last || toUtc < first) return result;
+        if (fromUtc < first) fromUtc += (first - fromUtc).Ticks / step.Ticks * step;
+        if (toUtc > last) toUtc = last;
+
         // Walk time axis
         for (var t = fromUtc; t <= toUtc; t += step)
         {

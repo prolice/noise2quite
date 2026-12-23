@@ -51,6 +51,8 @@ export interface AuthUser {
   avatarUrl: string | null;
   accessLevel: string;
   permissions: string[];
+  /** The password was chosen by someone else: no permission until it is changed. */
+  mustChangePassword: boolean;
 }
 
 export interface UserProfile {
@@ -128,6 +130,7 @@ export interface JwtPayload {
   avatar_url: string;
   access_level: string;
   permission: string | string[];
+  must_change_password?: string;
   exp: number;
   iat: number;
   jti: string;
