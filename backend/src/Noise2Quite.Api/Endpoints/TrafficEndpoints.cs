@@ -216,20 +216,21 @@ public static class TrafficEndpoints
     /// GET /api/traffic/{icao24}/footprint-profile
     ///
     /// Computes (or retrieves from cache) the polar noise footprint profile for
-    /// the given aircraft.  Uses the latest traffic snapshot to look up the
-    /// aircraft state, resolves its acoustic parameters, and runs a polar binary
+    /// the given aircraft.  Takes the aircraft state at the time the map shows
+    /// (<see cref="TrafficPollerOptions.DisplayDelay"/> ago), resolves its acoustic parameters, and runs a polar binary
     /// search to find the SPL isolines at 40/50/60/70 dB.
     ///
     /// Optional query parameter:
     ///   altFt — override the altitude used for the profile (feet).  When absent,
-    ///            the altitude from the latest buffered snapshot is used.
+    ///            the altitude at the time shown is used.
     ///
-    /// Returns 404 when the aircraft is not in the current traffic snapshot.
-    /// Returns 422 when the aircraft is on the ground.
+    /// Returns 404 when the aircraft is unknown.
+    /// Returns 422 when it is not in the air at the time shown.
     /// </summary>
     private static async Task<IResult> GetFootprintProfile(
         string                                         icao24,
-        [FromServices] TrafficBufferService            buffer,
+        [FromServices] TrajectoryStoreService          store,
+        [FromServices] NoiseTrafficSampler             sampler,
         [FromServices] VirtualNoiseComputerService     noiseComputer,
         [FromServices] FootprintProfileService         footprint,
         [FromServices] MetarService                    metar,
@@ -237,38 +238,20 @@ public static class TrafficEndpoints
         double?                                        altFt             = null,
         CancellationToken                              ct                = default)
     {
-        // ── 1. Get the latest aircraft snapshot from the buffer ───────────────
-        var snapshot = buffer.GetLatestSnapshot();
-        if (snapshot is null)
-            return Results.Problem(
-                title:      "Buffer not warm",
-                detail:     "No traffic snapshot available yet.  Please retry in a few seconds.",
-                statusCode: 503);
+        // ── 1. The aircraft at the time the map shows, not its latest sample: it may have
+        //       landed since, and its thrust follows from its speed and climb at that moment.
+        if (store.GetTrajectory(icao24) is null)
+            return Results.NotFound(new { error = $"Aircraft '{icao24}' is not in the current traffic." });
 
-        var ac = snapshot.Aircraft.FirstOrDefault(
-            a => string.Equals(a.Icao24, icao24, StringComparison.OrdinalIgnoreCase));
-
-        if (ac is null)
-            return Results.NotFound(new
-            {
-                error    = $"Aircraft '{icao24}' not found in the latest traffic snapshot.",
-                snapshot = snapshot.CapturedAtUtc,
-            });
-
-        if (ac.OnGround)
+        var ac = sampler.ShownAt(icao24, DateTime.UtcNow - opts.Value.DisplayDelay);
+        if (ac is not { OnGround: false, Latitude: { } lat, Longitude: { } lon })
             return Results.UnprocessableEntity(new
             {
-                error = $"Aircraft '{icao24}' is on the ground — footprint not applicable.",
+                error = $"Aircraft '{icao24}' is not in the air at the time shown — footprint not applicable.",
             });
 
-        if (ac.Latitude is null || ac.Longitude is null)
-            return Results.Problem(
-                title:      "No position",
-                detail:     $"Aircraft '{icao24}' has no position data in the current snapshot.",
-                statusCode: 503);
-
         // ── 2. Determine altitude ─────────────────────────────────────────────
-        // Use caller-supplied altFt if provided; otherwise derive from snapshot.
+        // Use caller-supplied altFt if provided; otherwise the one at that time.
         // Both are above sea level; the model needs a height above ground.
         var meteo    = metar.CurrentMeteo;
         if ((altFt * 0.3048 ?? ac.BaroAltitude) is not { } altitude_m)
@@ -277,7 +260,7 @@ public static class TrafficEndpoints
                 error = $"Aircraft '{icao24}' reports no altitude — footprint not applicable.",
             });
         var height_m = AircraftHeight.AboveGround_m(
-            altitude_m, noiseComputer.GroundElevation_m(ac.Latitude.Value, ac.Longitude.Value));
+            altitude_m, noiseComputer.GroundElevation_m(lat, lon));
 
         // ── 3. Resolve acoustic parameters ────────────────────────────────────
         AircraftAcousticParameters acParams;
