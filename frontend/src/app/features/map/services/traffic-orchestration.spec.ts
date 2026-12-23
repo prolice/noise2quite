@@ -1,6 +1,7 @@
 /** TrafficOrchestrationService: one GET every 15 s, tracks handed to the animation. */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
@@ -13,6 +14,7 @@ import { LiveView } from '../../../core/models/traffic.models';
 // ─── Minimal mock for AircraftInterpolationService ────────────────────────────
 
 const mockInterpolation = {
+  displayDelayMs:   signal(100_000),
   pushSnapshot:     vi.fn(),
   pushBackendTrack: vi.fn(),
   reset:            vi.fn(),
@@ -151,6 +153,27 @@ describe('TrafficOrchestrationService', () => {
     second.flush(null, { status: 204, statusText: 'No Content' });
     expect(service.view$.value?.version).toBe(7);
     expect(service.aircraft$.value).toHaveLength(2);
+  });
+
+  it('reads the next poll as soon as it is there, and does not insist when it is late', () => {
+    const at = (ms: number) => new Date(ms).toISOString();
+    const start = Date.now();
+    const view = (computed: number) => ({ ...mockView, cacheComputedAtUtc: at(computed), serverNowUtc: at(Date.now()) });
+    service.enable();
+    http.expectOne(() => true).flush(view(start - 25_000));   // the next one is due in 7 s
+
+    vi.advanceTimersByTime(6_900);
+    http.expectNone(() => true);
+    for (const wait of [100, 2_000, 2_000, 2_000, 2_000, 2_000, 15_000]) {
+      vi.advanceTimersByTime(wait);
+      http.expectOne(() => true).flush(null, { status: 204, statusText: 'No Content' });
+    }
+  });
+
+  it('shows the time the server asks for', () => {
+    service.enable();
+    http.expectOne(() => true).flush({ ...mockView, displayLagSeconds: 90 });
+    expect(TestBed.inject(AircraftInterpolationService).displayDelayMs()).toBe(90_000);
   });
 
   it('comes back sooner while the server has nothing to show yet', () => {

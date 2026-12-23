@@ -107,7 +107,7 @@ export interface PipelineTimeInfo {
   renderNowMs: number;
   /**
    * Time used to evaluate the Tier 3 smooth series.
-   * = renderNowMs - SMOOTH_EVAL_DELAY_MS (60 000 ms).
+   * = renderNowMs - displayDelayMs.
    */
   smoothEvalNowMs: number;
   /**

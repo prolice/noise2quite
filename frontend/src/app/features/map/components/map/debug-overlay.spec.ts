@@ -21,6 +21,7 @@ function draw(series: TrackSeries, host: any = {}): any {
     debugFutureDots: host.debugFutureDots ?? {}, debugFutureLines: host.debugFutureLines ?? {},
     map: { addLayer: () => undefined }, _monoNow: () => NOW,
     interpolation: {
+      displayDelayMs: () => NOW - SHOWN,
       isDelayedMode: true, getBestTrackForDebug: () => series,
       getFuturePositions: () => [{ icao24: 'abc', lat: 50.5, lon: 4.3 }],   // the chain: elsewhere
     },

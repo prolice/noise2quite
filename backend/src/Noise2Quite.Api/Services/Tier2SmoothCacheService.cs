@@ -9,7 +9,7 @@ namespace Noise2Quite.Api.Services;
 /// <summary>
 /// A single aircraft entry in the Tier 2 smooth cache.
 /// Records the position chosen at Tdisplay, its recent backward trail, and a
-/// forward look-ahead trail that covers the 60 s display lag window.
+/// forward look-ahead trail that covers the display lag.
 /// </summary>
 public sealed record Tier2Entry(
     string                           Icao24,
@@ -26,7 +26,7 @@ public sealed record Tier2Entry(
     /// <summary>
     /// Points strictly after p0, ordered ascending by time.
     /// Covers ~[Tdisplay .. serverNow] so the frontend animation loop always
-    /// has 60 s of look-ahead data beyond the display position.
+    /// has look-ahead data beyond the display position.
     /// Empty when no forward data is available.
     /// </summary>
     IReadOnlyList<InterpolatedPoint>? ForwardTrail = null,
@@ -88,10 +88,10 @@ public sealed class Tier2SmoothCacheService
 
     /// <summary>
     /// Maximum number of forward look-ahead points per aircraft.
-    /// 20 points × 4 s = 80 s of look-ahead, covering the 60 s display lag
+    /// 30 points × 4 s = 120 s of look-ahead, covering the 100 s display lag
     /// with a 20 s safety margin for poll-jitter.
     /// </summary>
-    public const int MaxForwardTrailPoints = 20;
+    public const int MaxForwardTrailPoints = 30;
 
     private readonly Tier1InterpolatedCacheService        _tier1;
     private readonly TrajectoryStoreService               _rawStore;

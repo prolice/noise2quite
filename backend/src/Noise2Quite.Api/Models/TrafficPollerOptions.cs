@@ -7,6 +7,8 @@ public sealed class TrafficPollerOptions
 
     /// <summary>
     /// How far behind real time the map and the noise are. The only value to use for this delay.
+    /// Smoothing moves a position until two later samples are known. Below three polls plus the
+    /// age of a fresh position (10 s), the track changes under the aircraft, which jumps.
     /// </summary>
     public TimeSpan DisplayDelay => TimeSpan.FromSeconds(Math.Max(60, DelaySeconds));
 

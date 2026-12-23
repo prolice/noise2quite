@@ -50,8 +50,8 @@ describe('aircraft announced by the server', () => {
       baroAltitude: 600, velocity: 78, verticalRate: 0, trueTrack: 0, onGround: false,
     }]);
 
-    expect(service.getBestVisibleStates(now + 10_000)).toHaveLength(0);
-    expect(service.getBestVisibleStates(now + 30_000)).toHaveLength(1);
-    expect(service.getBestVisibleStates(now + 70_000)).toHaveLength(0);
+    expect(service.getBestVisibleStates(now + 50_000)).toHaveLength(0);
+    expect(service.getBestVisibleStates(now + 70_000)).toHaveLength(1);
+    expect(service.getBestVisibleStates(now + 110_000)).toHaveLength(0);
   });
 });

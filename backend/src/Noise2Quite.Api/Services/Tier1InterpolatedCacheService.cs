@@ -23,10 +23,10 @@ namespace Noise2Quite.Api.Services;
 public sealed class Tier1InterpolatedCacheService
 {
     /// <summary>
-    /// How far back from now to interpolate per aircraft (covers 2× the 60 s
-    /// display lag so there is always a bracket for the freeze line).
+    /// How far back from now to interpolate per aircraft (covers the
+    /// display delay and the trail before it).
     /// </summary>
-    public static readonly TimeSpan CacheWindow = TimeSpan.FromSeconds(180);
+    public static readonly TimeSpan CacheWindow = TimeSpan.FromSeconds(240);
 
     /// <summary>Step granularity for interpolated points (must match frontend cadence).</summary>
     public static readonly TimeSpan StepSize = TimeSpan.FromSeconds(4);

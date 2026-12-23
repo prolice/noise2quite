@@ -96,7 +96,7 @@
 
           <!-- Traffic ON/OFF toggle -->
           <label class="tb-toggle" [class.tb-toggle--on]="trafficEnabled()"
-                 title="Show ADS-B traffic (always with mandatory 60s delay)">
+                 title="Show ADS-B traffic (always delayed)">
             <input type="checkbox"
                    [checked]="trafficEnabled()"
                    (change)="toggleTraffic($any($event.target).checked)"
@@ -108,8 +108,8 @@
           </label>
 
           <!-- Mandatory delay badge -->
-          <span class="tb-badge tb-badge--amber tb-badge--delay" title="Mandatory 60s delay — live data is not available">
-            −60 s
+          <span class="tb-badge tb-badge--amber tb-badge--delay" title="Mandatory delay — live data is not available">
+            −{{ delayS() }} s
           </span>
 
           <!-- Aircraft count badge -->
@@ -505,7 +505,7 @@
           <button class="debug-panel__btn"
                   [class.debug-panel__btn--active]="showFullTrack()"
                   (click)="toggleFullTrack()"
-                  title="Show the full smooth-interpolated track per aircraft. Solid violet/sky = past (already flown); dashed orange = the 60 s look-ahead the animation is sliding through.">
+                  title="Show the full smooth-interpolated track per aircraft. Solid violet/sky = past (already flown); dashed orange = the look-ahead the animation is sliding through.">
             {{ showFullTrack() ? '🛤 Track ON' : '🛤 Full Track' }}
           </button>
           <button class="debug-panel__btn debug-panel__btn--close" (click)="toggleDebug()" title="Close">✕</button>
@@ -973,7 +973,7 @@
                           <span class="dstats-val dstats-val--dim">{{ timeInfo.renderNowMs | date:'HH:mm:ss.SSS' : 'UTC' }}</span>
                         </div>
                         <div class="dstats-row">
-                          <span class="dstats-lbl">🟣 T3 eval (−60 s)</span>
+                          <span class="dstats-lbl">🟣 T3 eval (−{{ delayS() }} s)</span>
                           <span class="dstats-val dstats-val--ok">{{ timeInfo.smoothEvalNowMs | date:'HH:mm:ss.SSS' : 'UTC' }}</span>
                         </div>
                         <div class="dstats-row">
@@ -2081,7 +2081,7 @@
               <ellipse cx="73" cy="57" rx="4.5" ry="7.5" fill="#1e3a8a" transform="rotate(22,73,57)"/>
             </svg>
           </span>
-          <span>Aircraft (60 s delayed)</span>
+          <span>Aircraft ({{ delayS() }} s delayed)</span>
         </div>
 
         <hr class="map-legend__divider"/>
@@ -2145,7 +2145,7 @@
 
         <details class="map-legend__method">
           <summary>What do these numbers mean?</summary>
-          <p>The level computed for the time shown on the map, 60 s ago: the sum of the aircraft in the
+          <p>The level computed for the time shown on the map, {{ delayS() }} s ago: the sum of the aircraft in the
              listening cone of the sensor, without any other noise.</p>
           <p>dB(A) is weighted the way the ear hears. It is a level at one instant, not an average over the
              day such as Lden: do not compare it with the zones of a noise exposure plan.</p>
@@ -2641,13 +2641,13 @@
         <!-- Mandatory delay info row (read-only) -->
         <div class="cfg-row cfg-row--info">
           <div class="cfg-row__info">
-            <span class="cfg-row__title">Mandatory 60 s delay</span>
+            <span class="cfg-row__title">Mandatory {{ delayS() }} s delay</span>
             <span class="cfg-row__desc">
-              All traffic is always delayed by ≥ 60 s from ADS-B real-time.
+              All traffic is always delayed by {{ delayS() }} s from ADS-B real-time.
               Live position display is not available.
             </span>
           </div>
-          <span class="cfg-badge cfg-badge--amber">−60 s</span>
+          <span class="cfg-badge cfg-badge--amber">−{{ delayS() }} s</span>
         </div>
       </div>
 
