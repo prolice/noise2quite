@@ -22,9 +22,10 @@ public class TrackStabilityTests(ApiFactory api) : IClassFixture<ApiFactory>
     }
 
     [Fact]
-    public void WithOneMinute_ItDid() => LargestJump(30, 60).Should().BeGreaterThan(200);
+    public void WithOneMinute_ItWould() => LargestJump(30, 60).Should().BeGreaterThan(40);
 
-    /// <summary>Metres between the old and the new track at the time shown, for a 90° turn at 3°/s and 100 m/s.</summary>
+    /// <summary>Metres between the old and the new track at the time shown, for a 90° turn at 3°/s and 100 m/s,
+    /// with samples 100 m too far north then too far south (OpenSky rounds the time to the second).</summary>
     private static double LargestJump(int poll, int delay)
     {
         var path = new List<(double Lat, double Lon, double Heading)>();
@@ -43,7 +44,8 @@ public class TrackStabilityTests(ApiFactory api) : IClassFixture<ApiFactory>
             Dictionary<DateTime, InterpolatedPoint> old = [];
             for (var t = phase; t < path.Count; t += poll)
             {
-                samples.Add(new TrajectoryPoint(T0.AddSeconds(t), path[t].Lat, path[t].Lon, 900, 100, path[t].Heading, false, false, 0));
+                samples.Add(new TrajectoryPoint(T0.AddSeconds(t),
+                    path[t].Lat + (samples.Count % 2 == 0 ? 100 : -100) / 111_195.0, path[t].Lon, 900, 100, path[t].Heading, false, false, 0));
                 var now   = T0.AddSeconds(t + PositionAge);
                 var track = new TrajectoryInterpolationService()
                     .Interpolate(new PathSmootherService().Smooth(samples), T0, now, TimeSpan.FromSeconds(1), PositionTier.SmoothedInterpolated)

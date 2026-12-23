@@ -40,7 +40,7 @@ flowchart TD
         direction TB
         POLL["TrafficPollerService\n(every ≥15 s)"]
         METARSVC["MetarService\n(every N min)"]
-        TRAJ["Trajectory Pipeline\n(outlier filter → interpolation\n→ Gaussian+Chaikin smoothing)"]
+        TRAJ["Trajectory Pipeline\n(outlier filter → Gaussian smoothing\n→ Hermite interpolation)"]
         BUFFER["TrafficBufferService\n(live + delayed snapshots)"]
         FP["FootprintProfileService\n(altitude-bucketed profile cache)"]
         VNPC["VirtualNoiseComputerService\n(15s compute cycle)"]

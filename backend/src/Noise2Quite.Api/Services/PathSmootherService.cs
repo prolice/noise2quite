@@ -1,142 +1,103 @@
+using Noise2Quite.Api.Common;
 using Noise2Quite.Api.Models;
 
 namespace Noise2Quite.Api.Services;
 
 /// <summary>
-/// Produces a smooth, noise-free path from a sequence of valid trajectory points
-/// using a single wider Gaussian-weighted moving average.
+/// Removes the jitter of the valid samples of one flight, without bending its path.
 ///
 /// <para>
-/// <b>Why no Chaikin?</b> Chaikin subdivision is an <i>approximating</i> spline:
-/// the densified output does not pass through the input ADS-B samples, it
-/// drifts inside their convex hull. For a noise model that derives 3-D distance
-/// from aircraft to receiver this added a systematic spatial bias of ~50–100 m
-/// near sharp turns. Sub-4 s densification is now done by the frontend
-/// per-frame Catmull-Rom evaluator, where it costs zero in spatial bias
-/// because the curve interpolates the original points exactly.
+/// <b>Straight flight</b>: Gaussian moving average over 5 samples (σ = 1.5), about ±60 s.
+/// Samples are not evenly spaced (18 to 42 s with OpenSky), so their average position belongs to
+/// their average time: it is moved along the average velocity to the time of the sample. Without
+/// that, the aircraft was about 360 m ahead of or behind its real position.
 /// </para>
 ///
 /// <para>
-/// <b>Pass</b> — Gaussian moving average, kernel width k = 5, σ = 1.5.
-/// Weights at offsets −2,−1,0,+1,+2: [0.061, 0.244, 0.390, 0.244, 0.061].
-/// That ±2-sample window at 30 s polling = ±60 s — wide enough to suppress
-/// GPS jitter, at the price of cutting tight turns. Speed and heading are averaged
-/// as one velocity vector, so they stay tangent to the smoothed path and 359° and 1°
-/// give north. Endpoints are pinned to prevent boundary drift.
+/// <b>Turn</b>: the sample is kept as received. An average always falls inside the turn, by more
+/// than 1 km, whereas ADS-B positions are a few metres off. A sample without speed or track is also
+/// kept: nothing tells whether the aircraft is turning.
 /// </para>
 ///
-/// Properties:
-///   • Idempotent — always re-derived from the valid-point list, never accumulated.
-///   • O(n); negligible cost for typical track lengths (≤ 120 pts at 30 s / 60 min).
-///   • IsOutlier is always false on output (outliers were already excluded by caller).
-///
-/// Called by <see cref="TrajectoryStoreService"/> after every ingest cycle for
-/// aircraft whose track changed in the new OpenSky batch.
+/// Speed and heading are averaged as one velocity vector, so 359° and 1° give north. The first and
+/// last samples are never changed. Always computed again from the valid samples, never accumulated.
 /// </summary>
 public sealed class PathSmootherService
 {
-    // ── Gaussian pass ──────────────────────────────────────────────────────────
-    // Kernel width k = 5, σ = 1.5 → centred weights at offsets −2..+2.
-    // Computed values (3-decimal): [0.061, 0.244, 0.390, 0.244, 0.061] — these
-    // halve the residual jitter compared with the previous k=3 / σ=1 kernel
-    // for the same signal preservation. Documented in TRACKS_REVIEW.md §3.A7.
-    private static readonly double[] GaussWeights =
-    [
-        0.061, 0.244, 0.390, 0.244, 0.061,
-    ];
+    /// <summary>Weights at offsets −2..+2.</summary>
+    public static readonly double[] GaussWeights = [0.061, 0.244, 0.390, 0.244, 0.061];
 
-    /// <summary>Half-width of the kernel (radius around the centre sample).</summary>
+    /// <summary>Above this rate between two samples (3° in 30 s), the aircraft is turning.</summary>
+    public const double TurnRateDegPerSec = 0.1;
+
     private const int GaussRadius = 2;
 
-    // ─── Public API ───────────────────────────────────────────────────────────
-
     /// <summary>
-    /// Builds a smoothed list of <see cref="TrajectoryPoint"/> from the
-    /// non-outlier points in <paramref name="rawValid"/>.
-    ///
-    /// Returns an empty list when fewer than 2 valid points are available
-    /// (nothing to smooth — callers fall back to the raw valid list).
+    /// One smoothed point per valid sample, at the same time.
     /// </summary>
     public List<TrajectoryPoint> Smooth(IReadOnlyList<TrajectoryPoint> rawValid)
     {
-        if (rawValid.Count < 2)
-            return rawValid.Count == 1 ? [rawValid[0]] : [];
-
-        return GaussianPass(rawValid);
-    }
-
-    // ─── Gaussian moving average ─────────────────────────────────────────────
-
-    private static List<TrajectoryPoint> GaussianPass(IReadOnlyList<TrajectoryPoint> pts)
-    {
-        var result = new List<TrajectoryPoint>(pts.Count);
-
-        for (var i = 0; i < pts.Count; i++)
+        var result = new List<TrajectoryPoint>(rawValid.Count);
+        for (var i = 0; i < rawValid.Count; i++)
         {
-            // Pin the endpoints exactly — no boundary drift
-            if (i == 0 || i == pts.Count - 1)
-            {
-                result.Add(pts[i] with { IsOutlier = false });
-                continue;
-            }
-
-            // As many neighbours before as after: a lopsided kernel would drag the point
-            // along the track, even on a straight line.
-            var radius = Math.Min(GaussRadius, Math.Min(i, pts.Count - 1 - i));
-            var iMin = i - radius;
-            var iMax = i + radius;
-
-            var wLat = 0.0; var wLon = 0.0;
-            var wAlt = 0.0; var wAltSum = 0.0;
-            var wVrt = 0.0; var wVrtSum = 0.0;
-            var wSpd = 0.0; var wSpdSum = 0.0;
-            var wSum = 0.0;
-            var north = 0.0; var east = 0.0; var hasTrack = false;
-
-            // Velocity vector when every sample has a speed, plain directions otherwise.
-            var hasSpeeds = true;
-            for (var j = iMin; j <= iMax; j++)
-                hasSpeeds &= pts[j] is { SpeedMs: not null, TrackDeg: not null };
-
-            for (var j = iMin; j <= iMax; j++)
-            {
-                // Map j-i ∈ [-GaussRadius, +GaussRadius] → kernel index 0..k-1
-                var w   = GaussWeights[j - i + GaussRadius];
-                var src = pts[j];
-
-                wLat += w * src.Lat;
-                wLon += w * src.Lon;
-                wSum += w;
-
-                if (src.AltM is { } a)   { wAlt    += w * a; wAltSum += w; }
-                if (src.VerticalRateMs is { } vr) { wVrt += w * vr; wVrtSum += w; }
-                if (src.SpeedMs is { } v) { wSpd += w * v; wSpdSum += w; }
-                if (src.TrackDeg is { } h)
-                {
-                    var length = w * (hasSpeeds ? src.SpeedMs!.Value : 1.0);
-                    north   += length * Math.Cos(h * Math.PI / 180.0);
-                    east    += length * Math.Sin(h * Math.PI / 180.0);
-                    hasTrack = true;
-                }
-            }
-
-            result.Add(pts[i] with
-            {
-                Lat      = wLat / wSum,
-                Lon      = wLon / wSum,
-                AltM     = wAltSum  > 0 ? wAlt  / wAltSum  : pts[i].AltM,
-                TrackDeg = hasTrack && Math.Sqrt(north * north + east * east) > 1e-6
-                    ? (Math.Atan2(east, north) * 180.0 / Math.PI + 360.0) % 360.0
-                    : pts[i].TrackDeg,
-                SpeedMs = hasSpeeds ? Math.Sqrt(north * north + east * east) / wSum
-                    : wSpdSum > 0 ? wSpd / wSpdSum : null,
-                VerticalRateMs = wVrtSum > 0 ? wVrt / wVrtSum : null,
-                IsOutlier = false,
-            });
+            // As many neighbours before as after: a lopsided average would drag the point along the track.
+            var radius = Math.Min(GaussRadius, Math.Min(i, rawValid.Count - 1 - i));
+            result.Add((radius > 0 && IsSteady(rawValid, i)
+                ? Average(rawValid, i, radius)
+                : rawValid[i]) with { IsOutlier = false });
         }
-
         return result;
     }
+
+    /// <summary>True when speeds and tracks are known and no turn is seen from two samples before to two after.</summary>
+    private static bool IsSteady(IReadOnlyList<TrajectoryPoint> pts, int i)
+    {
+        var first = Math.Max(0, i - GaussRadius);
+        var last  = Math.Min(pts.Count - 1, i + GaussRadius);
+        for (var j = first; j <= last; j++)
+        {
+            if (pts[j] is not { SpeedMs: not null, TrackDeg: { } track }) return false;
+            if (j == first) continue;
+            var turn    = Math.Abs(Math.IEEERemainder(track - pts[j - 1].TrackDeg!.Value, 360));
+            var seconds = (pts[j].TimestampUtc - pts[j - 1].TimestampUtc).TotalSeconds;
+            if (turn >= TurnRateDegPerSec * seconds) return false;
+        }
+        return true;
+    }
+
+    private static TrajectoryPoint Average(IReadOnlyList<TrajectoryPoint> pts, int i, int radius)
+    {
+        const double degToRad = Math.PI / 180, metresPerDeg = Geo.EarthRadius_m * degToRad;
+        double sum = 0, lat = 0, lon = 0, north = 0, east = 0, late = 0;
+        double alt = 0, altSum = 0, altLate = 0, climb = 0, climbSum = 0;
+
+        for (var j = i - radius; j <= i + radius; j++)
+        {
+            var w = GaussWeights[j - i + GaussRadius];
+            var p = pts[j];
+            var seconds = (pts[i].TimestampUtc - p.TimestampUtc).TotalSeconds;
+            sum   += w;
+            lat   += w * p.Lat;
+            lon   += w * p.Lon;
+            late  += w * seconds;
+            north += w * p.SpeedMs!.Value * Math.Cos(p.TrackDeg!.Value * degToRad);
+            east  += w * p.SpeedMs!.Value * Math.Sin(p.TrackDeg!.Value * degToRad);
+            if (p.AltM is { } a)            { alt += w * a; altLate += w * seconds; altSum += w; }
+            if (p.VerticalRateMs is { } vr) { climb += w * vr; climbSum += w; }
+        }
+
+        north /= sum; east /= sum; late /= sum;
+        double? rate = climbSum > 0 ? climb / climbSum : null;
+        var speed = Math.Sqrt(north * north + east * east);
+
+        return pts[i] with
+        {
+            Lat            = lat / sum + north * late / metresPerDeg,
+            Lon            = lon / sum + east  * late / (metresPerDeg * Math.Cos(pts[i].Lat * degToRad)),
+            AltM           = altSum > 0 ? (alt + (rate ?? 0) * altLate) / altSum : null,
+            SpeedMs        = speed,
+            TrackDeg       = speed > 1e-6 ? (Math.Atan2(east, north) / degToRad + 360) % 360 : pts[i].TrackDeg,
+            VerticalRateMs = rate,
+        };
+    }
 }
-
-
