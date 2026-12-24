@@ -1,7 +1,7 @@
 import '@angular/compiler';
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 import { App } from './app';
 
 describe('App', () => {
@@ -43,6 +43,19 @@ describe('App', () => {
       el => el.tagName.toLowerCase() !== 'router-outlet'
     );
     expect(children).toHaveLength(0);
+  });
+
+  it('hides the splash screen on every page but the map, which does it itself', async () => {
+    const hide = vi.fn();
+    vi.stubGlobal('n2qHideSplash', hide);
+    for (const [path, times] of [['map', 0], ['admin', 1]] as const) {
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({ imports: [App], providers: [provideRouter([{ path: '**', children: [] }])] });
+      TestBed.createComponent(App).detectChanges();
+      await TestBed.inject(Router).navigateByUrl('/' + path);
+      expect(hide).toHaveBeenCalledTimes(times);
+    }
+    vi.unstubAllGlobals();
   });
 });
 

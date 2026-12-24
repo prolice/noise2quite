@@ -134,6 +134,9 @@ public sealed class TrackHistoryService(ITrackReader reader, IOptions<TrackHisto
         return true;
     }
 
+    /// <summary>Days were saved again.</summary>
+    public void Forget() { _days.Clear(); _summaries.Clear(); }
+
     public DateTimeOffset Now => (time ?? TimeProvider.System).GetUtcNow();
 
     public static DateOnly DateAt(ActiveAirport airport, DateTimeOffset utc)

@@ -31,9 +31,7 @@ public sealed class TrackAgentOptions
     public double TrackRadiusKm  { get; init; } = 40;
 }
 
-public sealed class TrackAgentFunction(
-    TrackRecorder recorder, ITrackStore store, TrackAgentOptions options, NoiseRecorder noise, PointsDataService points,
-    IHttpClientFactory clients, ILogger<TrackAgentFunction> log)
+public sealed class TrackAgentFunction(NightRunner runner, TrackAgentOptions options, ILogger<TrackAgentFunction> log)
 {
     /// <summary>
     /// The archive of the day before comes out at about 03:30 UTC. The second run catches the late
@@ -42,20 +40,19 @@ public sealed class TrackAgentFunction(
     [Function("RecordTracks")]
     public async Task RunAsync([TimerTrigger("0 30 4,10 * * *")] TimerInfo timer, CancellationToken ct)
     {
-        // A day of flights that fails does not hold back the noise of the others.
-        try { await recorder.SaveMissingAsync(store, DateOnly.FromDateTime(DateTime.UtcNow), options.KeepDays, ct); }
-        finally { if (!ct.IsCancellationRequested) await SaveNoiseAsync(ct); }
+        if (!await runner.RunAsync(null, options.KeepDays, ct)) throw new InvalidOperationException("Some days failed: see the journal of the run.");
     }
 
-    private async Task SaveNoiseAsync(CancellationToken ct)
+    /// <summary>What an administrator asks on the site. A failure is in the journal, and is not tried again by itself.</summary>
+    [Function("RunRequests")]
+    public async Task RunRequestsAsync(
+        [CosmosDBTrigger("noise2quite", "requests", Connection = "Requests", LeaseContainerName = "leases", MaxItemsPerInvocation = 1)]
+        IReadOnlyList<CosmosRunStore.RequestDocument> asked, CancellationToken ct)
     {
-        if (options.SiteApi.Length > 0)
+        foreach (var request in asked.Select(d => d.Request))
         {
-            using var http = clients.CreateClient(nameof(SitePoints));
-            points.Use(await SitePoints.ReadAsync(http, options.SiteApi, options.Lat, options.Lon, options.TrackRadiusKm, ct));
+            log.LogInformation("[Run] Request {Id}", request.Id);
+            await runner.RunAsync(request, options.KeepDays, ct);
         }
-        else log.LogWarning("[Noise] Tracks:SiteApi is empty: the stations changed online are not known.");
-        // A day at the airport starts in the UTC day before.
-        await noise.SaveMissingAsync(options.KeepDays - 1, ct);
     }
 }

@@ -14,6 +14,7 @@ import {
   SetAccountStatusRequest,
   SetPermissionOverrideRequest,
 } from '../models/admin.models';
+import { NightAsk, NightOverview, NightRun, NightRuns } from '../models/night.models';
 
 /**
  * AdminService – wraps all /api/admin endpoints for the admin panel.
@@ -33,6 +34,16 @@ export class AdminService {
   setPrivatePointsLimit(maxPerUser: number): Observable<void> {
     return this.http.put<void>(`${this.base}/private-points`, { maxPerUser });
   }
+
+  // ── Night runs ──────────────────────────────────────────────────────────────
+
+  getNights(days: number): Observable<NightOverview> {
+    return this.http.get<NightOverview>(`${this.base}/nights`, { params: { days } });
+  }
+
+  getNightRuns(): Observable<NightRuns> { return this.http.get<NightRuns>(`${this.base}/nights/runs`); }
+  getNightRun(id: string): Observable<NightRun> { return this.http.get<NightRun>(`${this.base}/nights/runs/${encodeURIComponent(id)}`); }
+  askNightRun(ask: NightAsk): Observable<void> { return this.http.post<void>(`${this.base}/nights/runs`, ask); }
 
   // ── Users ───────────────────────────────────────────────────────────────────
 

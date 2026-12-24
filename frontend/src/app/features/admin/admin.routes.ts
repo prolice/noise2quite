@@ -21,4 +21,9 @@ export const ADMIN_ROUTES: Routes = [
     loadComponent: () =>
       import('./access-levels/access-levels.component').then(m => m.AdminAccessLevelsComponent),
   },
+  {
+    // Seen by every administrator; asking for a run needs Feature.ManagePublicVnp, checked by the API.
+    path: 'nights',
+    loadComponent: () => import('./nights/nights.component').then(m => m.AdminNightsComponent),
+  },
 ];

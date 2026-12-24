@@ -179,7 +179,7 @@ public class TrackRecorderTests
     public async Task MissingDay_IsSavedOnce_AndUnpublishedOnesAreSkipped()
     {
         var (web, store) = (Web(Archive), new Store());
-        for (var i = 0; i < 2; i++) await Recorder(web).SaveMissingAsync(store, Day.AddDays(3), 5, default);
+        for (var i = 0; i < 2; i++) await Recorder(web).SaveAsync(store, Enumerable.Range(-2, 5).Select(Day.AddDays), false, null, default);
         store.Saved.Should().ContainSingle().Which.Day.Should().Be(Day);
         web.Calls.Count(u => u.Host.Contains("mesonet")).Should().Be(1);
     }
@@ -188,7 +188,7 @@ public class TrackRecorderTests
     public async Task DayWithoutWeather_FailsBeforeTheDownload_AndIsNotSaved()
     {
         var (web, store) = (Web(Archive, weather: "station,valid,metar\n"), new Store());
-        await FluentActions.Awaiting(() => Recorder(web).SaveMissingAsync(store, Day.AddDays(1), 1, default)).Should().ThrowAsync<AggregateException>();
+        await FluentActions.Awaiting(() => Recorder(web).SaveAsync(store, [Day], false, null, default)).Should().ThrowAsync<AggregateException>();
         store.Saved.Should().BeEmpty();
         web.Calls.Should().HaveCount(4);                         // three looks for parts, one for the weather
     }

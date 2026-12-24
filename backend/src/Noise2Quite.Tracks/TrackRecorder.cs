@@ -17,22 +17,36 @@ public sealed partial class TrackRecorder(HttpClient http, ILogger log, TrackedA
     public long HeatmapBytes { get; init; } = 1_000_000_000;
     public TimeSpan? RetryDelay { get; init; }
 
-    /// <summary>Saves the days that are not in the store, the latest first. A day that fails does not stop the others.</summary>
-    public async Task SaveMissingAsync(ITrackStore store, DateOnly today, int days, CancellationToken ct)
+    /// <summary>
+    /// Saves those of these days that are not in the store, or all of them <paramref name="again"/>.
+    /// A day that fails does not stop the others.
+    /// </summary>
+    public async Task SaveAsync(ITrackStore store, IEnumerable<DateOnly> days, bool again, IRunProgress? progress, CancellationToken ct)
     {
+        var missing = new List<DateOnly>();
+        foreach (var day in days)
+            if (again || !await store.HasAsync(airport.Icao, day, ct)) missing.Add(day);
+        progress?.Plan(missing.Count);
+
         var errors = new List<Exception>();
-        for (var back = 1; back <= days; back++)
+        foreach (var day in missing)
         {
-            var day = today.AddDays(-back);
+            progress?.Start(RunKind.Flights, day);
             try
             {
-                if (await store.HasAsync(airport.Icao, day, ct)) continue;
-                if (await ReadAsync(day, ct) is { } read) await store.SaveAsync(read, ct);
-                else log.LogWarning("[Tracks] The archive of {Day:yyyy-MM-dd} is not published.", day);
+                if (await ReadAsync(day, ct) is { } read)
+                {
+                    await store.SaveAsync(read, ct);
+                    progress?.End(RunState.Done, read.Tracks.Count);
+                    continue;
+                }
+                log.LogWarning("[Tracks] The archive of {Day:yyyy-MM-dd} is not published.", day);
+                progress?.End(RunState.Skipped, 0, "The archive is not published.");
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 log.LogError(ex, "[Tracks] {Day:yyyy-MM-dd} failed; the next run tries again.", day);
+                progress?.End(RunState.Failed, 0, ex.Message);
                 errors.Add(ex);
             }
         }

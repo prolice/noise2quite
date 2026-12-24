@@ -1,5 +1,6 @@
 import { Component, OnInit, inject } from '@angular/core';
-import { RouterOutlet } from '@angular/router';
+import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
+import { filter, take } from 'rxjs';
 import { ProfileThemeService } from './core/theme.service';
 import { ImageUrlService } from './core/services/image-url.service';
 
@@ -30,7 +31,13 @@ export class App implements OnInit {
   private readonly _imageUrl = inject(ImageUrlService);
   private readonly _theme    = inject(ProfileThemeService);
 
+  private readonly _router   = inject(Router);
+
   ngOnInit(): void {
     this._imageUrl.injectMetaTag();
+    // The map hides the splash screen itself, once it has its traffic; the other pages wait for nothing.
+    this._router.events.pipe(filter(e => e instanceof NavigationEnd), take(1)).subscribe(e => {
+      if (!e.urlAfterRedirects.startsWith('/map')) (window as { n2qHideSplash?: () => void }).n2qHideSplash?.();
+    });
   }
 }
