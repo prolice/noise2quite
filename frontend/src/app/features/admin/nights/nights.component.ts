@@ -6,7 +6,7 @@ import { NightAsk, NightCell, NightOverview, NightRun, NightRuns, NoiseShare, Ru
 import { AdminService } from '../../../core/services/admin.service';
 import { ThemeService } from '../../../core/theme.service';
 import { AirportReportComponent } from '../report/airport-report.component';
-import { Choice, Dot, LDEN_STEPS, PASS_STEPS, barsOf, dotsOf, extend, fitOf, lasting, progressOf, stepOf, strength } from './night-figures';
+import { Choice, Dot, LDEN_STEPS, PASS_STEPS, barsOf, dotsOf, extend, fitOf, lasting, metarOf, progressOf, stepOf, strength } from './night-figures';
 
 const FAST = 2_000, SLOW = 30_000;
 /** Measured on Azure: 510 days of a station in 11 minutes. */
@@ -87,6 +87,29 @@ export class AdminNightsComponent {
       time: lasting(days * stations * STATION_DAY_S), flightTime: lasting(days * FLIGHT_DAY_S), tooLong: days > MAX_FLIGHT_DAYS,
     };
   });
+
+  // ── Weather ───────────────────────────────────────────────────────────────
+  readonly metars = computed(() => { const o = this.overview(); return o ? o.days.map(d => ({ date: d.date, saved: d.saved, ...metarOf(d, o.timezone) })) : []; });
+  readonly metar  = computed(() => {
+    const sum = (pick: (d: { expected: number; received: number; whole: number }) => number) => this.metars().reduce((s, d) => s + pick(d), 0);
+    const expected = sum(d => d.expected), whole = sum(d => d.whole), received = sum(d => d.received);
+    return { expected, received, whole, percent: whole < expected ? Math.min(99.9, Math.floor(whole / expected * 1000) / 10) : 100, days: this.metars().filter(d => d.whole < d.expected).length };
+  });
+  private readonly metarPick = signal<string | null>(null);
+  /** The day clicked, else the one that lacks the most, else the last one. */
+  readonly metarDay = computed(() => {
+    const all = this.metars();
+    return all.find(d => d.date === this.metarPick()) ?? all.reduce<(typeof all)[number] | null>((worst, d) => !worst || d.whole / d.expected <= worst.whole / worst.expected ? d : worst, null);
+  });
+  showMetar(date: string): void { this.metarPick.set(date); }
+  /** The archives are saved by UTC day: the first hours of a day at the airport belong to the one before. */
+  repairMetar(): void {
+    const o = this.overview(), day = this.metarDay();
+    if (!o || !day?.gaps.length) return;
+    const index = (utc: number) => clamp(o.days.findIndex(d => d.date === new Date(utc * 1000).toISOString().slice(0, 10)), o.days.length);
+    this.answer.set(null); this.sure.set(false);
+    this.choice.set({ station: null, from: index(day.gaps[0].fromUtc), to: index(day.gaps[day.gaps.length - 1].toUtc - 1) });
+  }
 
   // ── What makes the noise ──────────────────────────────────────────────────
   readonly by      = signal<'types' | 'airlines' | 'kinds'>('types');

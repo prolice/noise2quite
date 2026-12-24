@@ -8,7 +8,8 @@ namespace Noise2Quite.Api.Services;
 /// <param name="Recorded">Share of the day with traffic data, 0 to 1.</param>
 /// <param name="Missing">Aircraft whose track is not in the source.</param>
 /// <param name="Stations">With their noise, out of those of the site.</param>
-public sealed record NightDay(DateOnly Date, bool Saved, int Flights, double Recorded, int Missing, int Stations, bool Linked);
+/// <param name="Metar">One sign for each half hour from <paramref name="FromUtc"/>, midnight at the airport: see <see cref="PastWeather.HalfHours"/>.</param>
+public sealed record NightDay(DateOnly Date, bool Saved, int Flights, double Recorded, int Missing, int Stations, bool Linked, long FromUtc, string Metar);
 
 /// <param name="Days">Same order as the days of the answer; null when it is not computed.</param>
 public sealed record NightStation(string Id, string Name, IReadOnlyList<NightCell?> Days);
@@ -89,8 +90,10 @@ public sealed class NightConsoleService(
         foreach (var date in dates)
         {
             var day = flights.GetValueOrDefault(date);
+            var (from, to) = TrackHistoryService.PeriodOf(airport, date);
             list.Add(new NightDay(date, await history.IsSavedAsync(airport, date, ct), day?.Tracks ?? 0, day?.Recorded ?? 0, day?.Missing ?? 0,
-                levels.Count(l => l.ContainsKey(date)), links.Any(l => l.Date == date)));
+                levels.Count(l => l.ContainsKey(date)), links.Any(l => l.Date == date),
+                from, PastWeather.HalfHours(await history.WeatherAsync(airport, from, to, ct), from, to)));
         }
         var all = list.Count * stations.Count;
         return _known.Set(key, new NightOverview(airport.Icao, airport.Timezone, all == 0 ? 0 : Math.Round(list.Sum(d => d.Stations) / (double)all, 4), list,

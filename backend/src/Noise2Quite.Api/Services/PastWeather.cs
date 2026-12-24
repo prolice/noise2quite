@@ -63,6 +63,24 @@ public static partial class PastWeather
     public static Meteo At(IReadOnlyList<WeatherReport> reports, DateTime utc)
         => (reports.LastOrDefault(r => r.Utc <= utc) ?? reports.FirstOrDefault()) is { } report ? Read(report.Metar) : new Meteo();
 
+    /// <summary>
+    /// What each half hour of a period has: 2, a report with the temperature, the humidity and the pressure that the
+    /// noise needs; 1, a report that lacks one of them; 0, no report. EBCI sends one at 20 and one at 50.
+    /// </summary>
+    public static string HalfHours(IEnumerable<WeatherReport> reports, long fromUtc, long toUtc)
+    {
+        const int half = 1800;
+        var signs = Enumerable.Repeat('0', (int)((toUtc - fromUtc) / half)).ToArray();
+        foreach (var report in reports)
+        {
+            var seconds = new DateTimeOffset(report.Utc, TimeSpan.Zero).ToUnixTimeSeconds() - fromUtc;
+            if (seconds < 0 || seconds / half >= signs.Length) continue;
+            var sign = Read(report.Metar) is { Temperature_C: not null, RelativeHumidity_pct: not null, Qnh_hPa: not null } ? '2' : '1';
+            if (sign > signs[seconds / half]) signs[seconds / half] = sign;     // a special report can come between two others
+        }
+        return new string(signs);
+    }
+
     /// <summary>Usual limits: ceiling below 500, 1,000 and 3,000 ft, visibility below 1, 3 and 5 miles.</summary>
     private static string? Category(int? metres, string? clouds)
     {

@@ -58,7 +58,9 @@
           } @else { <dd>–</dd><dd class="sub">no journal yet</dd> }
         </div>
         <div><dt>Flights kept</dt><dd>{{ overview() ? (flights() | number) : '–' }}</dd><dd class="sub">over {{ period() }} days</dd></div>
-        <div><dt>Free Azure quota</dt><dd>{{ quota() * 100 | number:'1.0-1' }} %</dd>
+        <div><dt>Weather (METAR)</dt><dd>{{ overview() ? (metar().percent | number:'1.0-1') + ' %' : '–' }}</dd>
+          <dd class="sub">{{ overview() ? (metar().whole | number) + ' of ' + (metar().expected | number) + ' half hours' : '' }}</dd></div>
+        <div class="tiles__wide"><dt>Free Azure quota</dt><dd>{{ quota() * 100 | number:'1.0-1' }} %</dd>
           <dd class="sub"><span class="meter"><i [style.width.%]="quota() * 100"></i></span>{{ runs()?.gbSeconds | number:'1.0-0' }} GB·s this month, estimated</dd></div>
       </dl>
     </section>
@@ -152,6 +154,43 @@
           <button type="button" class="b b--x" (click)="clear()" aria-label="Close">✕</button>
         </section>
       }
+
+      <!-- ── Weather ─────────────────────────────────────────────────────── -->
+      <section class="card metar">
+        <header class="card__head">
+          <div><h2>Weather reports (METAR)</h2>
+            <p>@if (metar().days) { ⚠ {{ metar().expected - metar().received }} half hour(s) without a report and {{ metar().received - metar().whole }} with one that lacks a figure, over {{ metar().days }} day(s). }
+               @else { ✓ Every half hour has its report: {{ metar().expected | number }} over {{ o.days.length }} days. }</p></div>
+        </header>
+        <div class="grid-wrap">
+          <ol class="metar__days" [style.--n]="o.days.length">
+            @for (m of metars(); track m.date) {
+              <li><small aria-hidden="true">{{ m.date | date:'EEEEE' }}<br />{{ m.date | date:'d' }}</small>
+                <button type="button" class="cell" [class.metar--all]="m.whole === m.expected" [class.cell--none]="m.whole < m.expected" [class.cell--on]="m.date === metarDay()?.date"
+                        [attr.aria-pressed]="m.date === metarDay()?.date" [attr.aria-label]="m.date + ': ' + m.whole + ' whole reports of ' + m.expected" [title]="m.date + ': ' + m.whole + ' whole reports of ' + m.expected"
+                        (click)="showMetar(m.date)">{{ m.whole }}</button></li>
+            }
+          </ol>
+        </div>
+        @if (metarDay(); as m) {
+          <div class="metar__day">
+            <h3>{{ m.date | date:'EEEE d MMMM' }}<span>{{ m.received }} of {{ m.expected }} reports, {{ m.whole }} whole</span></h3>
+            <div class="metar__strip" role="img" [attr.aria-label]="m.received + ' half hours of ' + m.expected + ' with a report'">
+              @for (s of m.slots; track $index) {
+                <span><i [attr.data-metar]="s.state" [title]="s.from + '–' + s.to + ': ' + (s.state === '2' ? 'whole report' : s.state === '1' ? 'a figure is missing' : 'no report')">{{ s.state === '2' ? '' : s.state === '1' ? '~' : '!' }}</i>
+                  <small>{{ $index % 6 === 0 ? s.from : '' }}</small></span>
+              }
+            </div>
+            @if (m.gaps.length) {
+              <p class="metar__gaps">@for (g of m.gaps.slice(0, 8); track g.fromUtc) { <span>{{ g.kind === 'none' ? '! No report' : '~ Figure missing' }} {{ g.from }}–{{ g.to }}</span> }
+                @if (m.gaps.length > 8) { <span>and {{ m.gaps.length - 8 }} more</span> }
+                @if (canAsk) { <button type="button" class="b" (click)="repairMetar()">Choose the days to read again</button> }</p>
+            }
+          </div>
+        }
+        <ul class="legend"><li><i data-metar="2"></i>whole report</li><li><i data-metar="1">~</i>temperature, humidity or pressure missing</li><li><i data-metar="0">!</i>no report</li></ul>
+        <p class="foot">The airport sends a report every 30 minutes; times are those of the airport. The noise uses the last report before each second: a gap makes it use an older one.</p>
+      </section>
 
       <!-- ── Links ───────────────────────────────────────────────────────── -->
       <div class="two">

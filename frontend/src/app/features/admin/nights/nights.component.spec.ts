@@ -9,12 +9,13 @@ import { ThemeService } from '../../../core/theme.service';
 import { signal, ɵresolveComponentResources as resolveResources } from '@angular/core';
 import { readFile } from 'node:fs/promises';
 import { AdminNightsComponent } from './nights.component';
-import { barsOf, dotsOf, extend, fitOf, lasting, stepOf, LDEN_STEPS } from './night-figures';
+import { barsOf, dotsOf, extend, fitOf, lasting, metarOf, stepOf, LDEN_STEPS } from './night-figures';
 
 const share = (name: string, flights: number, energy: number) => ({ name, flights, passes: flights, energy, lmax_dB: 70 });
 const overview = (missing = true): NightOverview => ({
   airport: 'EBCI', timezone: 'Europe/Brussels', completion: missing ? 0.9 : 1,
-  days: [20, 21, 22, 23, 24].map(d => ({ date: `2026-12-${d}`, saved: true, flights: 100, recorded: 1, missing: 0, stations: missing && d === 24 ? 1 : 2, linked: true })),
+  days: [20, 21, 22, 23, 24].map(d => ({ date: `2026-12-${d}`, saved: true, flights: 100, recorded: 1, missing: 0, stations: missing && d === 24 ? 1 : 2, linked: true,
+    fromUtc: Date.UTC(2026, 11, d - 1, 23) / 1000, metar: '2'.repeat(48) })),
   stations: ['A', 'B'].map(id => ({ id, name: `Station ${id}`, days: [1, 2, 3, 4, 5].map(i => missing && id === 'B' && i === 5 ? null : { lden_dB: 50 + i, passes: 10 * i }) })),
   links: { days: 5, types: [share('B738', 50, 80), share('A320', 50, 20)], airlines: [], kinds: [], hours: Array.from({ length: 24 }, () => ({ flights: 1, energy: 1 })) },
 });
@@ -38,6 +39,14 @@ describe('figures of the nights', () => {
     expect(fitOf(dotsOf(overview(), null))).toBeNull();
     const fit = fitOf(dotsOf(overview(), 'A'))!;
     expect(fit.r).toBeCloseTo(1); expect(fit.slope).toBeCloseTo(0.1);
+  });
+
+  it('tells at the time of the airport which half hours lack a report', () => {
+    const m = metarOf({ fromUtc: Date.UTC(2026, 11, 21, 23) / 1000, metar: '0012' + '2'.repeat(44) }, 'Europe/Brussels');
+    expect([m.expected, m.received, m.whole]).toEqual([48, 46, 45]);
+    expect(m.gaps.map(g => [g.kind, g.from, g.to])).toEqual([['none', '00:00', '01:00'], ['part', '01:00', '01:30']]);
+    // The night when clocks go back has 25 hours.
+    expect(metarOf({ fromUtc: Date.UTC(2026, 9, 24, 22) / 1000, metar: '2'.repeat(50) }, 'Europe/Brussels').slots.at(-1)).toEqual({ state: '2', from: '23:30', to: '00:00' });
   });
 
   it('puts the small shares together', () => {
@@ -99,6 +108,19 @@ describe('AdminNightsComponent', () => {
     vi.advanceTimersByTime(2_000); f.detectChanges();
     expect(api.getNights).toHaveBeenCalledTimes(2);
     expect(f.nativeElement.querySelector('.note--good').textContent).toContain('Done in 11 min');
+  });
+
+  it('shows the day that lacks the most reports, and chooses the UTC days to read again', () => {
+    const o = overview();
+    o.days[2].metar = '00' + '2'.repeat(28) + '1' + '2'.repeat(17);        // from midnight in Brussels, 23:00 UTC the day before
+    api.getNights.mockReturnValue(of(o));
+    const f = make(), card = f.nativeElement.querySelector('.metar') as HTMLElement;
+    expect(card.textContent).toContain('2 half hour(s) without a report and 1 with one that lacks a figure, over 1 day(s)');
+    expect(card.querySelector('[aria-pressed="true"]')!.getAttribute('aria-label')).toBe('2026-12-22: 45 whole reports of 48');
+    expect(card.querySelector('.metar__gaps')!.textContent).toContain('No report 00:00–01:00');
+    expect(f.nativeElement.querySelector('.tiles').textContent).toContain('237 of 240 half hours');
+    button(f, 'Choose the days').click();
+    expect(f.componentInstance.choice()).toEqual({ station: null, from: 1, to: 2 });
   });
 
   it('replays a run that was cut', () => {

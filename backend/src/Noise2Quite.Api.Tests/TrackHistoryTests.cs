@@ -382,6 +382,11 @@ public class TrackHistoryTests
         var stations = seen.GetProperty("stations").GetArrayLength();
         days.Select(d => d.GetProperty("stations").GetInt32()).Should().Equal(0, 0, 0, 0, 0, stations, stations);
         days[^1].GetProperty("linked").GetBoolean().Should().BeTrue();
+        // The day has one report, at 12:20 UTC, and it only gives the pressure.
+        var metar = days[^1].GetProperty("metar").GetString()!;
+        metar.Should().HaveLength((int)((Midnight(0) - Midnight(1)) / 1800));
+        metar.Where(c => c != '0').Should().Equal('1');
+        (days[^1].GetProperty("fromUtc").GetInt64() + metar.IndexOf('1') * 1800).Should().Be(Utc(Today.AddDays(-1)) + 12 * 3600);
         seen.GetProperty("completion").GetDouble().Should().BeApproximately(2 / 7.0, 1e-3);
         var type = seen.GetProperty("links").GetProperty("types").EnumerateArray().Should().ContainSingle().Subject;
         type.GetProperty("name").GetString().Should().Be("B738");
@@ -409,6 +414,16 @@ public class TrackHistoryTests
         (await Get("/runs/" + last.GetProperty("id").GetString())).GetProperty("lines").EnumerateArray().Select(l => l.GetProperty("text").GetString())
             .Should().Contain(l => l!.Contains("of F104")).And.Contain(l => l!.Contains("1 station(s) computed"));
         (await admin.GetAsync("/api/admin/nights/runs/none")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public void HalfHours_KeepTheBestReport_AndForgetWhatIsOutside()
+    {
+        static WeatherReport At(int hour, int minute, string metar) => new(new DateTime(2026, 12, 22, hour, minute, 0, DateTimeKind.Utc), metar);
+        const string whole = "EBCI 220020Z 06005KT CAVOK M01/M01 Q1018";
+        var from = new DateTimeOffset(2026, 12, 22, 0, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+        Services.PastWeather.HalfHours([At(0, 20, whole), At(0, 25, "EBCI Q1018"), At(1, 20, "EBCI 220120Z NIL"), At(2, 0, whole)], from, from + 7200)
+            .Should().Be("2010");
     }
 
     [Fact]
