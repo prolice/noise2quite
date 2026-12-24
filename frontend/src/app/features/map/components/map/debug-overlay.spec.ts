@@ -19,7 +19,7 @@ function draw(series: TrackSeries, host: any = {}): any {
   Object.assign(host, {
     debugTargets: host.debugTargets ?? {}, debugLines: host.debugLines ?? {},
     debugFutureDots: host.debugFutureDots ?? {}, debugFutureLines: host.debugFutureLines ?? {},
-    map: { addLayer: () => undefined }, _monoNow: () => NOW,
+    map: { addLayer: () => undefined }, scene: { nowMs: () => NOW },
     interpolation: {
       displayDelayMs: () => NOW - SHOWN,
       isDelayedMode: true, getBestTrackForDebug: () => series,

@@ -34,13 +34,14 @@ import { ReplayService } from '../../services/replay.service';
 import { TrackHistoryService } from '../../services/track-history.service';
 import { HistoryTrack } from '../../../../core/models/history.models';
 import { ReplayBarComponent } from '../replay-bar/replay-bar.component';
-import { TrafficKind } from '../../../../core/models/traffic.models';
 import { keepPopupFitted } from '../../services/popup-fit';
 import { TrafficOrchestrationService } from '../../services/traffic-orchestration.service';
 import { sampleSmoothedTrackAt, nextPointInSeries } from '../../services/smooth-track-sampler';
-import { AircraftInterpolationService, InterpolatedAircraft, TrailPoint, FuturePosition, TrackSeries, TrackSourceInfo } from '../../services/aircraft-interpolation.service';
+import { AircraftInterpolationService, InterpolatedAircraft, FuturePosition, TrackSeries, TrackSourceInfo } from '../../services/aircraft-interpolation.service';
 import { FlightPositionCacheService } from '../../services/flight-position-cache.service';
-import { haversineM as haversineMetres } from '../../../../core/geo/geo';
+import { MapFrame, MapMode, MapSceneService } from '../../services/map-scene.service';
+import { TrailLayer } from '../../services/trail-layer';
+import { NOISE_COLOURS, noiseCategory } from '../../services/noise-level';
 import { DebugPanelService, LogEntry } from '../../../../core/services/debug-panel.service';
 import { NoiseMeasurementFeature, PointProperties } from '../../../../core/models/geo-json.models';
 import { AircraftPopupComponent } from '../aircraft-popup/aircraft-popup.component';
@@ -185,6 +186,7 @@ const POPUP_HANDLES = '.acp__header, .acp__compact, .npp__header, .npp__compact,
 @Component({
   selector: 'app-map',
   standalone: true,
+  providers: [MapSceneService],
   imports: [CommonModule, FormsModule, DatePipe, ListeningConeComponent, TrackBundleComponent, TrackFilterComponent, ReplayBarComponent, DraggableDirective],
   templateUrl: './map.component.html',
   styleUrl: './map.component.scss',
@@ -193,6 +195,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   @ViewChild('mapContainer', { static: true })
   private mapContainer!: ElementRef<HTMLDivElement>;
 
+  private readonly scene         = inject(MapSceneService);
   private readonly mapData       = inject(MapDataService);
   private readonly traffic       = inject(TrafficService);
   private readonly orchestration = inject(TrafficOrchestrationService);
@@ -290,10 +293,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   private static readonly SPLIT_REFRESH_MS = 200;
 
   /** Dedicated layer for flight trail polylines (drawn below aircraft markers). */
-  private trailLayer!: L.LayerGroup;
-
-  /** icao24 → array of N fading Polyline segments (oldest=dim … newest=bright). */
-  private trailPolylines: Record<string, L.Polyline[]> = {};
+  private trails!: TrailLayer;
 
   /**
    * icao24 → last heading rendered.
@@ -314,12 +314,6 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       trafficSvg(kind, 0, false, Math.min(28, TRAFFIC_KINDS[kind].size * 0.6))),
   }));
 
-  /** `requestAnimationFrame` handle for the traffic animation loop. */
-  private animFrameId: number | null = null;
-
-  /** Aircraft in the air on the last frame. */
-  private _airborneCount = 0;
-
   /** setInterval handle for the debug overlay loop (independent of traffic). */
   private debugOverlayTimerId: number | null = null;
 
@@ -333,7 +327,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   private airportSearchTimer: ReturnType<typeof setTimeout> | null = null;
 
   // ── Live, or whole flights of a past day ───────────────────────────────────
-  readonly mode       = signal<'live' | 'replay' | 'tracks'>('live');
+  readonly mode       = this.scene.mode;
   readonly replay     = inject(ReplayService);
   readonly history            = inject(TrackHistoryService);
   readonly trackSelection     = inject(TrackSelectionService);
@@ -355,7 +349,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     local: airportClock(this.weatherUtc(), this.history.timezone()), utc: airportClock(this.weatherUtc(), 'UTC'),
   }));
 
-  setMode(mode: 'live' | 'replay' | 'tracks'): void {
+  setMode(mode: MapMode): void {
     const before = this.mode();
     if (mode === before || (mode === 'live' && !this.liveEnabled)) return;
     this.map.closePopup();
@@ -370,13 +364,13 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       this.history.weatherAt.set(this.replay.now());   // the tracks keep the weather of this moment
       this.replayNoise.stop();
       this.replay.stop();
-      this.stopAnimationLoop();
+      this.scene.stop();
       this.clearAircraftMarkers();
     }
     this.mode.set(mode);
     this.footprint.follow(mode === 'replay' ? () => this.replay.now() : null);
     if (mode === 'replay') {
-      this.startAnimationLoop();
+      this.scene.start();
       if (this.noiseCalcEnabled()) this.replayNoise.start();
     }
     if (mode === 'live') {
@@ -437,12 +431,12 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   /** Always true — delay is mandatory. Kept as a signal so templates still compile. */
   readonly delayedEnabled = signal(true);
   readonly aircraftCount  = signal(0);
-  readonly debugEnabled   = signal(false);
+  readonly debugEnabled   = this.scene.traced;
   readonly debugEntries   = signal<LogEntry[]>([]);
   /** Active tab inside the debug panel: 'log' | 'stats' | 'diagnostics' | 'footprint' */
   readonly activeDebugTab = signal<'log' | 'stats' | 'diagnostics' | 'footprint'>('log');
   /** ICAO24 of the currently selected aircraft (popup open). Used to load track diagnostics. */
-  readonly selectedIcao24 = signal<string | null>(null);
+  readonly selectedIcao24 = this.scene.selected;
   /**
    * Track source info for the currently selected aircraft.
    * Updated whenever the diagnostics tab is activated or the selected aircraft changes.
@@ -649,32 +643,6 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   /** 4-second interval that records the visible aircraft positions to the JSON cache. */
   private _radarLapTimer:   ReturnType<typeof setInterval> | null = null;
 
-  /**
-   * Monotonic clock epoch used by the animation loop.
-   * perfEpochMs + performance.now() ≈ Date.now() at init, but monotonic
-   * (immune to NTP jumps, DST transitions, etc.).
-   */
-  private readonly _perfEpochMs = Date.now() - performance.now();
-
-  /** Returns a monotonic wall-clock timestamp (ms). */
-  private _monoNow(): number { return this._perfEpochMs + performance.now(); }
-
-  /**
-   * Wall-clock ms of the last trail-recording tick.
-   * Trail points are recorded when EITHER:
-   *   – 500 ms have elapsed since the last record, OR
-   *   – the aircraft has moved > AircraftInterpolationService.TRAIL_DIST_M metres.
-   * This eliminates duplicate points on slow / stationary aircraft while
-   * still capturing sharp direction changes quickly.
-   */
-  private _lastTrailRecordMs = 0;
-
-  /**
-   * Last recorded trail position per aircraft (for distance-threshold check).
-   * icao24 → { lat, lon }
-   */
-  private _lastTrailPos: Record<string, { lat: number; lon: number }> = {};
-
   /** 1-second interval that re-computes the noise debug trace when both aircraft+VNP selected. */
   private _noiseDebugTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -723,7 +691,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
     // ── Auto-start traffic (delay is mandatory and always enabled) ──────────
     if (this.liveEnabled) this.trafficSvc.enable();
-    this.startAnimationLoop();
+    this.scene.onFrame(this.drawFrame);
+    this.scene.start();
 
     this.leafletMap.set(this.map);
     const asked = this.router.parseUrl(this.router.url).queryParamMap;
@@ -766,7 +735,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       map.forEach((item, pointId) => {
         // "computing" = aircraft in the air on the map, but none heard at this point:
         // all outside its radius, or below MinContributionLp.
-        const airborne  = this._airborneCount;
+        const airborne  = this.scene.airborne;
         const computing = !item.hasData && airborne > 0;
 
         // No old value: a point without aircraft must not look noisy.
@@ -811,7 +780,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
-    this.stopAnimationLoop();
+    this.scene.stop();
     this.stopDebugOverlayLoop();
     if (this._clockTimer)            clearInterval(this._clockTimer);
     if (this._radarLapTimer)         clearInterval(this._radarLapTimer);
@@ -846,9 +815,9 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     this.trafficEnabled.set(enabled);
     if (enabled) {
       this.trafficSvc.enable();
-      this.startAnimationLoop();
+      this.scene.start();
     } else {
-      this.stopAnimationLoop();
+      this.scene.stop();
       this.trafficSvc.disable();
       this.clearAircraftMarkers();
       this.aircraftCount.set(0);
@@ -943,7 +912,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     // it is displayed on both the stats card and the diagnostics tab.
     const icao24 = this.selectedIcao24();
     if (icao24) {
-      const info = this.interpolation.getTrackSourceInfo(icao24, this._monoNow());
+      const info = this.interpolation.getTrackSourceInfo(icao24, this.scene.nowMs());
       this.selectedTrackSourceInfo.set(info);
     }
 
@@ -1023,7 +992,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
   /** Redraws the full smooth track for every currently visible aircraft from the unified cache. */
   private refreshAllFullTracks(): void {
-    const states  = this.interpolation.getBestVisibleStates(this._monoNow());
+    const states  = this.interpolation.getBestVisibleStates(this.scene.nowMs());
     const visible = new Set(states.map(a => a.icao24));
 
     // Remove polylines (past + future) for aircraft that have left the viewport
@@ -1077,7 +1046,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     const FUTURE_COLOR = '#f97316';                       // orange
 
     // Marker is at evalMs = monoNow − displayDelayMs (same time the animation reads).
-    const evalMs   = this._monoNow() - this.interpolation.displayDelayMs();
+    const evalMs   = this.scene.nowMs() - this.interpolation.displayDelayMs();
     const pts      = series.points;
 
     // Find the largest index whose wallMs ≤ evalMs (past), or -1 if all future.
@@ -1790,7 +1759,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       }
     });
 
-    this.trailLayer   = L.layerGroup().addTo(this.map);   // below markers
+    this.trails       = new TrailLayer(L.layerGroup().addTo(this.map));   // below markers
     this.markersLayer = L.layerGroup().addTo(this.map);
     this.trafficLayer = L.layerGroup().addTo(this.map);
 
@@ -1852,131 +1821,33 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
   // ─── Animation loop ────────────────────────────────────────────────────────
 
-  /**
-   * Animation loop — driven by `requestAnimationFrame` so the marker moves
-   * in lock-step with the display refresh (typically 60 Hz). Each frame:
-   *
-   *   1. Reads `getBestVisibleStates(nowMs)` — the unified Catmull-Rom
-   *      interpolation over the smoothed TrackSeries (same source as the
-   *      debug full-track polyline). With forward look-ahead in the
-   *      series the evaluation always lands deep within the spline → no
-   *      end-of-series clamping, no jitter.
-   *   2. Applies positions to Leaflet markers via `setLatLng`.
-   *   3. Updates per-aircraft fading trail and noise feed.
-   *   4. (Debug) Refreshes the past/future split of the full-track polyline
-   *      at 5 Hz so the orange/blue join tracks the moving marker.
-   *
-   * TIMING: uses a monotonic clock (`performance.now()` + epoch offset)
-   * immune to NTP/DST jumps.
-   */
-  private startAnimationLoop(): void {
-    if (this.animFrameId !== null) return;
+  /** One image: markers, popups, footprint and trails, where the scene places the aircraft. */
+  private readonly drawFrame = ({ nowMs, replayed, states }: MapFrame): void => {
+    this.applyInterpolatedStates(states);
 
-    const TRAIL_DIST_M   = AircraftInterpolationService.TRAIL_DIST_M;
-    const TRAIL_TIME_MS  = 500;
-
-    const tick = () => {
-      const nowMs = this._monoNow();
-
-      const replayed = this.mode() === 'replay';
-      const states = replayed ? this.replay.frame() : this.interpolation.getBestVisibleStates(
-        nowMs,
-        this.debugEnabled() ? this.selectedIcao24() : null,
-      );
-      this.applyInterpolatedStates(states);
-      if (replayed) {
-        const shown = states.find(s => s.icao24 === this.footprint.selectedIcao());
-        if (shown && shown.baroAltitude !== null) this.footprint.update(shown.lat, shown.lon, shown.heading, shown.baroAltitude / 0.3048);
-        this.updateTrails(states, nowMs);
-        this.animFrameId = window.requestAnimationFrame(tick) as unknown as number;
-        return;
-      }
-
-      // ── Footprint: update position + heading for selected aircraft ────────
-      const selIcao = this.footprint.selectedIcao();
-      if (selIcao) {
-        const selState = states.find(s => s.icao24 === selIcao);
-        if (selState && !selState.onGround && selState.baroAltitude !== null) {
-          this.footprint.update(
-            selState.lat,
-            selState.lon,
-            selState.heading,
-            selState.baroAltitude / 0.3048,
-          );
-        } else if (selState?.onGround && this.footprint.footprintEnabled()) {
-          // It landed: its last footprint would stay on the map.
-          this.footprint.deselect();
-        }
-      }
-
-      // ── Trail recording: time OR distance threshold ───────────────────────
-      const timeThresholdMet = nowMs - this._lastTrailRecordMs >= TRAIL_TIME_MS;
-
-      for (const a of states) {
-        if (a.onGround) continue;
-
-        const lastPos = this._lastTrailPos[a.icao24];
-        const distMoved = lastPos
-          ? haversineMetres(lastPos.lat, lastPos.lon, a.lat, a.lon)
-          : Infinity;
-
-        if (timeThresholdMet || distMoved >= TRAIL_DIST_M) {
-          this.interpolation.recordTrailPoint(a.icao24, a.lat, a.lon, nowMs);
-          this._lastTrailPos[a.icao24] = { lat: a.lat, lon: a.lon };
-        }
-      }
-      if (timeThresholdMet) {
-        this._lastTrailRecordMs = nowMs;
-      }
-
-      this.updateTrails(states, nowMs);
-
-      this._airborneCount = states.filter(a => !a.onGround).length;
-
-      // ── Full-track past/future split: refresh at 5 Hz when the toggle is on ─
-      if (this.showFullTrack()
-          && nowMs - this._lastFullTrackSplitMs >= MapComponent.SPLIT_REFRESH_MS) {
-        this._lastFullTrackSplitMs = nowMs;
-        const visibleSet = new Set<string>();
-        for (const a of states) {
-          if (a.onGround) continue;
-          visibleSet.add(a.icao24);
-          this.refreshFullTrack(a.icao24);
-        }
-        // Remove polylines for aircraft that were just expired (no orange ahead).
-        // The marker + fading trail are already removed by applyInterpolatedStates
-        // and updateTrails via the same `states` set; this keeps the debug
-        // full-track view in sync so nothing dangles after the aircraft vanishes.
-        const stale = new Set<string>([
-          ...Object.keys(this.fullTrackPolylines),
-          ...Object.keys(this.fullTrackFuturePolylines),
-        ]);
-        for (const id of stale) {
-          if (!visibleSet.has(id)) {
-            this.fullTrackPolylines[id]?.remove();
-            this.fullTrackFuturePolylines[id]?.remove();
-            delete this.fullTrackPolylines[id];
-            delete this.fullTrackFuturePolylines[id];
-          }
-        }
-      }
-
-      this.animFrameId = window.requestAnimationFrame(tick) as unknown as number;
-    };
-
-    this.animFrameId = window.requestAnimationFrame(tick) as unknown as number;
-  }
-
-  private stopAnimationLoop(): void {
-    if (this.animFrameId !== null) {
-      window.cancelAnimationFrame(this.animFrameId);
-      this.animFrameId = null;
+    // ── Footprint: position and heading of the selected aircraft ─────────
+    const shown = states.find(a => a.icao24 === this.footprint.selectedIcao());
+    if (shown && shown.baroAltitude !== null && (replayed || !shown.onGround)) {
+      this.footprint.update(shown.lat, shown.lon, shown.heading, shown.baroAltitude / 0.3048);
+    } else if (!replayed && shown?.onGround && this.footprint.footprintEnabled()) {
+      this.footprint.deselect();   // it landed: its last footprint would stay on the map
     }
-    // Clear per-aircraft trail-position cache so the next enable() starts fresh
-    this._lastTrailPos = {};
-    this._lastTrailRecordMs = 0;
-    this._lastFullTrackSplitMs = 0;
-  }
+
+    this.trails.update(states, a => this.scene.trail(a, nowMs));
+
+    // ── Full tracks (debug): the join follows the aircraft, 5 times per second ─
+    if (replayed || !this.showFullTrack() || nowMs - this._lastFullTrackSplitMs < MapComponent.SPLIT_REFRESH_MS) return;
+    this._lastFullTrackSplitMs = nowMs;
+    const visible = new Set(states.filter(a => !a.onGround).map(a => a.icao24));
+    visible.forEach(icao24 => this.refreshFullTrack(icao24));
+    for (const icao24 of [...Object.keys(this.fullTrackPolylines), ...Object.keys(this.fullTrackFuturePolylines)]) {
+      if (visible.has(icao24)) continue;
+      this.fullTrackPolylines[icao24]?.remove();
+      this.fullTrackFuturePolylines[icao24]?.remove();
+      delete this.fullTrackPolylines[icao24];
+      delete this.fullTrackFuturePolylines[icao24];
+    }
+  };
 
   /**
    * Applies a set of interpolated aircraft states to the Leaflet layer.
@@ -1993,7 +1864,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       seen.add(a.icao24);
       const latlng: L.LatLngExpression = [a.lat, a.lon];
       const existing = this.aircraftMarkers[a.icao24];
-      const kind     = this.kindOf(a.icao24);
+      const kind     = this.scene.kindOf(a.icao24);
 
       if (existing) {
         // ── Update position (always) ─────────────────────────────────────
@@ -2011,7 +1882,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         // ── Its pinned window, as long as it is on the same flight ───────
         const pinned = this.pinnedAircraft[a.icao24];
         if (pinned) {
-          const same = pinned.flight === this.flightStart(a.icao24);
+          const same = pinned.flight === this.scene.flightStart(a.icao24);
           pinned.ref.instance.away.set(!same);
           if (same) {
             pinned.ref.instance.update(a);
@@ -2081,9 +1952,9 @@ export class MapComponent implements AfterViewInit, OnDestroy {
             hostElement:         host,
           });
           ref.instance.aircraft = a;
-          ref.instance.kind     = this.kindOf(a.icao24);
+          ref.instance.kind     = this.scene.kindOf(a.icao24);
           ref.instance.pinnable = true;
-          ref.instance.pastStart = this.flightStart(a.icao24);
+          ref.instance.pastStart = this.scene.flightStart(a.icao24);
           this.tellMoment(ref);
           // ── Apply remembered compact preference ──────────────────────────
           ref.instance.compact.set(this._aircraftPopupCompact);
@@ -2104,7 +1975,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
             }
             ref.instance.pinned.set(true);
             delete this.popupRefs[a.icao24];   // closing the popup must not end it
-            this.pinnedAircraft[a.icao24] = { ref, flight: this.flightStart(a.icao24) };
+            this.pinnedAircraft[a.icao24] = { ref, flight: this.scene.flightStart(a.icao24) };
             this.pinPopup(pinKey, popup, host, () => {
               delete this.pinnedAircraft[a.icao24];
               closeSub.unsubscribe();
@@ -2158,7 +2029,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     if (performance.now() - this._labelsPlacedMs > 300) {
       this._labelsPlacedMs = performance.now();
       placeLabels(states.filter(a => this.aircraftLabels[a.icao24]).map(a => ({
-        label: this.aircraftLabels[a.icao24], ...this.map.latLngToContainerPoint([a.lat, a.lon]), size: TRAFFIC_KINDS[this.kindOf(a.icao24)].size,
+        label: this.aircraftLabels[a.icao24], ...this.map.latLngToContainerPoint([a.lat, a.lon]), size: TRAFFIC_KINDS[this.scene.kindOf(a.icao24)].size,
       })));
     }
 
@@ -2181,20 +2052,10 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     }
   }
 
-  /** When its flight of the replay started; null in Live. */
-  private flightStart(icao24: string): number | null {
-    return this.mode() === 'replay' ? this.replay.flightOf(icao24)?.startUtc ?? null : null;
-  }
-
   /** When the aircraft of this popup is where the map shows it. */
   private tellMoment(ref: ComponentRef<AircraftPopupComponent>): void {
-    if (this.mode() === 'replay') ref.instance.setMoment(this.replay.now(), this.history.timezone());
-    else ref.instance.setMoment(this.orchestration.displayTimeMs() / 1000, this.airportSvc.active()?.timezone || 'Europe/Brussels');
-  }
-
-  /** What it is, for its picture. */
-  private kindOf(icao24: string): TrafficKind {
-    return this.mode() === 'replay' ? this.replay.flightOf(icao24)?.traffic ?? 'Jet' : this.orchestration.kindOf(icao24);
+    const { utc, timezone } = this.scene.moment();
+    ref.instance.setMoment(utc, timezone);
   }
 
   /** Destroys the Angular ComponentRef for a popup if one exists. */
@@ -2204,95 +2065,6 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       this.appRef.detachView(ref.hostView);
       ref.destroy();
       delete this.popupRefs[icao24];
-    }
-  }
-
-  // ─── Flight trail rendering ────────────────────────────────────────────────
-
-  /**
-   * Fading-trail constants.
-   * The trail is split into TRAIL_SEGMENTS polylines, each covering 1/N of the
-   * point array.  Opacity and weight increase from oldest → newest segment so
-   * the tail visually fades into the background.
-   */
-  private static readonly TRAIL_SEGMENTS    = 16;
-  private static readonly TRAIL_OPACITY_MAX = 0.75;
-  private static readonly TRAIL_OPACITY_MIN = 0.04;
-  private static readonly TRAIL_COLOR       = '#60a5fa';  // blue-400
-  private static readonly TRAIL_WIDTH       = 2.5;
-
-  /**
-   * Called on every animation tick (~100 ms).
-   * Draws a fading segmented trail for every airborne aircraft.
-   * Segments are REUSED across ticks — only LatLngs are updated each frame.
-   */
-  private updateTrails(states: InterpolatedAircraft[], nowMs: number): void {
-    const visible = new Set<string>();
-    const N = MapComponent.TRAIL_SEGMENTS;
-
-    for (const a of states) {
-      if (a.onGround) continue;   // skip taxiing aircraft
-      visible.add(a.icao24);
-
-      // Fetch trail points (oldest → newest + current interpolated head)
-      const pts = this.mode() === 'replay' ? this.replay.trail(a) : this.interpolation.getTrailPoints(a.icao24, nowMs, a.lat, a.lon);
-      if (pts.length < 2) continue;
-
-      // ── Split points into N equal buckets ─────────────────────────────────
-      const segLatLngs: L.LatLngTuple[][] = [];
-      for (let s = 0; s < N; s++) {
-        const iStart = Math.floor((s       / N) * pts.length);
-        const iEnd   = Math.floor(((s + 1) / N) * pts.length);
-        // Include the boundary point so adjacent segments share an endpoint
-        const slice  = pts.slice(Math.max(0, iStart), iEnd + 1);
-        if (slice.length >= 2) {
-          segLatLngs.push(slice.map(p => [p.lat, p.lon] as L.LatLngTuple));
-        } else {
-          // Degenerate slice — collapse to a zero-length segment at its point
-          const p = pts[Math.min(iEnd, pts.length - 1)];
-          segLatLngs.push([[p.lat, p.lon], [p.lat, p.lon]]);
-        }
-      }
-
-      // ── Create or reuse N segment polylines ───────────────────────────────
-      let segs = this.trailPolylines[a.icao24];
-      if (!segs || segs.length !== N) {
-        // Discard stale segments (wrong count after a reset, for example)
-        if (segs) segs.forEach(seg => this.trailLayer.removeLayer(seg));
-
-        segs = [];
-        for (let s = 0; s < N; s++) {
-          const t       = s / (N - 1);   // 0 = oldest/dim, 1 = newest/bright
-          const opacity = MapComponent.TRAIL_OPACITY_MIN
-                        + t * (MapComponent.TRAIL_OPACITY_MAX - MapComponent.TRAIL_OPACITY_MIN);
-          const weight  = MapComponent.TRAIL_WIDTH * (0.4 + 0.6 * t);  // thin at tail, wider near aircraft
-          segs.push(
-            L.polyline(segLatLngs[s], {
-              color:       MapComponent.TRAIL_COLOR,
-              weight,
-              opacity,
-              lineCap:     'round',
-              lineJoin:    'round',
-              interactive: false,
-              pane:        'overlayPane',
-            }).addTo(this.trailLayer)
-          );
-        }
-        this.trailPolylines[a.icao24] = segs;
-      } else {
-        // Just update coordinates — no style change, no DOM rebuild
-        for (let s = 0; s < N; s++) {
-          segs[s].setLatLngs(segLatLngs[s]);
-        }
-      }
-    }
-
-    // ── Remove segments for aircraft no longer visible ─────────────────────
-    for (const icao24 of Object.keys(this.trailPolylines)) {
-      if (!visible.has(icao24)) {
-        this.trailPolylines[icao24].forEach(seg => this.trailLayer.removeLayer(seg));
-        delete this.trailPolylines[icao24];
-      }
     }
   }
 
@@ -2340,7 +2112,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   private applyDebugOverlay(states: InterpolatedAircraft[]): void {
     const isDelayed = this.interpolation.isDelayedMode;
     // Time shown on the map: a smoothed track is drawn late, and so are its pointers.
-    const shownMs   = this._monoNow() - this.interpolation.displayDelayMs();
+    const shownMs   = this.scene.nowMs() - this.interpolation.displayDelayMs();
 
     // In live mode, remove any leftover cyan target shapes from delayed mode
     if (!isDelayed) {
@@ -2681,10 +2453,9 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     if (lp !== null && isFinite(lp)) {
       // We have a value (either current or last-known): show it with proper colour
       label = lp.toString();
-      if      (lp < 45) { cat = 'quiet';    colour = '#16a34a'; }
-      else if (lp < 60) { cat = 'moderate'; colour = '#ca8a04'; }
-      else if (lp < 75) { cat = 'loud';     colour = '#ea580c'; }
-      else              { cat = 'intense';  colour = '#dc2626'; }
+      const level = noiseCategory(lp);
+      cat    = level;
+      colour = NOISE_COLOURS[level];
     } else if (computing) {
       // No prior value at all yet but aircraft are being evaluated — show '…'
       cat    = 'computing';
@@ -2744,10 +2515,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     for (const pinned of Object.values(this.pinnedAircraft)) pinned.ref.instance.away.set(true);
 
     // Also clear all flight trail segments
-    for (const segs of Object.values(this.trailPolylines)) {
-      segs.forEach(seg => this.trailLayer.removeLayer(seg));
-    }
-    this.trailPolylines = {};
+    this.trails.clear();
 
     // Clear footprint for all aircraft
     this.footprint.deselect();
