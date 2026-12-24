@@ -1,0 +1,66 @@
+import { HttpClient } from '@angular/common/http';
+import { Injectable, effect, inject, signal, untracked } from '@angular/core';
+import { environment } from '../../environments/environment';
+import { AuthService } from './auth/auth.service';
+import { UserProfile } from './auth/auth.models';
+
+export type Theme = 'light' | 'dark';
+const KEY = 'n2q.theme';
+
+/** The profile held free text before it was a list. */
+export const readTheme = (value: string | null | undefined): Theme | null => {
+  const text = value?.trim().toLowerCase();
+  return text === 'light' || text === 'dark' ? text : null;
+};
+
+/** Light or dark, as the user chose; light until then. Kept in the browser, and in the profile once signed in. */
+@Injectable({ providedIn: 'root' })
+export class ThemeService {
+  readonly theme = signal<Theme>(stored() ?? 'light');
+
+  choose(theme: Theme): void {
+    this.theme.set(theme);
+    try { localStorage.setItem(KEY, theme); } catch { /* storage refused: for this visit only */ }
+  }
+  toggle(): void { this.choose(this.theme() === 'dark' ? 'light' : 'dark'); }
+}
+
+function stored(): Theme | null {
+  try { return readTheme(localStorage.getItem(KEY)); } catch { return null; }
+}
+
+/** The choice follows the account from one device to another. */
+@Injectable({ providedIn: 'root' })
+export class ProfileThemeService {
+  private readonly http  = inject(HttpClient);
+  private readonly auth  = inject(AuthService);
+  private readonly theme = inject(ThemeService);
+  private readonly url   = `${environment.apiBaseUrl}/api/user/profile`;
+  /** What the profile says; undefined while it is not known, so that nothing is overwritten. */
+  private saved: Theme | null | undefined;
+
+  constructor() {
+    effect(() => {
+      const signedIn = this.auth.isLoggedIn();
+      this.saved = undefined;
+      if (signedIn) untracked(() => this.load());
+    });
+    effect(() => { const theme = this.theme.theme(); untracked(() => this.save(theme)); });
+  }
+
+  private load(): void {
+    this.http.get<UserProfile>(this.url).subscribe({
+      next: profile => {
+        this.saved = readTheme(profile.theme);
+        if (this.saved) this.theme.choose(this.saved);
+      },
+      error: () => { /* the choice of this browser stays */ },
+    });
+  }
+
+  private save(theme: Theme): void {
+    if (this.saved === undefined || this.saved === theme) return;
+    this.saved = theme;
+    this.http.put(this.url, { theme }).subscribe({ error: () => { /* kept in this browser */ } });
+  }
+}

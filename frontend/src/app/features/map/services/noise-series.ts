@@ -125,3 +125,20 @@ export function ticks(w: Window, width: number, offsetS: number, minPx = 62): nu
   for (let t = Math.ceil((w.from + offsetS) / step) * step - offsetS; t <= w.to; t += step) found.push(t);
   return found;
 }
+
+export const DIAL_BIN_S = 300;
+
+/** Loudest second of every five minutes, with its time of day in seconds. `known`: some data. */
+export function dialBins(s: NoiseSeries, timeOfDay: (utc: number) => number): { from: number; second: number; dB: number | null; known: boolean }[] {
+  const bins = [];
+  for (let from = Math.floor(s.from / DIAL_BIN_S) * DIAL_BIN_S; from < endOf(s); from += DIAL_BIN_S) {
+    const [first, end] = range(s, { from, to: from + DIAL_BIN_S });
+    let dB = NaN, known = false;
+    for (let i = first; i < end; i++) {
+      if (s.seconds[i] > 0) known = true;
+      if (!Number.isNaN(s.max[i]) && !(s.max[i] <= dB)) dB = s.max[i];
+    }
+    bins.push({ from, second: timeOfDay(from), dB: Number.isNaN(dB) ? null : dB, known });
+  }
+  return bins;
+}

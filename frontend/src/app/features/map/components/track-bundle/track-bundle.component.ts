@@ -9,6 +9,7 @@ import { InterpolatedAircraft } from '../../services/aircraft-interpolation.serv
 import { keepPopupFitted } from '../../services/popup-fit';
 import { ALTITUDE_BANDS, TrackBundleLayer } from '../../services/track-bundle-layer';
 import { PASSAGES, PASSAGE_KINDS, TrackHistoryService } from '../../services/track-history.service';
+import { TrackSelectionService } from '../../services/track-selection.service';
 import { AircraftPopupComponent } from '../aircraft-popup/aircraft-popup.component';
 import { PeriodPickerComponent } from '../period-picker/period-picker.component';
 
@@ -34,6 +35,7 @@ export class TrackBundleComponent implements OnInit, OnDestroy {
   readonly replay    = output<HistoryTrack>();
 
   readonly history  = inject(TrackHistoryService);
+  readonly selection = inject(TrackSelectionService);
   private readonly appRef   = inject(ApplicationRef);
   private readonly injector = inject(EnvironmentInjector);
   private readonly host     = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -64,11 +66,13 @@ export class TrackBundleComponent implements OnInit, OnDestroy {
   constructor() {
     effect(() => {
       const selected = this.history.selected();
-      this.layer?.draw(this.history.shown(), this.history.colourBy(), selected !== null);
+      this.layer?.draw(this.history.shown(), this.history.colourBy(), selected !== null || (this.selection.kept().size > 0 && !this.selection.onlyKept()),
+        this.selection.kept());
     });
     effect(() => {
       const id = this.hovered();
-      const track = this.history.selected() ?? this.history.shown().find(t => t.id === id) ?? null;
+      // The one under the mouse first: it is the one that a click opens.
+      const track = this.history.shown().find(t => t.id === id) ?? this.history.selected();
       this.layer?.highlight(track, this.history.colourBy());
     });
     effect(() => {
@@ -88,13 +92,13 @@ export class TrackBundleComponent implements OnInit, OnDestroy {
     this.collapsed.set(this.map().getSize().x <= 640);
 
     this.layer = new TrackBundleLayer(this.map());
-    this.map().on('click', this.onMapClick).on('mousemove', this.onMouseMove).on('mouseout', this.onMouseOut);
+    this.map().on('click', this.onMapClick).on('mousemove', this.onMouseMove).on('mouseout', this.onMouseOut).on('contextmenu', this.onMenu);
     this.history.open(this.date());
   }
 
   ngOnDestroy(): void {
     cancelAnimationFrame(this.frame);
-    this.map().off('click', this.onMapClick).off('mousemove', this.onMouseMove).off('mouseout', this.onMouseOut);
+    this.map().off('click', this.onMapClick).off('mousemove', this.onMouseMove).off('mouseout', this.onMouseOut).off('contextmenu', this.onMenu);
     this.map().getContainer().style.cursor = '';
     this.chooser?.remove();
     this.closePopup();
@@ -116,15 +120,34 @@ export class TrackBundleComponent implements OnInit, OnDestroy {
     if (this.map().getSize().x <= 640) this.collapsed.set(true);   // the panel would hide the flight
   }
 
+  onListClick(e: MouseEvent, id: string): void {
+    if (this.selection.picking() || e.ctrlKey || e.metaKey) this.selection.toggleKept(id);
+    else this.select(id);
+  }
+
   private readonly onMapClick = (e: L.LeafletMouseEvent) => {
+    if (this.selection.drawing()) return;
+    const ids = this.layer!.at(e.latlng), lit = this.hovered();
+    // What is highlighted is what opens. Under a finger nothing is: the user chooses.
+    const finger = (e.originalEvent as PointerEvent).pointerType === 'touch';
+    const id  = lit && ids.includes(lit) ? lit : !finger || ids.length === 1 ? ids[0] : null;
+    if (this.selection.picking() || e.originalEvent.ctrlKey || e.originalEvent.metaKey) {
+      if (id ?? ids[0]) this.selection.toggleKept(id ?? ids[0]);
+    } else if (id) this.select(id, e.latlng);
+    else if (ids.length) this.choose(ids, e.latlng);
+  };
+
+  /** Right click: every flight at this place. */
+  private readonly onMenu = (e: L.LeafletMouseEvent) => {
+    if (this.selection.drawing()) return;
     const ids = this.layer!.at(e.latlng);
-    if (ids.length === 1) this.select(ids[0], e.latlng);
-    else if (ids.length > 1) this.choose(ids, e.latlng);
+    if (ids.length) this.choose(ids, e.latlng);
   };
 
   private readonly onMouseMove = (e: L.LeafletMouseEvent) => {
     cancelAnimationFrame(this.frame);
     this.frame = requestAnimationFrame(() => {
+      if (this.selection.drawing()) { this.hovered.set(null); this.map().getContainer().style.cursor = ''; return; }
       const id = this.layer!.at(e.latlng)[0] ?? null;
       this.hovered.set(id);
       this.map().getContainer().style.cursor = id ? 'pointer' : '';

@@ -19,7 +19,11 @@
       @if (pickerOpen()) {
         <app-period-picker class="tbp__picker" (done)="pickerOpen.set(false)" (signIn)="signIn.emit()"/>
       } @else if (history.period()) {
-        <h2 class="tbp__label" aria-live="polite">{{ list().length }} flights shown</h2>
+        <h2 class="tbp__label" aria-live="polite">{{ list().length }} flights shown{{ list().length < history.flights().length ? ' of ' + history.flights().length : '' }}</h2>
+        <button type="button" class="tbp__select" [attr.aria-pressed]="selection.open()" (click)="selection.open.set(!selection.open())">
+          ⛶ Select flights
+          @if (selection.active() + (selection.onlyKept() ? 1 : 0); as n) { <b [title]="n + ' criteria in use'">{{ n }}</b> }
+        </button>
         @if (gapsText()) { <p class="tbp__gap">⚠ No data: {{ gapsText() }}</p> }
         @if (history.missing()) { <p class="tbp__gap">⚠ {{ history.missing() }} aircraft missing on this day</p> }
 
@@ -54,7 +58,8 @@
 
         <div class="tbp__list">
           @for (t of list(); track t.id) {
-            <button type="button" class="tbp__flight" [attr.aria-current]="t.id === history.selectedId()" (click)="select(t.id)">
+            <button type="button" class="tbp__flight" [class.tbp__flight--kept]="selection.kept().has(t.id)" [attr.aria-current]="t.id === history.selectedId()"
+                    (click)="onListClick($event, t.id)">
               <b>{{ time(t.startUtc) }}</b>
               <span>{{ name(t) }}<small>{{ t.aircraftType }} {{ t.registration }}</small></span>
               <em [style.color]="passages[t.kind].colour" [title]="passages[t.kind].label">{{ passages[t.kind].sign }}</em>

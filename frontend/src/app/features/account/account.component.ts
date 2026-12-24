@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { HttpClient } from '@angular/common/http';
+import { ThemeService, readTheme } from '../../core/theme.service';
 import { AuthService } from '../../core/auth/auth.service';
 import { UserProfile, ChangePasswordRequest, UpdateProfileRequest } from '../../core/auth/auth.models';
 import { HasPermissionDirective } from '../../shared/directives/has-permission.directive';
@@ -135,7 +136,8 @@ import { refusalMessage } from '../../core/services/refusal-message';
                 </select>
               </label>
               <label>Theme
-                <input [(ngModel)]="editProfile.theme" name="theme" placeholder="light / dark" />
+                <select [(ngModel)]="editProfile.theme" name="theme"><option value="light">Light</option><option value="dark">Dark</option></select>
+                <small>For the window of a noise station.</small>
               </label>
               <div class="account-card__edit-actions">
                 <button type="submit" class="account-card__btn account-card__btn--save">Save</button>
@@ -245,6 +247,7 @@ import { refusalMessage } from '../../core/services/refusal-message';
 })
 export class AccountComponent implements OnInit {
   readonly auth          = inject(AuthService);
+  private  readonly theme = inject(ThemeService);
   private  readonly http = inject(HttpClient);
   private  readonly router = inject(Router);
 
@@ -280,7 +283,7 @@ export class AccountComponent implements OnInit {
       phone:             p?.phone ?? undefined,
       preferredLanguage: p?.preferredLanguage ?? undefined,
       timeZone:          p?.timeZone ?? undefined,
-      theme:             p?.theme ?? undefined,
+      theme:             readTheme(p?.theme) ?? this.theme.theme(),
     };
     this.editMode.set(true);
   }
@@ -290,6 +293,7 @@ export class AccountComponent implements OnInit {
       .subscribe({
         next: () => {
           this.editMode.set(false);
+          this.theme.choose(readTheme(this.editProfile.theme) ?? 'light');
           this.ngOnInit(); // Reload profile
         },
         error: err => this.profileError.set(refusalMessage(err, 'Failed to update profile.')),

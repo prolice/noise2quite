@@ -3,7 +3,7 @@ import { NoisePass } from '../../../../core/models/geo-json.models';
 import { airportClock, airportTime } from '../../services/airport-time';
 import { NoiseSeries, Window, endOf, inside, stairs, ticks, unknown } from '../../services/noise-series';
 
-const LEFT = 30, RIGHT = 8, TOP = 8, HEIGHT = 150, BOTTOM = 18;
+const LEFT = 30, RIGHT = 8, TOP = 16, HEIGHT = 128, BOTTOM = 18;
 /** Same scale for every station, wider only when a level needs it. */
 const LOWEST = 30, HIGHEST = 90;
 
@@ -31,8 +31,11 @@ const LOWEST = 30, HIGHEST = 90;
            (pointerleave)="pointed.set(null)" (dblclick)="showAll()" (keydown)="onKey($event)" (blur)="pointed.set(null)">
         <defs>
           <pattern id="nc-unknown" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-            <rect width="6" height="6" fill="#f1f5f9"/><line x1="0" y1="0" x2="0" y2="6" stroke="#cbd5e1" stroke-width="2"/>
+            <rect width="6" height="6" style="fill: var(--np-card)"/><line x1="0" y1="0" x2="0" y2="6" style="stroke: var(--np-edge)" stroke-width="2"/>
           </pattern>
+          <linearGradient id="nc-level" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" [attr.y2]="plotHeight">
+            <stop offset="0" style="stop-color: var(--np-high)"/><stop offset="0.45" style="stop-color: var(--np-data)"/><stop offset="1" style="stop-color: var(--np-low)"/>
+          </linearGradient>
         </defs>
         <g [attr.transform]="'translate(' + left + ',' + top + ')'">
           @for (dB of levels(); track dB) {
@@ -40,8 +43,12 @@ const LOWEST = 30, HIGHEST = 90;
             <text x="-6" [attr.y]="y(dB) + 3" text-anchor="end">{{ dB }}</text>
           }
           @for (g of gaps(); track g.x) { <rect [attr.x]="g.x" y="0" [attr.width]="g.width" [attr.height]="plotHeight" fill="url(#nc-unknown)"/> }
-          <path [attr.d]="area()" class="nc__area" [class.nc__area--dense]="view().to - view().from > 4 * width() * series().stepS"/>
-          <path [attr.d]="line()" class="nc__line"/>
+          <line x1="0" [attr.x2]="width()" [attr.y1]="y(70)" [attr.y2]="y(70)" class="nc__seventy"/>
+          <g class="nc__curve">
+            <path [attr.d]="area()" class="nc__area" [class.nc__area--dense]="view().to - view().from > 4 * width() * series().stepS"/>
+            <path [attr.d]="line()" class="nc__line"/>
+          </g>
+          @if (peak(); as p) { <text [attr.x]="p.x" [attr.y]="p.y" text-anchor="middle" class="nc__peak">{{ p.label }}</text> }
           <line x1="0" [attr.x2]="width()" [attr.y1]="plotHeight" [attr.y2]="plotHeight" class="nc__base"/>
           @for (t of times(); track t.x) {
             <line [attr.x1]="t.x" [attr.x2]="t.x" [attr.y1]="plotHeight" [attr.y2]="plotHeight + 4" class="nc__base"/>
@@ -63,30 +70,36 @@ const LOWEST = 30, HIGHEST = 90;
   styles: [`
     :host { display: block; }
     .nc__bar { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.3rem; }
-    .nc__caption { font-size: 0.7rem; color: #4b5563; }
+    .nc__caption { font-size: 0.7rem; color: var(--np-mid); }
     .nc__buttons { display: flex; gap: 3px;
-      button { min-width: 28px; height: 26px; padding: 0 0.4rem; font: 600 0.78rem/1 inherit; color: #1e3a8a; background: #f8fafc;
-               border: 1px solid #cbd5e1; border-radius: 6px; cursor: pointer;
-        &:hover:enabled { background: #eff6ff; border-color: #1d4ed8; }
-        &:disabled { color: #94a3b8; cursor: default; }
-        &:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 1px; } } }
+      button { min-width: 28px; height: 26px; padding: 0 0.4rem; font: 600 0.78rem/1 inherit; color: var(--np-btn-ink); background: var(--np-btn);
+               border: 1px solid var(--np-edge); border-radius: 6px; cursor: pointer;
+        &:hover:enabled { background: var(--np-on); border-color: var(--np-link); }
+        &:disabled { color: var(--np-base); cursor: default; }
+        &:focus-visible { outline: 2px solid var(--np-link); outline-offset: 1px; } } }
     .nc__plot { position: relative; }
     svg { display: block; cursor: crosshair; touch-action: pan-y; user-select: none; border-radius: 6px; outline: none;
-      &:focus-visible { outline: 2px solid #1d4ed8; } }
-    text { font-size: 10px; fill: #64748b; font-variant-numeric: tabular-nums; }
-    .nc__grid { stroke: #e5e7eb; stroke-width: 1; }
-    .nc__base { stroke: #94a3b8; stroke-width: 1; }
-    .nc__area { fill: #2563eb; fill-opacity: 0.22; }
+      &:focus-visible { outline: 2px solid var(--np-link); } }
+    text { font-size: 10px; fill: var(--np-soft); font-variant-numeric: tabular-nums; }
+    .nc__peak { font-weight: 700; fill: var(--np-strong); paint-order: stroke; stroke: var(--np-bg); stroke-width: 3px; }
+    .nc__grid { stroke: var(--np-line); stroke-width: 1; }
+    /* The threshold of N70. */
+    .nc__seventy { stroke: var(--np-base); stroke-width: 1; stroke-dasharray: 4 4; }
+    .nc__base { stroke: var(--np-base); stroke-width: 1; }
+    .nc__curve { animation: nc-draw 0.9s ease-out both; }
+    @keyframes nc-draw { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+    @media (prefers-reduced-motion: reduce) { .nc__curve { animation: none; } }
+    .nc__area { fill: url(#nc-level); fill-opacity: 0.3; }
     /* Passes a few pixels wide: read as bars. */
-    .nc__area--dense { fill-opacity: 0.55; }
-    .nc__line { fill: none; stroke: #2563eb; stroke-width: 1.5; stroke-linejoin: round; }
-    .nc__moment { stroke: #c2410c; stroke-width: 1.5; }
-    .nc__cross { stroke: #475569; stroke-width: 1; }
-    .nc__dot { fill: #2563eb; stroke: #fff; stroke-width: 2; }
-    .nc__band { fill: #1d4ed8; fill-opacity: 0.12; stroke: #1d4ed8; stroke-opacity: 0.5; }
+    .nc__area--dense { fill-opacity: 0.6; }
+    .nc__line { fill: none; stroke: url(#nc-level); stroke-width: 1.5; stroke-linejoin: round; }
+    .nc__moment { stroke: var(--np-moment); stroke-width: 1.5; }
+    .nc__cross { stroke: var(--np-ink); stroke-width: 1; }
+    .nc__dot { fill: var(--np-data); stroke: var(--np-bg); stroke-width: 2; }
+    .nc__band { fill: var(--np-link); fill-opacity: 0.15; stroke: var(--np-link); stroke-opacity: 0.6; }
     .nc__tip { position: absolute; top: 2px; transform: translateX(-50%); padding: 3px 7px; font-size: 0.68rem; line-height: 1.35; text-align: center;
-               width: max-content; max-width: 150px; color: #475569; background: rgba(255, 255, 255, .95); border: 1px solid #cbd5e1; border-radius: 6px; pointer-events: none;
-      b { color: #111827; } }
+               width: max-content; max-width: 150px; color: var(--np-ink); background: var(--np-tip); border: 1px solid var(--np-edge); border-radius: 6px; pointer-events: none;
+      b { color: var(--np-strong); } }
   `],
 })
 export class NoiseChartComponent implements AfterViewInit, OnDestroy {
@@ -139,6 +152,12 @@ export class NoiseChartComponent implements AfterViewInit, OnDestroy {
     const s = this.series(), w = this.view(), perPixel = (w.to - w.from) / this.width();
     const step = Math.max(s.stepS, Math.ceil(perPixel / s.stepS) * s.stepS);
     return step === 1 ? 'Level of each second' : `Loudest second of every ${step < 60 ? step + ' s' : (step / 60).toFixed(1).replace('.0', '') + ' min'}`;
+  });
+
+  /** The loudest moment of the part shown, named in the graph. */
+  readonly peak = computed(() => {
+    const top = this.parts().flat().reduce<{ x: number; dB: number } | null>((a, c) => a && a.dB >= c.dB ? a : c, null);
+    return top && { x: Math.min(this.width() - 24, Math.max(24, top.x)), y: this.y(top.dB) - 5, label: `max ${top.dB.toFixed(1)}` };
   });
 
   /** Time under the pointer, or chosen with the keys. */

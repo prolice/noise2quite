@@ -113,6 +113,10 @@ For both modes, the route comes from `/api/history/route`, checked with the reco
 ### Floating windows
 Every window over the map can be moved: `appDraggable=".its-header"` on its element (`features/map/services/draggable.ts`). Map popups get it on `popupopen`. Past days show their own METAR, decoded by `PastWeather.Observe`, at the time of the replay or at `TrackHistoryService.weatherAt` for the tracks.
 
+### Past flights and noise report
+- `track-selection.service.ts` (`features/map/services/`) holds what isolates flights in Tracks: criteria, zones drawn with `zone-draw.ts`, flights kept by hand. `TrackHistoryService.shown` applies it.
+- `features/map/report/` makes the PDF of a station in the browser (`jspdf`, loaded on demand). `EQUATIONS` and the text of `noise-report-pdf.ts` describe the server's model: **change them with it**.
+
 ### Resources
 Static data files in `backend/resources/` and `resources/` (copied to build output):
 - `virtualNoisePoints/` — VNP definitions per airport (JSON, keyed by ICAO)
