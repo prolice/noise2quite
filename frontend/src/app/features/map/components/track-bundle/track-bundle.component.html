@@ -1,5 +1,6 @@
 <section class="tbp" aria-label="Past flights">
   <div class="tbp__head">
+    <span class="drag-grip" title="Drag to move">⠿</span>
     <button type="button" class="tbp__period" [attr.aria-expanded]="pickerOpen()" (click)="collapsed.set(false); pickerOpen.set(!pickerOpen())">
       📅 {{ history.label() }} <span aria-hidden="true">▾</span>
     </button>
@@ -7,50 +8,60 @@
             [attr.aria-label]="collapsed() ? 'Show the list of flights' : 'Hide the list of flights'">{{ collapsed() ? '▾' : '▴' }}</button>
   </div>
 
-  @if (history.loading()) { <div class="tbp__loading" role="status">Loading flights…</div> }
-  @if (history.error(); as error) {
-    <p class="tbp__error" role="alert">{{ error }}
-      <button type="button" class="tbp__link" (click)="history.open(date())">Try again</button></p>
-  }
+  <div class="tbp__body" [hidden]="collapsed() && !history.loading() && !history.error()">
+    @if (history.loading()) { <div class="tbp__loading" role="status">Loading flights…</div> }
+    @if (history.error(); as error) {
+      <p class="tbp__error" role="alert">{{ error }}
+        <button type="button" class="tbp__link" (click)="history.open(date())">Try again</button></p>
+    }
 
-  @if (!collapsed()) {
-    @if (pickerOpen()) {
-      <app-period-picker (done)="pickerOpen.set(false)" (signIn)="signIn.emit()"/>
-    } @else if (history.period()) {
-      <h2 class="tbp__count" aria-live="polite">{{ list().length }} flights shown</h2>
-      @if (gapsText()) { <p class="tbp__gap">⚠ No data: {{ gapsText() }}</p> }
-      @if (history.missing()) { <p class="tbp__gap">⚠ {{ history.missing() }} aircraft missing on this day</p> }
+    @if (!collapsed()) {
+      @if (pickerOpen()) {
+        <app-period-picker class="tbp__picker" (done)="pickerOpen.set(false)" (signIn)="signIn.emit()"/>
+      } @else if (history.period()) {
+        <h2 class="tbp__label" aria-live="polite">{{ list().length }} flights shown</h2>
+        @if (gapsText()) { <p class="tbp__gap">⚠ No data: {{ gapsText() }}</p> }
+        @if (history.missing()) { <p class="tbp__gap">⚠ {{ history.missing() }} aircraft missing on this day</p> }
 
-      <div class="tbp__kinds">
-        @for (k of kinds; track k) {
-          @if (counts()[k]) {
-            <label class="tbp__kind"><input type="checkbox" [checked]="history.kinds().has(k)" (change)="history.toggleKind(k)">
-              <i [style.background]="passages[k].colour"></i>{{ passages[k].plural }}<span>{{ counts()[k] }}</span></label>
+        <div class="tbp__kinds">
+          @for (k of kinds; track k) {
+            @if (counts()[k]) {
+              <label class="tbp__kind"><input type="checkbox" [checked]="history.kinds().has(k)" (change)="history.toggleKind(k)">
+                <i [style.background]="passages[k].colour"></i>{{ passages[k].plural }}<span>{{ counts()[k] }}</span></label>
+            }
           }
-        }
-      </div>
+        </div>
 
-      <label class="tbp__field">Colour by
-        <select [value]="history.colourBy()" (change)="history.colourBy.set($any($event.target).value)">
-          <option value="kind">Arrival or departure</option><option value="altitude">Altitude</option>
-        </select></label>
-      @if (history.colourBy() === 'altitude') {
-        <div class="tbp__bands">
-          @for (b of bands; track b.label) { <span><i [style.background]="b.colour"></i>{{ b.label }}</span> }
+        <h2 class="tbp__label" id="tbp-lines">Positions</h2>
+        <div class="tbp__switch" role="group" aria-labelledby="tbp-lines">
+          <button type="button" [attr.aria-pressed]="history.smooth()" (click)="history.smooth.set(true)">Smoothed</button>
+          <button type="button" [attr.aria-pressed]="!history.smooth()" (click)="history.smooth.set(false)">As received</button>
+        </div>
+        <p class="tbp__note">Dashed: estimated, up to an assumed stand.</p>
+
+        <h2 class="tbp__label" id="tbp-colour">Colour by</h2>
+        <div class="tbp__switch" role="group" aria-labelledby="tbp-colour">
+          <button type="button" [attr.aria-pressed]="history.colourBy() === 'kind'" (click)="history.colourBy.set('kind')">Arrival or departure</button>
+          <button type="button" [attr.aria-pressed]="history.colourBy() === 'altitude'" (click)="history.colourBy.set('altitude')">Altitude</button>
+        </div>
+        @if (history.colourBy() === 'altitude') {
+          <div class="tbp__bands">
+            @for (b of bands; track b.label) { <span><i [style.background]="b.colour"></i>{{ b.label }}</span> }
+          </div>
+        }
+        <input type="search" class="tbp__search" placeholder="Callsign, registration, type" aria-label="Find a flight"
+               [value]="history.query()" (input)="history.query.set($any($event.target).value)">
+
+        <div class="tbp__list">
+          @for (t of list(); track t.id) {
+            <button type="button" class="tbp__flight" [attr.aria-current]="t.id === history.selectedId()" (click)="select(t.id)">
+              <b>{{ time(t.startUtc) }}</b>
+              <span>{{ name(t) }}<small>{{ t.aircraftType }} {{ t.registration }}</small></span>
+              <em [style.color]="passages[t.kind].colour" [title]="passages[t.kind].label">{{ passages[t.kind].sign }}</em>
+            </button>
+          } @empty { <p class="tbp__hint">No flight matches.</p> }
         </div>
       }
-      <input type="search" class="tbp__search" placeholder="Callsign, registration, type" aria-label="Find a flight"
-             [value]="history.query()" (input)="history.query.set($any($event.target).value)">
-
-      <div class="tbp__list">
-        @for (t of list(); track t.id) {
-          <button type="button" class="tbp__flight" [attr.aria-current]="t.id === history.selectedId()" (click)="select(t.id)">
-            <b>{{ time(t.startUtc) }}</b>
-            <span>{{ name(t) }}<small>{{ t.aircraftType }} {{ t.registration }}</small></span>
-            <em [style.color]="passages[t.kind].colour" [title]="passages[t.kind].label">{{ passages[t.kind].sign }}</em>
-          </button>
-        } @empty { <p class="tbp__hint">No flight matches.</p> }
-      </div>
     }
-  }
+  </div>
 </section>

@@ -382,6 +382,9 @@ builder.Services.AddSingleton<ITrackReader>(sp =>
     return new CosmosTrackStore(new CosmosClient(o.CosmosEndpoint, identity, client).GetContainer(o.Database, o.Container), keepDays: 0);
 });
 builder.Services.AddSingleton<TrackHistoryService>();
+builder.Services.AddSingleton<AirportGround>();
+builder.Services.AddSingleton<PastTrafficService>();
+builder.Services.AddSingleton<PastNoiseService>();
 // A day of tracks is several MB of JSON. The answers hold no secret, so that compressing them is safe with HTTPS.
 builder.Services.AddResponseCompression(o => o.EnableForHttps = true);
 builder.Services.AddSingleton<TrafficSourceService>();
@@ -408,8 +411,10 @@ builder.Services.AddSingleton<CountryFlagService>();
 // Traffic time-shift buffer – stores the last 2 minutes of snapshots
 builder.Services.AddSingleton<TrafficBufferService>();
 
-// Background poller – fetches OpenSky every 15 s and feeds the buffer
-builder.Services.AddHostedService<TrafficPollerService>();
+// Background poller – fetches OpenSky every 15 s and feeds the buffer.
+// Live:Enabled = false: past flights only, nothing is asked to the live traffic sources.
+if (builder.Configuration.GetValue("Live:Enabled", true))
+    builder.Services.AddHostedService<TrafficPollerService>();
 
 // METAR – fetches weather from aviationweather.gov every 15 min
 builder.Services.Configure<MetarOptions>(

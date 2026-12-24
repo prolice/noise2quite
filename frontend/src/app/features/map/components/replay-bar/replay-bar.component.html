@@ -1,10 +1,15 @@
 <section class="rb" aria-label="Replay controls">
   @if (pickerOpen()) {
-    <div class="rb__picker"><app-period-picker (done)="pickerOpen.set(false)" (signIn)="signIn.emit()"/></div>
+    <div class="rb__picker" appDraggable=".rb__picker-head" [style.left.px]="pickerPlace().left" [class.rb__picker--below]="pickerPlace().below">
+      <div class="rb__picker-head"><span class="drag-grip" title="Drag to move">⠿</span><strong>Choose a day</strong>
+        <button type="button" aria-label="Close" (click)="pickerOpen.set(false)">✕</button></div>
+      <app-period-picker (done)="pickerOpen.set(false)" (signIn)="signIn.emit()"/>
+    </div>
   }
 
   <div class="rb__row">
-    <button type="button" class="rb__day" [attr.aria-expanded]="pickerOpen()" (click)="pickerOpen.set(!pickerOpen())">
+    <span class="drag-grip" title="Drag to move">⠿</span>
+    <button type="button" class="rb__day" [attr.aria-expanded]="pickerOpen()" (click)="togglePicker()">
       📅 {{ history.label() }} <span aria-hidden="true">▴</span></button>
 
     @if (history.range()) {
@@ -34,12 +39,18 @@
 
       <label class="rb__check"><input type="checkbox" [checked]="fullTracks()" (change)="fullTracks.set($any($event.target).checked)"> Full tracks</label>
 
+      <div class="rb__spans" role="group" aria-label="Positions shown" title="The noise always uses the positions as received, and their estimated ends">
+        <button type="button" [attr.aria-pressed]="history.smooth()" (click)="history.smooth.set(true)">Smoothed</button>
+        <button type="button" [attr.aria-pressed]="!history.smooth()" (click)="history.smooth.set(false)">As received</button>
+      </div>
+
       <div class="rb__spans" role="group" aria-label="Length of the slider">
         @for (s of spans; track s.label) {
           <button type="button" [attr.aria-pressed]="s === span()" (click)="span.set(s)">{{ s.label }}</button>
         }
       </div>
     }
+    @if (noise.error(); as error) { <span class="rb__warn" role="status">⚠ {{ error }}</span> }
     @if (history.loading()) { <span class="rb__count" role="status">Loading flights…</span> }
     @if (history.error(); as error) {
       <span class="rb__error" role="alert">{{ error }}

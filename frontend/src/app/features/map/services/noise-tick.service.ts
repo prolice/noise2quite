@@ -33,6 +33,9 @@ export class NoiseTickService implements OnDestroy {
     this._sub = null;
   }
 
+  /** For the replay, which has its own time: the live one must be stopped. */
+  show(noise: Map<string, PointNoiseLiveItem>): void { this._data.next(noise); }
+
   ngOnDestroy(): void { this.stop(); }
 
   /** Synchronous read of the current level of a single point. */

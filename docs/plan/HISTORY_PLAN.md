@@ -136,7 +136,9 @@ L'enregistrement du prototype (SQLite) est retiré : `TrackHistoryService` lit m
 |---|---|
 | `GET /api/history/days` | Par jour : nombre de passages, part enregistrée. Donne aussi la limite permise à l'utilisateur |
 | `GET /api/history/tracks?from=&to=` | Passages avec tous leurs points et la liste des trous. 48 h au plus par appel |
-| `GET /api/history/noise?from=&minutes=10` | `NoiseTimeline`, le même format que `/api/live` |
+| `GET /api/history/noise?from=&minutes=10` | `NoiseTimeline`, le même format que `/api/live` ; 204 sans données |
+| `GET /api/history/points/{id}/noise?from=&to=` | Historique d'une station sur 24 h au plus |
+| `GET /api/history/footprint?icao24=&at=` | Empreinte au sol d'un avion à cet instant |
 
 - La limite d'ancienneté est contrôlée par le serveur, pas seulement par l'écran : `TrackHistory:GuestDays` (1) et `MemberDays` (30). Visiteur au-delà : 401. Compte au-delà : 403.
 - Mesuré sur ce PC avec la vraie base : la veille complète en 0,6 s la première fois, 0,1 s ensuite, 831 Ko transmis.
@@ -145,11 +147,15 @@ L'enregistrement du prototype (SQLite) est retiré : `TrackHistoryService` lit m
 
 ### Bruit rejoué
 
-Un seul calcul, sur le serveur, comme pour le direct. `NoiseTrafficSampler` lit aujourd'hui `TrajectoryStoreService` : il doit accepter une autre source de trajectoires. `VirtualNoiseComputerService.Compute` reçoit déjà des instants et des avions ; il faut lui donner aussi la météo de l'époque. Les stations sont celles d'aujourd'hui.
+Fait. Un seul calcul, sur le serveur, comme pour le direct : `PastTrafficService` donne la position de chaque avion à chaque seconde, `PastNoiseService` les passe à `VirtualNoiseComputerService.Compute` avec la météo de l'époque. Les stations sont celles d'aujourd'hui.
+
+- **Fin des arrivées** : le signal se perd vers 180 m de haut, environ 50 s avant la piste. La suite est estimée en ligne droite, sur la carte comme pour le bruit, et le popup l'indique. Même chose entre la piste et le premier point des départs. Le roulage au décollage n'est pas connu, donc pas rejoué.
+- **Comparé au direct** : six heures du 22 décembre envoyées au calcul du direct, une position toutes les 30 s. Sans météo des deux côtés, l'écart médian du maximum par minute est de 0,05 dB. La météo de ce jour-là ajoute environ 2 dB.
+- **Temps** mesuré sur ce PC : 0,1 s pour 10 minutes, 1 s pour 24 h d'une station.
 
 Le même calcul, lancé une fois par jour par l'agent, pourra remplir les nuits qui manquent aujourd'hui à Lnight et Lden.
 
-Le résultat peut différer du chiffre affiché en direct ce jour-là, car la trajectoire est plus fine.
+Le résultat peut différer du chiffre affiché en direct ce jour-là : la trajectoire est plus fine, et va jusqu'à la piste.
 
 ## Écran
 
@@ -189,7 +195,7 @@ L'état est dans l'adresse : `#/map?mode=replay&t=2026-12-22T12:34&speed=1`.
 | Altitude, vitesse, cap, qualité, onglet Position, empreinte au sol | oui | non |
 | Heures d'entrée et de sortie, altitude la plus basse, `Replay this flight` | non | oui (ajout proposé) |
 
-Popup des stations : en rejeu, tout suit l'heure affichée, `History` compris. Dans le chevelu, pas de niveau instantané.
+Popup des stations : en rejeu, tout suit l'heure affichée ; `History` montre la période chargée avec un repère à cette heure. Pas d'onglet `Lden`, qui est un chiffre d'aujourd'hui. Dans le chevelu, pas de niveau instantané.
 
 ## Étapes
 
@@ -212,7 +218,7 @@ L'agent passe en premier : le reste a besoin de ses fichiers.
 | L'archive est en retard ou incomplète | Second réveil, rattrapage sur 31 jours, contrôle de la taille et des 48 fichiers de `heatmap/` |
 | F1 dépasse 60 min de processeur : l'API s'arrête jusqu'au lendemain | L'enregistrement continue ; mesurer, puis passer à B1 si les visites le justifient |
 | La base des comptes est aujourd'hui dans le dossier de déploiement, qu'une mise en ligne peut vider | La placer dans `/home/data`, avec une copie par jour |
-| Arrivées coupées vers 1 100 pieds, départs connus vers 950 pieds | Prolonger jusqu'à la piste ; le bruit y est moins sûr |
+| Arrivées coupées vers 1 100 pieds, départs connus vers 950 pieds | Fait : prolongées jusqu'à la piste, puis jusqu'à un poste supposé, avec la mention `Estimated` ; le bruit y est moins sûr |
 | adsb.lol cesse de publier ses archives | Revenir au prototype, qui demande les traces avion par avion |
 | Usage commercial | L'API d'adsb.lol demande un parrainage ; les données sont sous ODbL, source à citer |
 | Avions privés reconnaissables sur une longue période | À examiner avant d'ouvrir plus de 24 h au public |

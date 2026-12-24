@@ -2,6 +2,9 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Noise2Quite.Api.Models;
+using Noise2Quite.Api.Services;
 using Noise2Quite.Tracks;
 
 namespace Noise2Quite.Api.Tests;
@@ -211,6 +214,161 @@ public class TrackHistoryTests
         (await client.GetAsync(Route(noon + 7200))).StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await client.GetAsync(Route(noon + 1))).StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await client.GetAsync(Route(Midnight(2) + 43200))).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    // ── Noise of a past period ────────────────────────────────────────────────
+
+    private static string Noise(long from, int minutes = 10) => $"/api/history/noise?from={from}&minutes={minutes}";
+
+    private static List<double?> Total(JsonElement timeline, string point) => timeline.GetProperty("points").EnumerateArray()
+        .Single(p => p.GetProperty("pointId").GetString() == point).GetProperty("total_dB").EnumerateArray()
+        .Select(l => l.ValueKind == JsonValueKind.Null ? (double?)null : l.GetDouble()).ToList();
+
+    [Fact]
+    public async Task Noise_IsHeardWhenTheAircraftIsNear_AndTheHistoryOfTheStationAgrees()
+    {
+        // 90 m/s to the east, over the airport after 300 s
+        var noon = Midnight(1) + 43200;
+        using var history = new History([Fly(noon, -27, 26.1, 2500, 2500)], callsign: "TST1");
+        var client   = history.Api.CreateClient();
+        var station  = (await client.GetFromJsonAsync<JsonElement>("/api/points")).GetProperty("features").EnumerateArray()
+            .MinBy(p => Math.Abs(p.GetProperty("geometry").GetProperty("coordinates")[1].GetDouble() - Lat));
+        var id       = station.GetProperty("properties").GetProperty("id").GetString()!;
+        var over     = (station.GetProperty("geometry").GetProperty("coordinates")[0].GetDouble() - Lon) * 70.9;
+
+        var timeline = await client.GetFromJsonAsync<JsonElement>(Noise(noon));
+        timeline.GetProperty("known").GetArrayLength().Should().Be(600);
+        var levels = Total(timeline, id);
+        var loudest = levels.IndexOf(levels.Max());
+        levels[loudest].Should().BeGreaterThan(50);
+        loudest.Should().BeCloseTo((int)((over + 27) / 53.1 * 590), 15, "the sound arrives a few seconds after the aircraft is overhead");
+        timeline.GetProperty("points").EnumerateArray().SelectMany(p => p.GetProperty("aircraft").EnumerateArray())
+            .Select(a => a.GetProperty("callsign").GetString()).Should().OnlyContain(c => c == "TST1");
+
+        var day = await client.GetFromJsonAsync<JsonElement>($"/api/history/points/{id}/noise?from={noon - 3600}&to={noon + 3600}");
+        day.GetProperty("statistics").GetProperty("lmax_dB").GetDouble().Should().BeApproximately(levels.Max()!.Value, 0.06);
+        day.GetProperty("statistics").GetProperty("eventCount").GetInt32().Should().Be(1);
+        day.GetProperty("statistics").GetProperty("recordedMinutes").GetDouble().Should().Be(120);
+    }
+
+    [Fact]
+    public async Task Noise_FollowsTheSameLimits_AndAGapIsNotSilence()
+    {
+        using var history = new History([], emptyHour: 12);
+        var client = history.Api.CreateClient();
+        var gap    = Utc(Today.AddDays(-1)) + 12 * 3600;
+        (await client.GetAsync(Noise(gap))).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await client.GetFromJsonAsync<JsonElement>(Noise(gap - 300))).GetProperty("known").GetArrayLength().Should().Be(300);
+        (await client.GetAsync(Noise(Midnight(1) - 1))).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await client.GetAsync($"/api/history/points/F101/noise?from={Midnight(1) - 1}&to={Midnight(1) + 60}")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await client.GetAsync($"/api/history/footprint?icao24=4ca24e&at={Midnight(1) - 1}")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        foreach (var wrong in new[] { Noise(gap, 0), Noise(gap, 11), Noise(DateTimeOffset.UtcNow.ToUnixTimeSeconds()), Noise(-5),
+                     $"/api/history/points/F101/noise?from={Midnight(1)}&to={Midnight(1) + 24 * 3600 + 1}" })
+            (await client.GetAsync(wrong)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await client.GetAsync($"/api/history/points/none/noise?from={Midnight(1)}&to={Midnight(1) + 60}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Footprint_IsThatOfTheMomentAsked()
+    {
+        var noon = Midnight(1) + 43200;
+        using var history = new History([Fly(noon, -20, 20, 2500, 2500)]);
+        var client = history.Api.CreateClient();
+        var answer = await client.GetFromJsonAsync<JsonElement>($"/api/history/footprint?icao24=4CA24E&at={noon + 200}");
+        answer.GetProperty("radiiMetersByThresh").GetArrayLength().Should().BePositive();
+        (await client.GetAsync($"/api/history/footprint?icao24=4ca24e&at={noon + 900}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    /// <summary>The noise has the takeoff roll, and nothing for an aircraft that taxies.</summary>
+    [Fact]
+    public async Task Departure_ComesFromAStand_AndOnlyItsRollIsHeard()
+    {
+        var noon = Midnight(1) + 43200;
+        // Runway 24, first heard above its far end without speed nor track, as in the archives
+        var climb = Enumerable.Range(0, 60).Select(i => new TracePoint(noon + i * 5, 50.4552 - i * 0.00158, 4.4367 - i * 0.00545,
+            1100 + i * 200, null, i == 0 ? null : 165, i == 0 ? null : 245.6, i == 0 ? null : 2400));
+        using var history = new History([climb]);
+        var track  = (await history.Api.CreateClient().GetFromJsonAsync<JsonElement>(Tracks(noon, noon + 7200))).GetProperty("tracks")[0];
+        track.GetProperty("kind").GetString().Should().Be("Departure");
+        var before  = track.GetProperty("before").EnumerateArray().ToList();
+        var takeoff = track.GetProperty("takeoffS").GetDouble();
+        before.Select(p => p[0].GetDouble()).Should().BeInAscendingOrder();
+        takeoff.Should().BeInRange(-40, -3);
+        before[0][0].GetDouble().Should().BeLessThan(takeoff - 100, "it taxies first");
+
+        var services = history.Api.Services;
+        var airport  = services.GetRequiredService<AirportSwitchService>().Current;
+        var period   = await services.GetRequiredService<TrackHistoryService>().ReadAsync(airport, noon - 60, noon + 600, default);
+        var traffic  = services.GetRequiredService<PastTrafficService>();
+        var flight   = traffic.Of(period.Tracks[0], period.Weather);
+        AircraftState? At(double s) => traffic.At(flight, DateTime.UnixEpoch.AddSeconds(noon + s));
+        At(takeoff - 10).Should().Match<AircraftState>(a => a.TakeoffRoll && a.Velocity > 50);
+        At(takeoff - 90).Should().BeNull("it taxies");
+        At(20)!.Latitude.Should().BeApproximately(50.4552 - 4 * 0.00158, 2e-6, "the noise uses the positions as received");
+    }
+
+    /// <summary>The receivers lose an arrival before the runway: the rest is estimated, and said to be.</summary>
+    [Theory]
+    [InlineData(-700, 1200, true)]
+    [InlineData(-700, 3000, false)]      // too high to know where it went
+    [InlineData(null, 1200, true)]       // no descent rate: the usual slope
+    public async Task Arrival_GoesDownToTheRunway_ThenToAStand(int? rateFtMin, int lastFt, bool completed)
+    {
+        var noon = Midnight(1) + 43200;
+        using var history = new History([Fly(noon, -39, -4, 9000, lastFt).Select(p => p with { VerticalRateFtMin = rateFtMin })]);
+        var track = (await history.Api.CreateClient().GetFromJsonAsync<JsonElement>(Tracks(noon, noon + 7200))).GetProperty("tracks")[0];
+        track.GetProperty("before").GetArrayLength().Should().Be(0);
+        var after = track.GetProperty("after").EnumerateArray().ToList();
+        after.Any().Should().Be(completed);
+        if (!completed) return;
+        after[^1][8].GetDouble().Should().BeApproximately(ElevationM, 8, "it ends on the ground");
+        var landing = track.GetProperty("landingS").GetDouble();
+        landing.Should().BeInRange(620, 680);
+        after[^1][0].GetDouble().Should().BeInRange(landing + 60, landing + 900, "it brakes, then taxies");
+        after.Select(p => p[0].GetDouble()).Should().BeInAscendingOrder();
+        after.First(p => p[0].GetDouble() == landing)[5].GetDouble().Should().BeApproximately(180.5, 1);
+        track.GetProperty("takeoffS").ValueKind.Should().Be(JsonValueKind.Null);
+        after[^1][2].GetDouble().Should().BeGreaterThan(track.GetProperty("points")[59][2].GetDouble());
+    }
+
+    [Theory]
+    [InlineData("EBCI 221020Z 20007KT 2000 -DZRA SCT005 BKN007 06/05 Q1005 TEMPO 1600", 6.0, 93.0, 1005.0)]
+    [InlineData("EBCI 010320Z 05004KT CAVOK M03/M10 Q1031 NOSIG", -3.0, 58.0, 1031.0)]
+    [InlineData("EBCI 010320Z NIL", null, null, null)]
+    public void PastWeather_IsReadFromTheReport(string metar, double? temperature, double? humidity, double? pressure)
+    {
+        var weather = Services.PastWeather.Read(metar);
+        weather.Temperature_C.Should().Be(temperature);
+        weather.Qnh_hPa.Should().Be(pressure);
+        if (humidity is { } h) weather.RelativeHumidity_pct.Should().BeApproximately(h, 2); else weather.RelativeHumidity_pct.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("EBCI 221020Z 20007KT 2000 -DZRA SCT005 BKN007 06/05 Q1005 TEMPO 1600 +SN OVC001", 200.0, 7.0, null, "1.24", "light drizzle", "SCT005 BKN007", "IFR", "rain")]
+    [InlineData("EBCI 010320Z AUTO 24018G32KT 210V270 9999 FEW020 BKN045 M03/M10 Q1031 NOSIG", 240.0, 18.0, 32.0, "6+", "Overcast", "FEW020 BKN045", "VFR", "cloud")]
+    [InlineData("EBCI 010320Z VRB02KT CAVOK 21/10 Q1020", null, 2.0, null, "6+", "Clear sky", "CAVOK", "VFR", "sun")]
+    [InlineData("EBCI 010320Z 00000KT 0150 R24/0600N FZFG VV001 M01/M01 Q1031", 0.0, 0.0, null, "0.09", "freezing fog", "VV001", "LIFR", "fog")]
+    [InlineData("EBCI 010320Z 25005KT //// 10/08 Q1012", 250.0, 5.0, null, null, null, null, null, null)]
+    public void PastWeather_HasAllThatTheReportSays(
+        string metar, double? from, double? knots, double? gusts, string? miles, string? label, string? clouds, string? category, string? icon)
+    {
+        var at = new DateTime(2026, 12, 1, 3, 20, 0, DateTimeKind.Utc);
+        var o  = Services.PastWeather.Observe("EBCI", new WeatherReport(at, metar));
+        (o.Wdir, o.Wspd, o.Wgst, o.VisibRaw, o.WeatherLabel, o.Clouds, o.FlightCategory, o.WeatherIcon)
+            .Should().Be((from, knots, gusts, miles, label, clouds, category, icon));
+        (o.IcaoId, o.RawOb, o.ObservedAtUtc).Should().Be(("EBCI", metar, new DateTimeOffset(at)));
+        o.WdirVariable.Should().Be(metar.Contains("VRB"));
+    }
+
+    [Fact]
+    public async Task Tracks_ComeWithTheWeatherOfTheirDay()
+    {
+        var noon = Utc(Today.AddDays(-1)) + 12 * 3600;
+        using var history = new History([]);
+        var answer  = await history.Api.CreateClient().GetFromJsonAsync<JsonElement>(Tracks(noon, noon + 3600));
+        var weather = answer.GetProperty("weather").EnumerateArray().Should().ContainSingle().Subject;
+        weather.GetProperty("altim").GetDouble().Should().Be(1018);
+        weather.GetProperty("observedAtUtc").GetDateTimeOffset().ToUnixTimeSeconds().Should().Be(noon + 20 * 60);
     }
 
     [Fact]

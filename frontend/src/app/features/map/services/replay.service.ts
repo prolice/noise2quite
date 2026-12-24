@@ -101,10 +101,15 @@ export class ReplayService {
 
     const states: InterpolatedAircraft[] = [];
     this.present.clear();
-    for (const track of this.history.tracks()) {
+    const smooth = this.history.smooth();
+    for (const track of this.history.flights()) {
       const state = stateAt(track, utc);
       if (!state) continue;
-      states.push(state);
+      if (smooth) state.trackTier = 'smoothInterpolated';
+      // It lands and leaves again soon after: both estimated ends can overlap. What is recorded wins.
+      const other = states.findIndex(s => s.icao24 === track.icao24);
+      if (other >= 0 && state.estimated) continue;
+      if (other >= 0) states[other] = state; else states.push(state);
       this.present.set(track.icao24, track);
     }
     if (performance.now() - this.shownAt >= SHOW_EVERY_MS) {
@@ -124,7 +129,7 @@ export class ReplayService {
     if (!track) return [];
     const end = this.now() - track.startUtc;
     return [
-      ...track.points.filter(p => p[0] >= end - TRAIL_S && p[0] < end).map(p => ({ lat: p[1], lon: p[2], recordedAtMs: (track.startUtc + p[0]) * 1000 })),
+      ...flown(track).filter(p => p[0] >= end - TRAIL_S && p[0] < end).map(p => ({ lat: p[1], lon: p[2], recordedAtMs: (track.startUtc + p[0]) * 1000 })),
       { lat: state.lat, lon: state.lon, recordedAtMs: (track.startUtc + end) * 1000 },
     ];
   }
@@ -144,9 +149,17 @@ export class ReplayService {
   }
 }
 
+const whole = new WeakMap<HistoryTrack, HistoryPoint[]>();
+/** The record, and its estimated ends, up to the stands. */
+export function flown(track: HistoryTrack): HistoryPoint[] {
+  let points = whole.get(track);
+  if (!points) whole.set(track, points = [...track.before, ...track.points, ...track.after]);
+  return points;
+}
+
 /** Where the record places this flight. Null before, after, or in a long gap. */
 export function stateAt(track: HistoryTrack, utc: number): InterpolatedAircraft | null {
-  const points = track.points;
+  const points = flown(track);
   const s      = utc - track.startUtc;
   if (!points.length || s < points[0][0] || s > points[points.length - 1][0]) return null;
 
@@ -168,8 +181,9 @@ export function stateAt(track: HistoryTrack, utc: number): InterpolatedAircraft 
   return {
     icao24: track.icao24, callsign: track.callsign, lat, lon, heading,
     baroAltitude: between(8), velocity: between(5, 0.514444), verticalRate: between(7, 0.00508),
-    originCountry: null, onGround: false, isNew: false, targetLat: b[1], targetLon: b[2], alpha: t,
+    originCountry: null, onGround: s <= (track.takeoffS ?? -Infinity) || s >= (track.landingS ?? Infinity), isNew: false, targetLat: b[1], targetLon: b[2], alpha: t,
     trackTier: 'interpolated', trackQuality: null,
+    estimated: s < track.points[0][0] || s > track.points[track.points.length - 1][0],
   };
 }
 

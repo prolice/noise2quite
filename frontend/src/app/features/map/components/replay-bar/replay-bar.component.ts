@@ -3,7 +3,9 @@ import {
 } from '@angular/core';
 import * as L from 'leaflet';
 import { airportClock, airportTime, airportUtc } from '../../services/airport-time';
-import { ReplayService, SPEEDS } from '../../services/replay.service';
+import { DraggableDirective } from '../../services/draggable';
+import { ReplayNoiseService } from '../../services/replay-noise.service';
+import { ReplayService, SPEEDS, flown } from '../../services/replay.service';
 import { TrackBundleLayer } from '../../services/track-bundle-layer';
 import { TrackHistoryService } from '../../services/track-history.service';
 import { PeriodPickerComponent } from '../period-picker/period-picker.component';
@@ -14,12 +16,13 @@ export const SPANS = [
   { label: 'All', seconds: Infinity, mark: 3 * HOUR }, { label: '6 h', seconds: 6 * HOUR, mark: HOUR }, { label: '1 h', seconds: HOUR, mark: 600 },
 ];
 const BARS = 120;
+const PICKER_WIDTH = 290;
 
 /** Controls of the replay: play, speed, time, and a slider that shows the traffic of the day. */
 @Component({
   selector: 'app-replay-bar',
   standalone: true,
-  imports: [PeriodPickerComponent],
+  imports: [PeriodPickerComponent, DraggableDirective],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './replay-bar.component.html',
   styleUrl: './replay-bar.component.scss',
@@ -34,12 +37,14 @@ export class ReplayBarComponent implements OnInit, OnDestroy {
 
   readonly history = inject(TrackHistoryService);
   readonly replay  = inject(ReplayService);
+  readonly noise   = inject(ReplayNoiseService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   readonly speeds = SPEEDS;
   readonly spans  = SPANS;
   readonly span   = signal(SPANS[0]);
   readonly pickerOpen = signal(false);
+  readonly pickerPlace = signal({ left: 0, below: false });
   readonly fullTracks = signal(false);
   /** While the user types a time, the clock does not write over it. */
   readonly typing     = signal(false);
@@ -119,6 +124,15 @@ export class ReplayBarComponent implements OnInit, OnDestroy {
     else if (this.pausedByPage) { this.pausedByPage = false; this.replay.play(); }
   };
 
+  /** Opens the choice of the day where there is room: beside the card on the virtual stations, and below a bar moved up. */
+  togglePicker(): void {
+    const bar  = this.host.nativeElement.getBoundingClientRect();
+    const card = document.querySelector('.disclaimer')?.getBoundingClientRect();
+    const left = card?.width && card.left < bar.left + PICKER_WIDTH ? card.right + 8 - bar.left : 0;
+    this.pickerPlace.set({ left: left + PICKER_WIDTH <= bar.width ? left : 0, below: bar.top < window.innerHeight / 2 });
+    this.pickerOpen.set(!this.pickerOpen());
+  }
+
   toggle(): void { if (this.replay.playing()) this.replay.pause(); else this.replay.play(); }
 
   jump(seconds: number): void { this.replay.seek(this.replay.now() + seconds); }
@@ -148,8 +162,11 @@ export class ReplayBarComponent implements OnInit, OnDestroy {
   /** Whole lines of the flights on the map, drawn again only when one comes or goes. */
   private drawFull(full: boolean): void {
     const now    = this.replay.shown();
-    const tracks = full ? this.history.tracks().filter(t => t.startUtc <= now && t.endUtc >= now) : [];
-    if (this.drawn === (this.drawn = tracks.map(t => t.id).join())) return;
+    const tracks = full ? this.history.flights().filter(t => {
+      const points = flown(t);
+      return t.startUtc + points[0][0] <= now && t.startUtc + points[points.length - 1][0] >= now;
+    }) : [];
+    if (this.drawn === (this.drawn = [this.history.smooth(), ...tracks.map(t => t.id)].join())) return;
     this.layer?.draw(tracks, 'kind', false);
   }
 }

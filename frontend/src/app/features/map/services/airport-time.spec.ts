@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { airportTime, airportUtc, dayLabel } from './airport-time';
+import { airportTime, airportUtc, dayLabel, fullTime, offsetLabel } from './airport-time';
 
 const BRU = 'Europe/Brussels';
 const utc = (iso: string) => Date.parse(iso) / 1000;
@@ -17,4 +17,15 @@ describe('airport time', () => {
   });
 
   it('names the day', () => expect(dayLabel('2026-12-22')).toBe('Tue 22 Dec'));
+});
+
+describe('the full time', () => {
+  it('has the date and the offset of that day', () => {
+    const winter = Date.parse('2026-12-22T23:15:04Z') / 1000, summer = Date.parse('2026-07-01T10:00:00Z') / 1000;
+    expect(fullTime(winter + 0.9, 'UTC')).toBe('2026-12-22 23:15:04');
+    expect(fullTime(winter, 'Europe/Brussels')).toBe('2026-12-23 00:15:04');
+    expect(offsetLabel(winter, 'Europe/Brussels')).toBe('UTC+1');
+    expect(offsetLabel(summer, 'Europe/Brussels')).toBe('UTC+2');
+    expect(offsetLabel(winter, 'Asia/Kolkata')).toBe('UTC+5:30');
+  });
 });

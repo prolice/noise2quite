@@ -10,6 +10,17 @@ export function airportTime(utcSeconds: number, timezone: string): string {
     .format(utcSeconds * 1000);
 }
 
+/** "2026-12-22 12:15:04" in this time zone. */
+export function fullTime(utcSeconds: number, timezone: string): string {
+  return new Date(Math.floor(utcSeconds) * 1000 + offsetMs(utcSeconds * 1000, timezone)).toISOString().slice(0, 19).replace('T', ' ');
+}
+
+/** "UTC+1", on that day. */
+export function offsetLabel(utcSeconds: number, timezone: string): string {
+  const minutes = offsetMs(utcSeconds * 1000, timezone) / 60_000, size = Math.abs(minutes);
+  return `UTC${minutes < 0 ? '−' : '+'}${Math.floor(size / 60)}${size % 60 ? `:${size % 60}` : ''}`;
+}
+
 /** Unix seconds of "HH:mm" at the airport, on this day (yyyy-MM-dd). */
 export function airportUtc(date: string, time: string, timezone: string): number {
   const asUtc = Date.parse(`${date}T${time}:00Z`);

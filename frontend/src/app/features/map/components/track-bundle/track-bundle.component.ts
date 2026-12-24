@@ -71,7 +71,13 @@ export class TrackBundleComponent implements OnInit, OnDestroy {
       const track = this.history.selected() ?? this.history.shown().find(t => t.id === id) ?? null;
       this.layer?.highlight(track, this.history.colourBy());
     });
-    effect(() => { const track = this.history.selected(); untracked(() => this.showPopup(track)); });
+    effect(() => {
+      const track = this.history.selected();
+      untracked(() => {
+        if (track) this.history.weatherAt.set(track.startUtc);
+        this.showPopup(track);
+      });
+    });
     effect(() => { const p = this.history.period(); if (p) untracked(() => this.dateShown.emit(p.date)); });
   }
 
@@ -131,21 +137,31 @@ export class TrackBundleComponent implements OnInit, OnDestroy {
   private choose(ids: string[], at: L.LatLng): void {
     const box = document.createElement('div');
     box.className = 'track-chooser';
-    const title = box.appendChild(document.createElement('strong'));
-    title.textContent = `${ids.length} flights here`;
+    const head = box.appendChild(document.createElement('header'));
+    head.appendChild(document.createElement('strong')).textContent = `${ids.length} flights here`;
+    const close = head.appendChild(document.createElement('button'));
+    close.type = 'button';
+    close.textContent = '✕';
+    close.setAttribute('aria-label', 'Close');
+    close.addEventListener('click', () => this.chooser?.remove());
+    const list = box.appendChild(document.createElement('div'));
     for (const id of ids.slice(0, MAX_CHOICES)) {
       const t = this.history.shown().find(track => track.id === id)!;
-      const button = box.appendChild(document.createElement('button'));
+      const passage = PASSAGES[t.kind];
+      const button = list.appendChild(document.createElement('button'));
       button.type = 'button';
-      button.textContent = `${this.time(t.startUtc)} · ${this.name(t)} · ${PASSAGES[t.kind].label}`;
-      button.style.borderLeftColor = PASSAGES[t.kind].colour;
+      button.appendChild(document.createElement('time')).textContent = this.time(t.startUtc);
+      button.appendChild(document.createElement('b')).textContent = this.name(t);
+      const kind = button.appendChild(document.createElement('span'));
+      kind.textContent = `${passage.sign} ${passage.label}`;
+      kind.style.color = passage.colour;
       button.addEventListener('click', () => this.select(id, at));
       button.addEventListener('mouseenter', () => this.hovered.set(id));
       button.addEventListener('focus', () => this.hovered.set(id));
     }
     if (ids.length > MAX_CHOICES)
       box.appendChild(document.createElement('small')).textContent = 'Zoom in to see the others.';
-    this.chooser = L.popup({ className: 'track-chooser-popup', ...this.room(), closeButton: false })
+    this.chooser = L.popup({ className: 'aircraft-leaflet-popup', ...this.room(), closeButton: false })
       .setLatLng(at).setContent(box).openOn(this.map());
   }
 

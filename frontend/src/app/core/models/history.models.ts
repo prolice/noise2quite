@@ -1,3 +1,4 @@
+import { MetarObservation } from './metar.models';
 import { TrafficKind } from './traffic.models';
 
 /** Mirrors HistoryEndpoints.cs. Times are Unix seconds. */
@@ -45,6 +46,12 @@ export interface HistoryTrack {
   /** Lowest height above the airport (m), near it. */
   minHeightM:   number;
   points:       HistoryPoint[];
+  /** Estimated, not recorded: from the stand to the first point, and from the last one to the stand. */
+  before:       HistoryPoint[];
+  after:        HistoryPoint[];
+  /** Seconds after startUtc: on the ground until the first one, and from the second one. Null: not known. */
+  takeoffS?:    number | null;
+  landingS?:    number | null;
 }
 
 export interface HistoryTracks {
@@ -52,6 +59,8 @@ export interface HistoryTracks {
   fromUtc: number;
   toUtc:   number;
   gaps:    HistoryGap[];
+  /** Weather reports of the period, the oldest first, and the one before it. */
+  weather: MetarObservation[];
   tracks:  HistoryTrack[];
 }
 

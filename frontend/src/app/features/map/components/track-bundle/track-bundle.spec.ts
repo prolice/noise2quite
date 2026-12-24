@@ -11,7 +11,7 @@ import { TrackHistoryService } from '../../services/track-history.service';
 const at = (s: number, lat: number, lon: number, ft: number | null): HistoryPoint => [s, lat, lon, ft, null, 180, 90, 0, ft === null ? null : ft * 0.3048];
 const flight = (id: string, kind: PassageKind, points: HistoryPoint[], extra: Partial<HistoryTrack> = {}): HistoryTrack => ({
   id, icao24: id, callsign: `RYR${id}`, aircraftType: 'B738', registration: null, traffic: 'NarrowBody', kind,
-  startUtc: 1000, endUtc: 2000, minHeightM: 100, points, ...extra,
+  startUtc: 1000, endUtc: 2000, minHeightM: 100, before: [], after: [], points, ...extra,
 });
 const day = (date: string, recorded: number): HistoryDay => ({ date, fromUtc: 0, toUtc: 0, tracks: 1, recorded, gaps: [], missing: 0 });
 
@@ -26,7 +26,8 @@ describe('past flights', () => {
     api = {
       getHistoryDays:   vi.fn(() => of({ airport: 'EBCI', timezone: 'Europe/Brussels', daysBack: 30, memberDays: 30, maxHours: 48,
         days: [day('2026-12-22', 0), day('2026-12-21', 1), day('2026-12-20', 0.9)] })),
-      getHistoryTracks: vi.fn(() => of({ airport: 'EBCI', fromUtc: 0, toUtc: 1, gaps: [], tracks: [east, north] })),
+      getHistoryTracks: vi.fn(() => of({ airport: 'EBCI', fromUtc: 0, toUtc: 1, gaps: [], tracks: [east, north],
+        weather: ['2026-12-20T22:50Z', '2026-12-21T11:20Z', '2026-12-21T11:50Z'].map(observedAtUtc => ({ observedAtUtc })) })),
     };
     TestBed.configureTestingModule({ providers: [{ provide: ApiService, useValue: api }] });
     history = TestBed.inject(TrackHistoryService);
@@ -59,6 +60,20 @@ describe('past flights', () => {
     history.toggleKind('Arrival');
     history.query.set('oo-a');
     expect(history.shown().map(t => t.id)).toEqual(['b']);
+  });
+
+  it('come with the weather of a moment, kept from one mode to the other', () => {
+    const at = (utc: string) => Date.parse(utc) / 1000;
+    history.open();
+    expect(history.weatherAt()).toBe(at('2026-12-21T11:00Z'));                    // noon at the airport
+    expect(history.reportAt(history.weatherAt())?.observedAtUtc).toBe('2026-12-20T22:50Z');
+    expect(history.reportBeside(-1)).toBeNull();
+    history.stepWeather(1);
+    expect(history.weatherAt()).toBe(at('2026-12-21T11:20Z'));
+    expect(history.reportAt(at('2026-12-21T11:49:59Z'))?.observedAtUtc).toBe('2026-12-21T11:20Z');
+    expect(history.reportAt(0)?.observedAtUtc).toBe('2026-12-20T22:50Z');         // nothing before: the first one
+    history.load({ date: '2026-12-21', from: '00:00', to: '20:00' });
+    expect(history.weatherAt()).toBe(at('2026-12-21T11:20Z'));
   });
 
   it('say why they cannot be shown, and keep the ones already there', () => {

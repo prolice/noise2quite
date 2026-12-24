@@ -7,7 +7,7 @@ import { PlanespottersService } from '../../../../core/services/planespotters.se
 import { AircraftNoiseService } from '../../services/aircraft-noise.service';
 import { InterpolatedAircraft } from '../../services/aircraft-interpolation.service';
 import { HistoryTrack, lowestFt } from '../../../../core/models/history.models';
-import { airportTime } from '../../services/airport-time';
+import { airportTime, fullTime, offsetLabel } from '../../services/airport-time';
 import { PASSAGES } from '../../services/track-history.service';
 import { NoiseDataResponse } from '../../../../core/models/noise.models';
 import { AircraftTypeResponse } from '../../../../core/models/aircraft.models';
@@ -454,6 +454,20 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
       @if (activeTab() === 'position') {
         <div class="acp__pos-body">
 
+          @if (positionTime(); as t) {
+          <div class="acp__pos-section">
+            <span class="acp__pos-section-label">Time of this position</span>
+            <div class="acp__pos-grid">
+              <span class="acp__pos-key">UTC</span>
+              <span class="acp__pos-val acp__pos-val--mono">{{ t.utc }}</span>
+              <span class="acp__pos-key">Local ({{ t.offset }})</span>
+              <span class="acp__pos-val acp__pos-val--mono">{{ t.local }}</span>
+            </div>
+          </div>
+
+          <div class="acp__pos-divider"></div>
+          }
+
           <div class="acp__pos-section">
             <span class="acp__pos-section-label">Decimal degrees (WGS84)</span>
             <div class="acp__pos-grid">
@@ -536,7 +550,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
         <div class="acp__noise-body">
 
           <!-- ── Footprint toggle ───────────────────────────────────────────── -->
-          @if (!_aircraft().onGround && !passageInfo() && _pastStart() === null) {
+          @if (!_aircraft().onGround && !passageInfo()) {
             <div class="acp__fp-toggle-row">
               <div class="acp__fp-toggle-label-group">
                 <span class="acp__fp-toggle-icon">🗺</span>
@@ -1403,6 +1417,14 @@ export class AircraftPopupComponent implements OnInit {
   @Input() set pastStart(utc: number | null) { this._pastStart.set(utc); }
   readonly _pastStart = signal<number | null>(null);
 
+  /** When the aircraft is where it is shown (Unix seconds), at an airport in this time zone. */
+  setMoment(utc: number, timezone: string): void { this._moment.set({ utc: Math.floor(utc), timezone }); }
+  private readonly _moment = signal<{ utc: number; timezone: string } | null>(null, { equal: (a, b) => a?.utc === b?.utc && a?.timezone === b?.timezone });
+  readonly positionTime = computed(() => {
+    const m = this._moment();
+    return m && { utc: fullTime(m.utc, 'UTC'), local: fullTime(m.utc, m.timezone), offset: offsetLabel(m.utc, m.timezone) };
+  });
+
   /** The user wants to see this past flight move. */
   @Output() replayRequested = new EventEmitter<void>();
 
@@ -1497,7 +1519,7 @@ export class AircraftPopupComponent implements OnInit {
 
   // ── Track tier helpers ─────────────────────────────────────────────────────
   trackTierLabel(): string {
-    if (this._pastStart() !== null) return 'Recorded';
+    if (this._pastStart() !== null) return this._aircraft().estimated ? 'Estimated' : this._aircraft().trackTier === 'smoothInterpolated' ? 'Smoothed' : 'Recorded';
     switch (this._aircraft().trackTier) {
       case 'smoothInterpolated': return 'Smooth 4 s';
       case 'interpolated':       return 'Interp 4 s';

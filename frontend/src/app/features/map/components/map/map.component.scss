@@ -367,13 +367,8 @@ $attrib-h:    26px;   // Leaflet attribution bar
 
 .coord-hud {
   position:        absolute;
-  // New anchor (top-left)
-  left:          calc(50px + 5px);    // 50px zoom column + margin  => 55px
-  top:           calc(50px + 30px);   // 50px title bar + margin    => 80px
-
-  // Remove previous anchor
-  right:         auto;
-  bottom:        auto;
+  left:          calc(50px + 5px);    // right of the zoom column
+  top:           calc(#{$topbar-h} + 10px);
   z-index:         1000;
   display:         flex;
   align-items:     center;
@@ -473,7 +468,6 @@ $attrib-h:    26px;   // Leaflet attribution bar
 // ── METAR HUD ──────────────────────────────────────────────────────────────────
 // Light frosted-glass theme — matches the coord-hud style.
 // Default: anchored to top-left below the zoom control.
-// Becomes freely positioned after first drag (.metar-hud--dragged).
 
 .metar-hud {
   position:        absolute;
@@ -481,9 +475,6 @@ $attrib-h:    26px;   // Leaflet attribution bar
   // Sit just below the coord-hud (zoom-col 50px + topbar 48px + coord-hud ~40px + 8px gap)
   top:             calc(#{$topbar-h} + 40px + 8px + 40px);
   left:            calc(50px + 5px);   // 50px zoom column + 5px margin
-  // Remove bottom-right defaults
-  bottom:          unset;
-  right:           unset;
   width:           260px;
   background:      rgba(255, 255, 255, 0.92);
   backdrop-filter: blur(8px);
@@ -499,11 +490,18 @@ $attrib-h:    26px;   // Leaflet attribution bar
   user-select:     none;
   overflow:        hidden;
 
-  &--dragged {
-    top:    unset;
-    left:   unset;
-    bottom: unset;
-    right:  unset;
+  &__fold, &__moment button {
+    flex-shrink: 0; padding: 0.12rem 0.35rem; line-height: 1; font-size: 0.6rem; color: #1d4ed8; cursor: pointer;
+    background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 4px;
+    &:hover:enabled { background: #dbeafe; }
+    &:disabled { opacity: 0.4; cursor: default; }
+  }
+  &__moment {
+    display: flex; align-items: center; gap: 0.25rem; padding: 0.3rem 0.65rem; color: #64748b; font-size: 0.66rem; font-variant-numeric: tabular-nums;
+    background: #f8fafc; border-bottom: 1px solid rgba(37, 99, 235, 0.10);
+    span { flex: 1; }
+    b { color: #1d4ed8; }
+    button { font-size: 0.85rem; }
   }
 
   // ── Header ────────────────────────────────────────────────────────────────
@@ -3550,6 +3548,10 @@ $cfg-cyan:   #06b6d4;
 
 @media (max-width: 640px) { .topbar__past { display: none; } }   // the panel below says it
 
+// Above the bar of the replay; no room for both on a phone
+.above-replay { bottom: 150px !important; }
+@media (max-width: 900px) { .above-replay { display: none; } }
+
 // ── Tablet portrait ≤768px ────────────────────────────────────────────────
 // Goal: keep single-row topbar, just compress spacing and hide non-essentials.
 @media (max-width: 768px) {
@@ -3770,17 +3772,18 @@ $cfg-cyan:   #06b6d4;
   .coord-hud {
     font-size: 0.62rem;
     padding:   0.25rem 0.5rem;
-    left:      4px;
-    top:       calc(88px + 50px + 6px);  // topbar + zoom + gap
+    top:       calc(88px + 10px);   // the top bar has two rows
   }
 
   // ── METAR HUD: default anchor moves to be visible ────────────────────
   // (it's bottom-right by default; that's fine — only override if it
   //  ends up behind the debug panel)
-  .metar-hud:not(.metar-hud--dragged) {
+  .metar-hud {
     bottom: 28px;  // above attribution bar
     top:    auto;
     right:  6px;
+    // The past flights have their controls at the bottom.
+    &--past { top: calc(88px + 50px); bottom: auto; }
   }
 
   // ── Modals: full-screen on mobile ────────────────────────────────────

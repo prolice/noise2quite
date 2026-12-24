@@ -11,7 +11,7 @@ const at = (s: number, extra: Partial<Record<number, number | null>> = {}): Hist
   Object.assign([s, 50, 4 + s * PER_S, 3281, null, 200, 90, 0, 1000], extra) as HistoryPoint;
 const flight = (id: string, startUtc: number, points: HistoryPoint[]): HistoryTrack => ({
   id, icao24: id, callsign: id, aircraftType: null, registration: null, traffic: 'NarrowBody', kind: 'Overflight',
-  startUtc, endUtc: startUtc + points[points.length - 1][0], minHeightM: 0, points,
+  startUtc, endUtc: startUtc + points[points.length - 1][0], minHeightM: 0, before: [], after: [], points,
 });
 
 describe('where the record places an aircraft', () => {
@@ -38,6 +38,19 @@ describe('where the record places an aircraft', () => {
     expect(stateAt(track, 999)).toBeNull();
     expect(stateAt(track, 1050)).toBeNull();
     expect(stateAt(track, 1104)).toBeNull();
+  });
+
+  it('goes on to the runway, and says that this part is estimated', () => {
+    const landing = { ...flight('e', 1000, [at(0), at(10)]), before: [at(-10, { 8: 187 })], after: [at(20, { 8: 600 }), at(30, { 8: 187 })] };
+    expect(stateAt(landing, 1005)!.estimated).toBe(false);
+    expect(stateAt(landing, 1025)).toMatchObject({ estimated: true, baroAltitude: 393.5 });
+    expect(stateAt(landing, 995)!.estimated).toBe(true);
+    expect(stateAt(landing, 1031)).toBeNull();
+  });
+
+  it('is on the ground before the takeoff and after the landing', () => {
+    const ground = { ...flight('g', 1000, [at(0), at(10)]), before: [at(-20), at(-10)], after: [at(20), at(30)], takeoffS: -10, landingS: 20 };
+    expect([985, 995, 1005, 1015, 1025].map(utc => stateAt(ground, utc)!.onGround)).toEqual([true, false, false, false, true]);
   });
 
   it('turns by the short side of north', () => {
@@ -105,6 +118,30 @@ describe('the replay', () => {
     replay.play();
     clock += 1_000;
     expect(replay.now()).toBeCloseTo(1072, 6);
+  });
+
+  it('shows smoothed lines, or the positions as received', () => {
+    const zigzag = flight('z', 1000, [0, 1, 2, 3, 4, 5, 6].map(i => at(i * 4, { 1: 50 + (i % 2 ? 1 : -1) * 0.0005 })));
+    history.tracks.set([zigzag]);
+    replay.ask(1012);
+    replay.begin();
+    replay.pause();
+    expect(Math.abs(replay.frame()[0].lat - 50)).toBeLessThan(0.0002);
+    expect(replay.frame()[0].trackTier).toBe('smoothInterpolated');
+    history.smooth.set(false);
+    expect(replay.frame()[0].lat).toBeCloseTo(50.0005, 9);
+    expect(replay.now()).toBe(1012);
+  });
+
+  it('shows an aircraft once when the estimated ends of two of its flights overlap', () => {
+    const first  = { ...flight('x', 1000, [at(0), at(10)]), after: [at(200)] };
+    const second = { ...flight('x', 1100, [at(0), at(50)]), before: [at(-60)] };
+    history.tracks.set([first, second]);
+    replay.ask(1060);
+    replay.begin();
+    expect(replay.frame().length).toBe(1);
+    replay.seek(1120);
+    expect(replay.frame().map(s => s.estimated)).toEqual([false]);
   });
 
   it('stops at the end, then starts again', () => {

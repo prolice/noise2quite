@@ -3,7 +3,9 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { Subscription } from 'rxjs';
 import { ApiService } from '../../../core/services/api.service';
 import { HistoryDays, HistoryGap, HistoryTrack, PassageKind } from '../../../core/models/history.models';
+import { MetarObservation } from '../../../core/models/metar.models';
 import { airportUtc, dayLabel } from './airport-time';
+import { smoothTrack } from './smooth-track';
 
 export const PASSAGES: Record<PassageKind, { label: string; plural: string; colour: string; sign: string }> = {
   Arrival:    { label: 'Arrival',      plural: 'Arrivals',      colour: '#c2410c', sign: '↘' },
@@ -24,10 +26,18 @@ export class TrackHistoryService {
 
   readonly days     = signal<HistoryDays | null>(null);
   readonly period   = signal<HistoryPeriod | null>(null);
+  /** As received. */
   readonly tracks   = signal<HistoryTrack[]>([]);
+  /** What the map shows: smoothed lines, or the positions as received. The noise always uses the second ones. */
+  readonly smooth   = signal(true);
+  private readonly smoothed = computed(() => this.tracks().map(smoothTrack));
+  readonly flights  = computed(() => this.smooth() ? this.smoothed() : this.tracks());
   readonly gaps     = signal<HistoryGap[]>([]);
   /** The loaded period in Unix seconds. Set last: the flights are there. */
   readonly range    = signal<{ from: number; to: number } | null>(null);
+  readonly weather  = signal<MetarObservation[]>([]);
+  /** Moment whose weather is shown when no clock runs (Unix seconds): the last one replayed or selected. */
+  readonly weatherAt = signal(0);
   readonly loading  = signal(false);
   readonly error    = signal<string | null>(null);
 
@@ -50,7 +60,7 @@ export class TrackHistoryService {
   readonly timezone = computed(() => this.days()?.timezone ?? 'UTC');
   readonly shown    = computed(() => {
     const query = this.query().trim().toLowerCase();
-    return this.tracks().filter(t => this.kinds().has(t.kind)
+    return this.flights().filter(t => this.kinds().has(t.kind)
       && (!query || [t.callsign, t.registration, t.aircraftType, t.icao24].some(v => v?.toLowerCase().includes(query))));
   });
   /** Never a flight that the filters hide. */
@@ -65,7 +75,7 @@ export class TrackHistoryService {
     this.request = this.api.getHistoryDays().subscribe({
       next: days => {
         this.days.set(days);
-        const recorded = days.days.filter(d => d.recorded > 0);
+        const recorded = days.days.filter(d => d.recorded > 0.1);   // the first hour of yesterday comes with the day before
         const day = recorded.find(d => d.date === date) ?? recorded[0];
         if (day) {
           this.load({ date: day.date, ...WHOLE_DAY });
@@ -97,6 +107,8 @@ export class TrackHistoryService {
         this.period.set(period);
         this.gaps.set(answer.gaps);
         this.tracks.set(answer.tracks);
+        this.weather.set(answer.weather ?? []);
+        if (!(this.weatherAt() >= from && this.weatherAt() < to)) this.weatherAt.set((from + to) / 2);
         this.range.set({ from, to });
         this.loading.set(false);
       },
@@ -120,6 +132,24 @@ export class TrackHistoryService {
     this.range.set(null);
     this.tracks.set([]);
     this.gaps.set([]);
+    this.weather.set([]);
+  }
+
+  /** The last weather report at this moment, else the first one after it: the one used for the noise. */
+  reportAt(utc: number): MetarObservation | null {
+    const reports = this.weather();
+    return reports.filter(r => Date.parse(r.observedAtUtc) / 1000 <= utc).at(-1) ?? reports[0] ?? null;
+  }
+
+  /** The weather report before or after the one shown. Null at the ends of the period. */
+  reportBeside(direction: -1 | 1): MetarObservation | null {
+    const shown = this.reportAt(this.weatherAt());
+    return shown ? this.weather()[this.weather().indexOf(shown) + direction] ?? null : null;
+  }
+
+  stepWeather(direction: -1 | 1): void {
+    const report = this.reportBeside(direction);
+    if (report) this.weatherAt.set(Date.parse(report.observedAtUtc) / 1000);
   }
 
   private fail(err: unknown): void {

@@ -48,8 +48,7 @@ public sealed class AltitudeService(AirportSwitchService airports, MetarService 
     public IReadOnlyList<double?> OfPast(FlightTrack flight, IReadOnlyList<WeatherReport> weather)
     {
         var past = new AltitudeService(airports, metar);
-        var qnh  = weather.Where(w => w.Utc <= DateTimeOffset.FromUnixTimeSeconds(flight.StartUtc).UtcDateTime)
-            .Select(w => Qnh(w.Metar)).LastOrDefault(q => q is not null) ?? weather.Select(w => Qnh(w.Metar)).FirstOrDefault(q => q is not null);
+        var qnh  = PastWeather.At(weather, DateTimeOffset.FromUnixTimeSeconds(flight.StartUtc).UtcDateTime).Qnh_hPa;
         return TrackPoints.Read(flight.Points, flight.StartUtc)
             .Select(p =>
             {
@@ -59,9 +58,6 @@ public sealed class AltitudeService(AirportSwitchService airports, MetarService 
                     GeoAltitude: p.SatelliteFt * 0.3048), utc, airports.Current.GeoidUndulationM, qnh);
             }).ToList();
     }
-
-    private static double? Qnh(string metar)
-        => System.Text.RegularExpressions.Regex.Match(metar, @"\bQ(\d{4})\b") is { Success: true } m ? double.Parse(m.Groups[1].Value) : null;
 
     private double? Altitude(AircraftState ac, DateTime utc, double? geoidUndulation_m, double? qnh_hPa)
     {

@@ -1,5 +1,5 @@
 import * as L from 'leaflet';
-import { HistoryTrack, altitudeFt } from '../../../core/models/history.models';
+import { HistoryPoint, HistoryTrack, altitudeFt } from '../../../core/models/history.models';
 import { PASSAGES } from './track-history.service';
 
 /** Colours of the altitudes, the lowest first: warm near the ground. */
@@ -32,6 +32,15 @@ export function altitudeParts(track: HistoryTrack): { colour: string; line: L.La
   return parts;
 }
 
+/** From the stand to the first position, and from the last one to the stand: dashed, nobody recorded them. */
+export function estimated(track: HistoryTrack): L.LatLngTuple[][] {
+  const line = (points: HistoryPoint[]) => points.map(p => [p[1], p[2]] as L.LatLngTuple);
+  return [
+    track.before.length ? line([...track.before, track.points[0]]) : [],
+    track.after.length  ? line([track.points[track.points.length - 1], ...track.after]) : [],
+  ].filter(l => l.length);
+}
+
 /** Draws whole flights on a canvas of their own, below the markers, and tells which ones are under a point. */
 export class TrackBundleLayer {
   private readonly renderer: L.Canvas;
@@ -58,6 +67,7 @@ export class TrackBundleLayer {
       const line = this.line(track.points.map(p => [p[1], p[2]]), PASSAGES[track.kind].colour, 1.5, byAltitude ? 0 : opacity);
       this.lines.set(track.id, line);
       this.bundle.addLayer(line);
+      for (const end of estimated(track)) this.bundle.addLayer(this.line(end, byAltitude ? UNKNOWN : PASSAGES[track.kind].colour, 1, opacity * 0.6, '3 4'));
       if (byAltitude)
         for (const part of altitudeParts(track)) this.bundle.addLayer(this.line(part.line, part.colour, 1.5, opacity));
     }
@@ -68,6 +78,10 @@ export class TrackBundleLayer {
     this.front.clearLayers();
     if (!track) return;
     this.front.addLayer(this.line(track.points.map(p => [p[1], p[2]]), '#ffffff', 8, 0.9));
+    for (const end of estimated(track)) {
+      this.front.addLayer(this.line(end, '#ffffff', 6, 0.9));
+      this.front.addLayer(this.line(end, colourBy === 'altitude' ? UNKNOWN : PASSAGES[track.kind].colour, 3, 1, '6 6'));
+    }
     const parts = colourBy === 'altitude' ? altitudeParts(track)
       : [{ colour: PASSAGES[track.kind].colour, line: track.points.map(p => [p[1], p[2]] as L.LatLngTuple) }];
     for (const part of parts) this.front.addLayer(this.line(part.line, part.colour, 4, 1));
@@ -90,7 +104,7 @@ export class TrackBundleLayer {
     this.renderer.remove();
   }
 
-  private line(points: L.LatLngTuple[], color: string, weight: number, opacity: number): L.Polyline {
-    return L.polyline(points, { renderer: this.renderer, pane: PANE, interactive: false, color, weight, opacity });
+  private line(points: L.LatLngTuple[], color: string, weight: number, opacity: number, dashArray?: string): L.Polyline {
+    return L.polyline(points, { renderer: this.renderer, pane: PANE, interactive: false, color, weight, opacity, dashArray });
   }
 }

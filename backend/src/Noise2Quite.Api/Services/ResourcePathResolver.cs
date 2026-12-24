@@ -78,6 +78,9 @@ public sealed class ResourcePathResolver
     /// <summary>Absolute path to resources/routes.csv.gz.</summary>
     public string RouteTable          => Resolve("resources", "routes.csv.gz");
 
+    /// <summary>Absolute path to the runways, taxiways and stands of an airport. It may not exist.</summary>
+    public string GroundFile(string icao) => Resolve("resources", "ground", $"{icao.ToUpperInvariant()}.json");
+
     /// <summary>Absolute path to resources/noise_raw.csv.</summary>
     public string NoiseRawCsv         => Resolve("resources", "noise_raw.csv");
 

@@ -92,7 +92,9 @@
 
         <!-- ── Live, or past flights ─────────────────────────────────────── -->
         <div class="topbar__modes" role="group" aria-label="What the map shows">
-          <button type="button" [attr.aria-pressed]="mode() === 'live'" (click)="setMode('live')">● Live</button>
+          @if (liveEnabled) {
+            <button type="button" [attr.aria-pressed]="mode() === 'live'" (click)="setMode('live')">● Live</button>
+          }
           <button type="button" [attr.aria-pressed]="mode() === 'replay'" (click)="setMode('replay')"
                   title="A past day, played again">⏪ Replay</button>
           <button type="button" [attr.aria-pressed]="mode() === 'tracks'" (click)="setMode('tracks')"
@@ -295,21 +297,19 @@
     </header>
 
     @if (mode() === 'tracks' && leafletMap(); as theMap) {
-      <app-track-bundle [map]="theMap" [date]="trackDate()" (dateShown)="onTrackDate($event)" (signIn)="login()"
+      <app-track-bundle appDraggable=".tbp__head" [map]="theMap" [date]="trackDate()" (dateShown)="onTrackDate($event)" (signIn)="login()"
                         (replay)="replayFlight($event)"/>
     }
     @if (mode() === 'replay' && leafletMap(); as theMap) {
-      <app-replay-bar [map]="theMap" [date]="trackDate()" (moment)="onReplayMoment($event)" (signIn)="login()"/>
+      <app-replay-bar appDraggable=".rb__row" [map]="theMap" [date]="trackDate()" (moment)="onReplayMoment($event)" (signIn)="login()"/>
     }
 
     <!-- ── Coordinate HUD (draggable) ──────────────────────────────────── -->
-    <div class="coord-hud"
-         [style.top.px]="hudPos().top"
-         [style.left.px]="hudPos().left"
+    <div class="coord-hud" appDraggable=".coord-hud"
          aria-label="Map coordinates" aria-live="polite">
 
       <!-- drag handle -->
-      <span class="coord-hud__drag" (mousedown)="onHudDragStart($event)" title="Drag to move">⠿</span>
+      <span class="coord-hud__drag" title="Drag to move">⠿</span>
 
       <span class="coord-hud__icon">📍</span>
       @if (mouseCoords(); as c) {
@@ -332,36 +332,45 @@
       }
     </div>
 
-    <!-- ── METAR HUD (bottom-right, draggable) ──────────────────────────── -->
-    <div class="metar-hud" [hidden]="mode() !== 'live'"
-         [class.metar-hud--dragged]="metarHudPos().top > 0"
-         [style.top.px]="metarHudPos().top || null"
-         [style.left.px]="metarHudPos().left || null"
+    <!-- ── METAR HUD (draggable): now, or at the moment shown of a past day ──────────────────────────── -->
+    <div class="metar-hud" appDraggable=".metar-hud__header" [class.metar-hud--past]="mode() !== 'live'"
          aria-label="METAR weather" aria-live="polite">
 
       <!-- drag handle -->
-      <div class="metar-hud__header" (mousedown)="onMetarHudDragStart($event)">
+      <div class="metar-hud__header">
         <span class="metar-hud__drag">⠿</span>
         <span class="metar-hud__title">
-          @if (metar.current(); as m) { {{ m.icaoId }} METAR }
+          @if (weather(); as m) { {{ m.icaoId }} METAR }
           @else { METAR }
         </span>
-        @if (metar.loading()) {
+        @if (mode() === 'live' ? metar.loading() : history.loading()) {
           <span class="metar-hud__spinner"></span>
         }
-        @if (metar.current(); as m) {
+        @if (weather(); as m) {
           <span class="metar-hud__cat" [attr.data-cat]="m.flightCategory">
             {{ m.flightCategory ?? '' }}
           </span>
         }
-        @if (metar.current(); as m) {
+        @if (weather(); as m) {
           <span class="metar-hud__age" title="Time of the observation (UTC)">
             {{ m.observedAtUtc | date:'HH:mm' : 'UTC' }}Z
           </span>
         }
+        <button type="button" class="metar-hud__fold" (click)="metarCollapsed.set(!metarCollapsed())"
+                [attr.aria-expanded]="!metarCollapsed()" aria-label="Weather details">{{ metarCollapsed() ? '▼' : '▲' }}</button>
       </div>
 
-      @if (metar.current(); as m) {
+      @if (!metarCollapsed()) {
+      @if (mode() !== 'live' && weather()) {
+        <div class="metar-hud__moment" title="The weather below was the last reported at this moment">
+          <span>At <b>{{ weatherTime().local }}</b> · {{ weatherTime().utc }} UTC</span>
+          @if (mode() === 'tracks') {
+            <button type="button" (click)="history.stepWeather(-1)" [disabled]="!history.reportBeside(-1)" title="Report before" aria-label="Weather report before">‹</button>
+            <button type="button" (click)="history.stepWeather(1)" [disabled]="!history.reportBeside(1)" title="Report after" aria-label="Weather report after">›</button>
+          }
+        </div>
+      }
+      @if (weather(); as m) {
         <div class="metar-hud__body">
 
           <!-- Row 1: weather icon + condition label -->
@@ -374,10 +383,11 @@
                 @case ('fog')          { 🌫 }
                 @case ('partly-cloudy'){ ⛅ }
                 @case ('cloud')        { ☁ }
-                @default               { ☀ }
+                @case ('sun')          { ☀ }
+                @default               { · }
               }
             </span>
-            <span class="metar-hud__cond-label">{{ m.weatherLabel }}</span>
+            <span class="metar-hud__cond-label">{{ m.weatherLabel ?? 'Not reported' }}</span>
           </div>
 
           <!-- Row 2: Temp / Dewpoint -->
@@ -447,8 +457,9 @@
             </details>
           }
         </div>
-      } @else if (!metar.loading()) {
-        <div class="metar-hud__empty">No METAR from the last 90 minutes</div>
+      } @else if (mode() === 'live' ? !metar.loading() : !history.loading()) {
+        <div class="metar-hud__empty">{{ mode() === 'live' ? 'No METAR from the last 90 minutes' : 'No METAR recorded for this day' }}</div>
+      }
       }
     </div>
 
@@ -2076,10 +2087,11 @@
     }
 
     <!-- Legend (bottom-right, above debug panel when open) -->
-    <div class="map-legend" [hidden]="mode() !== 'live'" [class.map-legend--collapsed]="legendCollapsed()" aria-label="Noise level legend">
+    <div class="map-legend" appDraggable=".map-legend__header" [hidden]="mode() === 'tracks'" [class.above-replay]="mode() === 'replay'" [class.map-legend--collapsed]="legendCollapsed()" aria-label="Noise level legend">
 
       <!-- Header -->
       <div class="map-legend__header">
+        <span class="drag-grip" title="Drag to move">⠿</span>
         <span class="map-legend__header-icon">📊</span>
         <h3 class="map-legend__title">Legend</h3>
         <!-- Collapse / expand toggle — always visible -->
@@ -2098,7 +2110,7 @@
       <div class="map-legend__body">
 
         <!-- Traffic -->
-        <p class="map-legend__section-label">Traffic, {{ delayS() }} s ago</p>
+        <p class="map-legend__section-label">Traffic@if (mode() === 'live') {, {{ delayS() }} s ago}</p>
         <div class="map-legend__traffic-grid">
           @for (item of trafficLegend; track item.label) {
             <div class="map-legend__aircraft-row">
@@ -2169,7 +2181,7 @@
 
         <details class="map-legend__method">
           <summary>What do these numbers mean?</summary>
-          <p>The level computed for the time shown on the map, {{ delayS() }} s ago: the sum of the aircraft in the
+          <p>The level computed for the time shown on the map@if (mode() === 'live') {, {{ delayS() }} s ago}: the sum of the aircraft in the
              listening cone of the sensor, without any other noise.</p>
           <p>dB(A) is weighted the way the ear hears. It is a level at one instant, not an average over the
              day such as Lden: do not compare it with the zones of a noise exposure plan.</p>
@@ -2213,10 +2225,11 @@
     </div><!-- /.map-legend -->
 
     <!-- ── Disclaimer (bottom-left, collapsible) ─────────────────────────── -->
-    <div class="disclaimer" [hidden]="mode() !== 'live'" [class.disclaimer--collapsed]="disclaimerCollapsed()" aria-label="Virtual station disclaimer">
+    <div class="disclaimer" appDraggable=".disclaimer__header" [hidden]="mode() === 'tracks'" [class.above-replay]="mode() === 'replay'" [class.disclaimer--collapsed]="disclaimerCollapsed()" aria-label="Virtual station disclaimer">
 
       <!-- Always-visible header -->
       <div class="disclaimer__header">
+        <span class="drag-grip" title="Drag to move">⠿</span>
         <span class="disclaimer__header-icon">📡</span>
         <div class="disclaimer__header-text">
           <h3 class="disclaimer__title">Virtual Noise Stations</h3>
