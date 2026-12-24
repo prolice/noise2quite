@@ -50,6 +50,18 @@ describe('past flights', () => {
     expect(history.error()).toBe('There is no data for Tue 22 Dec. This is Mon 21 Dec.');
   });
 
+  it('open for a visitor on the day before yesterday while yesterday is not there', () => {
+    api['getHistoryDays'].mockReturnValue(of({ airport: 'EBCI', timezone: 'Europe/Brussels', daysBack: 2, memberDays: 30, maxHours: 48,
+      days: [day('2026-12-22', 0.042), day('2026-12-21', 1)] }));
+    history.open();
+    expect(history.period()?.date).toBe('2026-12-21');
+    expect(history.error()).toBeNull();
+    history.open('2026-12-22');
+    expect(history.error()).toBe('There is no data for Tue 22 Dec. This is Mon 21 Dec.');
+    history.open('2026-12-20');
+    expect(history.error()).toBe('Sign in to see Sun 20 Dec. This is Mon 21 Dec.');
+  });
+
   it('are filtered by kind and by text, and a hidden flight is not selected', () => {
     history.open();
     history.selectedId.set('a');

@@ -28,7 +28,7 @@ public static class HistoryEndpoints
             var airport = airports.Current;
             return Results.Ok(new
             {
-                Airport = airport.Icao, airport.Timezone, DaysBack = history.DaysBack(SignedIn(user)), options.Value.MemberDays, MaxHours,
+                Airport = airport.Icao, airport.Timezone, DaysBack = await history.DaysBackAsync(airport, SignedIn(user), ct), options.Value.MemberDays, MaxHours,
                 Days    = await history.DaysAsync(airport, SignedIn(user), ct),
             });
         })
@@ -44,7 +44,7 @@ public static class HistoryEndpoints
                 return Results.Problem($"Ask for a period of {MaxHours} hours at most, in Unix seconds.", statusCode: 400);
 
             var airport = airports.Current;
-            if (from < history.EarliestUtc(airport, SignedIn(user)))
+            if (from < await history.EarliestUtcAsync(airport, SignedIn(user), ct))
                 return TooOld(history, user);
 
             var period = await history.ReadAsync(airport, from, Math.Min(to, DateTimeOffset.UtcNow.ToUnixTimeSeconds()), ct);
@@ -81,7 +81,7 @@ public static class HistoryEndpoints
             if (minutes is < 1 or > MaxNoiseMinutes || !Past(from, from + minutes * 60L))
                 return Results.Problem($"Ask for {MaxNoiseMinutes} minutes at most, in the past.", statusCode: 400);
             var airport = airports.Current;
-            if (from < history.EarliestUtc(airport, SignedIn(user))) return TooOld(history, user);
+            if (from < await history.EarliestUtcAsync(airport, SignedIn(user), ct)) return TooOld(history, user);
             return await noise.TimelineAsync(airport, from, minutes * 60, ct) is { } timeline ? Results.Ok(timeline) : Results.NoContent();
         })
         .WithName("GetHistoryNoise").AllowAnonymous()
@@ -95,7 +95,7 @@ public static class HistoryEndpoints
             if (!Past(from, to) || to - from > 24 * 3600) return Results.Problem("Ask for 24 hours at most, in the past.", statusCode: 400);
             if (points.GetById(id) is not { Properties: var point }) return Results.NotFound();
             var airport = airports.Current;
-            if (from < history.EarliestUtc(airport, SignedIn(user))) return TooOld(history, user);
+            if (from < await history.EarliestUtcAsync(airport, SignedIn(user), ct)) return TooOld(history, user);
 
             var step = Math.Clamp(resolution, 60, 3600) / 60 * 60;
             var (steps, statistics) = await noise.HistoryAsync(airport, point.Id, from, to, step, ct);
@@ -111,7 +111,7 @@ public static class HistoryEndpoints
         {
             if (!Past(at, at + 1)) return Results.Problem("Ask for a moment in the past.", statusCode: 400);
             var airport = airports.Current;
-            if (at < history.EarliestUtc(airport, SignedIn(user))) return TooOld(history, user);
+            if (at < await history.EarliestUtcAsync(airport, SignedIn(user), ct)) return TooOld(history, user);
             if (await noise.AircraftAsync(airport, icao24, at, ct) is not
                 { State: { BaroAltitude: { } altitude, Latitude: { } lat, Longitude: { } lon } aircraft, Weather: var weather }) return Results.NotFound();
 
@@ -127,7 +127,7 @@ public static class HistoryEndpoints
             TrackHistoryService history, AirportSwitchService airports, FlightRouteService routes, ClaimsPrincipal user, CancellationToken ct) =>
         {
             // A flight shown to this person can have started a little before their first day.
-            var earliest = history.EarliestUtc(airports.Current, SignedIn(user));
+            var earliest = await history.EarliestUtcAsync(airports.Current, SignedIn(user), ct);
             if (start < earliest - 6 * 3600) return TooOld(history, user);
             if (start > DateTimeOffset.UtcNow.ToUnixTimeSeconds()) return Results.NotFound();
 
@@ -158,7 +158,7 @@ public static class HistoryEndpoints
     private static bool Past(long from, long to) => from > 0 && to > from && to <= DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
     private static IResult TooOld(TrackHistoryService history, ClaimsPrincipal user) => SignedIn(user)
-        ? Results.Problem($"The history goes back {history.DaysBack(true)} days.", statusCode: 403)
+        ? Results.Problem($"The history goes back {history.MemberDays} days.", statusCode: 403)
         : Results.Problem("Sign in to go further back.", statusCode: 401);
 
     private static bool SignedIn(ClaimsPrincipal user) => user.Identity?.IsAuthenticated == true;

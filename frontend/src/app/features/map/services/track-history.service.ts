@@ -81,7 +81,7 @@ export class TrackHistoryService {
           this.load({ date: day.date, ...WHOLE_DAY });
           // A link to another day must not show this one without a word.
           if (date && day.date !== date)
-            this.error.set(`${days.daysBack < days.memberDays ? 'Sign in to see' : 'There is no data for'} ${dayLabel(date)}. This is ${dayLabel(day.date)}.`);
+            this.error.set(`${days.daysBack < days.memberDays && !days.days.some(d => d.date === date) ? 'Sign in to see' : 'There is no data for'} ${dayLabel(date)}. This is ${dayLabel(day.date)}.`);
         } else {
           this.loading.set(false);
           this.error.set('Yesterday\'s flights are not there yet. They usually arrive at about 05:30.');

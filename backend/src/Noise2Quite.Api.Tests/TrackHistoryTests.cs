@@ -167,6 +167,20 @@ public class TrackHistoryTests
         (await client.GetAsync(Tracks(Midnight(2), Midnight(1)))).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
+    /// <summary>At 01:00, yesterday is not saved yet.</summary>
+    [Fact]
+    public async Task Visitor_AlsoSeesTheDayBefore_UntilYesterdayIsSaved()
+    {
+        using var history = new History([], saved: d => d < Today.AddDays(-1));
+        var client = history.Api.CreateClient();
+        var answer = await client.GetFromJsonAsync<JsonElement>("/api/history/days");
+        answer.GetProperty("daysBack").GetInt32().Should().Be(2);
+        answer.GetProperty("days").EnumerateArray().Select(d => d.GetProperty("recorded").GetDouble() > 0.9).Should().Equal(false, true);
+        (await client.GetAsync(Tracks(Midnight(2), Midnight(1)))).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await client.GetAsync(Noise(Midnight(2) + 43200))).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await client.GetAsync(Tracks(Midnight(2) - 1, Midnight(1)))).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
     [Fact]
     public async Task Account_Sees30Days_AndNothingOlder()
     {

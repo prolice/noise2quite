@@ -19,7 +19,7 @@ public sealed class TrackHistoryOptions
     /// <summary>Folder of days saved by "TrackAgent record", instead of Cosmos DB.</summary>
     public string  Folder         { get; init; } = "";
 
-    /// <summary>How many days back a visitor can go: 1 is yesterday.</summary>
+    /// <summary>How many days back a visitor can go: 1 is yesterday. One more until yesterday is saved, in the morning.</summary>
     public int GuestDays  { get; init; } = 1;
     /// <summary>The same with an account.</summary>
     public int MemberDays { get; init; } = 30;
@@ -48,16 +48,28 @@ public sealed class TrackHistoryService(ITrackReader reader, IOptions<TrackHisto
     private readonly MemoryCache _days      = new(new MemoryCacheOptions { SizeLimit = 8 });   // about 1 MB each
     private readonly MemoryCache _summaries = new(new MemoryCacheOptions { SizeLimit = 200 });
 
-    public int DaysBack(bool signedIn) => signedIn ? options.Value.MemberDays : options.Value.GuestDays;
+    public int MemberDays => options.Value.MemberDays;
+
+    /// <summary>
+    /// How many days back this person can go. Yesterday is saved at about 05:30: until then, a
+    /// visitor also has the day before, otherwise there would be nothing to see during the night.
+    /// </summary>
+    public async Task<int> DaysBackAsync(ActiveAirport airport, bool signedIn, CancellationToken ct)
+    {
+        if (signedIn) return MemberDays;
+        var days = options.Value.GuestDays;
+        return days > 0 && await SummaryAsync(airport.Icao, Today(airport).AddDays(-1), ct) is null ? days + 1 : days;
+    }
 
     /// <summary>The oldest moment this person can ask: midnight at the airport.</summary>
-    public long EarliestUtc(ActiveAirport airport, bool signedIn) => Midnight(airport, Today(airport).AddDays(-DaysBack(signedIn)));
+    public async Task<long> EarliestUtcAsync(ActiveAirport airport, bool signedIn, CancellationToken ct)
+        => Midnight(airport, Today(airport).AddDays(-await DaysBackAsync(airport, signedIn, ct)));
 
     /// <summary>The days this person can see, the last one first.</summary>
     public async Task<IReadOnlyList<HistoryDay>> DaysAsync(ActiveAirport airport, bool signedIn, CancellationToken ct)
     {
         var today = Today(airport);
-        var days  = Enumerable.Range(1, DaysBack(signedIn)).Select(back => today.AddDays(-back))
+        var days  = Enumerable.Range(1, await DaysBackAsync(airport, signedIn, ct)).Select(back => today.AddDays(-back))
             .Select(d => (Date: d, From: Midnight(airport, d), To: Midnight(airport, d.AddDays(1)))).ToList();
         if (days.Count == 0) return [];
 

@@ -140,7 +140,7 @@ L'enregistrement du prototype (SQLite) est retiré : `TrackHistoryService` lit m
 | `GET /api/history/points/{id}/noise?from=&to=` | Historique d'une station sur 24 h au plus |
 | `GET /api/history/footprint?icao24=&at=` | Empreinte au sol d'un avion à cet instant |
 
-- La limite d'ancienneté est contrôlée par le serveur, pas seulement par l'écran : `TrackHistory:GuestDays` (1) et `MemberDays` (30). Visiteur au-delà : 401. Compte au-delà : 403.
+- La limite d'ancienneté est contrôlée par le serveur, pas seulement par l'écran : `TrackHistory:GuestDays` (1, plus un jour tant qu'hier n'est pas chargé, vers 5 h 30) et `MemberDays` (30). Visiteur au-delà : 401. Compte au-delà : 403.
 - Mesuré sur ce PC avec la vraie base : la veille complète en 0,6 s la première fois, 0,1 s ensuite, 831 Ko transmis.
 - `RateLimits.Expensive` sur les trois. Les résultats d'une période passée et définitive peuvent rester en cache.
 - Les routes publiques s'ajoutent à `RouteAccessTests`.
