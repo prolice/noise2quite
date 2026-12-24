@@ -409,6 +409,15 @@ builder.Services.AddPastNoise();
 builder.Services.AddResponseCompression(o => o.EnableForHttps = true);
 builder.Services.AddSingleton<TrafficSourceService>();
 
+// Height of the ground of the stations
+builder.Services.AddHttpClient(nameof(GroundElevationService), c =>
+{
+    c.Timeout = TimeSpan.FromSeconds(6);
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("ground-elevation/1.0");
+});
+builder.Services.AddSingleton<GroundElevationService>();
+builder.Services.AddHostedService<GroundFillService>();
+
 // Named HttpClient for Planespotters photo proxy
 // ToS requires a descriptive User-Agent that identifies the app and includes a contact.
 // Generic library strings and fake browser UAs are blocked with 403.
