@@ -26,7 +26,7 @@ import { HasPermissionDirective } from '../../directives/has-permission.directiv
         <img class="navbar__logo"
              [src]="imageUrl.logoTransparentUrl"
              alt="Noise2Quite"
-             onerror="this.style.display='none'" />
+             (error)="$any($event.target).style.display = 'none'" />
         <span class="navbar__app-name">Noise2Quite</span>
       </a>
 

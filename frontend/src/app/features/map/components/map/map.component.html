@@ -12,7 +12,7 @@
       <a class="topbar__brand" (click)="$event.stopPropagation()" href="/map"
          title="Noise2Quite — back to map">
         <img class="topbar__logo" [src]="imageUrl.logoTransparentUrl" alt="Noise2Quite"
-             onerror="this.style.display='none'" />
+             (error)="$any($event.target).style.display = 'none'" />
         <span class="topbar__brand-name">Noise2Quite</span>
       </a>
 

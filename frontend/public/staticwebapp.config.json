@@ -11,6 +11,8 @@
     }
   ],
   "globalHeaders": {
+    "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self' https://noise2quite-api.azurewebsites.net https://nominatim.openstreetmap.org https://tile.openstreetmap.org https://*.tile.openstreetmap.fr https://*.tile-cyclosm.openstreetmap.fr https://tile.openstreetmap.be https://*.basemaps.cartocdn.com https://tile.openmaps.fr; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "SAMEORIGIN",
     "Referrer-Policy": "strict-origin-when-cross-origin",
