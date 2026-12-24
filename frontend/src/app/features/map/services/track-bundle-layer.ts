@@ -16,7 +16,7 @@ const PANE    = 'trackBundlePane';
 /** How close to a line a click must be (px). */
 const REACH_PX = 7;
 
-const bandColour = (ft: number | null) => ft === null ? UNKNOWN : ALTITUDE_BANDS.find(b => ft < b.belowFt)!.colour;
+export const bandColour = (ft: number | null) => ft === null ? UNKNOWN : ALTITUDE_BANDS.find(b => ft < b.belowFt)!.colour;
 
 /** The track cut where its altitude changes of colour. Each part starts where the one before ends. */
 export function altitudeParts(track: HistoryTrack): { colour: string; line: L.LatLngTuple[] }[] {

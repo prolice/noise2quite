@@ -2297,7 +2297,7 @@
     <!-- ── The same in 3D. Its code comes only when somebody asks for it ─── -->
     @if (in3d()) {
       @defer (on immediate) {
-        <app-map-3d (leave)="show3d(false)" />
+        <app-map-3d (leave)="show3d(false)" (replayFlight)="replayFlight($event)" />
       } @loading {
         <div class="map-3d-wait" role="status">Loading the 3D map…</div>
       } @error {

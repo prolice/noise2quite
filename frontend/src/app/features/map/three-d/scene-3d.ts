@@ -78,6 +78,13 @@ export class Scene3d implements CustomLayerInterface {
     this.shared.stars.value = look.stars;
   }
 
+  /** Degrees; the azimuth from the north. At night the light comes from high up, as the moon would give it. */
+  lightFrom(azimuth: number, altitude: number): void {
+    const a = azimuth * Math.PI / 180, up = Math.max(6, altitude) * Math.PI / 180;
+    if (altitude < -6) this.sun.position.set(-.8, -.6, .5);
+    else this.sun.position.set(Math.sin(a) * Math.cos(up), Math.cos(a) * Math.cos(up), Math.sin(up));
+  }
+
   // ── MapLibre ────────────────────────────────────────────────────────────
 
   onAdd(map: MapLibre, gl: WebGLRenderingContext | WebGL2RenderingContext): void {

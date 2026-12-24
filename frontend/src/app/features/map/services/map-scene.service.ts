@@ -73,9 +73,9 @@ export class MapSceneService implements OnDestroy {
   private readonly tick = () => {
     const nowMs    = this.nowMs();
     const replayed = this.mode() === 'replay';
-    const states   = replayed ? this.replay.frame()
+    const states   = replayed ? this.replay.frame() : this.mode() === 'tracks' ? []
       : this.interpolation.getBestVisibleStates(nowMs, this.traced() ? this.selected() : null);
-    if (!replayed) {
+    if (this.mode() === 'live') {
       this.airborne = states.filter(a => !a.onGround).length;
       this.recordTrails(states, nowMs);
     }
@@ -113,6 +113,7 @@ export class MapSceneService implements OnDestroy {
 
   /** The moment shown (Unix seconds), and the time zone to write it in. */
   moment(): { utc: number; timezone: string } {
+    if (this.mode() === 'tracks') return { utc: this.history.weatherAt(), timezone: this.history.timezone() };
     return this.mode() === 'replay'
       ? { utc: this.replay.now(), timezone: this.history.timezone() }
       : { utc: this.orchestration.displayTimeMs() / 1000, timezone: this.airport.active()?.timezone || 'Europe/Brussels' };

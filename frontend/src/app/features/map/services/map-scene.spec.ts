@@ -28,7 +28,7 @@ describe('what the map shows', () => {
     vi.stubGlobal('cancelAnimationFrame', () => { next = null; });
     TestBed.configureTestingModule({ providers: [MapSceneService,
       { provide: AircraftInterpolationService, useValue: inter }, { provide: ReplayService, useValue: replay },
-      { provide: TrackHistoryService, useValue: { timezone: () => 'Europe/Paris' } },
+      { provide: TrackHistoryService, useValue: { timezone: () => 'Europe/Paris', weatherAt: () => 777 } },
       { provide: TrafficOrchestrationService, useValue: { kindOf: () => 'Jet', displayTimeMs: () => 5_000_000 } },
       { provide: AirportService, useValue: { active: () => null } }] });
     scene  = TestBed.inject(MapSceneService);
@@ -36,6 +36,14 @@ describe('what the map shows', () => {
     scene.onFrame(f => frames.push(f));
   });
   afterEach(() => vi.unstubAllGlobals());
+
+  it('has no aircraft while whole days are shown, and keeps their time', () => {
+    scene.mode.set('tracks');
+    scene.start(); image();
+    expect(frames.at(-1)!.states).toEqual([]);
+    expect(inter.recordTrailPoint).not.toHaveBeenCalled();
+    expect(scene.moment()).toEqual({ utc: 777, timezone: 'Europe/Paris' });
+  });
 
   it('comes from the live tracks, or from the record in a replay', () => {
     scene.start();
