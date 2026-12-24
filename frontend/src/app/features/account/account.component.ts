@@ -155,10 +155,17 @@ import { refusalMessage } from '../../core/services/refusal-message';
           }
           <form (ngSubmit)="onChangePassword()" class="account-card__edit-form">
             <label>Current Password
-              <input type="password" [(ngModel)]="currentPassword" name="currentPassword" required autocomplete="current-password" />
+              <input [type]="showPasswords() ? 'text' : 'password'" [(ngModel)]="currentPassword" name="currentPassword" required autocomplete="current-password" />
             </label>
             <label>New Password
-              <input type="password" [(ngModel)]="newPassword" name="newPassword" required minlength="8" autocomplete="new-password" />
+              <input [type]="showPasswords() ? 'text' : 'password'" [(ngModel)]="newPassword" name="newPassword" required minlength="8" autocomplete="new-password" />
+            </label>
+            <label>Confirm New Password
+              <input [type]="showPasswords() ? 'text' : 'password'" [(ngModel)]="confirmPassword" name="confirmPassword" required autocomplete="new-password" />
+            </label>
+            <label class="account-card__check">
+              <input type="checkbox" name="showPasswords" [ngModel]="showPasswords()" (ngModelChange)="showPasswords.set($event)" />
+              Show passwords
             </label>
             <button type="submit" class="account-card__btn account-card__btn--save">Change Password</button>
           </form>
@@ -221,7 +228,8 @@ import { refusalMessage } from '../../core/services/refusal-message';
                              font-size: 0.78rem; font-weight: 600; color: #374151; }
                      input, select { padding: 0.45rem 0.65rem; border: 1px solid #d1d5db;
                              border-radius: 8px; font-size: 0.82rem; font-family: inherit; }
-                     select { background: #fff; cursor: pointer; } }
+                     select { background: #fff; cursor: pointer; }
+                     .account-card__check { flex-direction: row; align-items: center; gap: 0.45rem; font-weight: 400; cursor: pointer; } }
       &__edit-actions { display: flex; gap: 0.5rem; }
       &__actions { display: flex; gap: 0.75rem; margin-top: 1.5rem; justify-content: flex-end; flex-wrap: wrap; }
       &__btn { border: none; border-radius: 8px; padding: 0.5rem 1rem; font-size: 0.82rem;
@@ -249,6 +257,8 @@ export class AccountComponent implements OnInit {
   editProfile: UpdateProfileRequest = {};
   currentPassword = '';
   newPassword = '';
+  confirmPassword = '';
+  readonly showPasswords  = signal(false);
 
   ngOnInit(): void {
     this.http.get<UserProfile>(`${environment.apiBaseUrl}/api/user/profile`)
@@ -288,6 +298,19 @@ export class AccountComponent implements OnInit {
 
   onChangePassword(): void {
     this.pwMsg.set(null);
+    if (!this.currentPassword || !this.newPassword) {
+      this.pwMsg.set('Error: Fill in the current and the new password.');
+      return;
+    }
+    // Browsers fill the new password with the saved one, unseen behind the dots.
+    if (this.newPassword === this.currentPassword) {
+      this.pwMsg.set('Error: The new password is the same as the current one. Your browser may have filled it in: tick "Show passwords" to check.');
+      return;
+    }
+    if (this.newPassword !== this.confirmPassword) {
+      this.pwMsg.set('Error: The two new passwords are not the same.');
+      return;
+    }
     const body: ChangePasswordRequest = {
       currentPassword: this.currentPassword,
       newPassword: this.newPassword,
@@ -298,6 +321,8 @@ export class AccountComponent implements OnInit {
           this.pwMsg.set('Password changed successfully.');
           this.currentPassword = '';
           this.newPassword = '';
+          this.confirmPassword = '';
+          this.showPasswords.set(false);
           // The permissions withheld until now come with a new token.
           if (this.auth.currentUser()?.mustChangePassword) void this.auth.refreshAccessToken();
         },
