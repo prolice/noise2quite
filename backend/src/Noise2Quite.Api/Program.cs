@@ -436,12 +436,15 @@ builder.Services.AddSingleton<FootprintProfileService>();
 
 var app = builder.Build();
 
+DatabaseFile.Prepare(connectionString, app.Logger);
+
 // ─── Database migration ───────────────────────────────────────────────────────
 // Auto-apply is convenient in development but unsafe in production: a bad
 // migration brings the App Service down before the request pipeline starts,
 // with no opportunity to roll back. In Production the operator must run
 // `dotnet ef database update` (or an equivalent CI/CD job) and ONLY then
-// release the new code. Override with MIGRATE_ON_STARTUP=true / =false to force.
+// release the new code. On App Service there is one instance and nobody can reach
+// the file from outside: infra/main.bicep turns it on. Override with MIGRATE_ON_STARTUP=true / =false to force.
 var migrateOnStartupConfig = builder.Configuration["MIGRATE_ON_STARTUP"];
 var migrateOnStartup = migrateOnStartupConfig is null
     ? app.Environment.IsDevelopment()
