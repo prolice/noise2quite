@@ -15,19 +15,8 @@ import { ReportStation } from '../../report/noise-report';
 import { airportClock } from '../../services/airport-time';
 import { NoiseSeries, Window, endOf, inside, liveSeries, pastSeries, summary } from '../../services/noise-series';
 import { NoiseTickService } from '../../services/noise-tick.service';
+import { noiseCategory } from '../../services/noise-level';
 import { ApiService } from '../../../../core/services/api.service';
-
-// ── Noise level thresholds — must match VirtualNoiseComputerService / buildNoiseIcon ──
-// < 45 dB  → quiet    (green)
-// 45–60 dB → moderate (amber)
-// 60–75 dB → loud     (orange)
-// > 75 dB  → intense  (red)
-function noiseCategory(lp: number): 'quiet' | 'moderate' | 'loud' | 'intense' {
-  if (lp < 45)  return 'quiet';
-  if (lp < 60)  return 'moderate';
-  if (lp < 75)  return 'loud';
-  return 'intense';
-}
 
 /** The server keeps the last 24 hours of Live in steps of 10 seconds. */
 const LIVE_STEP_S = 10;
