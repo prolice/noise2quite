@@ -8,8 +8,9 @@ let front: HTMLElement | null = null;
  * The window keeps its place in the style sheet: only an offset is added, so it still follows the
  * edge it is attached to. A double click on the handle puts it back. Returns the function that stops it.
  * @param attached the window follows something on the map, which gives its place: a popup.
+ * @param held it is where the user wants it from the start, and stays inside the map when it grows.
  */
-export function makeDraggable(target: HTMLElement, handle: string, attached = false): () => void {
+export function makeDraggable(target: HTMLElement, handle: string, attached = false, held = false): () => void {
   const area = target.closest<HTMLElement>('.map-container') ?? document.body;
   let offset = { x: 0, y: 0 };
   /** Where the user left it. */
@@ -42,14 +43,16 @@ export function makeDraggable(target: HTMLElement, handle: string, attached = fa
     const found = at.closest(handle);
     return !!found && target.contains(found) && !at.closest('button, a, input, select, label, summary');
   };
+  const raise = () => {
+    if (front) front.style.zIndex = '';
+    front = target;
+    target.style.zIndex = '1001';
+  };
   const onDown = (e: PointerEvent) => {
+    if (held) raise();
     if (e.button !== 0 || !onHandle(e)) return;
     grabbed = { pointer: e.pointerId, x: e.clientX - offset.x, y: e.clientY - offset.y };
-    if (!attached) {
-      if (front) front.style.zIndex = '';
-      front = target;
-      target.style.zIndex = '1001';
-    }
+    if (!attached) raise();
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
@@ -88,6 +91,7 @@ export function makeDraggable(target: HTMLElement, handle: string, attached = fa
   const onWindow = () => { if (place && target.offsetWidth) moveTo(offset.x, offset.y); };
 
   reset();
+  if (held) { raise(); moveTo(0, 0); }
   target.addEventListener('pointerdown', onDown);
   for (const type of ['mousedown', 'touchstart', 'click', 'dblclick']) target.addEventListener(type, keep);
   if (!attached) {
