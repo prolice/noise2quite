@@ -116,15 +116,9 @@
       var splash = document.getElementById('n2q-splash');
       var img    = document.getElementById('n2q-splash-img');
 
-      /* ── 1. Resolve backend image base URL ─────────────────────────────────
-       * Angular's AppComponent writes <meta name="n2q-image-base"> in ngOnInit.
-       * Before that fires the meta is absent, so we fall back to same-origin
-       * (works in prod + dev — /api/* is proxied in both environments).
+      /* ── 1. The image comes with the site, not from the API: the API may be
+       * asleep, and the splash is there to cover its start.
        */
-      function getImageBase() {
-        var m = document.querySelector('meta[name="n2q-image-base"]');
-        return (m && m.getAttribute('content')) || '';
-      }
 
       /* ── 2. Set splash image src + natural-size CSS vars ───────────────────
        * Once the image loads we read naturalWidth/naturalHeight and set two
@@ -147,7 +141,7 @@
           }
         };
         img.onerror = function () { this.style.display = 'none'; };
-        img.src = getImageBase() + '/api/resources/images/Noise2Quite_splash-screen-webApp-V1.png';
+        img.src = 'splash.webp';
       }
 
       /* ── 3. Hide helper ─────────────────────────────────────────────────────
