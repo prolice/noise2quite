@@ -58,6 +58,7 @@ button { font-family: inherit; }
   &__say { margin: .35rem 0 1rem; font-size: .95rem; color: #dbe7ff; }
   &__do { display: flex; flex-wrap: wrap; gap: .7rem; }
   .b--main { background: #fff; border-color: #fff; color: #14235a; &:hover:not(:disabled) { background: #dbe7ff; } }
+  .b--ghost { background: rgba(255, 255, 255, .12); border-color: rgba(255, 255, 255, .35); color: #fff; &:hover:not(:disabled) { background: rgba(255, 255, 255, .22); } }
   .seg { background: rgba(255, 255, 255, .12); button { color: #dbe7ff; } button[aria-pressed='true'] { background: rgba(255, 255, 255, .92); color: #14235a; } }
 }
 .ring {

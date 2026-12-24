@@ -11,17 +11,12 @@ public static class NoiseLinks
     public static NoiseDayLinks Of(DateOnly date, ActiveAirport airport, IReadOnlyList<FlightTrack> flights, IReadOnlyList<StationNoise> stations)
     {
         var (from, to) = TrackHistoryService.PeriodOf(airport, date);
-        var byAircraft = flights.ToLookup(f => f.Icao24, StringComparer.OrdinalIgnoreCase);
+        var flightOf   = Finder(flights);
         var zone       = TimeZoneInfo.FindSystemTimeZoneById(airport.Timezone.Length > 0 ? airport.Timezone : "UTC");
         int HourOf(DateTime utc) => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), zone).Hour;
 
         var today  = flights.Where(f => f.StartUtc >= from && f.StartUtc < to).ToList();
-        var passes = stations.SelectMany(s => s.Levels.Passes).Select(p =>
-        {
-            var utc = new DateTimeOffset(DateTime.SpecifyKind(p.LoudestUtc, DateTimeKind.Utc)).ToUnixTimeSeconds();
-            // The estimated ends of a flight go beyond its record.
-            return (Pass: p, Flight: byAircraft[p.Icao24].MinBy(f => utc < f.StartUtc ? f.StartUtc - utc : Math.Max(0, utc - f.EndUtc)));
-        }).ToList();
+        var passes = stations.SelectMany(s => s.Levels.Passes).Select(p => (Pass: p, Flight: flightOf(p))).ToList();
 
         var hours = new NoiseHourLink[24];
         for (var h = 0; h < 24; h++)
@@ -38,6 +33,18 @@ public static class NoiseLinks
                 ? new NoiseShare(key, count.GetValueOrDefault(key), all.Count, all.Sum(p => Energy(p.Pass)), all.Max(p => p.Pass.Lmax_dB))
                 : new NoiseShare(key, count.GetValueOrDefault(key), 0, 0, null)).OrderByDescending(s => s.Energy).ToList();
         }
+    }
+
+    /// <summary>The flight that a pass belongs to: the nearest in time of this aircraft.</summary>
+    public static Func<NoisePass, FlightTrack?> Finder(IReadOnlyList<FlightTrack> flights)
+    {
+        var byAircraft = flights.ToLookup(f => f.Icao24, StringComparer.OrdinalIgnoreCase);
+        return pass =>
+        {
+            var utc = new DateTimeOffset(DateTime.SpecifyKind(pass.LoudestUtc, DateTimeKind.Utc)).ToUnixTimeSeconds();
+            // The estimated ends of a flight go beyond its record.
+            return byAircraft[pass.Icao24].MinBy(f => utc < f.StartUtc ? f.StartUtc - utc : Math.Max(0, utc - f.EndUtc));
+        };
     }
 
     /// <summary>Several days together.</summary>

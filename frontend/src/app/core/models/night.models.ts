@@ -23,3 +23,17 @@ export interface NightRuns {
   nowUtc: string; nextUtc: string; runs: { run: NightRun; cut: boolean }[]; waiting: RunRequest[]; gbSeconds: number; freeGbSeconds: number;
 }
 export interface NightAsk { from: string; to: string; flights?: boolean; pointId?: string | null; onlyMissing?: boolean }
+
+/** Mirrors AirportReportService. */
+export interface AirportStation { id: string; name: string; lat: number; lon: number; halfAngleDeg: number; lengthKm: number }
+export interface AirportReportHead {
+  airport: string; name: string; timezone: string; lat: number; lon: number; runways: number[][]; days: string[]; stations: AirportStation[];
+}
+export interface StationDay { id: string; energy: number[]; seconds: number[]; lmax_dB: number | null; passes: number; above: number[][] }
+export interface FlightEvent {
+  loudestUtc: string; icao24: string; callsign: string | null; type: string | null; kind: string | null; stationId: string;
+  lmax_dB: number; sel_dB: number; distance_m: number; stations: number;
+}
+export interface AirportReportDay {
+  date: string; recorded: number; flights: number; stations: StationDay[]; events: FlightEvent[]; links: Omit<NightLinks, 'days'>;
+}
