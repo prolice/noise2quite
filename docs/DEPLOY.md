@@ -102,6 +102,7 @@ This creates:
 - `noise2quite-api`  – App Service (.NET 10)
 - `noise2quite-web`  – Static Web App (Free)
 - `n2q…`             – Storage account; the API opens it with its managed identity, so whoever deploys needs the right to assign roles
+- the right for the API to read the past flights in the Cosmos DB account of `infra/tracks.bicep`, which must be deployed first, in the same tenant (`tracksAccount`, `tracksResourceGroup`, `tracksSubscriptionId`)
 
 Note the outputs — you'll need them in later steps:
 ```

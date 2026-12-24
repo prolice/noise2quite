@@ -13,6 +13,9 @@
     "openSkyUser":     { "value": "" },
     "openSkyPassword": { "value": "" },
 
+    "tracksAccount":       { "value": "noise2quite-7pxdjy2ihprwa" },
+    "tracksResourceGroup": { "value": "noise2quite-tracks" },
+
     "jwtSecretKey":    { "value": "GENERATE_WITH__openssl_rand_base64_48__AT_LEAST_32_CHARS!" },
 
     "initialAdminEmail":    { "value": "" },

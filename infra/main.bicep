@@ -53,6 +53,17 @@ param openSkyUser string = ''
 @secure()
 param openSkyPassword string = ''
 
+// ── Past flights ────────────────────────────────────────────────────────────
+// Made by tracks.bicep. Without them and without Live, the map has nothing to show.
+@description('Cosmos DB account with the past flights (empty: no Replay and no Tracks).')
+param tracksAccount string = 'noise2quite-7pxdjy2ihprwa'
+
+@description('Resource group of that account.')
+param tracksResourceGroup string = 'noise2quite-tracks'
+
+@description('Subscription of that account. It must be in the same tenant as the API.')
+param tracksSubscriptionId string = subscription().subscriptionId
+
 // ── JWT signing secret ──────────────────────────────────────────────────────
 // MUST be a 32+ char random string; the API refuses to boot in Production if
 // this resolves to the public placeholder shipped in appsettings.json.
@@ -192,6 +203,7 @@ resource apiApp 'Microsoft.Web/sites@2023-01-01' = {
         { name: 'ExternalAuth__FrontendBaseUrl',           value: 'https://${staticWebApp.properties.defaultHostname}' }
         { name: 'Cors__AllowedOrigins__0',                 value: 'https://${staticWebApp.properties.defaultHostname}' }
         { name: 'NoiseArchive__Endpoint',                  value: noiseStorage.properties.primaryEndpoints.table }
+        { name: 'TrackHistory__CosmosEndpoint',            value: empty(tracksAccount) ? '' : 'https://${tracksAccount}.documents.azure.com:443/' }
         { name: 'Metar__RefreshIntervalMinutes',           value: '15' }
         { name: 'TrafficPoller__BoundingBox__CenterLat',   value: trafficCenterLat }
         { name: 'TrafficPoller__BoundingBox__CenterLon',   value: trafficCenterLon }
@@ -221,6 +233,18 @@ resource apiApp 'Microsoft.Web/sites@2023-01-01' = {
 
       healthCheckPath: '/health'
     }
+  }
+}
+
+// ============================================================================
+// Past flights – read with the identity of the application, no key
+// ============================================================================
+module apiReadsTracks 'tracks-reader.bicep' = if (!empty(tracksAccount)) {
+  name: '${appName}-api-reads-tracks'
+  scope: resourceGroup(tracksSubscriptionId, tracksResourceGroup)
+  params: {
+    accountName: tracksAccount
+    principalId: apiApp.identity.principalId
   }
 }
 
