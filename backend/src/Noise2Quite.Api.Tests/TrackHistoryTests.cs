@@ -299,6 +299,92 @@ public class TrackHistoryTests
         seen.GetProperty("points").GetArrayLength().Should().Be(JsonDocument.Parse(before).RootElement.GetProperty("points").GetArrayLength() + 1);
     }
 
+    // ── Noise computed each morning ───────────────────────────────────────────
+
+    private static Task<int> RecordNoise(History history, int days)
+        => ActivatorUtilities.CreateInstance<NoiseRecorder>(history.Api.Services).SaveMissingAsync(days, default);
+
+    [Fact]
+    public async Task NoiseOfPastDays_IsComputedOnce_ForThePublicStations()
+    {
+        var noon = Midnight(1) + 43200;
+        // The day of 3 days ago has only its end: it is not computed.
+        using var history = new History([Fly(noon, -27, 26.1, 2500, 2500), Fly(noon - 86400, -27, 26.1, 2500, 2500)],
+            saved: day => day != Today.AddDays(-4), callsign: "TST1");
+        var (owner, visitor) = (await history.Api.SignInAsync("admin", "Admin123!"), history.Api.CreateClient());
+        var added = await (await owner.PostAsJsonAsync("/api/points/admin", new { name = "Home", lat = Lat, lon = Lon })).Content.ReadFromJsonAsync<JsonElement>();
+        var points = history.Api.Services.GetRequiredService<PointsDataService>();
+        var station = points.VisibleTo(null).Where(p => p.Enabled).MinBy(p => Math.Abs(p.Lat - Lat))!;
+        var day     = $"/api/history/points/{station.Id}/noise?from={Midnight(1)}&to={Midnight(0)}";
+        var before  = await visitor.GetStringAsync(day);
+
+        (await visitor.GetFromJsonAsync<JsonElement>($"/api/history/points/{station.Id}/levels?days=7")).GetProperty("days").GetArrayLength().Should().Be(0);
+        (await RecordNoise(history, 3)).Should().Be(2 * points.VisibleTo(null).Count(p => p.Enabled));
+        (await RecordNoise(history, 3)).Should().Be(0);
+
+        var store  = history.Api.Services.GetRequiredService<INoiseDayStore>();
+        var series = points.SeriesOf("EBCI", station);
+        var kept   = (await store.ReadDetailAsync(series, Today.AddDays(-1), default))!;
+        JsonSerializer.Serialize(PastNoiseService.Unpack(kept)).Should().Be(
+            JsonSerializer.Serialize(JsonSerializer.Deserialize<StationNoise>(before, new JsonSerializerOptions(JsonSerializerDefaults.Web))));
+
+        // Over several days the energy is the same as over one of them: the days are alike.
+        var levels = await visitor.GetFromJsonAsync<JsonElement>($"/api/history/points/{station.Id}/levels?days=6");
+        levels.GetProperty("days").EnumerateArray().Select(d => d.GetProperty("date").GetString())
+            .Should().Equal($"{Today.AddDays(-2):yyyy-MM-dd}", $"{Today.AddDays(-1):yyyy-MM-dd}");
+        var one = JsonDocument.Parse(before).RootElement.GetProperty("levels").GetProperty("lden_dB").GetDouble();
+        levels.GetProperty("levels").GetProperty("lden_dB").GetDouble().Should().BeApproximately(one, 0.2);
+        levels.GetProperty("levels").GetProperty("passCount").GetInt32().Should().Be(2);
+        levels.GetProperty("levels").GetProperty("zone").ValueKind.Should().Be(JsonValueKind.Null, "two days are not a year");
+
+        var home = added.GetProperty("id").GetString();
+        (await owner.GetFromJsonAsync<JsonElement>($"/api/history/points/{home}/levels")).GetProperty("days").GetArrayLength().Should().Be(0);
+        (await visitor.GetAsync($"/api/history/points/{home}/levels")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await visitor.GetAsync($"/api/history/points/{station.Id}/levels?days=367")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // A station that moves is another series: its days are computed again.
+        points.SeriesOf("EBCI", station with { Lat = station.Lat + 0.001 }).Should().NotBe(series);
+    }
+
+    [Fact]
+    public async Task SavedNoise_IsRead_AndAnUnreadableOneIsComputedAgain()
+    {
+        using var history = new History([Fly(Midnight(1) + 43200, -27, 26.1, 2500, 2500)]);
+        var client  = history.Api.CreateClient();
+        var points  = history.Api.Services.GetRequiredService<PointsDataService>();
+        var store   = history.Api.Services.GetRequiredService<INoiseDayStore>();
+        var both    = points.VisibleTo(null).Where(p => p.Enabled).Take(2).ToList();
+        var date    = Today.AddDays(-1);
+        var marked  = new StationNoise(both[0].Id, "old name", Midnight(1), Midnight(0), [new NoiseRun(5, [77.7])], [],
+            NoiseIndicatorService.Compute(both[0].Id, new ActiveAirport(), []));
+        await store.SaveAsync(points.SeriesOf("EBCI", both[0]), new NoiseDay(date, CosmosTrackStore.Version, [], null, 0), PastNoiseService.Pack(marked), default);
+        await store.SaveAsync(points.SeriesOf("EBCI", both[1]), new NoiseDay(date, CosmosTrackStore.Version, [], null, 0), [1, 2, 3], default);
+
+        string Noise(string id) => $"/api/history/points/{id}/noise?from={Midnight(1)}&to={Midnight(0)}";
+        var read = await client.GetFromJsonAsync<JsonElement>(Noise(both[0].Id));
+        read.GetProperty("runs")[0].GetProperty("lp_dB")[0].GetDouble().Should().Be(77.7);
+        read.GetProperty("pointName").GetString().Should().Be(both[0].Name);
+        (await client.GetAsync(Noise(both[1].Id))).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    /// <summary>The agent has no database: it computes for the stations as the site gives them, under the same names.</summary>
+    [Fact]
+    public async Task StationsOfTheSite_AreTheSameForTheAgent()
+    {
+        using var api = new ApiFactory("Development");
+        var admin = await api.SignInAsync("admin", "Admin123!");
+        (await admin.PostAsJsonAsync("/api/points/admin", new { id = "NEW-1", name = "New", lat = Lat + 0.01, lon = Lon, isPublic = true, enabled = true })).EnsureSuccessStatusCode();
+        (await admin.PostAsJsonAsync("/api/points/admin", new { name = "Home", lat = Lat, lon = Lon })).EnsureSuccessStatusCode();
+        var points = api.Services.GetRequiredService<PointsDataService>();
+        var json   = await api.CreateClient().GetStringAsync("/api/points");
+
+        var read = SitePoints.Read(json, Lat, Lon, 40);
+        read.Select(p => p.Id).Should().Contain("NEW-1").And.NotContain(id => id.StartsWith("P-"));
+        read.Where(p => p.Enabled).Select(p => points.SeriesOf("EBCI", p))
+            .Should().BeEquivalentTo(points.VisibleTo(null).Where(p => p.Enabled).Select(p => points.SeriesOf("EBCI", p)));
+        SitePoints.Read(json, 40, -3, 40).Should().BeEmpty("the stations of another airport are left out");
+    }
+
     [Fact]
     public void LiveNoise_OfAPrivatePoint_IsRemovedForTheOthers()
     {

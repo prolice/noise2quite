@@ -89,6 +89,16 @@ public sealed class PointsDataService
         return _raw.Count(p => p.IsPublic);
     }
 
+    /// <summary>For Noise2Quite.TrackAgent, which has no database: the public points as the site gives them.</summary>
+    public void Use(IReadOnlyList<VirtualNoisePoint> points)
+    {
+        if (_scopes is not null) throw new InvalidOperationException("The points come from the database.");
+        _raw = points;
+    }
+
+    /// <summary>Name under which the noise of this point is saved.</summary>
+    public string SeriesOf(string airport, VirtualNoisePoint p) => NoiseSeries.Of(airport, p, ConeOf(p));
+
     /// <summary>Reads the database again: at the start, and after an account was deleted with its points.</summary>
     public void Reload()
     {

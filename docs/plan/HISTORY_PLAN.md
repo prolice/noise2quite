@@ -153,7 +153,11 @@ Fait. Un seul calcul, sur le serveur, comme pour le direct : `PastTrafficService
 - **Comparé au direct** : six heures du 22 décembre envoyées au calcul du direct, une position toutes les 30 s. Sans météo des deux côtés, l'écart médian du maximum par minute est de 0,05 dB. La météo de ce jour-là ajoute environ 2 dB.
 - **Temps** mesuré sur ce PC : 0,1 s pour 10 minutes, 1 s pour 24 h d'une station.
 
-Le même calcul, lancé une fois par jour par l'agent, pourra remplir les nuits qui manquent aujourd'hui à Lnight et Lden.
+Le même calcul est lancé chaque matin par l'agent pour les stations publiques, après l'enregistrement des vols (`NoiseRecorder`) :
+
+- **Gardé** : les totaux par heure pendant 400 jours, pour un Lden sur 7 jours, 30 jours ou un an ; chaque seconde pendant 31 jours, pour ouvrir l'historique sans calcul.
+- **Mesuré** sur un PC : 0,5 s par station et par jour, 252 Mo de mémoire ; environ 10 Ko par station et par jour, soit moins de 20 Mo en régime établi sur 25 Go.
+- **Consommation** : environ 75 Go-s par jour estimés (attente du réveil de l'API comprise), en plus des 54 mesurés pour les vols. Le total reste sous 5 % des 100 000 Go-s gratuits par mois.
 
 Le résultat peut différer du chiffre affiché en direct ce jour-là : la trajectoire est plus fine, et va jusqu'à la piste.
 

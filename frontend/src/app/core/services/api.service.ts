@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import { NoiseMeasurementCollection, NoiseMeasurementFeature, PointNoiseResponse, NoiseIndicators, PointNoiseHistoryResponse, StationNoise, NoiseDebugRequest, NoiseDebugResult } from '../models/geo-json.models';
+import { NoiseMeasurementCollection, NoiseMeasurementFeature, PointNoiseResponse, NoiseIndicators, PointNoiseHistoryResponse, StationNoise, NoiseDebugRequest, NoiseDebugResult, PeriodNoise } from '../models/geo-json.models';
 import { TrackLevel, DelayedTrafficResponse, SmoothedTrafficResponse, LiveView, NoiseTimeline } from '../models/traffic.models';
 import { HistoryDays, HistoryTracks } from '../models/history.models';
 import { NoiseDataResponse } from '../models/noise.models';
@@ -142,6 +142,11 @@ export class ApiService {
   getHistoryPointNoise(id: string, from: number, to: number): Observable<StationNoise> {
     return this.http.get<StationNoise>(
       `${this.base}/api/history/points/${encodeURIComponent(id)}/noise`, { params: { from, to } });
+  }
+
+  /** GET /api/history/points/{id}/levels – Lden of a public station over the last days, up to 366. */
+  getHistoryPointLevels(id: string, days: number): Observable<PeriodNoise> {
+    return this.http.get<PeriodNoise>(`${this.base}/api/history/points/${encodeURIComponent(id)}/levels`, { params: { days } });
   }
 
   /** GET /api/history/footprint – of an aircraft at a past moment (Unix seconds). */

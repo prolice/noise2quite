@@ -90,7 +90,9 @@ public sealed class CosmosTrackStore(Container container, int keepDays, TimeProv
     }
 
     /// <summary>The day stays while it is one of the last <c>keepDays</c>, whenever it was saved.</summary>
-    public int SecondsToKeep(DateOnly day)
+    public int SecondsToKeep(DateOnly day) => SecondsLeft(day, keepDays, time);
+
+    internal static int SecondsLeft(DateOnly day, int keepDays, TimeProvider? time)
     {
         var end = day.AddDays(keepDays + 1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
         return Math.Max(1, (int)(end - (time ?? TimeProvider.System).GetUtcNow().UtcDateTime).TotalSeconds);

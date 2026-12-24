@@ -243,7 +243,6 @@ builder.Services.Configure<DataProtectionTokenProviderOptions>(o => o.TokenLifes
 builder.Services.AddSingleton<PasswordResetMailer>();
 
 // Points data – loaded once from JSON resource file at startup
-builder.Services.AddSingleton<ResourcePathResolver>();
 
 // Health checks
 builder.Services.AddHealthChecks()
@@ -253,13 +252,10 @@ builder.Services.AddHealthChecks()
 builder.Services.AddSingleton<PointsDataService>();
 
 // Airport database – parses airports.dat once at startup
-builder.Services.AddSingleton<AirportsDatService>();
 
 // Airport switch service – manages the active airport and VNP reload at runtime
-builder.Services.AddSingleton<AirportSwitchService>();
 
 // Noise certification database – loaded once from noise_raw.csv at startup
-builder.Services.AddSingleton<NoiseDataService>();
 
 // Aircraft card: registry, certified levels and route
 builder.Services.AddSingleton<AircraftEnrichmentService>();
@@ -277,7 +273,6 @@ if (noiseArchived)
 }
 
 // Virtual noise computer – energetic aggregation per point
-builder.Services.AddSingleton<VirtualNoiseComputerService>();
 
 // Aircraft states between two OpenSky samples, takeoff rolls included
 builder.Services.AddSingleton<NoiseTrafficSampler>();
@@ -293,7 +288,6 @@ builder.Services.AddSingleton<RouteTableService>();
 builder.Services.AddSingleton<FlightRouteService>();
 
 // ── Aircraft registry ─────────────────────────────────────────────────────────
-builder.Services.AddSingleton<AircraftRegistryService>();
 
 // ── Outlier filter ────────────────────────────────────────────────────────────
 builder.Services.Configure<OutlierFilterOptions>(
@@ -317,20 +311,14 @@ builder.Services.AddSingleton<PointsProvenanceService>();
 // can detect when smoothed tracks are stale and need to be reloaded.
 builder.Services.AddSingleton<TrafficRevisionService>();
 
-builder.Services.AddSingleton<AltitudeService>();
 builder.Services.AddSingleton<TrajectoryStoreService>();
 builder.Services.AddSingleton<ITrajectoryStore>(sp =>
     sp.GetRequiredService<TrajectoryStoreService>());
 
 // ── Smoothed traffic sampler ──────────────────────────────────────────────────
-builder.Services.AddSingleton<RawPresenceService>();
-builder.Services.AddSingleton<IRawPresenceService>(sp =>
-    sp.GetRequiredService<RawPresenceService>());
-builder.Services.AddSingleton<TrafficKindService>();
 builder.Services.AddSingleton<SmoothedTrafficSamplerService>();
 
 // ── Trajectory interpolation (Catmull-Rom, 4-second steps) ───────────────────
-builder.Services.AddSingleton<TrajectoryInterpolationService>();
 
 // ── Tier 1 interpolated cache (4 s steps, refreshed after every poll) ───
 builder.Services.AddSingleton<Tier1InterpolatedCacheService>();
@@ -371,7 +359,17 @@ builder.Services.Configure<TrackHistoryOptions>(builder.Configuration.GetSection
 builder.Services.AddSingleton<ITrackReader>(sp =>
 {
     var o = sp.GetRequiredService<IOptions<TrackHistoryOptions>>().Value;
-    if (o.Folder.Length > 0 || !o.Enabled) return new FolderTrackStore(o.Folder);   // not enabled: the routes answer 503
+    // Not enabled: the routes answer 503
+    return o.Folder.Length > 0 || !o.Enabled ? new FolderTrackStore(o.Folder) : new CosmosTrackStore(HistoryContainer(o), keepDays: 0);
+});
+builder.Services.AddSingleton<INoiseDayStore>(sp =>
+{
+    var o = sp.GetRequiredService<IOptions<TrackHistoryOptions>>().Value;
+    var folder = o.NoiseFolder.Length > 0 ? o.NoiseFolder : o.Folder;
+    return folder.Length > 0 || !o.Enabled ? new FolderNoiseStore(folder) : new CosmosNoiseStore(HistoryContainer(o), keepDetailDays: 0);
+});
+Container HistoryContainer(TrackHistoryOptions o)
+{
     var client = CosmosTrackStore.ClientOptions;
     (client.MaxRetryAttemptsOnRateLimitedRequests, client.MaxRetryWaitTimeOnRateLimitedRequests) = (9, TimeSpan.FromSeconds(15));
     var identity = new DefaultAzureCredential(new DefaultAzureCredentialOptions
@@ -380,12 +378,9 @@ builder.Services.AddSingleton<ITrackReader>(sp =>
         // On a developer's computer the search for a managed identity can wait for minutes.
         ExcludeManagedIdentityCredential = builder.Environment.IsDevelopment(),
     });
-    return new CosmosTrackStore(new CosmosClient(o.CosmosEndpoint, identity, client).GetContainer(o.Database, o.Container), keepDays: 0);
-});
-builder.Services.AddSingleton<TrackHistoryService>();
-builder.Services.AddSingleton<AirportGround>();
-builder.Services.AddSingleton<PastTrafficService>();
-builder.Services.AddSingleton<PastNoiseService>();
+    return new CosmosClient(o.CosmosEndpoint, identity, client).GetContainer(o.Database, o.Container);
+}
+builder.Services.AddPastNoise();
 // A day of tracks is several MB of JSON. The answers hold no secret, so that compressing them is safe with HTTPS.
 builder.Services.AddResponseCompression(o => o.EnableForHttps = true);
 builder.Services.AddSingleton<TrafficSourceService>();
@@ -425,7 +420,6 @@ builder.Services.AddHttpClient(nameof(MetarService), c =>
     c.Timeout = TimeSpan.FromSeconds(15);
     c.DefaultRequestHeaders.UserAgent.ParseAdd("Noise2Quite/1.0");
 });
-builder.Services.AddSingleton<MetarService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<MetarService>());
 
 // ── Overlay uploads service ───────────────────────────────────────────────────

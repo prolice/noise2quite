@@ -1,5 +1,8 @@
+using System.IO.Compression;
+using System.Text.Json;
 using Microsoft.Extensions.Caching.Memory;
 using Noise2Quite.Api.Models;
+using Noise2Quite.Tracks;
 
 namespace Noise2Quite.Api.Services;
 
@@ -14,11 +17,21 @@ public sealed record StationNoise(
     string PointId, string PointName, long FromUtc, long ToUtc,
     IReadOnlyList<NoiseRun> Runs, IReadOnlyList<HistoryGap> Gaps, NoiseIndicators Levels);
 
+/// <param name="Recorded">Share of the day with traffic data, 0 to 1.</param>
+public sealed record DayLevel(DateOnly Date, double? Lden_dB, int PassCount, double Recorded);
+
+/// <summary>Noise of one station over many days, from what was computed each morning.</summary>
+/// <param name="DaysAsked">Up to yesterday. <paramref name="Days"/> has only those computed.</param>
+/// <param name="Levels">Over all these days together. The passes are counted, not listed.</param>
+public sealed record PeriodNoise(string PointId, int DaysAsked, IReadOnlyList<DayLevel> Days, NoiseIndicators Levels);
+
 /// <summary>
 /// Computes the noise of a past period with the model of the live map: the recorded tracks
 /// (<see cref="PastTrafficService"/>), the weather of that time, and the stations of today.
 /// </summary>
-public sealed class PastNoiseService(TrackHistoryService history, PastTrafficService traffic, VirtualNoiseComputerService computer, PointsDataService points) : IDisposable
+public sealed class PastNoiseService(
+    TrackHistoryService history, PastTrafficService traffic, VirtualNoiseComputerService computer, PointsDataService points,
+    INoiseDayStore saved, ILogger<PastNoiseService> log) : IDisposable
 {
     /// <summary>
     /// Flights that started before the period are read whole, so that their altitudes do not
@@ -49,40 +62,96 @@ public sealed class PastNoiseService(TrackHistoryService history, PastTrafficSer
             return (NoiseTimeline.From(Frames(flights, period, fromUtc, seconds, pointIds)), period.Gaps.Count == 0);
         });
 
-    /// <summary>One station over a day at most: every second, and what sums it up.</summary>
+    /// <summary>One station over a day at most: every second, and what sums it up. Whole days of public stations are already computed.</summary>
     public async Task<StationNoise> StationAsync(ActiveAirport airport, VirtualNoisePoint point, long fromUtc, long toUtc, CancellationToken ct)
         => await CachedAsync((airport.Icao, point.Id, fromUtc, (int)(toUtc - fromUtc), point.Name + '|' + computer.PointsKey([point.Id])), async () =>
         {
-            var (flights, period) = await ReadAsync(airport, fromUtc, toUtc, ct);
-            var (runs, hours, passes) = (new List<NoiseRun>(), new Dictionary<DateTime, NoiseHourTotal>(), new NoisePassTracker());
-            var heard = new List<NoisePass>();
-            for (var from = fromUtc; from < toUtc; from += Slice)
-            {
-                ct.ThrowIfCancellationRequested();
-                foreach (var frame in Frames(flights, period, from, (int)Math.Min(Slice, toUtc - from), [point.Id]))
-                {
-                    var utc    = frame.CapturedAtUtc;
-                    var second = (int)((utc - DateTime.UnixEpoch).TotalSeconds - fromUtc);
-                    var item   = frame.Items.FirstOrDefault(i => i.HasData);
-                    var hour   = utc.Date.AddHours(utc.Hour);
-                    var total  = hours.GetValueOrDefault(hour);
-                    hours[hour] = new NoiseHourTotal(hour, total.Energy + (item is null ? 0 : Math.Pow(10, item.LpTotal_dB / 10)), total.Seconds + 1);
-                    if (item is null) continue;
-
-                    if (runs.Count == 0 || runs[^1].First + runs[^1].Lp_dB.Count != second) runs.Add(new NoiseRun(second, []));
-                    runs[^1].Lp_dB.Add(Math.Round(item.LpTotal_dB, 1));
-                    // Before the next one: an aircraft that comes back later makes another pass.
-                    heard.AddRange(passes.Ended(utc).Select(p => p.Pass));
-                    passes.Add(point.Id, point.Id, utc, item.Contributions ?? []);
-                }
-            }
-            heard.AddRange(passes.Ended(DateTime.MaxValue).Select(p => p.Pass));
-            heard.Sort((a, b) => a.LoudestUtc.CompareTo(b.LoudestUtc));
-            // The zones are those of a year: a single day is in none.
-            var levels = NoiseIndicatorService.Compute(point.Id, airport, hours.Values) with { Zone = null, PassCount = heard.Count, Passes = heard };
-            var gaps   = period.Gaps.Select(g => new HistoryGap(Math.Max(g.FromUtc, fromUtc), Math.Min(g.ToUtc, toUtc))).ToList();
-            return (new StationNoise(point.Id, point.Name, fromUtc, toUtc, runs, gaps, levels), period.Gaps.Count == 0);
+            var value = await SavedAsync(airport, point, fromUtc, toUtc, ct) ?? (await ComputeStationAsync(airport, point, fromUtc, toUtc, ct)).Noise;
+            return (value, value.Gaps.Count == 0);
         });
+
+    private async Task<StationNoise?> SavedAsync(ActiveAirport airport, VirtualNoisePoint point, long fromUtc, long toUtc, CancellationToken ct)
+    {
+        var date = TrackHistoryService.DateAt(airport, DateTimeOffset.FromUnixTimeSeconds(fromUtc));
+        if (!point.IsPublic || TrackHistoryService.PeriodOf(airport, date) != (fromUtc, toUtc)) return null;
+        try
+        {
+            return await saved.ReadDetailAsync(points.SeriesOf(airport.Icao, point), date, ct) is { } data
+                ? Unpack(data) with { PointId = point.Id, PointName = point.Name } : null;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            log.LogWarning(ex, "[PastNoise] The saved noise of {Point} cannot be read: it is computed again.", point.Id);
+            return null;
+        }
+    }
+
+    /// <summary>The last days of one station, up to yesterday. Empty for a private one: only the public ones are computed each morning.</summary>
+    public Task<PeriodNoise> PeriodAsync(ActiveAirport airport, VirtualNoisePoint point, int days, CancellationToken ct)
+    {
+        var today = TrackHistoryService.DateAt(airport, history.Now);
+        return CachedAsync((airport.Icao, "period", points.SeriesOf(airport.Icao, point), days, today), async () =>
+        {
+            var found = point.IsPublic
+                ? (await saved.ReadDaysAsync(points.SeriesOf(airport.Icao, point), today.AddDays(-days), ct)).Where(d => d.Date < today).ToList() : [];
+            var levels = NoiseIndicatorService.Compute(point.Id, airport, found.SelectMany(d => d.Hours).Select(h => new NoiseHourTotal(h.StartUtc, h.Energy, h.Seconds)));
+            return (new PeriodNoise(point.Id, days, found.Select(d =>
+            {
+                var (from, to) = TrackHistoryService.PeriodOf(airport, d.Date);
+                return new DayLevel(d.Date, d.Lden_dB, d.PassCount, Math.Round(d.Hours.Sum(h => h.Seconds) / (double)(to - from), 3));
+            }).ToList(),
+                // The zones are those of a year.
+                levels with { Zone = levels.Partial ? null : levels.Zone, Durable = true, PassCount = found.Sum(d => d.PassCount) }), false);
+        });
+    }
+
+    /// <summary>Never from the cache nor from the store.</summary>
+    public async Task<(StationNoise Noise, IReadOnlyCollection<NoiseHourTotal> Hours)> ComputeStationAsync(
+        ActiveAirport airport, VirtualNoisePoint point, long fromUtc, long toUtc, CancellationToken ct)
+    {
+        var (flights, period) = await ReadAsync(airport, fromUtc, toUtc, ct);
+        var (runs, hours, passes) = (new List<NoiseRun>(), new Dictionary<DateTime, NoiseHourTotal>(), new NoisePassTracker());
+        var heard = new List<NoisePass>();
+        for (var from = fromUtc; from < toUtc; from += Slice)
+        {
+            ct.ThrowIfCancellationRequested();
+            foreach (var frame in Frames(flights, period, from, (int)Math.Min(Slice, toUtc - from), [point.Id]))
+            {
+                var utc    = frame.CapturedAtUtc;
+                var second = (int)((utc - DateTime.UnixEpoch).TotalSeconds - fromUtc);
+                var item   = frame.Items.FirstOrDefault(i => i.HasData);
+                var hour   = utc.Date.AddHours(utc.Hour);
+                var total  = hours.GetValueOrDefault(hour);
+                hours[hour] = new NoiseHourTotal(hour, total.Energy + (item is null ? 0 : Math.Pow(10, item.LpTotal_dB / 10)), total.Seconds + 1);
+                if (item is null) continue;
+
+                if (runs.Count == 0 || runs[^1].First + runs[^1].Lp_dB.Count != second) runs.Add(new NoiseRun(second, []));
+                runs[^1].Lp_dB.Add(Math.Round(item.LpTotal_dB, 1));
+                // Before the next one: an aircraft that comes back later makes another pass.
+                heard.AddRange(passes.Ended(utc).Select(p => p.Pass));
+                passes.Add(point.Id, point.Id, utc, item.Contributions ?? []);
+            }
+        }
+        heard.AddRange(passes.Ended(DateTime.MaxValue).Select(p => p.Pass));
+        heard.Sort((a, b) => a.LoudestUtc.CompareTo(b.LoudestUtc));
+        // The zones are those of a year: a single day is in none.
+        var levels = NoiseIndicatorService.Compute(point.Id, airport, hours.Values) with { Zone = null, PassCount = heard.Count, Passes = heard };
+        var gaps   = period.Gaps.Select(g => new HistoryGap(Math.Max(g.FromUtc, fromUtc), Math.Min(g.ToUtc, toUtc))).ToList();
+        return (new StationNoise(point.Id, point.Name, fromUtc, toUtc, runs, gaps, levels), hours.Values);
+    }
+
+    public static byte[] Pack(StationNoise noise)
+    {
+        using var packed = new MemoryStream();
+        using (var brotli = new BrotliStream(packed, CompressionLevel.Optimal)) JsonSerializer.Serialize(brotli, noise);
+        return packed.ToArray();
+    }
+
+    public static StationNoise Unpack(byte[] data)
+    {
+        using var brotli = new BrotliStream(new MemoryStream(data), CompressionMode.Decompress);
+        return JsonSerializer.Deserialize<StationNoise>(brotli)!;
+    }
 
     /// <summary>One aircraft at one instant, with the weather of that time. Null when it is not there.</summary>
     public async Task<(AircraftState State, Acoustics.Meteo Weather)?> AircraftAsync(ActiveAirport airport, string icao24, long utc, CancellationToken ct)

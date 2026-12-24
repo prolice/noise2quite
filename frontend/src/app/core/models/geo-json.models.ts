@@ -136,6 +136,12 @@ export interface NoisePass {
   durationSeconds: number;
 }
 
+/** One day at the airport, computed the morning after. `recorded`: share of it with traffic data, 0 to 1. */
+export interface DayLevel { date: string; lden_dB: number | null; passCount: number; recorded: number }
+
+/** GET /api/history/points/{id}/levels: the last days, up to yesterday. `days` has only those computed. */
+export interface PeriodNoise { pointId: string; daysAsked: number; days: DayLevel[]; levels: NoiseIndicators }
+
 /** GET /api/history/points/{id}/noise: one station during a past day. Times are Unix seconds. */
 export interface StationNoise {
   pointId:   string;

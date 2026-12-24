@@ -18,6 +18,11 @@ export const readTheme = (value: string | null | undefined): Theme | null => {
 export class ThemeService {
   readonly theme = signal<Theme>(stored() ?? 'light');
 
+  constructor() {
+    // For what Leaflet draws outside of the components (styles.scss).
+    effect(() => { document.documentElement.dataset['theme'] = this.theme(); });
+  }
+
   choose(theme: Theme): void {
     this.theme.set(theme);
     try { localStorage.setItem(KEY, theme); } catch { /* storage refused: for this visit only */ }

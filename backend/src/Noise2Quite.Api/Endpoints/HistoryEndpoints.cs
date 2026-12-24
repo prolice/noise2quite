@@ -103,6 +103,16 @@ public static class HistoryEndpoints
         .WithName("GetHistoryPointNoise").AllowAnonymous()
         .WithSummary("Noise of one station for each second of a past day, with its Lden and the aircraft heard.");
 
+        grp.MapGet("points/{id}/levels", async (
+            string id, PastNoiseService noise, PointsDataService points, AirportSwitchService airports,
+            ClaimsPrincipal user, CancellationToken ct, int days = 30) =>
+        {
+            if (days is < 1 or > 366) return Results.Problem("Ask for 1 to 366 days.", statusCode: 400);
+            return points.Find(id, user.Id()) is { } point ? Results.Ok(await noise.PeriodAsync(airports.Current, point, days, ct)) : Results.NotFound();
+        })
+        .WithName("GetHistoryPointLevels").AllowAnonymous()
+        .WithSummary("Lden of a public station over the last days, and of each of them, computed every morning. Means only, so the same for everybody.");
+
         grp.MapGet("footprint", async (
             string icao24, long at,
             PastNoiseService noise, VirtualNoiseComputerService computer, FootprintProfileService footprint,
