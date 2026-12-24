@@ -199,6 +199,7 @@ Spec files colocated with components. Coverage includes auth enforcement, tier d
 
 ## Known Gotchas
 
+- **Content security policy:** `frontend/public/staticwebapp.config.json` lists every outside address the site may reach (`connect-src`). A new base map or service must be added there, or the browser blocks it online while it works with `ng serve`, which does not send the policy. No script or `onerror="…"` in the pages. `security-policy.spec.ts` checks this.
 - **SQLite DateTime ordering:** SQLite stores `DateTimeOffset` as text; ordering by it requires special handling. See `SqliteDateTimeOffsetOrderingTests` for the regression test covering this.
 - **In-memory state:** All trajectory caches and the 24h noise history ring buffer (`NoiseHistoryService`) are in-memory only — restarting the backend clears all live data. There is no persistence for real-time pipeline state.
 - **Frontend hash routing:** The Angular app uses `withHashLocation()` required by Azure Static Web Apps (which can't rewrite all paths to `index.html`). This means URLs look like `/#/map` in production.

@@ -79,7 +79,7 @@ public static class AuthEndpoints
                 new Dictionary<string, string[]> { ["errors"] = errors.ToArray() });
         }
 
-        log.LogInformation("[Auth] User {Username} registered with email {Email}", user.UserName, user.Email);
+        log.LogInformation("[Auth] User {UserId} registered", user.Id);
 
         // Auto-login after registration
         user.LastLoginAt = DateTimeOffset.UtcNow;
@@ -124,7 +124,7 @@ public static class AuthEndpoints
         user.LastLoginAt = DateTimeOffset.UtcNow;
         await userManager.UpdateAsync(user);
 
-        log.LogInformation("[Auth] User {Username} logged in", user.UserName);
+        log.LogInformation("[Auth] User {UserId} logged in", user.Id);
 
         var tokens = await tokenService.CreateTokenPairAsync(user);
         return Results.Ok(tokens);
@@ -330,7 +330,7 @@ public static class AuthEndpoints
             }
 
             await userManager.AddLoginAsync(user, info);
-            log.LogInformation("[Auth] Created new user {Username} from {Provider}", user.UserName, provider);
+            log.LogInformation("[Auth] Created new user {UserId} from {Provider}", user.Id, provider);
         }
 
         if (user.AccountStatus != AccountStatus.Active)

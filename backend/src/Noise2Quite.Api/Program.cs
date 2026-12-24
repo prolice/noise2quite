@@ -32,7 +32,14 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddValidation();
 
 // No route needs more, except the upload of a map layer, which says so itself.
-builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = 1024 * 1024);
+builder.WebHost.ConfigureKestrel(k => { k.Limits.MaxRequestBodySize = 1024 * 1024; k.AddServerHeader = false; });
+
+// Every refusal and failure in the same format, without the details of an exception.
+// The trace id finds a failure in the logs. A refusal has none: two refusals of a login must be the same.
+builder.Services.AddProblemDetails(o => o.CustomizeProblemDetails = c =>
+{
+    if (c.ProblemDetails.Status < 500) c.ProblemDetails.Extensions.Remove("traceId");
+});
 
 // ── Global JSON serialiser options ────────────────────────────────────────────
 builder.Services.ConfigureHttpJsonOptions(o =>
@@ -497,6 +504,13 @@ app.Services.GetRequiredService<PointsDataService>().Reload();
 
 // First: everything after it needs the address and the scheme of the real client.
 ReverseProxySettings.Use(app);
+app.UseSecurityHeaders();
+app.UseExceptionHandler(new ExceptionHandlerOptions
+{
+    // A request that cannot be read is the fault of its sender.
+    StatusCodeSelector = ex => ex is BadHttpRequestException bad ? bad.StatusCode : StatusCodes.Status500InternalServerError,
+});
+app.UseStatusCodePages();
 
 if (app.Environment.IsDevelopment())
 {

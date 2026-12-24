@@ -77,7 +77,7 @@ import {
 
 // ── Leaflet default icon fix ──────────────────────────────────────────────────
 function fixLeafletIconPaths(): void {
-  const iconBase = 'https://unpkg.com/leaflet@1/dist/images/';
+  const iconBase = 'leaflet/';   // copied from the package, see angular.json
   L.Marker.prototype.options.icon = L.icon({
     iconUrl:       `${iconBase}marker-icon.png`,
     iconRetinaUrl: `${iconBase}marker-icon-2x.png`,
