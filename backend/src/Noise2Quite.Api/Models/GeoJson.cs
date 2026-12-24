@@ -47,7 +47,9 @@ public sealed record PointProperties(
     /// <summary>False: only the person who asks sees it.</summary>
     bool            IsPublic = true,
     /// <summary>It disappears when the session of its owner ends.</summary>
-    bool            IsTemporary = false
+    bool            IsTemporary = false,
+    /// <summary>Height of the ground (m above sea level). Null: not known, that of the airport is used.</summary>
+    double?         GroundM = null
 );
 
 // ─── Raw resource models ──────────────────────────────────────────────────────
@@ -68,6 +70,9 @@ public sealed record VirtualNoisePoint(
     double ConeHalfAngleDeg  = 0
 )
 {
+    /// <summary>Height of the ground (m above sea level). Null: not known, that of the airport is used.</summary>
+    public double? GroundM { get; init; }
+
     /// <summary>The only person who sees it, null when it is public. Never sent, never received.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public string? OwnerId { get; init; }
 

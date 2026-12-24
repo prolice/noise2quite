@@ -16,6 +16,9 @@ public sealed class NoisePoint
     public double InfluenceRadiusKm { get; set; }
     public double ConeHalfAngleDeg  { get; set; }
 
+    /// <summary>Height of the ground (m above sea level). Null: not read yet.</summary>
+    public double? GroundM { get; set; }
+
     /// <summary>The only person who sees it. Null: public.</summary>
     public string?  OwnerId { get; set; }
     public AppUser? Owner   { get; set; }

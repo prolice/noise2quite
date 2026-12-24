@@ -780,6 +780,9 @@ namespace Noise2Quite.Api.Data.Migrations
                     b.Property<long?>("ExpiresUtc")
                         .HasColumnType("INTEGER");
 
+                    b.Property<double?>("GroundM")
+                        .HasColumnType("REAL");
+
                     b.Property<double>("InfluenceRadiusKm")
                         .HasColumnType("REAL");
 
