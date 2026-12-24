@@ -83,6 +83,11 @@ param initialAdminEmail string = ''
 @secure()
 param initialAdminPassword string = ''
 
+@description('Own domain of the site, www included; empty without one. Declared by hand on the Static Web App: Azure must validate its DNS entries first.')
+param siteDomain string = 'noise2quite.be'
+
+var siteUrl = empty(siteDomain) ? 'https://${staticWebApp.properties.defaultHostname}' : 'https://${siteDomain}'
+
 // Built-in role "Storage Table Data Contributor"
 var storageTableDataContributor = '0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3'
 
@@ -200,8 +205,10 @@ resource apiApp 'Microsoft.Web/sites@2023-01-01' = {
         { name: 'Logging__LogLevel__Default',              value: 'Warning' }
         { name: 'Logging__LogLevel__Microsoft.AspNetCore', value: 'Warning' }
         { name: 'AllowedHosts',                            value: '${appName}-api.azurewebsites.net' }
-        { name: 'ExternalAuth__FrontendBaseUrl',           value: 'https://${staticWebApp.properties.defaultHostname}' }
+        { name: 'ExternalAuth__FrontendBaseUrl',           value: siteUrl }
         { name: 'Cors__AllowedOrigins__0',                 value: 'https://${staticWebApp.properties.defaultHostname}' }
+        { name: 'Cors__AllowedOrigins__1',                 value: siteUrl }
+        { name: 'Cors__AllowedOrigins__2',                 value: empty(siteDomain) ? siteUrl : 'https://www.${siteDomain}' }
         // Accounts and uploaded overlays: out of /home/site/wwwroot, which a deployment replaces.
         // /home is a network share: unix-dotfile does without the file locks and shared memory it lacks.
         { name: 'WEBSITES_ENABLE_APP_SERVICE_STORAGE',     value: 'true' }
@@ -259,6 +266,6 @@ module apiReadsTracks 'tracks-reader.bicep' = if (!empty(tracksAccount)) {
 // Outputs
 // ============================================================================
 output apiUrl string           = 'https://${apiApp.properties.defaultHostName}'
-output frontendUrl string      = 'https://${staticWebApp.properties.defaultHostname}'
+output frontendUrl string      = siteUrl
 output appServiceName string   = apiApp.name
 output staticWebAppName string = staticWebApp.name
