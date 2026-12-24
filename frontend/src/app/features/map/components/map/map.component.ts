@@ -169,7 +169,7 @@ interface VnpNoiseStatus {
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── VNP config types ──────────────────────────────────────────────────────────
-interface VnpFormPoint { id: string; name: string; lat: number; lon: number; enabled: boolean; influenceRadiusKm: number; coneHalfAngleDeg: number; }
+interface VnpFormPoint { id: string; name: string; lat: number; lon: number; enabled: boolean; influenceRadiusKm: number; coneHalfAngleDeg: number; isPublic: boolean; }
 interface VnpFormState extends VnpFormPoint { isNew: boolean; }
 
 /** What moves a popup: its header, or all of a folded one. */
@@ -516,6 +516,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   readonly canCreateVnp   = computed(() => this.authSvc.hasPermission('Feature.CreateVnp'));
   readonly canEditVnp     = computed(() => this.authSvc.hasPermission('Feature.EditVnp'));
   readonly canDeleteVnp   = computed(() => this.authSvc.hasPermission('Feature.DeleteVnp'));
+  /** The three above are for the user's own points; this one for those that everybody sees. */
+  readonly canManagePublicVnp = computed(() => this.authSvc.hasPermission('Feature.ManagePublicVnp'));
   /** Layers panel: requires Feature.UploadOverlay (admin/premium). */
   readonly canUseLayers   = computed(() => this.authSvc.hasPermission('Feature.UploadOverlay'));
   /** Settings panel: requires Feature.SavePersonalConfig (standard users and above). */
@@ -603,6 +605,10 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   readonly vnpPoints     = signal<VnpFormPoint[]>([]);
   readonly vnpForm       = signal<VnpFormState | null>(null);
   readonly vnpFormError  = signal<string | null>(null);
+  readonly vnpMaxPrivate = signal(0);
+  /** On the server, all airports together. */
+  readonly vnpPrivateCount = signal(0);
+  readonly vnpLimitReached = computed(() => this.vnpPrivateCount() >= this.vnpMaxPrivate());
 
   /** When true, a map click during place mode returns to the open form (remap). */
   private _vnpRemapping = false;
@@ -1522,12 +1528,12 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
     // Load from API (includes disabled points and the stored cone: 0 is the default)
     this.api.getAllPointsRaw().subscribe({
-      next: pts => this.vnpPoints.set(pts.map(p => ({
+      next: list => { this.vnpPrivateCount.set(list.privateCount); this.vnpMaxPrivate.set(list.maxPrivate); this.vnpPoints.set(list.points.map(p => ({
         id: p.id, name: p.name,
         lat: p.lat, lon: p.lon,
         enabled: p.enabled,
-        influenceRadiusKm: p.influenceRadiusKm, coneHalfAngleDeg: p.coneHalfAngleDeg,
-      }))),
+        influenceRadiusKm: p.influenceRadiusKm, coneHalfAngleDeg: p.coneHalfAngleDeg, isPublic: p.isPublic,
+      }))); },
       error: () => this.vnpFormError.set('Could not load points from server.'),
     });
   }
@@ -1549,6 +1555,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         isNew: true, id: '', name: '',
         lat, lon: lat, // lon patched below
         enabled: true, influenceRadiusKm: 0, coneHalfAngleDeg: 0,   // the defaults
+        isPublic: false,
       } as any);
     });
   }
@@ -1585,6 +1592,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         this.vnpForm.set({
           isNew: true, id: '', name: '',
           lat, lon, enabled: true, influenceRadiusKm: 0, coneHalfAngleDeg: 0,   // the defaults
+          isPublic: this.vnpLimitReached(),   // then only an administrator comes here
         });
       }
       this.vnpFormError.set(null);
@@ -1615,14 +1623,18 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     this.vnpFormError.set(null);
   }
 
-  /** Save (create or update) — persists to the backend JSON file. */
+  /** Public points are changed by administrators, private ones by their owner, who is the only one to get them. */
+  isPublicVnp(id: string): boolean { return this.vnpPoints().find(p => p.id === id)?.isPublic === true; }
+  canChangeVnp(p: VnpFormPoint): boolean { return !p.isPublic || this.canManagePublicVnp(); }
+
+  /** Save (create or update). */
   vnpSave(): void {
     const f = this.vnpForm();
     if (!f) return;
 
     const id   = (f.id ?? '').trim();
     const name = (f.name ?? '').trim();
-    if (!id)   { this.vnpFormError.set('ID is required.');   return; }
+    if (!id && f.isPublic) { this.vnpFormError.set('ID is required for a public point.'); return; }
     if (!name) { this.vnpFormError.set('Name is required.'); return; }
     if (isNaN(f.lat) || isNaN(f.lon)) { this.vnpFormError.set('Invalid coordinates.'); return; }
 
@@ -1632,6 +1644,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       enabled: f.enabled,
       influenceRadiusKm: f.influenceRadiusKm,
       coneHalfAngleDeg:  f.coneHalfAngleDeg,
+      isPublic: f.isPublic,
     };
 
     this.vnpSaving.set(true);
@@ -1647,9 +1660,11 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
         const point: VnpFormPoint = {
           id: saved.id, name: saved.name, lat: saved.lat, lon: saved.lon, enabled: saved.enabled,
-          influenceRadiusKm: saved.influenceRadiusKm, coneHalfAngleDeg: saved.coneHalfAngleDeg,
+          influenceRadiusKm: saved.influenceRadiusKm, coneHalfAngleDeg: saved.coneHalfAngleDeg, isPublic: saved.isPublic,
         };
-        this.vnpPoints.update(pts => f.isNew ? [...pts, point] : pts.map(p => p.id === id ? point : p));
+        const wasPrivate = !f.isNew && !this.vnpPoints().find(p => p.id === id)?.isPublic;
+        this.vnpPrivateCount.update(n => n + (saved.isPublic ? 0 : 1) - (wasPrivate ? 1 : 0));
+        this.vnpPoints.update(pts => f.isNew ? [point, ...pts] : pts.map(p => p.id === id ? point : p));
         this.mapData.reload();          // its marker, its cone and its details
         this.orchestration.refresh();   // its noise is already computed
 
@@ -1658,8 +1673,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       error: err => {
         this.vnpSaving.set(false);
         this.vnpFormError.set(
-          err.status === 409 ? `ID "${id}" already exists.`
-          : err.status === 400 && typeof err.error === 'string' ? err.error
+          (err.status === 409 || err.status === 400) && typeof err.error === 'string' ? err.error
           : 'Save failed — check server logs.');
       },
     });
@@ -1675,6 +1689,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     this.api.deletePoint(id).subscribe({
       next: () => {
         this.mapData.reload();
+        if (!this.vnpPoints().find(p => p.id === id)?.isPublic) this.vnpPrivateCount.update(n => n - 1);
         this.vnpPoints.update(pts => pts.filter(p => p.id !== id));
         if (this.vnpForm()?.id === id) this.vnpForm.set(null);
         this.orchestration.refresh();
@@ -2401,6 +2416,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         this.lastLpRendered = {};
         this.lastAcCount    = {};
         collection.features.forEach(f => this.addNoiseMarker(f));
+        this.replayNoise.reload();
         this.debugSvc.info(
           `[Points] Loaded ${collection.features.length} VNPs for current airport`
         );

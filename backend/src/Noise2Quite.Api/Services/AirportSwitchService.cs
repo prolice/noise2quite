@@ -156,7 +156,7 @@ public sealed class AirportSwitchService
         {
             try
             {
-                vnpCount = _points.LoadFromFile(vnpPath, next.Lat, next.Lon);
+                vnpCount = _points.Load(icao, vnpPath, next.Lat, next.Lon);
                 _log.LogInformation(
                     "[AirportSwitch] Loaded {Count} VNP from {File}.", vnpCount, vnpPath);
             }
@@ -169,8 +169,8 @@ public sealed class AirportSwitchService
         else
         {
             _log.LogWarning(
-                "[AirportSwitch] No VNP file for ICAO '{Icao}' — noise points cleared.", icao);
-            _points.Clear(next.Lat, next.Lon);
+                "[AirportSwitch] No VNP file for ICAO '{Icao}' — only the points added online.", icao);
+            vnpCount = _points.Load(icao, null, next.Lat, next.Lon);
         }
 
         // 4. Reset noise history so stale point IDs from the previous airport
@@ -195,7 +195,7 @@ public sealed class AirportSwitchService
     {
         var a = Current;
         var vnpPath  = ResolveVnpFilePath(a.Icao);
-        var vnpCount = _points.GetAllRaw().Count;
+        var vnpCount = _points.VisibleTo(null).Count;
         return BuildDto(a, vnpPath is not null, vnpCount);
     }
 

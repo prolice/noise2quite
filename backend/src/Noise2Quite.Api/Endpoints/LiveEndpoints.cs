@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Noise2Quite.Api.Models;
 using Noise2Quite.Api.Services;
 
@@ -16,8 +17,15 @@ public static class LiveEndpoints
         return app;
     }
 
-    private static IResult GetLive(LiveSnapshotService live, long since = 0)
+    private static IResult GetLive(LiveSnapshotService live, PointsDataService points, ClaimsPrincipal user, long since = 0)
         => live.Current is { } view && view.Version != since
-            ? Results.Ok(view with { ServerNowUtc = DateTimeOffset.UtcNow })
+            ? Results.Ok(view with { ServerNowUtc = DateTimeOffset.UtcNow, Noise = Seen(view.Noise, points.VisibleTo(user.Id())) })
             : Results.NoContent();
+
+    /// <summary>The noise is computed once for everybody, private points included.</summary>
+    public static NoiseTimeline? Seen(NoiseTimeline? noise, IReadOnlyList<VirtualNoisePoint> visible)
+    {
+        var ids = visible.Select(p => p.Id).ToHashSet();
+        return noise is null ? null : noise with { Points = noise.Points.Where(p => ids.Contains(p.PointId)).ToList() };
+    }
 }

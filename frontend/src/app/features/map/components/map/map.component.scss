@@ -1996,6 +1996,7 @@ $toggle-violet: #c4b5fd;
   &__count     { font-size: 0.7rem; color: #94a3b8; font-weight: 500; }
 
   &__btn {
+    &:disabled { opacity: 0.45; cursor: not-allowed; }
     border: none; border-radius: 8px; padding: 0.35rem 0.85rem;
     font-size: 0.75rem; font-weight: 600; cursor: pointer; font-family: inherit;
     transition: background .15s, box-shadow .15s;

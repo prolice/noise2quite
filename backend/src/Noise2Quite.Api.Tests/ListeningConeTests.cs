@@ -65,5 +65,5 @@ public class ListeningConeTests
     [InlineData(60, -1, false)]
     [InlineData(60, 51, false)]
     public void AConeThatMakesNoSense_IsRefused(double halfAngle, double length_km, bool accepted)
-        => (PointsEndpoints.ConeError(new("p", "P", 50, 4, true, length_km, halfAngle)) is null).Should().Be(accepted);
+        => (PointsEndpoints.ConeError(halfAngle, length_km) is null).Should().Be(accepted);
 }

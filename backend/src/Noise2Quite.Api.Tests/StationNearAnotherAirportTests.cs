@@ -36,7 +36,7 @@ public sealed class StationNearAnotherAirportTests
             new("RWY25", "RWY25", 50.899677, 4.527912, true, InfluenceRadiusKm: 6, ConeHalfAngleDeg: 80),
             new("Jumet", "Jumet", 50.447881, 4.415839, true, InfluenceRadiusKm: 6, ConeHalfAngleDeg: 80),
         }));
-        points.LoadFromFile(file, airports.Current.Lat, airports.Current.Lon).Should().Be(2);
+        points.Load("EBCI", file, airports.Current.Lat, airports.Current.Lon).Should().Be(2);
         File.Delete(file);
 
         _computer = new(points, new(NullLogger<NoiseDataService>.Instance, Files),

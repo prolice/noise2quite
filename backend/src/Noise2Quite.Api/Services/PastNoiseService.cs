@@ -18,7 +18,7 @@ public sealed record StationNoise(
 /// Computes the noise of a past period with the model of the live map: the recorded tracks
 /// (<see cref="PastTrafficService"/>), the weather of that time, and the stations of today.
 /// </summary>
-public sealed class PastNoiseService(TrackHistoryService history, PastTrafficService traffic, VirtualNoiseComputerService computer) : IDisposable
+public sealed class PastNoiseService(TrackHistoryService history, PastTrafficService traffic, VirtualNoiseComputerService computer, PointsDataService points) : IDisposable
 {
     /// <summary>
     /// Flights that started before the period are read whole, so that their altitudes do not
@@ -29,17 +29,29 @@ public sealed class PastNoiseService(TrackHistoryService history, PastTrafficSer
 
     private readonly MemoryCache _known = new(new MemoryCacheOptions { SizeLimit = 400 });
 
-    /// <summary>Level of every station for each second, null when the whole period has no traffic data.</summary>
-    public Task<NoiseTimeline?> TimelineAsync(ActiveAirport airport, long fromUtc, int seconds, CancellationToken ct)
-        => CachedAsync((airport.Icao, "timeline", fromUtc, seconds, computer.PointsKey()), async () =>
+    /// <summary>
+    /// Level of every station that this person may see, for each second. Null when the whole period has
+    /// no traffic data. The public stations are computed once for everybody.
+    /// </summary>
+    public async Task<NoiseTimeline?> TimelineAsync(ActiveAirport airport, long fromUtc, int seconds, string? viewer, CancellationToken ct)
+    {
+        var seen = points.VisibleTo(viewer).ToLookup(p => p.IsPublic, p => p.Id);
+        var all  = await TimelineAsync(airport, fromUtc, seconds, seen[true].ToList(), ct);
+        if (all is null || !seen[false].Any()) return all;
+        var own  = await TimelineAsync(airport, fromUtc, seconds, seen[false].ToList(), ct);
+        return own is null ? all : all with { Points = [.. all.Points, .. own.Points] };
+    }
+
+    private Task<NoiseTimeline?> TimelineAsync(ActiveAirport airport, long fromUtc, int seconds, List<string> pointIds, CancellationToken ct)
+        => CachedAsync((airport.Icao, "timeline", fromUtc, seconds, computer.PointsKey(pointIds)), async () =>
         {
             var (flights, period) = await ReadAsync(airport, fromUtc, fromUtc + seconds, ct);
-            return (NoiseTimeline.From(Frames(flights, period, fromUtc, seconds, null)), period.Gaps.Count == 0);
+            return (NoiseTimeline.From(Frames(flights, period, fromUtc, seconds, pointIds)), period.Gaps.Count == 0);
         });
 
     /// <summary>One station over a day at most: every second, and what sums it up.</summary>
     public async Task<StationNoise> StationAsync(ActiveAirport airport, VirtualNoisePoint point, long fromUtc, long toUtc, CancellationToken ct)
-        => await CachedAsync((airport.Icao, point.Id, fromUtc, (int)(toUtc - fromUtc), computer.PointsKey()), async () =>
+        => await CachedAsync((airport.Icao, point.Id, fromUtc, (int)(toUtc - fromUtc), point.Name + '|' + computer.PointsKey([point.Id])), async () =>
         {
             var (flights, period) = await ReadAsync(airport, fromUtc, toUtc, ct);
             var (runs, hours, passes) = (new List<NoiseRun>(), new Dictionary<DateTime, NoiseHourTotal>(), new NoisePassTracker());
@@ -47,7 +59,7 @@ public sealed class PastNoiseService(TrackHistoryService history, PastTrafficSer
             for (var from = fromUtc; from < toUtc; from += Slice)
             {
                 ct.ThrowIfCancellationRequested();
-                foreach (var frame in Frames(flights, period, from, (int)Math.Min(Slice, toUtc - from), point.Id))
+                foreach (var frame in Frames(flights, period, from, (int)Math.Min(Slice, toUtc - from), [point.Id]))
                 {
                     var utc    = frame.CapturedAtUtc;
                     var second = (int)((utc - DateTime.UnixEpoch).TotalSeconds - fromUtc);
@@ -90,14 +102,14 @@ public sealed class PastNoiseService(TrackHistoryService history, PastTrafficSer
         return (wide.Tracks.Where(t => t.EndUtc > fromUtc - around).Select(t => traffic.Of(t, wide.Weather)).ToList(), wide with { Gaps = gaps });
     }
 
-    private IReadOnlyList<NoiseFrame> Frames(List<PastFlight> flights, HistoryPeriod period, long fromUtc, int seconds, string? pointId)
+    private IReadOnlyList<NoiseFrame> Frames(List<PastFlight> flights, HistoryPeriod period, long fromUtc, int seconds, IReadOnlyCollection<string> pointIds)
     {
         var (first, last) = (Time(fromUtc), Time(fromUtc + seconds));
         var aircraft = traffic.EachSecond(
             flights.Where(f => f.Points.Count > 0 && f.Points[0].TimestampUtc < last && f.Points[^1].TimestampUtc >= first), first, seconds);
         return computer.Compute(Enumerable.Range(0, seconds)
             .Where(s => !period.Gaps.Any(g => fromUtc + s >= g.FromUtc && fromUtc + s < g.ToUtc))
-            .Select(s => (first.AddSeconds(s), aircraft[s])).ToList(), Weather(period), pointId);
+            .Select(s => (first.AddSeconds(s), aircraft[s])).ToList(), Weather(period), pointIds);
     }
 
     private static Func<DateTime, Acoustics.Meteo> Weather(HistoryPeriod period)

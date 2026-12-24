@@ -37,6 +37,8 @@ export interface PointProperties {
   influenceRadiusKm: number;
   /** Half-angle of the listening cone, from the vertical (degrees) */
   coneHalfAngleDeg: number;
+  /** False: only this user sees it. */
+  isPublic?: boolean;
 }
 
 /** Convenience alias for a typed noise-point feature */

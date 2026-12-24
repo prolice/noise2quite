@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { TestBed, ComponentFixture } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { AdminUserListComponent } from './user-list.component';
+import { AuthService } from '../../../core/auth/auth.service';
 import { AdminService } from '../../../core/services/admin.service';
 import { of } from 'rxjs';
 import { PaginatedResult, UserListItem, AccessLevelDto } from '../../../core/models/admin.models';
@@ -44,6 +45,8 @@ function createMockAdminService() {
     getAccessLevels: vi.fn(() => of<AccessLevelDto[]>([])),
     setStatus: vi.fn(() => of(undefined)),
     deleteUser: vi.fn(() => of(undefined)),
+    getPrivatePointsLimit: vi.fn(() => of({ maxPerUser: 2 })),
+    setPrivatePointsLimit: vi.fn(() => of(undefined)),
   };
 }
 
@@ -60,12 +63,23 @@ describe('AdminUserListComponent — System Account Protection', () => {
       providers: [
         provideRouter([]),
         { provide: AdminService, useValue: adminService },
+        { provide: AuthService, useValue: { hasPermission: () => true } },
       ],
     });
 
     fixture = TestBed.createComponent(AdminUserListComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();
+  });
+
+  it('changes the number of private points per user, and refuses a wrong one', () => {
+    expect(component.maxPoints()).toBe(2);
+    component.maxPoints.set(5);
+    component.saveMaxPoints();
+    expect(adminService.setPrivatePointsLimit).toHaveBeenLastCalledWith(5);
+    expect(component.maxPointsMsg()).toBe('Saved.');
+    for (const wrong of [-1, 51, 1.5, null]) { component.maxPoints.set(wrong); component.saveMaxPoints(); }
+    expect(adminService.setPrivatePointsLimit).toHaveBeenCalledTimes(1);
   });
 
   it('should display system account badge (🔒) for system accounts', () => {

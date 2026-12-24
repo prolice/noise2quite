@@ -21,6 +21,8 @@ public sealed class AppDbContext : IdentityDbContext<AppUser>
     public DbSet<UserSavedVnp>          UserSavedVnps          => Set<UserSavedVnp>();
     public DbSet<RefreshToken>          RefreshTokens          => Set<RefreshToken>();
     public DbSet<ExternalAuthCode>      ExternalAuthCodes      => Set<ExternalAuthCode>();
+    public DbSet<NoisePoint>            NoisePoints            => Set<NoisePoint>();
+    public DbSet<AppSetting>            AppSettings            => Set<AppSetting>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -128,6 +130,24 @@ public sealed class AppDbContext : IdentityDbContext<AppUser>
             e.Property(c => c.Code).HasMaxLength(128);
         });
 
+        // ── NoisePoint ────────────────────────────────────────────────────────
+        b.Entity<NoisePoint>(e =>
+        {
+            e.HasKey(p => p.Id);
+            e.HasIndex(p => new { p.Airport, p.PointId }).IsUnique();
+            e.Property(p => p.Airport).HasMaxLength(8);
+            e.Property(p => p.PointId).HasMaxLength(64);
+            e.Property(p => p.Name).HasMaxLength(100);
+            e.HasOne(p => p.Owner).WithMany().HasForeignKey(p => p.OwnerId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // ── AppSetting ────────────────────────────────────────────────────────
+        b.Entity<AppSetting>(e =>
+        {
+            e.HasKey(s => s.Key);
+            e.Property(s => s.Key).HasMaxLength(64);
+        });
+
         // ── Seed data ─────────────────────────────────────────────────────────
         SeedData(b);
     }
@@ -159,6 +179,7 @@ public sealed class AppDbContext : IdentityDbContext<AppUser>
             new Permission { Id =  3, Code = PermissionCodes.CreateVnp,             DisplayName = "Create VNP",              Category = "VNP" },
             new Permission { Id =  4, Code = PermissionCodes.EditVnp,               DisplayName = "Edit VNP",                Category = "VNP" },
             new Permission { Id =  5, Code = PermissionCodes.DeleteVnp,             DisplayName = "Delete VNP",              Category = "VNP" },
+            new Permission { Id = 19, Code = PermissionCodes.ManagePublicVnp,       DisplayName = "Manage Public VNPs",      Category = "VNP" },
             // Config
             new Permission { Id =  6, Code = PermissionCodes.SavePersonalConfig,    DisplayName = "Save Personal Config",    Category = "Config" },
             new Permission { Id =  7, Code = PermissionCodes.ManageSharedConfig,    DisplayName = "Manage Shared Config",    Category = "Config" },
@@ -198,12 +219,13 @@ public sealed class AppDbContext : IdentityDbContext<AppUser>
             new { AccessLevelId = 2, PermissionId = 18 }   // UseAddressSearch
         );
 
-        // Premium: member + create/edit VNP, export, premium features, address search
+        // Premium: member + create/edit/delete their own VNPs, export, premium features, address search
         b.Entity<AccessLevelPermission>().HasData(
             new { AccessLevelId = 3, PermissionId = 1 },
             new { AccessLevelId = 3, PermissionId = 2 },
             new { AccessLevelId = 3, PermissionId = 3 },   // CreateVnp
             new { AccessLevelId = 3, PermissionId = 4 },   // EditVnp
+            new { AccessLevelId = 3, PermissionId = 5 },   // DeleteVnp: their own points
             new { AccessLevelId = 3, PermissionId = 6 },
             new { AccessLevelId = 3, PermissionId = 8 },   // ExportData
             new { AccessLevelId = 3, PermissionId = 9 },   // PremiumFeatureX
@@ -211,7 +233,7 @@ public sealed class AppDbContext : IdentityDbContext<AppUser>
             new { AccessLevelId = 3, PermissionId = 18 }   // UseAddressSearch
         );
 
-        // PowerUser: premium + delete VNP, upload overlay, manage shared config, address search
+        // PowerUser: premium + upload overlay, manage shared config, address search
         b.Entity<AccessLevelPermission>().HasData(
             new { AccessLevelId = 4, PermissionId = 1 },
             new { AccessLevelId = 4, PermissionId = 2 },
@@ -227,14 +249,14 @@ public sealed class AppDbContext : IdentityDbContext<AppUser>
             new { AccessLevelId = 4, PermissionId = 18 }   // UseAddressSearch
         );
 
-        // Admin: everything (permissions 1-18)
-        var adminPerms = Enumerable.Range(1, 18)
+        // Admin: everything (permissions 1-19)
+        var adminPerms = Enumerable.Range(1, 19)
             .Select(pid => new { AccessLevelId = 5, PermissionId = pid })
             .ToArray();
         b.Entity<AccessLevelPermission>().HasData(adminPerms);
 
-        // SuperAdmin: everything (permissions 1-18)
-        var superPerms = Enumerable.Range(1, 18)
+        // SuperAdmin: everything (permissions 1-19)
+        var superPerms = Enumerable.Range(1, 19)
             .Select(pid => new { AccessLevelId = 6, PermissionId = pid })
             .ToArray();
         b.Entity<AccessLevelPermission>().HasData(superPerms);

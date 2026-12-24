@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Noise2Quite.Api.Data;
 using Noise2Quite.Api.Data.Entities;
 using Noise2Quite.Api.Models.Auth;
+using Noise2Quite.Api.Services;
 using Noise2Quite.Api.Services.Identity;
 
 namespace Noise2Quite.Api.Endpoints;
@@ -54,7 +55,26 @@ public static class AdminEndpoints
         // ── Permissions catalog ───────────────────────────────────────────────
         group.MapGet("permissions",                   ListPermissions).WithName("AdminListPermissions");
 
+        // ── Settings ──────────────────────────────────────────────────────────
+        group.MapGet("private-points", (PointsDataService points) => Results.Ok(new PrivatePointsLimit(points.MaxPerUser)))
+             .WithName("AdminGetPrivatePointsLimit");
+        group.MapPut("private-points", SetPrivatePointsLimit).WithName("AdminSetPrivatePointsLimit")
+             .RequireAuthorization(Policies.ManagePublicVnp);
+
         return app;
+    }
+
+    /// <summary>How many private noise points one person may have.</summary>
+    public sealed record PrivatePointsLimit(int MaxPerUser);
+
+    private static IResult SetPrivatePointsLimit(PrivatePointsLimit limit, PointsDataService points, AdminGuard guard)
+    {
+        if (limit.MaxPerUser is < 0 or > PointsDataService.HighestMaxPerUser)
+            return Results.BadRequest(new { error = $"Give a number from 0 to {PointsDataService.HighestMaxPerUser}." });
+        var previous = points.MaxPerUser;
+        points.MaxPerUser = limit.MaxPerUser;
+        guard.Done("SetPrivatePointsLimit", "settings", $"{previous} -> {limit.MaxPerUser}");
+        return Results.NoContent();
     }
 
     // ── Users ─────────────────────────────────────────────────────────────────
@@ -248,6 +268,7 @@ public static class AdminEndpoints
         string id,
         UserManager<AppUser> userManager,
         AdminGuard guard,
+        PointsDataService points,
         AppDbContext db)
     {
         var user = await db.Users.FindAsync(id);
@@ -264,6 +285,7 @@ public static class AdminEndpoints
             var errors = string.Join("; ", result.Errors.Select(e => e.Description));
             return Results.BadRequest(new { error = $"Failed to delete user: {errors}" });
         }
+        points.Reload();   // theirs went with the account
         guard.Done("DeleteUser", id, $"level {user.AccessLevelId}");
 
         return Results.NoContent();

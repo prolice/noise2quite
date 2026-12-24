@@ -291,6 +291,11 @@ namespace Noise2Quite.Api.Data.Migrations
                         new
                         {
                             AccessLevelId = 3,
+                            PermissionId = 5
+                        },
+                        new
+                        {
+                            AccessLevelId = 3,
                             PermissionId = 6
                         },
                         new
@@ -465,6 +470,11 @@ namespace Noise2Quite.Api.Data.Migrations
                         },
                         new
                         {
+                            AccessLevelId = 5,
+                            PermissionId = 19
+                        },
+                        new
+                        {
                             AccessLevelId = 6,
                             PermissionId = 1
                         },
@@ -552,7 +562,27 @@ namespace Noise2Quite.Api.Data.Migrations
                         {
                             AccessLevelId = 6,
                             PermissionId = 18
+                        },
+                        new
+                        {
+                            AccessLevelId = 6,
+                            PermissionId = 19
                         });
+                });
+
+            modelBuilder.Entity("Noise2Quite.Api.Data.Entities.AppSetting", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Key");
+
+                    b.ToTable("AppSettings");
                 });
 
             modelBuilder.Entity("Noise2Quite.Api.Data.Entities.AppUser", b =>
@@ -692,6 +722,58 @@ namespace Noise2Quite.Api.Data.Migrations
                     b.ToTable("ExternalAuthCodes");
                 });
 
+            modelBuilder.Entity("Noise2Quite.Api.Data.Entities.NoisePoint", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Airport")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("TEXT");
+
+                    b.Property<double>("ConeHalfAngleDeg")
+                        .HasColumnType("REAL");
+
+                    b.Property<bool>("Deleted")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<double>("InfluenceRadiusKm")
+                        .HasColumnType("REAL");
+
+                    b.Property<double>("Lat")
+                        .HasColumnType("REAL");
+
+                    b.Property<double>("Lon")
+                        .HasColumnType("REAL");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("OwnerId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PointId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OwnerId");
+
+                    b.HasIndex("Airport", "PointId")
+                        .IsUnique();
+
+                    b.ToTable("NoisePoints");
+                });
+
             modelBuilder.Entity("Noise2Quite.Api.Data.Entities.Permission", b =>
                 {
                     b.Property<int>("Id")
@@ -765,6 +847,14 @@ namespace Noise2Quite.Api.Data.Migrations
                             Code = "Feature.DeleteVnp",
                             CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             DisplayName = "Delete VNP"
+                        },
+                        new
+                        {
+                            Id = 19,
+                            Category = "VNP",
+                            Code = "Feature.ManagePublicVnp",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            DisplayName = "Manage Public VNPs"
                         },
                         new
                         {
@@ -1096,6 +1186,16 @@ namespace Noise2Quite.Api.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("AccessLevel");
+                });
+
+            modelBuilder.Entity("Noise2Quite.Api.Data.Entities.NoisePoint", b =>
+                {
+                    b.HasOne("Noise2Quite.Api.Data.Entities.AppUser", "Owner")
+                        .WithMany()
+                        .HasForeignKey("OwnerId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.Navigation("Owner");
                 });
 
             modelBuilder.Entity("Noise2Quite.Api.Data.Entities.RefreshToken", b =>
