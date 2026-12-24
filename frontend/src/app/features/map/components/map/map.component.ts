@@ -42,6 +42,8 @@ import { NoiseMeasurementFeature, PointProperties } from '../../../../core/model
 import { AircraftPopupComponent } from '../aircraft-popup/aircraft-popup.component';
 import { CONE_HEIGHTS_M, DEFAULT_CONE, ListeningConeComponent, MAIN_CONE_HEIGHT_M, coneReachM } from '../listening-cone/listening-cone';
 import { TrackBundleComponent } from '../track-bundle/track-bundle.component';
+import { TrackFilterComponent } from '../track-filter/track-filter.component';
+import { TrackSelectionService } from '../../services/track-selection.service';
 import { NoisePointPopupComponent } from '../noise-point-popup/noise-point-popup.component';
 import { NoiseTickService } from '../../services/noise-tick.service';
 import { AuthService } from '../../../../core/auth/auth.service';
@@ -179,7 +181,7 @@ const POPUP_HANDLES = '.acp__header, .acp__compact, .npp__header, .npp__compact,
 @Component({
   selector: 'app-map',
   standalone: true,
-  imports: [CommonModule, FormsModule, DatePipe, ListeningConeComponent, TrackBundleComponent, ReplayBarComponent, DraggableDirective],
+  imports: [CommonModule, FormsModule, DatePipe, ListeningConeComponent, TrackBundleComponent, TrackFilterComponent, ReplayBarComponent, DraggableDirective],
   templateUrl: './map.component.html',
   styleUrl: './map.component.scss',
 })
@@ -330,6 +332,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   readonly mode       = signal<'live' | 'replay' | 'tracks'>('live');
   readonly replay     = inject(ReplayService);
   readonly history            = inject(TrackHistoryService);
+  readonly trackSelection     = inject(TrackSelectionService);
   /** Off: past flights only. */
   readonly liveEnabled: boolean = environment.live;
   /** The map once it exists, for the components that draw on it. */
@@ -2441,6 +2444,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         hostElement:         host,
       });
       ref.instance.point = props;
+      ref.instance.position = [lat, lng];
       ref.instance.live  = this.mode() !== 'tracks';
       ref.instance.past  = this.mode() === 'replay' ? this.history.range() : null;
       ref.instance.timezone = (ref.instance.past ? this.history.timezone() : this.airportSvc.active()?.timezone) || 'UTC';

@@ -6,6 +6,7 @@ import { HistoryDays, HistoryGap, HistoryTrack, PassageKind } from '../../../cor
 import { MetarObservation } from '../../../core/models/metar.models';
 import { airportUtc, dayLabel } from './airport-time';
 import { smoothTrack } from './smooth-track';
+import { TrackSelectionService, matches } from './track-selection.service';
 
 export const PASSAGES: Record<PassageKind, { label: string; plural: string; colour: string; sign: string }> = {
   Arrival:    { label: 'Arrival',      plural: 'Arrivals',      colour: '#c2410c', sign: '↘' },
@@ -22,6 +23,7 @@ export const WHOLE_DAY = { from: '00:00', to: '23:59' };
 @Injectable({ providedIn: 'root' })
 export class TrackHistoryService {
   private readonly api = inject(ApiService);
+  private readonly selection = inject(TrackSelectionService);
   private request?: Subscription;
 
   readonly days     = signal<HistoryDays | null>(null);
@@ -59,9 +61,12 @@ export class TrackHistoryService {
   });
   readonly timezone = computed(() => this.days()?.timezone ?? 'UTC');
   readonly shown    = computed(() => {
+    if (this.selection.onlyKept()) return this.flights().filter(t => this.selection.kept().has(t.id));
+    const criteria = this.selection.criteria(), zones = this.selection.zones(), asked = this.selection.active() > 0;
     const query = this.query().trim().toLowerCase();
     return this.flights().filter(t => this.kinds().has(t.kind)
-      && (!query || [t.callsign, t.registration, t.aircraftType, t.icao24].some(v => v?.toLowerCase().includes(query))));
+      && (!query || [t.callsign, t.registration, t.aircraftType, t.icao24].some(v => v?.toLowerCase().includes(query)))
+      && (!asked || matches(t, criteria, zones, this.timezone())));
   });
   /** Never a flight that the filters hide. */
   readonly selected = computed(() => this.shown().find(t => t.id === this.selectedId()) ?? null);
@@ -104,6 +109,7 @@ export class TrackHistoryService {
     this.request = this.api.getHistoryTracks(from, to).subscribe({
       next: answer => {
         this.selectedId.set(null);
+        this.selection.newFlights();
         this.period.set(period);
         this.gaps.set(answer.gaps);
         this.tracks.set(answer.tracks);

@@ -116,7 +116,8 @@ app-root {
   }
 
   .leaflet-popup-tip-container { margin-top: -1px; }
-  .leaflet-popup-tip           { background: #0f172a; box-shadow: none; }
+  .leaflet-popup-tip           { background: #fff; box-shadow: none; }
+  &:has(.npp--dark) :is(.leaflet-popup-tip, .leaflet-popup-content-wrapper) { background: #0f1b30; }
 }
 
 
@@ -134,6 +135,25 @@ app-root {
 
 // ── Choice between past flights that pass at the same place (built outside Angular) ──
 // The frame and the tip come from .aircraft-leaflet-popup.
+// The history of a station is wide: the coordinates would cover its name.
+.map-container:has(.noise-point-leaflet-popup .npp--wide) .coord-hud { display: none; }
+// On a phone, an open station fills the map: the small boxes would cover its tabs.
+@media (max-width: 640px) {
+  .map-container:has(.noise-point-leaflet-popup .npp:not(.npp--compact)) :is(.coord-hud, .metar-hud) { display: none; }
+}
+
+// Zones that select past flights
+.zone-label.leaflet-tooltip {
+  padding: 1px 6px; font: 700 11px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  color: #fff; background: #7c3aed; border: 0; border-radius: 5px; box-shadow: none;
+  &::before { display: none; }
+}
+.leaflet-container.is-drawing {
+  cursor: crosshair !important; touch-action: none;
+  .leaflet-marker-pane, .leaflet-overlay-pane, .leaflet-popup-pane { pointer-events: none; }
+  .leaflet-interactive { pointer-events: none !important; }
+}
+
 .track-chooser {
   width: 270px; font-size: 0.78rem; line-height: 1.4; color: #1f2937; background: #fff;
   button { font: inherit; cursor: pointer; }

@@ -299,6 +299,7 @@
     @if (mode() === 'tracks' && leafletMap(); as theMap) {
       <app-track-bundle appDraggable=".tbp__head" [map]="theMap" [date]="trackDate()" (dateShown)="onTrackDate($event)" (signIn)="login()"
                         (replay)="replayFlight($event)"/>
+      @if (trackSelection.open()) { <app-track-filter appDraggable=".tf__head" [map]="theMap"/> }
     }
     @if (mode() === 'replay' && leafletMap(); as theMap) {
       <app-replay-bar appDraggable=".rb__row" [map]="theMap" [date]="trackDate()" (moment)="onReplayMoment($event)" (signIn)="login()"/>

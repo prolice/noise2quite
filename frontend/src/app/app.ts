@@ -1,5 +1,6 @@
 import { Component, OnInit, inject } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
+import { ProfileThemeService } from './core/theme.service';
 import { ImageUrlService } from './core/services/image-url.service';
 
 /**
@@ -27,6 +28,7 @@ import { ImageUrlService } from './core/services/image-url.service';
 })
 export class App implements OnInit {
   private readonly _imageUrl = inject(ImageUrlService);
+  private readonly _theme    = inject(ProfileThemeService);
 
   ngOnInit(): void {
     this._imageUrl.injectMetaTag();

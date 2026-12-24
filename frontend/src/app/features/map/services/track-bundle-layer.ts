@@ -58,18 +58,19 @@ export class TrackBundleLayer {
     this.front    = L.layerGroup().addTo(map);
   }
 
-  draw(tracks: readonly HistoryTrack[], colourBy: 'kind' | 'altitude', faded: boolean): void {
+  draw(tracks: readonly HistoryTrack[], colourBy: 'kind' | 'altitude', faded: boolean, kept: ReadonlySet<string> = new Set()): void {
     this.bundle.clearLayers();
     this.lines.clear();
-    const opacity = faded ? 0.25 : 0.5;
-    for (const track of tracks) {
+    // The kept ones last: above the others.
+    for (const track of [...tracks].sort((a, b) => +kept.has(a.id) - +kept.has(b.id))) {
+      const mine = kept.has(track.id), opacity = mine ? 0.95 : faded ? 0.2 : 0.5, weight = mine ? 3 : 1.5;
       const byAltitude = colourBy === 'altitude';
-      const line = this.line(track.points.map(p => [p[1], p[2]]), PASSAGES[track.kind].colour, 1.5, byAltitude ? 0 : opacity);
+      const line = this.line(track.points.map(p => [p[1], p[2]]), PASSAGES[track.kind].colour, weight, byAltitude ? 0 : opacity);
       this.lines.set(track.id, line);
       this.bundle.addLayer(line);
       for (const end of estimated(track)) this.bundle.addLayer(this.line(end, byAltitude ? UNKNOWN : PASSAGES[track.kind].colour, 1, opacity * 0.6, '3 4'));
       if (byAltitude)
-        for (const part of altitudeParts(track)) this.bundle.addLayer(this.line(part.line, part.colour, 1.5, opacity));
+        for (const part of altitudeParts(track)) this.bundle.addLayer(this.line(part.line, part.colour, weight, opacity));
     }
   }
 

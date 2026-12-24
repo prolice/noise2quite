@@ -1,0 +1,129 @@
+import { ChangeDetectionStrategy, Component, Input, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+import { ApiService } from '../../../../core/services/api.service';
+import { HistoryDays } from '../../../../core/models/history.models';
+import { StationNoise } from '../../../../core/models/geo-json.models';
+import { airportUtc, fullTime } from '../../services/airport-time';
+import { MAX_DAYS, ReportStation, buildReport, requests } from '../../report/noise-report';
+import { newPdf, writeReport } from '../../report/noise-report-pdf';
+
+/** Asks for a period, yesterday at first, and makes the PDF report of one station. */
+@Component({
+  selector: 'app-noise-report',
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <h4>Noise report (PDF)</h4>
+    <p>Indicators of Directive 2002/49/EC, graphs, every aircraft pass, formulas of the model, limits and references.</p>
+    @if (known(); as k) {
+      <div class="nr__pair">
+        <label>From <input type="datetime-local" [value]="from()" [min]="earliest()" [max]="latest()" [disabled]="busy()" (change)="from.set($any($event.target).value)"></label>
+        <label>To <input type="datetime-local" [value]="to()" [min]="earliest()" [max]="latest()" [disabled]="busy()" (change)="to.set($any($event.target).value)"></label>
+      </div>
+      <small>{{ k.airport }} airport time. Available since {{ earliest().replace('T', ' ') }}{{ k.daysBack < k.memberDays ? '; sign in to go back ' + k.memberDays + ' days' : '' }}.</small>
+      <div class="nr__actions">
+        <button type="button" class="nr__main" [disabled]="busy() || problem() !== null" (click)="make()">{{ busy() ? progress() : 'Download the PDF' }}</button>
+        @if (busy()) { <button type="button" (click)="cancel()">Cancel</button> }
+        @else { <button type="button" (click)="yesterday()">Yesterday</button> }
+      </div>
+      @if (problem() ?? failure(); as text) { <p class="nr__problem" role="alert">{{ text }}</p> }
+    } @else if (failure(); as text) {
+      <p class="nr__problem" role="alert">{{ text }}</p>
+      <button type="button" (click)="load()">Retry</button>
+    } @else { <p role="status">Loading the days available…</p> }
+    <p class="nr__virtual">This is a virtual station: the report says on every page that its levels are computed, not measured.</p>
+  `,
+  styles: [`
+    :host { display: flex; flex-direction: column; gap: 0.7rem; font-size: 0.75rem; line-height: 1.45; color: var(--np-ink); }
+    h4, p { margin: 0; } h4 { font-size: 0.9rem; color: var(--np-strong); } small { color: var(--np-soft); }
+    .nr__pair { display: flex; flex-wrap: wrap; gap: 0.7rem;
+      label { flex: 1 1 150px; display: grid; gap: 0.2rem; font-weight: 600; } }
+    input { min-width: 0; min-height: 34px; padding: 0 0.5rem; font: inherit; color: var(--np-strong); background: var(--np-card); border: 1px solid var(--np-edge); border-radius: 7px; }
+    .nr__actions { display: flex; gap: 0.5rem; }
+    button { min-height: 34px; padding: 0 0.9rem; font: 600 0.75rem/1 inherit; color: var(--np-btn-ink); background: var(--np-btn); border: 1px solid var(--np-edge); border-radius: 7px; cursor: pointer;
+      &:hover:enabled { border-color: var(--np-link); } &:disabled { cursor: default; opacity: 0.6; } }
+    .nr__main { flex: 1; color: #fff; background: #1d4ed8; border-color: #3b82f6; font-variant-numeric: tabular-nums; }
+    :focus-visible { outline: 2px solid var(--np-link); outline-offset: 1px; }
+    .nr__problem { color: var(--np-warn); }
+    .nr__virtual { padding-top: 0.6rem; border-top: 1px solid var(--np-line); color: var(--np-soft); }
+  `],
+})
+export class NoiseReportComponent implements OnInit, OnDestroy {
+  @Input({ required: true }) station!: ReportStation;
+
+  private readonly api = inject(ApiService);
+
+  readonly known    = signal<HistoryDays | null>(null);
+  /** "yyyy-MM-ddTHH:mm" at the airport, like the fields. */
+  readonly from     = signal('');
+  readonly to       = signal('');
+  readonly busy     = signal(false);
+  readonly progress = signal('');
+  readonly failure  = signal<string | null>(null);
+
+  /** Yesterday is not there until the night's download. */
+  private readonly recorded = computed(() => this.known()!.days.filter(d => d.recorded > 0));
+  readonly earliest = computed(() => this.day(-this.known()!.daysBack));
+  /** The hours of today that are not recorded yet would count as missing. */
+  readonly latest   = computed(() => this.field(Math.max(0, ...this.recorded().map(d => d.toUtc))));
+  readonly problem  = computed(() => {
+    const [from, to] = [this.from(), this.to()];
+    if (!from || !to) return 'Give a start and an end.';
+    if (to <= from) return 'The end must be after the start.';
+    if (from < this.earliest()) return 'This start is too far back.';
+    if (to > this.latest()) return `There is no data after ${this.latest().replace('T', ' ')}.`;
+    if (requests(this.utc(from), this.utc(to), this.known()!.timezone).length > MAX_DAYS) return `${MAX_DAYS} days at most.`;
+    return null;
+  });
+
+  private run = 0;
+
+  ngOnInit(): void { void this.load(); }
+  ngOnDestroy(): void { this.run++; }
+
+  async load(): Promise<void> {
+    this.failure.set(null);
+    try {
+      this.known.set(await firstValueFrom(this.api.getHistoryDays()));
+      this.yesterday();
+    } catch { this.failure.set('The past days could not be loaded.'); }
+  }
+
+  yesterday(): void {
+    const last = this.recorded().reduce<HistoryDays['days'][number] | null>((a, d) => a && a.toUtc >= d.toUtc ? a : d, null);
+    if (last) { this.from.set(this.field(last.fromUtc)); this.to.set(this.field(last.toUtc)); }
+  }
+
+  cancel(): void { this.run++; this.busy.set(false); }
+
+  async make(): Promise<void> {
+    const run = ++this.run, { timezone, airport } = this.known()!, asked = requests(this.utc(this.from()), this.utc(this.to()), timezone), parts: StationNoise[] = [];
+    this.busy.set(true);
+    this.failure.set(null);
+    try {
+      // One day after the other: the server computes each one.
+      for (const [i, r] of asked.entries()) {
+        this.progress.set(asked.length > 1 ? `Computing day ${i + 1} of ${asked.length}…` : 'Computing…');
+        parts.push(await firstValueFrom(this.api.getHistoryPointNoise(this.station.id, r.from, r.to)));
+        if (run !== this.run) return;
+      }
+      this.progress.set('Writing the PDF…');
+      const pdf = await newPdf();
+      await writeReport(pdf, buildReport(this.station, airport, timezone, parts), parts, Date.now() / 1000);
+      if (run === this.run) pdf.save(`noise-report_${this.station.id}_${this.from().slice(0, 10)}_${this.to().slice(0, 10)}.pdf`);
+    } catch (error) {
+      console.error('[NoiseReport]', error);
+      if (run === this.run) this.failure.set('The report could not be made. Try again in a moment.');
+    } finally {
+      if (run === this.run) this.busy.set(false);
+    }
+  }
+
+  private utc(field: string): number { return airportUtc(field.slice(0, 10), field.slice(11, 16), this.known()!.timezone); }
+  private field(utc: number): string { return fullTime(utc, this.known()!.timezone).slice(0, 16).replace(' ', 'T'); }
+  /** Start of a day at the airport, counted from today. */
+  private day(offset: number): string {
+    const today = Date.parse(`${this.field(Date.now() / 1000).slice(0, 10)}T12:00Z`);
+    return `${new Date(today + offset * 86_400_000).toISOString().slice(0, 10)}T00:00`;
+  }
+}

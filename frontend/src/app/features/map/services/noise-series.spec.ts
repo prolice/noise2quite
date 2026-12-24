@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { NoiseIndicators, StationNoise } from '../../../core/models/geo-json.models';
-import { endOf, inside, liveSeries, pastSeries, stairs, summary, ticks, unknown } from './noise-series';
+import { endOf, inside, liveSeries, pastSeries, stairs, summary, ticks, unknown, dialBins } from './noise-series';
 
 const day = (runs: StationNoise['runs'], gaps: StationNoise['gaps'] = [], seconds = 86_400) =>
   pastSeries({ pointId: 'P', pointName: 'P', fromUtc: 1000, toUtc: 1000 + seconds, runs, gaps, levels: {} as NoiseIndicators });
@@ -63,5 +63,14 @@ describe('the noise of a station', () => {
   it('has round times at the airport', () => {
     expect(ticks({ from: 82_800, to: 169_200 }, 560, 3600)).toEqual([82_800, 93_600, 104_400, 115_200, 126_000, 136_800, 147_600, 158_400, 169_200]);
     expect(ticks({ from: 103, to: 133 }, 560, 0)).toEqual([105, 110, 115, 120, 125, 130]);
+  });
+
+  it('sums up the day as a clock, and tells silence from no data', () => {
+    const day = pastSeries({ pointId: 'P', pointName: 'P', fromUtc: 86_400, toUtc: 86_400 + 1200, runs: [{ first: 290, lp_dB: Array.from({ length: 20 }, (_, i) => 60 + i) }],
+                             gaps: [{ fromUtc: 86_400 + 600, toUtc: 86_400 + 900 }], levels: null as never });
+    const bins = dialBins(day, utc => (utc + 3600) % 86_400);
+    expect(bins.map(b => b.dB)).toEqual([69, 79, null, null]);
+    expect(bins.map(b => b.known)).toEqual([true, true, false, true]);
+    expect(bins[1].second).toBe(3900);
   });
 });

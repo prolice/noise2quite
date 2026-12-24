@@ -5,6 +5,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { NoiseIndicators, PointProperties } from '../../../../core/models/geo-json.models';
 import { NoiseChartComponent } from '../noise-chart/noise-chart.component';
+import { NoiseDialComponent } from '../noise-dial/noise-dial.component';
 import { NoisePointPopupComponent } from './noise-point-popup.component';
 
 describe('NoisePointPopupComponent › Lden', () => {
@@ -65,7 +66,7 @@ describe('NoisePointPopupComponent › history of a replay', () => {
   it('shows the day second by second, its Lden, and an aircraft in the graph', () => {
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
     // Vitest runs without the Angular compiler, which signal inputs need: the graph is left out.
-    TestBed.overrideComponent(NoisePointPopupComponent, { remove: { imports: [NoiseChartComponent] }, add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] } });
+    TestBed.overrideComponent(NoisePointPopupComponent, { remove: { imports: [NoiseChartComponent, NoiseDialComponent] }, add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] } });
     const http  = TestBed.inject(HttpTestingController);
     const popup = TestBed.createComponent(NoisePointPopupComponent);
     const text  = () => (popup.nativeElement as HTMLElement).textContent!.replace(/\s+/g, ' ');
@@ -86,9 +87,10 @@ describe('NoisePointPopupComponent › history of a replay', () => {
     asked.flush({ pointId: 'P1', pointName: 'Jumet', fromUtc: from, toUtc: from + 86_400, runs: [{ first: 43_200, lp_dB: [70, 80.4, 71] }], gaps: [], levels });
     popup.detectChanges();
 
-    expect(text()).toContain('Whole period: zoom in');
+    expect(text()).toContain('Whole period.');
     expect(text()).toContain('LAmax80.4Events1N701');
-    expect(text()).toContain('Lden58.2Lday55.5Levening54.0Lnight–');
+    expect(text()).toContain('Lden58.2dB(A)');
+    expect(text()).toContain('Day 7–19 h55.5Evening 19–23 h54.0Night 23–7 h–');
     popup.componentInstance.showPass(levels.passes[0]);
     popup.detectChanges();
     expect(text()).toContain('Part shown: 11:59:30 → 12:00:33');
