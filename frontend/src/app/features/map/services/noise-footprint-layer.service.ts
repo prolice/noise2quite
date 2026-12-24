@@ -45,11 +45,13 @@ interface BandDef {
 // Layer B (50–60 dB): purple → orange
 // Layer C (60–70 dB): orange → red
 // Layer D (70+ dB core): red → burgundy fill
+export const FOOTPRINT_COLOURS = ['#2563eb', '#7c3aed', '#f97316', '#dc2626', '#7f1d1d'];
+const [BLUE, PURPLE, ORANGE, RED, BURGUNDY] = FOOTPRINT_COLOURS;
 const BAND_DEFS: BandDef[] = [
-  { outerThreshIdx: 0, innerThreshIdx: 1, outerColor: '#2563eb', innerColor: '#7c3aed', hasOuterStroke: true  },  // A: blue → purple
-  { outerThreshIdx: 1, innerThreshIdx: 2, outerColor: '#7c3aed', innerColor: '#f97316', hasOuterStroke: false },  // B: purple → orange
-  { outerThreshIdx: 2, innerThreshIdx: 3, outerColor: '#f97316', innerColor: '#dc2626', hasOuterStroke: false },  // C: orange → red
-  { outerThreshIdx: 3, innerThreshIdx: null, outerColor: '#dc2626', innerColor: '#7f1d1d', hasOuterStroke: false }, // D: red → burgundy core
+  { outerThreshIdx: 0, innerThreshIdx: 1, outerColor: BLUE, innerColor: PURPLE, hasOuterStroke: true  },  // A: blue → purple
+  { outerThreshIdx: 1, innerThreshIdx: 2, outerColor: PURPLE, innerColor: ORANGE, hasOuterStroke: false },  // B: purple → orange
+  { outerThreshIdx: 2, innerThreshIdx: 3, outerColor: ORANGE, innerColor: RED, hasOuterStroke: false },  // C: orange → red
+  { outerThreshIdx: 3, innerThreshIdx: null, outerColor: RED, innerColor: BURGUNDY, hasOuterStroke: false }, // D: red → burgundy core
 ];
 
 // ─── Cached profile state ──────────────────────────────────────────────────────

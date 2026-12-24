@@ -18,7 +18,7 @@ app-map-3d {
   &__veil { position: absolute; inset: 0; z-index: 3; display: grid; place-content: center; justify-items: center; gap: 14px; background: #0b1530; font-size: 17px; }
   app-map-3d &__main { padding: 9px 18px; font-weight: 600; background: #2563eb; border-radius: 8px; }
 
-  &__side { position: absolute; z-index: 2; right: 12px; top: 60px; bottom: 150px; width: 250px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; pointer-events: none; }
+  &__side { position: absolute; z-index: 2; right: 12px; top: 60px; bottom: 150px; width: 250px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .4) transparent; pointer-events: none; }
   &__panel {
     position: relative; flex: none; padding: 12px 14px; pointer-events: auto;
     background: rgba(13, 27, 61, .88); border: 1px solid rgba(255, 255, 255, .14); border-radius: 12px; backdrop-filter: blur(10px); box-shadow: 0 8px 30px rgba(0, 0, 0, .3);
@@ -52,6 +52,7 @@ app-map-3d {
   &__seg { display: flex; margin: 10px 0 6px; padding: 3px; background: #0a1f5c; border-radius: 8px;
     button { flex: 1; padding: 4px 6px; border-radius: 6px; white-space: nowrap; }
     button[aria-pressed='true'] { background: #fff; color: #1d3f9e; font-weight: 600; } }
+  &__legend { display: flex; justify-content: space-between; margin: 0 0 6px; font-size: 12px; i { display: inline-block; width: 14px; height: 8px; margin-right: 4px; border-radius: 2px; } }
   &__choice { display: flex; justify-content: space-between; align-items: center; min-height: 30px; cursor: pointer;
     input { appearance: none; position: relative; width: 34px; height: 18px; margin: 0; background: rgba(255, 255, 255, .25); border-radius: 9px; cursor: pointer;
       &::after { content: ''; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; background: #fff; border-radius: 7px; transition: left .15s; }
