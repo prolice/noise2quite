@@ -9,6 +9,7 @@ import {
   DEFAULT_MAP_SETTINGS,
   getBasemapById,
 } from '../models/basemap.models';
+import { CachedTileLayer, TileCache } from './tile-cache';
 
 const STORAGE_KEY = 'n2q_map_settings';
 
@@ -48,6 +49,7 @@ export class BasemapService {
   // ── Private Leaflet state ──────────────────────────────────────────────────
   private _map:       L.Map | null        = null;
   private _baseLayer: L.TileLayer | null  = null;
+  private readonly _tiles = new TileCache();
 
   // ── Attach / detach ────────────────────────────────────────────────────────
 
@@ -149,7 +151,7 @@ export class BasemapService {
     if (def.maxZoom !== undefined) opts.maxZoom = def.maxZoom;
     if (def.subdomains?.length)    opts.subdomains = def.subdomains;
 
-    this._baseLayer = L.tileLayer(url, opts);
+    this._baseLayer = new CachedTileLayer(url, opts, this._tiles);
 
     // Add to map then push behind all overlays (tilePane is lowest by default;
     // bringToBack is an explicit safety measure in case anything else was added).
