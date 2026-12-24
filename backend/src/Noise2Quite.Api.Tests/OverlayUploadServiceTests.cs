@@ -36,6 +36,15 @@ public sealed class OverlayUploadServiceTests : IDisposable
             Directory.Delete(_tempDir, recursive: true);
     }
 
+    [Fact]
+    public void Uploads_GoToTheFolderOfTheSetting()
+    {
+        var chosen = Path.Combine(_tempDir, "elsewhere", "overlays");
+        var config = new Microsoft.Extensions.Configuration.ConfigurationManager { ["OverlayUploads:Directory"] = chosen };
+        _ = new OverlayUploadService(new FakeWebHostEnvironment(_tempDir), NullLogger<OverlayUploadService>.Instance, config);
+        Assert.True(Directory.Exists(chosen));
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     private static Stream ToStream(string s) =>

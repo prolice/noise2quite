@@ -89,12 +89,14 @@ public sealed class OverlayUploadService
 
     public OverlayUploadService(
         IWebHostEnvironment env,
-        ILogger<OverlayUploadService> logger)
+        ILogger<OverlayUploadService> logger,
+        IConfiguration? config = null)
     {
         _logger = logger;
 
-        // Resolve data directory: <ContentRoot>/Data/OverlaysUploads/
-        _dataDir   = Path.Combine(env.ContentRootPath, "Data", "OverlaysUploads");
+        // <ContentRoot>/Data/OverlaysUploads/, unless the setting names a folder that deployments leave alone
+        _dataDir   = config?["OverlayUploads:Directory"] is { Length: > 0 } chosen
+            ? chosen : Path.Combine(env.ContentRootPath, "Data", "OverlaysUploads");
         _indexPath = Path.Combine(_dataDir, "uploads.json");
 
         // Create directory if it doesn't exist yet

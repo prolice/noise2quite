@@ -202,6 +202,13 @@ resource apiApp 'Microsoft.Web/sites@2023-01-01' = {
         { name: 'AllowedHosts',                            value: '${appName}-api.azurewebsites.net' }
         { name: 'ExternalAuth__FrontendBaseUrl',           value: 'https://${staticWebApp.properties.defaultHostname}' }
         { name: 'Cors__AllowedOrigins__0',                 value: 'https://${staticWebApp.properties.defaultHostname}' }
+        // Accounts and uploaded overlays: out of /home/site/wwwroot, which a deployment replaces.
+        // /home is a network share: unix-dotfile does without the file locks and shared memory it lacks.
+        { name: 'WEBSITES_ENABLE_APP_SERVICE_STORAGE',     value: 'true' }
+        { name: 'ConnectionStrings__DefaultConnection',    value: 'Data Source=/home/data/noise2quite.db;Vfs=unix-dotfile' }
+        { name: 'OverlayUploads__Directory',               value: '/home/data/overlays' }
+        // Without it, the API does not start on a new database.
+        { name: 'MIGRATE_ON_STARTUP',                      value: 'true' }
         { name: 'NoiseArchive__Endpoint',                  value: noiseStorage.properties.primaryEndpoints.table }
         { name: 'TrackHistory__CosmosEndpoint',            value: empty(tracksAccount) ? '' : 'https://${tracksAccount}.documents.azure.com:443/' }
         { name: 'Metar__RefreshIntervalMinutes',           value: '15' }

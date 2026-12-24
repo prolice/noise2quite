@@ -225,6 +225,16 @@ Start-Process "https://ashy-dune-0178fc103.1.azurestaticapps.net"
 
 ---
 
+## Accounts database
+
+Accounts are in one SQLite file, `/home/data/noise2quite.db`, and uploaded overlays in
+`/home/data/overlays`. Deployments only replace `/home/site/wwwroot`, so both survive them. They are
+lost if the App Service itself is deleted: copy the file first (App Service → SSH, or the Kudu site).
+
+The schema is updated when the API starts. SQLite allows one instance only: do not scale out.
+
+---
+
 ## Updating app settings at runtime
 
 ```powershell
