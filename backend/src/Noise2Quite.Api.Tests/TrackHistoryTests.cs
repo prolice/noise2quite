@@ -279,6 +279,26 @@ public class TrackHistoryTests
         whole.GetProperty("lden_dB").GetDouble().Should().BeApproximately(10 * Math.Log10(energy) - 10 * Math.Log10(86400), 0.11);
     }
 
+    [Fact]
+    public async Task Noise_OfAnAddress_IsThatOfAStationAtTheSamePlace_AndIsNotSaved()
+    {
+        var noon = Midnight(1) + 43200;
+        using var history = new History([Fly(noon, -27, 26.1, 2500, 2500)], callsign: "TST1");
+        var (owner, visitor) = (await history.Api.SignInAsync("admin", "Admin123!"), history.Api.CreateClient());
+        var stations = await visitor.GetStringAsync("/api/points");
+        var added    = await owner.PostAsJsonAsync("/api/points/admin", new { name = "Home", lat = Lat, lon = Lon });
+        var id       = (await added.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+        string At(double lat, double lon, int minutes = 10) => FormattableString.Invariant($"/api/history/noise/at?lat={lat}&lon={lon}&from={noon}&minutes={minutes}");
+
+        var place = Total(await visitor.GetFromJsonAsync<JsonElement>(At(Lat, Lon)), "place");
+        place.Max().Should().BeGreaterThan(50);
+        place.Should().Equal(Total(await owner.GetFromJsonAsync<JsonElement>(Noise(noon)), id));
+
+        (await visitor.GetStringAsync("/api/points")).Should().Be(stations);
+        foreach (var url in new[] { At(Lat + 1, Lon), At(Lat, Lon - 1), At(Lat, Lon, 11), At(double.NaN, Lon) })
+            (await visitor.GetAsync(url)).StatusCode.Should().Be(HttpStatusCode.BadRequest, url);
+    }
+
     /// <summary>What was computed for one person is kept for the next ones: it must not reach them.</summary>
     [Fact]
     public async Task Noise_OfAPrivatePoint_IsForItsOwnerOnly()

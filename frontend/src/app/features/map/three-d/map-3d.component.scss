@@ -38,6 +38,17 @@ app-map-3d {
   &__big { display: inline-block; min-width: 74px; margin: 8px 0 4px; padding: 2px 14px; font-size: 44px; line-height: 1.15; text-align: center; color: #fff; background: rgba(255, 255, 255, .14); border-radius: 12px; font-variant-numeric: tabular-nums; }
   app-map-3d &__close { position: absolute; right: 8px; top: 8px; width: 30px; height: 30px; border-radius: 6px; &:hover { background: rgba(255, 255, 255, .15); } }
 
+  &__cameras { position: absolute; z-index: 2; left: 50%; top: 60px; transform: translateX(-50%); display: flex; padding: 3px; background: rgba(13, 27, 61, .88); border: 1px solid rgba(255, 255, 255, .14); border-radius: 10px;
+    button { padding: 6px 12px; border-radius: 7px; white-space: nowrap; }
+    button[aria-pressed='true'] { background: #2563eb; font-weight: 600; } }
+  &__do { display: flex; gap: 6px; margin-top: 10px; }
+  &__do button, &__field button, app-map-3d &__found { flex: 1; min-height: 32px; padding: 4px 10px; background: rgba(255, 255, 255, .12); border-radius: 7px; &:hover { background: rgba(255, 255, 255, .2); } }
+  &__do button[aria-pressed='true'] { background: #2563eb; }
+  &__field { display: block; margin-top: 10px; font-size: 13px;
+    select, input { box-sizing: border-box; width: 100%; min-height: 32px; padding: 0 8px; font: inherit; font-size: 14px; color: #1e293b; background: #fff; border: 0; border-radius: 7px; }
+    > span { display: flex; gap: 6px; margin-top: 2px; } button { flex: none; } input { min-width: 0; flex: 1; } select { margin-top: 2px; } }
+  app-map-3d &__found { display: block; width: 100%; margin-top: 6px; text-align: left; small { display: block; opacity: .75; } }
+
   &__seg { display: flex; margin: 10px 0 6px; padding: 3px; background: #0a1f5c; border-radius: 8px;
     button { flex: 1; padding: 4px 6px; border-radius: 6px; white-space: nowrap; }
     button[aria-pressed='true'] { background: #fff; color: #1d3f9e; font-weight: 600; } }
@@ -47,7 +58,8 @@ app-map-3d {
       &:checked { background: #3b82f6; &::after { left: 18px; } } } }
 }
 
-@media (max-width: 640px) { .m3__side { top: 176px; bottom: 270px; } }   // the top bar has more rows, and so does the replay
+@media (max-width: 1080px) { .m3__cameras { top: 60px; left: 12px; right: 274px; transform: none; overflow-x: auto; } }
+@media (max-width: 640px) { .m3__side { top: 218px; bottom: 270px; } .m3__cameras { top: 172px; right: 12px; } }   // the top bar has more rows, and so does the replay
 
 // The few rules that MapLibre needs: its own sheet is 70 kB, mostly for controls that are not used.
 .maplibregl-map { position: relative; width: 100%; height: 100%; overflow: hidden; }

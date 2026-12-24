@@ -59,11 +59,12 @@ public sealed class VirtualNoiseComputerService
     /// </summary>
     /// <param name="weather">Weather of each instant, for a past period; that of now without it.</param>
     /// <param name="pointIds">Only these points.</param>
+    /// <param name="place">Only this place, which is not one of the points.</param>
     public IReadOnlyList<NoiseFrame> Compute(
         IReadOnlyList<(DateTime Utc, IReadOnlyList<AircraftState> Aircraft)> instants,
-        Func<DateTime, Meteo>? weather = null, IReadOnlyCollection<string>? pointIds = null)
+        Func<DateTime, Meteo>? weather = null, IReadOnlyCollection<string>? pointIds = null, VirtualNoisePoint? place = null)
     {
-        var metas  = Metas(pointIds);
+        var metas  = place is null ? Metas(pointIds) : [MetaOf(place)];
         var now    = _metar.CurrentMeteo;
         var levels = new Dictionary<string, AircraftAcousticParametersV2>(StringComparer.OrdinalIgnoreCase);
 
@@ -373,29 +374,21 @@ public sealed class VirtualNoiseComputerService
     /// Only <c>Enabled = true</c> points are included.
     /// </summary>
     private IReadOnlyList<PointMeta> BuildPointMetas()
+        => _points.GetAllRaw().Where(p => p.Enabled).Select(MetaOf).ToList();
+
+    private PointMeta MetaOf(VirtualNoisePoint p)
     {
-        var raw  = _points.GetAllRaw();
-        var icao = _airports.Current.Icao;
-        var list = new List<PointMeta>(raw.Count);
-
-        foreach (var p in raw)
-        {
-            if (!p.Enabled) continue;
-
-            var cone      = _points.ConeOf(p);
-            var airport_m = GroundElevation_m(p.Lat, p.Lon);
-            list.Add(new PointMeta(
-                Id:               p.Id,
-                Name:             p.Name,
-                Lat:              p.Lat,
-                Lon:              p.Lon,
-                Airport_m:        airport_m,
-                Ground_m:         p.GroundM ?? airport_m,
-                Cone:             cone,
-                Series:           NoiseSeries.Of(icao, p, cone)));
-        }
-
-        return list.AsReadOnly();
+        var cone      = _points.ConeOf(p);
+        var airport_m = GroundElevation_m(p.Lat, p.Lon);
+        return new PointMeta(
+            Id:               p.Id,
+            Name:             p.Name,
+            Lat:              p.Lat,
+            Lon:              p.Lon,
+            Airport_m:        airport_m,
+            Ground_m:         p.GroundM ?? airport_m,
+            Cone:             cone,
+            Series:           NoiseSeries.Of(_airports.Current.Icao, p, cone));
     }
 
     // ─── Inner types ──────────────────────────────────────────────────────────
