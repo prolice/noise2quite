@@ -28,6 +28,9 @@ param budgetStart string = utcNow('yyyy-MM-01')
 @description('Days kept: the 30 shown, and one more because a Belgian day starts in the UTC day before.')
 param keepDays int = 31
 
+@description('Address of the API: the agent asks it for the public stations before computing their noise.')
+param siteApi string = 'https://${appName}-api.azurewebsites.net'
+
 var suffix = uniqueString(resourceGroup().id, appName)
 var storageBlobDataOwner = 'b7e6dc6d-f1e8-4753-8033-0f276bb0955b'
 var cosmosDataContributor = '00000000-0000-0000-0000-000000000002'
@@ -134,6 +137,7 @@ resource agent 'Microsoft.Web/sites@2024-04-01' = {
         { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: insights.properties.ConnectionString }
         { name: 'Tracks__CosmosEndpoint', value: cosmos.properties.documentEndpoint }
         { name: 'Tracks__KeepDays', value: string(keepDays) }
+        { name: 'Tracks__SiteApi', value: siteApi }
       ]
     }
   }

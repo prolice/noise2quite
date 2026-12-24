@@ -18,6 +18,8 @@ public sealed class TrackHistoryOptions
     public string? TenantId       { get; init; }
     /// <summary>Folder of days saved by "TrackAgent record", instead of Cosmos DB.</summary>
     public string  Folder         { get; init; } = "";
+    /// <summary>Folder of noise days saved by "TrackAgent noise", instead of those beside the tracks.</summary>
+    public string  NoiseFolder    { get; init; } = "";
 
     /// <summary>How many days back a visitor can go: 1 is yesterday. One more until yesterday is saved, in the morning.</summary>
     public int GuestDays  { get; init; } = 1;
@@ -123,6 +125,24 @@ public sealed class TrackHistoryService(ITrackReader reader, IOptions<TrackHisto
         return gaps;
     }
 
+    /// <summary>Everything received during this day at the airport is saved.</summary>
+    public async Task<bool> IsSavedAsync(ActiveAirport airport, DateOnly date, CancellationToken ct)
+    {
+        var (from, to) = PeriodOf(airport, date);
+        foreach (var day in UtcDays(from, to))
+            if (await SummaryAsync(airport.Icao, day, ct) is null) return false;
+        return true;
+    }
+
+    public DateTimeOffset Now => (time ?? TimeProvider.System).GetUtcNow();
+
+    public static DateOnly DateAt(ActiveAirport airport, DateTimeOffset utc)
+        => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(utc, Zone(airport)).DateTime);
+
+    /// <summary>From midnight to midnight at the airport: 23, 24 or 25 hours.</summary>
+    public static (long FromUtc, long ToUtc) PeriodOf(ActiveAirport airport, DateOnly date)
+        => (Midnight(airport, date), Midnight(airport, date.AddDays(1)));
+
     private Task<TrackDaySummary?> SummaryAsync(string icao, DateOnly day, CancellationToken ct)
         => CachedAsync(_summaries, icao, day, () => reader.ReadSummaryAsync(icao, day, ct));
 
@@ -149,8 +169,7 @@ public sealed class TrackHistoryService(ITrackReader reader, IOptions<TrackHisto
     private static TimeZoneInfo Zone(ActiveAirport airport)
         => airport.Timezone.Length > 0 && TimeZoneInfo.TryFindSystemTimeZoneById(airport.Timezone, out var zone) ? zone : TimeZoneInfo.Utc;
 
-    private DateOnly Today(ActiveAirport airport)
-        => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime((time ?? TimeProvider.System).GetUtcNow(), Zone(airport)).DateTime);
+    private DateOnly Today(ActiveAirport airport) => DateAt(airport, Now);
 
     private static long Midnight(ActiveAirport airport, DateOnly day)
         => Unix(TimeZoneInfo.ConvertTimeToUtc(day.ToDateTime(TimeOnly.MinValue), Zone(airport)));

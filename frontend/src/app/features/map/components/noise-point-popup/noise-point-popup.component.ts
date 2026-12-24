@@ -10,6 +10,7 @@ import { ThemeService } from '../../../../core/theme.service';
 import { NoiseChartComponent } from '../noise-chart/noise-chart.component';
 import { NoiseDialComponent } from '../noise-dial/noise-dial.component';
 import { NoiseReportComponent } from '../noise-report/noise-report.component';
+import { NoisePeriodComponent } from '../noise-period/noise-period.component';
 import { ReportStation } from '../../report/noise-report';
 import { airportClock } from '../../services/airport-time';
 import { NoiseSeries, Window, endOf, inside, liveSeries, pastSeries, summary } from '../../services/noise-series';
@@ -43,7 +44,7 @@ function barPct(lp: number): number {
 @Component({
   selector: 'app-noise-point-popup',
   standalone: true,
-  imports: [CommonModule, DecimalPipe, DatePipe, ListeningConeComponent, NoiseChartComponent, NoiseDialComponent, NoiseReportComponent],
+  imports: [CommonModule, DecimalPipe, DatePipe, ListeningConeComponent, NoiseChartComponent, NoiseDialComponent, NoiseReportComponent, NoisePeriodComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="npp" [class.npp--dark]="theme.theme() === 'dark'" [class.npp--compact]="compact()" [class.npp--wide]="!compact() && live && activeTab() === 'history'">
@@ -103,10 +104,8 @@ function barPct(lp: number): number {
                 (click)="onContribTab()">✈ Aircraft</button>
         <button class="npp__tab" [class.npp__tab--active]="activeTab() === 'history'"
                 (click)="onHistoryTab()">📈 History</button>
-        @if (!past) {
-          <button class="npp__tab" [class.npp__tab--active]="activeTab() === 'year'"
-                  (click)="onYearTab()">📊 Lden</button>
-        }
+        <button class="npp__tab" [class.npp__tab--active]="activeTab() === 'year'"
+                (click)="onYearTab()">📊 Lden</button>
         <button class="npp__tab" [class.npp__tab--active]="activeTab() === 'report'"
                 (click)="activeTab.set('report')">📄 Report</button>
       </div>
@@ -290,7 +289,9 @@ function barPct(lp: number): number {
       }
 
       <!-- ══ TAB 4: yearly indicators and latest aircraft ═════════════════ -->
-      @if (activeTab() === 'year') {
+      @if (activeTab() === 'year' && past) {
+        <div class="npp__body"><app-noise-period [pointId]="point.id" [isPublic]="point.isPublic !== false"/></div>
+      } @else if (activeTab() === 'year') {
         <div class="npp__body">
           @if (indicators(); as y) {
             <div class="npp__lden">
@@ -927,6 +928,7 @@ export class NoisePointPopupComponent implements OnInit, OnDestroy {
 
   onYearTab(): void {
     this.activeTab.set('year');
+    if (this.past) return;   // the tab loads the past days itself
     this.indicatorsFailed.set(false);
     this._yearSub?.unsubscribe();
     this._yearSub = this.api.getPointIndicators(this.point.id).subscribe({

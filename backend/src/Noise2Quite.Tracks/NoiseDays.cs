@@ -1,0 +1,108 @@
+using System.Net;
+using System.Text.Json;
+using Microsoft.Azure.Cosmos;
+
+namespace Noise2Quite.Tracks;
+
+/// <summary>Sound energy received during one UTC hour, and the seconds with traffic data.</summary>
+public sealed record NoiseHourSum(DateTime StartUtc, double Energy, int Seconds);
+
+/// <summary>What is kept for a year of one day of one station.</summary>
+/// <param name="Date">Day at the airport, not UTC.</param>
+/// <param name="Source">Version of the tracks it was computed from.</param>
+public sealed record NoiseDay(DateOnly Date, int Source, IReadOnlyList<NoiseHourSum> Hours, double? Lden_dB, int PassCount);
+
+/// <summary>
+/// Noise of the past days, computed each morning. A series is a station at one place, with one
+/// cone and one version of the noise model: when any of them changes, another series starts.
+/// </summary>
+public interface INoiseDayStore
+{
+    /// <summary>In the order of the dates.</summary>
+    Task<IReadOnlyList<NoiseDay>> ReadDaysAsync(string series, DateOnly from, CancellationToken ct);
+    /// <summary>Every second of the day. Null when it is not there, or comes from an older version of the tracks.</summary>
+    Task<byte[]?> ReadDetailAsync(string series, DateOnly date, CancellationToken ct);
+    /// <summary>Replaces the day.</summary>
+    Task SaveAsync(string series, NoiseDay day, byte[] detail, CancellationToken ct);
+}
+
+/// <summary>
+/// In the container of the tracks, whose partitions are named by "day". The days of a series are
+/// together, so that a year is one small query; the details, much bigger, are apart and disappear
+/// with the tracks.
+/// </summary>
+public sealed class CosmosNoiseStore(Container container, int keepDetailDays, TimeProvider? time = null) : INoiseDayStore
+{
+    /// <summary>A year, and some days for the runs that come late.</summary>
+    public const int KeepDays = 400;
+
+    public sealed record DayDocument(string Id, string Day, int Source, IReadOnlyList<NoiseHourSum> Hours, double? Lden_dB, int PassCount, int Ttl);
+    public sealed record DetailDocument(string Id, string Day, int Source, byte[] Data, int Ttl);
+
+    public static string DaysOf(string series)    => "noise|" + series;
+    public static string DetailsOf(string series) => "noise-detail|" + series;
+
+    public async Task<IReadOnlyList<NoiseDay>> ReadDaysAsync(string series, DateOnly from, CancellationToken ct)
+    {
+        var days = new List<NoiseDay>();
+        using var pages = container.GetItemQueryIterator<DayDocument>(
+            new QueryDefinition("SELECT * FROM c WHERE c.id >= @from").WithParameter("@from", Id(from)),
+            requestOptions: new QueryRequestOptions { PartitionKey = new PartitionKey(DaysOf(series)), MaxItemCount = -1 });
+        while (pages.HasMoreResults)
+            days.AddRange((await pages.ReadNextAsync(ct)).Select(d =>
+                new NoiseDay(DateOnly.ParseExact(d.Id, "yyyy-MM-dd"), d.Source, d.Hours, d.Lden_dB, d.PassCount)));
+        return days.OrderBy(d => d.Date).ToList();
+    }
+
+    public async Task<byte[]?> ReadDetailAsync(string series, DateOnly date, CancellationToken ct)
+    {
+        using var response = await container.ReadItemStreamAsync(Id(date), new PartitionKey(DetailsOf(series)), cancellationToken: ct);
+        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+        response.EnsureSuccessStatusCode();
+        using var saved = await JsonDocument.ParseAsync(response.Content, cancellationToken: ct);
+        return saved.RootElement.GetProperty("source").GetInt32() == CosmosTrackStore.Version ? saved.RootElement.GetProperty("data").GetBytesFromBase64() : null;
+    }
+
+    public async Task SaveAsync(string series, NoiseDay day, byte[] detail, CancellationToken ct)
+    {
+        // The day last: it says that both are there.
+        await Write(DetailsOf(series), new DetailDocument(Id(day.Date), DetailsOf(series), day.Source, detail, SecondsLeft(day.Date, keepDetailDays)));
+        await Write(DaysOf(series), new DayDocument(Id(day.Date), DaysOf(series), day.Source, day.Hours, day.Lden_dB, day.PassCount, SecondsLeft(day.Date, KeepDays)));
+
+        Task Write<T>(string partition, T document) => container.UpsertItemAsync(document, new PartitionKey(partition),
+            new ItemRequestOptions { EnableContentResponseOnWrite = false }, ct);
+    }
+
+    private static string Id(DateOnly date) => $"{date:yyyy-MM-dd}";
+
+    private int SecondsLeft(DateOnly date, int days) => CosmosTrackStore.SecondsLeft(date, days, time);
+}
+
+/// <summary>Two files per day and station, to try without Azure.</summary>
+public sealed class FolderNoiseStore(string folder) : INoiseDayStore
+{
+    private string Of(string series) => Path.Combine(folder, "noise", string.Concat(series.Select(c => char.IsLetterOrDigit(c) || c is '.' or '-' ? c : '_')));
+
+    public async Task<IReadOnlyList<NoiseDay>> ReadDaysAsync(string series, DateOnly from, CancellationToken ct)
+    {
+        if (!Directory.Exists(Of(series))) return [];
+        var days = new List<NoiseDay>();
+        foreach (var file in Directory.GetFiles(Of(series), "*.json"))
+            days.Add(JsonSerializer.Deserialize<NoiseDay>(await File.ReadAllBytesAsync(file, ct))!);
+        return days.Where(d => d.Date >= from).OrderBy(d => d.Date).ToList();
+    }
+
+    public async Task<byte[]?> ReadDetailAsync(string series, DateOnly date, CancellationToken ct)
+    {
+        var days = await ReadDaysAsync(series, date, ct);
+        return days.Any(d => d.Date == date && d.Source == CosmosTrackStore.Version)
+            ? await File.ReadAllBytesAsync(Path.Combine(Of(series), $"{date:yyyy-MM-dd}.detail"), ct) : null;
+    }
+
+    public async Task SaveAsync(string series, NoiseDay day, byte[] detail, CancellationToken ct)
+    {
+        Directory.CreateDirectory(Of(series));
+        await File.WriteAllBytesAsync(Path.Combine(Of(series), $"{day.Date:yyyy-MM-dd}.detail"), detail, ct);
+        await File.WriteAllBytesAsync(Path.Combine(Of(series), $"{day.Date:yyyy-MM-dd}.json"), JsonSerializer.SerializeToUtf8Bytes(day), ct);
+    }
+}

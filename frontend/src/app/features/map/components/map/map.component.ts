@@ -61,7 +61,7 @@ import { BasemapId } from '../../../../core/models/basemap.models';
 import { ImageUrlService } from '../../../../core/services/image-url.service';
 import { environment } from '../../../../../environments/environment';
 import { OverlayUploadApiService } from '../../../../core/services/overlay-upload.service';
-import { GeocodeResult, showGeocodeResult } from '../../services/geocode-result';
+import { addAddressSearch } from '../../services/address-search';
 import { OverlayRenderService } from '../../services/overlay-render.service';
 import { TrackSyncService, SyncStats } from '../../services/track-sync.service';
 import { NoiseFootprintLayerService } from '../../services/noise-footprint-layer.service';
@@ -173,7 +173,7 @@ interface VnpFormPoint { id: string; name: string; lat: number; lon: number; ena
 interface VnpFormState extends VnpFormPoint { isNew: boolean; }
 
 /** What moves a popup: its header, or all of a folded one. */
-const POPUP_HANDLES = '.acp__header, .acp__compact, .npp__header, .npp__compact, .track-chooser header';
+const POPUP_HANDLES = '.acp__header, .acp__compact, .npp__header, .npp__compact, .track-chooser header, .adr__head';
 
 // The animation loop is driven by `requestAnimationFrame` (typically 60 Hz),
 // so no fixed interval constant is needed.
@@ -1198,20 +1198,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     // Geocoder requires authentication (UseAddressSearch is Member+ only)
     if (!this.authSvc.isLoggedIn()) return;
     try {
-      const { Geocoder, geocoders } = await import('leaflet-control-geocoder');
-      const geocoder = new Geocoder({
-        defaultMarkGeocode: false,
-        geocoder: new geocoders.Nominatim(),
-        placeholder: 'Search address…',
-        collapsed: true,
-        position: 'topleft',
-      } as unknown as ConstructorParameters<typeof Geocoder>[0]);
-      geocoder.addTo(this.map);
-      geocoder.on('markgeocode', (event: unknown) => {
-        const { geocode } = event as { geocode: GeocodeResult };
-        showGeocodeResult(this.map, geocode);
-        this.debugSvc.info('[Geocoder] Navigated to: ' + geocode.name);
-      });
+      await addAddressSearch(this.map);
       this.debugSvc.info('[Geocoder] Address search enabled (Nominatim).');
     } catch (err) {
       this.debugSvc.warn('[Geocoder] Failed to load leaflet-control-geocoder: ' + String(err));
@@ -1734,24 +1721,6 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     // Apply persisted (or default) basemap via the basemap service.
     // This replaces the hard-coded tileLayer call.
     this.basemapSvc.attach(this.map);
-
-    // ── Address search geocoder (feature flag) ──────────────────────────────
-    if (environment.enableAddressSearch) {
-      import('leaflet-control-geocoder').then(mod => {
-        const ctrl = new mod.Geocoder({
-          // The default marker writes a name without address details as HTML.
-          defaultMarkGeocode: false,
-          position: 'topright',
-          placeholder: 'Search address…',
-          geocoder: new mod.geocoders.Nominatim(),
-        });
-        ctrl.addTo(this.map);
-        ctrl.on('markgeocode', (event: unknown) =>
-          showGeocodeResult(this.map, (event as { geocode: GeocodeResult }).geocode));
-      }).catch(() => {
-        console.warn('[Map] leaflet-control-geocoder could not be loaded — address search disabled');
-      });
-    }
 
     // Attach the overlay render service so it can create panes and render GeoJSON
     this.overlayRender.attach(this.map);

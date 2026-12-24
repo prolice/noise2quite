@@ -188,9 +188,65 @@ app-root {
 // ── Windows that the user can move ────────────────────────────────────────────
 .drag-grip { flex-shrink: 0; line-height: 1; opacity: .5; }
 .drag-grip, .coord-hud, .metar-hud__header, .map-legend__header, .disclaimer__header, .tbp__head, .rb__picker-head,
-.acp__header, .acp__compact, .npp__header, .npp__compact, .track-chooser header {
+.acp__header, .acp__compact, .npp__header, .npp__compact, .track-chooser header, .adr__head {
   cursor: grab !important; touch-action: none; user-select: none;
   &:active { cursor: grabbing !important; }
 }
 // A popup away from its place no longer points at it.
 .leaflet-popup:has(.is-moved) .leaflet-popup-tip-container { visibility: hidden; }
+
+/* ── Address search: the magnifying glass, its results and the address found ─ */
+.leaflet-control-geocoder, .address-popup {
+  --adr-bg: #fff; --adr-ink: #0f172a; --adr-mid: #334155; --adr-soft: #64748b; --adr-line: #e2e8f0; --adr-over: #eff6ff; --adr-icon: none;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+[data-theme='dark'] :is(.leaflet-control-geocoder, .address-popup) {
+  --adr-bg: #0f1b30; --adr-ink: #f8fafc; --adr-mid: #cbd5e1; --adr-soft: #94a3b8; --adr-line: #22324d; --adr-over: #1a2a47; --adr-icon: invert(1);
+}
+.adr__title, .adr__town, .adr__area { display: block; overflow: hidden; text-overflow: ellipsis; }
+
+.leaflet-bar.leaflet-control-geocoder {
+  overflow: hidden; color: var(--adr-ink); background: var(--adr-bg); border: 0; border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, .18), 0 1px 3px rgba(15, 23, 42, .12);
+  // The button is first and the field beside it
+  &.leaflet-control-geocoder-expanded { width: min(330px, calc(100vw - 20px)); }
+  .leaflet-control-geocoder-icon { width: 34px; height: 34px; vertical-align: middle; background-color: transparent; filter: var(--adr-icon); }
+  .leaflet-control-geocoder-icon:focus-visible { outline: 2px solid #1d4ed8; outline-offset: -2px; }
+  .leaflet-control-geocoder-form { width: calc(100% - 34px); }
+  .leaflet-control-geocoder-form input {
+    width: 100%; height: 38px; padding: 0 10px 0 2px; font-family: inherit; font-size: 0.84rem; color: var(--adr-ink); color-scheme: light;
+    &::placeholder { color: var(--adr-soft); }
+  }
+  .leaflet-control-geocoder-error { margin: 0; padding: 0.6rem 0.8rem; font-size: 0.78rem; color: var(--adr-soft); border-top: 1px solid var(--adr-line); }
+  .leaflet-control-geocoder-alternatives {
+    width: 100%; max-height: min(420px, 55vh); overflow-y: auto; scrollbar-width: thin; border-top: 1px solid var(--adr-line);
+    li { padding: 0.5rem 0.8rem 0.5rem 2.1rem; position: relative; border-bottom: 1px solid var(--adr-line); }
+    li::before { content: '📍'; position: absolute; left: 0.6rem; top: 0.55rem; font-size: 0.85rem; }
+    li:hover, .leaflet-control-geocoder-selected { background: var(--adr-over); box-shadow: inset 3px 0 #1d4ed8; }
+    a, a:hover { display: block; color: inherit; background: none; border: 0; }
+    .adr__title { font-size: 0.82rem; font-weight: 700; line-height: 1.4; color: var(--adr-ink); }
+    .adr__town  { font-size: 0.76rem; line-height: 1.45; color: var(--adr-mid); }
+    .adr__area  { font-size: 0.7rem;  line-height: 1.45; color: var(--adr-soft); }
+  }
+}
+[data-theme='dark'] .leaflet-control-geocoder-form input { color-scheme: dark !important; }
+
+.address-popup {
+  .leaflet-popup-content-wrapper { padding: 0; overflow: hidden; color: var(--adr-ink); background: var(--adr-bg); border-radius: 12px; box-shadow: 0 8px 32px rgba(0, 0, 0, .24), 0 2px 8px rgba(0, 0, 0, .12); }
+  .leaflet-popup-content { margin: 0; line-height: 1.45; font-family: inherit; }
+  .leaflet-popup-tip { background: var(--adr-bg); box-shadow: none; }
+  .adr__head {
+    display: flex; align-items: center; gap: 0.5rem; padding: 0.55rem 0.6rem 0.55rem 0.75rem; color: #fff; background: linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%);
+    .adr__title { flex: 1; font-size: 0.86rem; font-weight: 700; }
+    button {
+      flex-shrink: 0; min-width: 24px; min-height: 24px; line-height: 1; color: #e2e8f0; cursor: pointer; background: rgba(255, 255, 255, .15); border: 1px solid rgba(255, 255, 255, .25); border-radius: 5px;
+      &:hover { color: #fff; background: rgba(255, 255, 255, .3); }
+      &:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+    }
+  }
+  .adr__body { display: grid; gap: 0.1rem; padding: 0.6rem 0.75rem 0.7rem; }
+  .adr__town { font-size: 0.82rem; font-weight: 600; }
+  .adr__area { font-size: 0.74rem; color: var(--adr-soft); white-space: normal; }
+  .adr__at   { margin-top: 0.3rem; font: 0.7rem 'Cascadia Code', 'Fira Code', monospace; color: var(--adr-soft); }
+}
+[data-theme='dark'] .address-popup .adr__head { background: linear-gradient(135deg, #0f172a 0%, #1e3a5f 100%); }
