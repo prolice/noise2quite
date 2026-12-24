@@ -4,6 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { environment } from '../../environments/environment.production';
 import { BASEMAP_REGISTRY } from './models/basemap.models';
+import { BASEMAP_3D } from '../features/map/three-d/basemap-3d';
 
 const read   = (path: string) => readFileSync(path, 'utf8');
 const policy = Object.fromEntries((JSON.parse(read('public/staticwebapp.config.json')).globalHeaders['Content-Security-Policy'] as string)
@@ -17,6 +18,7 @@ describe('Content security policy', () => {
   it('lets every base map load', () => {
     for (const map of BASEMAP_REGISTRY)
       expect(allowed(map.urlTemplate.replace('{s}', map.subdomains?.[0] ?? '').replace(/[{}]/g, '')), map.id).toBe(true);
+    for (const url of Object.values(BASEMAP_3D)) expect(allowed(url.replace(/[{}]/g, '')), url).toBe(true);
   });
 
   it('lets the site reach the API and the address search', () => {

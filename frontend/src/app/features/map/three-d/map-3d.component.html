@@ -1,0 +1,54 @@
+<div class="m3__stage" #stage></div>
+<div class="m3__labels" #labels></div>
+
+@if (problem(); as text) {
+  <div class="m3__veil" role="alert"><p>{{ text }}</p><button type="button" class="m3__main" (click)="leave.emit()">Back to the 2D map</button></div>
+} @else if (loading()) {
+  <div class="m3__veil" role="status"><p>Loading the landscape…</p></div>
+}
+
+<aside class="m3__side">
+  <details class="m3__panel" [open]="roomy">
+    <summary>3D view</summary>
+    <div class="m3__seg" role="group" aria-label="Light">
+      @for (l of lights; track l.id) { <button type="button" [attr.aria-pressed]="light() === l.id" (click)="light.set(l.id)">{{ l.label }}</button> }
+    </div>
+    @for (c of choices; track c.id) {
+      <label class="m3__choice">{{ c.label }}<input type="checkbox" [checked]="shown()[c.id]" (change)="toggle(c.id)"></label>
+    }
+  </details>
+
+  @if (card(); as c) {
+    <section class="m3__panel" aria-label="Selected aircraft">
+      <button type="button" class="m3__close" aria-label="Close" (click)="select(null)">✕</button>
+      <h2>{{ c.name }}</h2>
+      <p>{{ c.about }}</p>
+      <dl>
+        <div><dt>Altitude</dt><dd>{{ c.altitude }}</dd></div>
+        <div><dt>Speed</dt><dd>{{ c.speed }}</dd></div>
+        <div><dt>Climb</dt><dd>{{ c.climb }}</dd></div>
+        <div><dt>Loudest station</dt><dd>@if (c.heard; as h) { <span class="m3__db" [style.background]="h.colour">{{ h.level }} dB(A)</span> } @else { Not heard }</dd></div>
+      </dl>
+      @if (c.heard; as h) { <p class="m3__where">{{ h.station }}</p> }
+      @if (c.profile; as p) {
+        <svg viewBox="0 0 100 30" preserveAspectRatio="none" role="img" aria-label="Altitude during the flight">
+          <polyline [attr.points]="p.line" [attr.stroke]="p.colour"/><line [attr.x1]="p.x" [attr.x2]="p.x" y1="0" y2="30"/>
+        </svg>
+      }
+    </section>
+  }
+  @if (station(); as s) {
+    <section class="m3__panel" aria-label="Selected station">
+      <button type="button" class="m3__close" aria-label="Close" (click)="select(null)">✕</button>
+      <h2 class="m3__place">{{ s.name }}</h2>
+      <p>Virtual station{{ s.own ? ', yours only' : '' }}</p>
+      @if (s.level !== null) {
+        <b class="m3__big" [style.background]="s.colour">{{ s.level }}</b>
+        <p>dB(A), calculated · {{ s.aircraft }} aircraft heard</p>
+      } @else {
+        <b class="m3__big">–</b>
+        <p>No level now: no aircraft heard, or no data</p>
+      }
+    </section>
+  }
+</aside>

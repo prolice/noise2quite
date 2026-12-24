@@ -2,7 +2,7 @@
 <div class="map-wrapper">
 
   <!-- Leaflet host + all floating overlays live inside map-container -->
-  <div #mapContainer class="map-container"
+  <div #mapContainer class="map-container" [class.map-container--3d]="in3d()"
        [style.--panel-h]="debugEnabled() ? (noiseDebugMode() && noiseDbg.result() ? '520px' : activeDebugTab() === 'stats' ? '420px' : activeDebugTab() === 'diagnostics' ? '500px' : activeDebugTab() === 'footprint' ? '540px' : '220px') : '0px'">
 
     <!-- ── Map toolbar — the one and only navigation bar ── -->
@@ -99,6 +99,10 @@
                   title="A past day, played again">⏪ Replay</button>
           <button type="button" [attr.aria-pressed]="mode() === 'tracks'" (click)="setMode('tracks')"
                   title="Whole flights of a past day">〰 Tracks</button>
+        </div>
+        <div class="topbar__modes" role="group" aria-label="Flat map or 3D map">
+          <button type="button" [attr.aria-pressed]="!in3d()" (click)="show3d(false)">2D</button>
+          <button type="button" [attr.aria-pressed]="in3d()" (click)="show3d(true)" title="The same aircraft above the landscape">3D</button>
         </div>
 
         <!-- ── Traffic group ──────────────────────────────────────────────── -->
@@ -2289,6 +2293,17 @@
       }
 
     </div><!-- /.disclaimer -->
+
+    <!-- ── The same in 3D. Its code comes only when somebody asks for it ─── -->
+    @if (in3d()) {
+      @defer (on immediate) {
+        <app-map-3d (leave)="show3d(false)" />
+      } @loading {
+        <div class="map-3d-wait" role="status">Loading the 3D map…</div>
+      } @error {
+        <div class="map-3d-wait" role="alert">The 3D map could not be loaded. <button type="button" (click)="show3d(false)">Back to the 2D map</button></div>
+      }
+    }
 
     <!-- ── Version overlay ──────────────────────────────────────────────── -->
     <div class="version-badge" [title]="'Noise2Quite v' + version">v{{ version }}</div>

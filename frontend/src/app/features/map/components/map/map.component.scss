@@ -3551,6 +3551,11 @@ $cfg-cyan:   #06b6d4;
 
 @media (max-width: 640px) { .topbar__past { display: none; } }   // the panel below says it
 
+.map-container--3d {   // what belongs to the flat map
+  .coord-hud, .map-legend, .disclaimer, .version-badge, ::ng-deep > .leaflet-control-container { display: none; }
+}
+.map-3d-wait { position: absolute; inset: 0; z-index: 900; display: grid; place-content: center; justify-items: center; gap: 12px; color: #eaf1ff; background: #0b1530; font-size: 17px; }
+
 // Above the bar of the replay; no room for both on a phone
 .above-replay { bottom: 150px !important; }
 @media (max-width: 900px) { .above-replay { display: none; } }

@@ -1,0 +1,65 @@
+app-map-3d {
+  position: absolute; inset: 0; z-index: 900; overflow: hidden; background: #0b1530; color: #eaf1ff;
+  font: 14px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+  :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+}
+
+.m3 {
+  &__stage, &__labels { position: absolute; inset: 0; }
+  &__labels { pointer-events: none; overflow: hidden; }
+
+  &__label, &__level {
+    position: absolute; left: 0; top: 0; pointer-events: auto; white-space: pre; will-change: transform; font-variant-numeric: tabular-nums;
+  }
+  app-map-3d &__label { padding: 1px 6px; font-size: 12px; background: rgba(11, 23, 56, .7); border-radius: 5px; &--on { background: #2563eb; } }
+  app-map-3d &__level { min-width: 26px; padding: 1px 6px; font-size: 12px; font-weight: 700; color: #fff; border-radius: 9px; box-shadow: 0 1px 4px rgba(0, 0, 0, .4); }
+
+  &__veil { position: absolute; inset: 0; z-index: 3; display: grid; place-content: center; justify-items: center; gap: 14px; background: #0b1530; font-size: 17px; }
+  app-map-3d &__main { padding: 9px 18px; font-weight: 600; background: #2563eb; border-radius: 8px; }
+
+  &__side { position: absolute; z-index: 2; right: 12px; top: 60px; bottom: 150px; width: 250px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; pointer-events: none; }
+  &__panel {
+    position: relative; flex: none; padding: 12px 14px; pointer-events: auto;
+    background: rgba(13, 27, 61, .88); border: 1px solid rgba(255, 255, 255, .14); border-radius: 12px; backdrop-filter: blur(10px); box-shadow: 0 8px 30px rgba(0, 0, 0, .3);
+    summary { font-weight: 600; cursor: pointer; }
+    h2 { margin: 0 24px 0 0; font-size: 20px; line-height: 1.25; }
+    p { opacity: .85; }
+    dl { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0 0; }
+    dt { font-size: 12px; opacity: .75; }
+    dd { margin: 0; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+    svg { display: block; width: 100%; height: 54px; margin-top: 10px;
+      polyline { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; }
+      line { stroke: #fff; stroke-width: 1.5; vector-effect: non-scaling-stroke; } }
+  }
+  &__panel &__place { font-size: 17px; }
+  &__db { padding: 1px 7px; border-radius: 6px; color: #fff; }
+  &__where { margin-top: 4px; font-size: 13px; }
+  &__big { display: inline-block; min-width: 74px; margin: 8px 0 4px; padding: 2px 14px; font-size: 44px; line-height: 1.15; text-align: center; color: #fff; background: rgba(255, 255, 255, .14); border-radius: 12px; font-variant-numeric: tabular-nums; }
+  app-map-3d &__close { position: absolute; right: 8px; top: 8px; width: 30px; height: 30px; border-radius: 6px; &:hover { background: rgba(255, 255, 255, .15); } }
+
+  &__seg { display: flex; margin: 10px 0 6px; padding: 3px; background: #0a1f5c; border-radius: 8px;
+    button { flex: 1; padding: 4px 6px; border-radius: 6px; white-space: nowrap; }
+    button[aria-pressed='true'] { background: #fff; color: #1d3f9e; font-weight: 600; } }
+  &__choice { display: flex; justify-content: space-between; align-items: center; min-height: 30px; cursor: pointer;
+    input { appearance: none; position: relative; width: 34px; height: 18px; margin: 0; background: rgba(255, 255, 255, .25); border-radius: 9px; cursor: pointer;
+      &::after { content: ''; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; background: #fff; border-radius: 7px; transition: left .15s; }
+      &:checked { background: #3b82f6; &::after { left: 18px; } } } }
+}
+
+@media (max-width: 640px) { .m3__side { top: 176px; bottom: 270px; } }   // the top bar has more rows, and so does the replay
+
+// The few rules that MapLibre needs: its own sheet is 70 kB, mostly for controls that are not used.
+.maplibregl-map { position: relative; width: 100%; height: 100%; overflow: hidden; }
+.maplibregl-canary { background-color: salmon; }   // it looks for this one
+.maplibregl-canvas { position: absolute; left: 0; top: 0; }
+.maplibregl-canvas-container { touch-action: none; cursor: grab; &:active { cursor: grabbing; } }
+.maplibregl-control-container > div { position: absolute; z-index: 2; }
+.maplibregl-ctrl-bottom-right { right: 0; bottom: 0; }
+.maplibregl-ctrl-attrib {
+  display: flex; max-width: 100vw; padding: 2px 8px; font-size: 11px; color: #dbe6ff; background: rgba(11, 23, 56, .8);
+  a { color: inherit; }
+  summary { display: none; }
+  &.maplibregl-compact { summary { display: block; order: 2; width: 22px; height: 22px; list-style: none; cursor: pointer; &::before { content: 'ⓘ'; font-size: 16px; } }
+    &:not(.maplibregl-compact-show) .maplibregl-ctrl-attrib-inner { display: none; } }
+}

@@ -24,6 +24,8 @@ export class ReplayService {
   private readonly history = inject(TrackHistoryService);
 
   readonly playing = signal(false);
+  /** The whole way of the aircraft shown. */
+  readonly fullTracks = signal(false);
   readonly speed   = signal(1);
   /** Time shown (Unix seconds), refreshed a few times per second. */
   readonly shown   = signal(0);

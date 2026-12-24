@@ -99,6 +99,9 @@ Permission-based, not role-based. Defined in `AppDbContext.cs` seed data:
 - **Core** (`frontend/src/app/core/`): auth service + guards, API service, shared models
 - Routes in `app.routes.ts`: `/map` (public), `/admin/*` (requires `Feature.ViewAdminPanel`), `/account` (requires login)
 
+### 3D map (`features/map/three-d/`)
+Same aircraft, moment and levels as the flat map: both read `MapSceneService`. MapLibre draws the landscape, Three.js (`scene-3d.ts`) what moves, in one WebGL picture. Loaded with `@defer` on the first click. Addresses of the pictures: `basemap-3d.ts`, each also in `connect-src` of `staticwebapp.config.json`. The MapLibre worker is copied from the package (`angular.json`), as the policy allows no blob script. No noise is computed there.
+
 ### Frontend Traffic Tier System
 The map uses two tiers of aircraft position data:
 - **Tier 1** (`Tier1InterpolatedCacheService`) — finely interpolated (4s Catmull-Rom) positions; used when fresh
