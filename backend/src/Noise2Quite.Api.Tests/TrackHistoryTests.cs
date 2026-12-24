@@ -243,7 +243,7 @@ public class TrackHistoryTests
     {
         // 90 m/s to the east, over the airport after 300 s
         var noon = Midnight(1) + 43200;
-        using var history = new History([Fly(noon, -27, 26.1, 2500, 2500)], callsign: "TST1");
+        using var history = new History([Fly(noon, -27, 26.1, 2500, 2500), Fly(noon + 7200, -27, 26.1, 2500, 2500)], callsign: "TST1");
         var client   = history.Api.CreateClient();
         var station  = (await client.GetFromJsonAsync<JsonElement>("/api/points")).GetProperty("features").EnumerateArray()
             .MinBy(p => Math.Abs(p.GetProperty("geometry").GetProperty("coordinates")[1].GetDouble() - Lat));
@@ -260,9 +260,21 @@ public class TrackHistoryTests
             .Select(a => a.GetProperty("callsign").GetString()).Should().OnlyContain(c => c == "TST1");
 
         var day = await client.GetFromJsonAsync<JsonElement>($"/api/history/points/{id}/noise?from={noon - 3600}&to={noon + 3600}");
-        day.GetProperty("statistics").GetProperty("lmax_dB").GetDouble().Should().BeApproximately(levels.Max()!.Value, 0.06);
-        day.GetProperty("statistics").GetProperty("eventCount").GetInt32().Should().Be(1);
-        day.GetProperty("statistics").GetProperty("recordedMinutes").GetDouble().Should().Be(120);
+        var run = day.GetProperty("runs").EnumerateArray().Should().ContainSingle().Subject;
+        (run.GetProperty("first").GetInt32() - 3600).Should().Be(levels.FindIndex(l => l is not null));
+        run.GetProperty("lp_dB").EnumerateArray().Select(l => (double?)l.GetDouble()).Should().Equal(levels.Where(l => l is not null), "every second is there");
+        var pass = day.GetProperty("levels").GetProperty("passes").EnumerateArray().Should().ContainSingle().Subject;
+        pass.GetProperty("callsign").GetString().Should().Be("TST1");
+        pass.GetProperty("lmax_dB").GetDouble().Should().BeApproximately(levels.Max()!.Value, 0.06);
+        pass.GetProperty("sel_dB").GetDouble().Should().BeGreaterThan(pass.GetProperty("lmax_dB").GetDouble());
+        day.GetProperty("levels").GetProperty("lden_dB").ValueKind.Should().Be(JsonValueKind.Null, "two hours have no night");
+
+        // The same aircraft came twice, by day: two passes, no penalty, their energy is spread over the 24 hours
+        var whole = (await client.GetFromJsonAsync<JsonElement>($"/api/history/points/{id}/noise?from={Midnight(1)}&to={Midnight(0)}")).GetProperty("levels");
+        whole.GetProperty("passes").GetArrayLength().Should().Be(2);
+        whole.GetProperty("passes")[1].GetProperty("durationSeconds").GetInt32().Should().BeLessThan(300);
+        var energy = whole.GetProperty("passes").EnumerateArray().Sum(p => Math.Pow(10, p.GetProperty("sel_dB").GetDouble() / 10));
+        whole.GetProperty("lden_dB").GetDouble().Should().BeApproximately(10 * Math.Log10(energy) - 10 * Math.Log10(86400), 0.11);
     }
 
     [Fact]
@@ -277,7 +289,7 @@ public class TrackHistoryTests
         (await client.GetAsync($"/api/history/points/F101/noise?from={Midnight(1) - 1}&to={Midnight(1) + 60}")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         (await client.GetAsync($"/api/history/footprint?icao24=4ca24e&at={Midnight(1) - 1}")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         foreach (var wrong in new[] { Noise(gap, 0), Noise(gap, 11), Noise(DateTimeOffset.UtcNow.ToUnixTimeSeconds()), Noise(-5),
-                     $"/api/history/points/F101/noise?from={Midnight(1)}&to={Midnight(1) + 24 * 3600 + 1}" })
+                     $"/api/history/points/F101/noise?from={Midnight(1)}&to={Midnight(1) + 25 * 3600 + 1}" })
             (await client.GetAsync(wrong)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await client.GetAsync($"/api/history/points/none/noise?from={Midnight(1)}&to={Midnight(1) + 60}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }

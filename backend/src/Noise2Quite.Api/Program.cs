@@ -528,7 +528,7 @@ app.UseRateLimiter();
     }
 }
 
-app.UseWhen(c => c.Request.Path.StartsWithSegments("/api/history"), history => history.UseResponseCompression());
+app.UseWhen(c => c.Request.Path.StartsWithSegments("/api/history") || c.Request.Path.Value!.EndsWith("/history"), history => history.UseResponseCompression());
 
 // Authentication & Authorization must come AFTER CORS and BEFORE endpoint mapping
 app.UseAuthentication();

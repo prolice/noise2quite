@@ -132,6 +132,20 @@ export interface NoisePass {
   durationSeconds: number;
 }
 
+/** GET /api/history/points/{id}/noise: one station during a past day. Times are Unix seconds. */
+export interface StationNoise {
+  pointId:   string;
+  pointName: string;
+  fromUtc:   number;
+  toUtc:     number;
+  /** Consecutive seconds with aircraft heard; `first` counts from `fromUtc`. */
+  runs:      { first: number; lp_dB: number[] }[];
+  /** Without data: not silent. */
+  gaps:      { fromUtc: number; toUtc: number }[];
+  /** Lden and its parts for this period only, and every aircraft heard, in time order. */
+  levels:    NoiseIndicators;
+}
+
 /** Noise at one point during one second. */
 export interface PointNoiseLiveItem {
   pointId:       string;

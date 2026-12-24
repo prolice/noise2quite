@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { NoiseIndicators, PointProperties } from '../../../../core/models/geo-json.models';
+import { NoiseChartComponent } from '../noise-chart/noise-chart.component';
 import { NoisePointPopupComponent } from './noise-point-popup.component';
 
 describe('NoisePointPopupComponent › Lden', () => {
@@ -56,5 +58,39 @@ describe('NoisePointPopupComponent › Lden', () => {
     popup.componentInstance.onYearTab();
     answer(found);
     expect(text()).toContain('62.4');
+  });
+});
+
+describe('NoisePointPopupComponent › history of a replay', () => {
+  it('shows the day second by second, its Lden, and an aircraft in the graph', () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    // Vitest runs without the Angular compiler, which signal inputs need: the graph is left out.
+    TestBed.overrideComponent(NoisePointPopupComponent, { remove: { imports: [NoiseChartComponent] }, add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] } });
+    const http  = TestBed.inject(HttpTestingController);
+    const popup = TestBed.createComponent(NoisePointPopupComponent);
+    const text  = () => (popup.nativeElement as HTMLElement).textContent!.replace(/\s+/g, ' ');
+    const from  = Date.parse('2026-12-21T23:00:00Z') / 1000;
+    popup.componentRef.setInput('point', { id: 'P1', name: 'Jumet', influenceRadiusKm: 5, coneHalfAngleDeg: 70 } as PointProperties);
+    popup.componentRef.setInput('past', { from, to: from + 86_400 });
+    popup.componentRef.setInput('timezone', 'Europe/Brussels');
+    popup.detectChanges();
+    popup.componentInstance.onHistoryTab();
+
+    const asked = http.expectOne(r => r.url.endsWith('/api/history/points/P1/noise'));
+    expect(asked.request.params.get('to')).toBe(String(from + 86_400));
+    const levels: NoiseIndicators = {
+      pointId: 'P1', lden_dB: 58.2, zone: null, daysRecorded: 1, partial: true, durable: false, passCount: 1,
+      day: { leq_dB: 55.5, hoursRecorded: 12 }, evening: { leq_dB: 54, hoursRecorded: 4 }, night: { leq_dB: null, hoursRecorded: 8 },
+      passes: [{ icao24: '4ca123', callsign: 'RYR1', startUtc: '2026-12-22T11:00:00Z', loudestUtc: '2026-12-22T11:00:01Z', lmax_dB: 80.4, sel_dB: 84, distance_m: 930, durationSeconds: 3 }],
+    };
+    asked.flush({ pointId: 'P1', pointName: 'Jumet', fromUtc: from, toUtc: from + 86_400, runs: [{ first: 43_200, lp_dB: [70, 80.4, 71] }], gaps: [], levels });
+    popup.detectChanges();
+
+    expect(text()).toContain('Whole period: zoom in');
+    expect(text()).toContain('LAmax80.4Events1N701');
+    expect(text()).toContain('Lden58.2Lday55.5Levening54.0Lnight–');
+    popup.componentInstance.showPass(levels.passes[0]);
+    popup.detectChanges();
+    expect(text()).toContain('Part shown: 11:59:30 → 12:00:33');
   });
 });
