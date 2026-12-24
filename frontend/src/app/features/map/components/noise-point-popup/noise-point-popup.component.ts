@@ -3,9 +3,12 @@ import {
   inject, ChangeDetectorRef, Output, EventEmitter
 } from '@angular/core';
 import { CommonModule, DecimalPipe, DatePipe } from '@angular/common';
-import { Subscription } from 'rxjs';
-import { PointProperties, NoiseHistoryStep, NoiseStatistics, NoiseIndicators, AircraftNoiseContribution, PointNoiseLiveItem } from '../../../../core/models/geo-json.models';
+import { Observable, Subscription, map } from 'rxjs';
+import { PointProperties, NoiseIndicators, NoisePass, AircraftNoiseContribution, PointNoiseLiveItem } from '../../../../core/models/geo-json.models';
 import { ListeningConeComponent } from '../listening-cone/listening-cone';
+import { NoiseChartComponent } from '../noise-chart/noise-chart.component';
+import { airportClock } from '../../services/airport-time';
+import { NoiseSeries, Window, endOf, inside, liveSeries, pastSeries, summary } from '../../services/noise-series';
 import { NoiseTickService } from '../../services/noise-tick.service';
 import { ApiService } from '../../../../core/services/api.service';
 
@@ -21,6 +24,9 @@ function noiseCategory(lp: number): 'quiet' | 'moderate' | 'loud' | 'intense' {
   return 'intense';
 }
 
+/** The server keeps the last 24 hours of Live in steps of 10 seconds. */
+const LIVE_STEP_S = 10;
+
 function categoryLabel(cat: string): string {
   return { quiet: 'Quiet', moderate: 'Moderate', loud: 'Loud', intense: 'Intense' }[cat] ?? cat;
 }
@@ -33,10 +39,10 @@ function barPct(lp: number): number {
 @Component({
   selector: 'app-noise-point-popup',
   standalone: true,
-  imports: [CommonModule, DecimalPipe, DatePipe, ListeningConeComponent],
+  imports: [CommonModule, DecimalPipe, DatePipe, ListeningConeComponent, NoiseChartComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="npp" [class.npp--compact]="compact()">
+    <div class="npp" [class.npp--compact]="compact()" [class.npp--wide]="!compact() && live && activeTab() === 'history'">
 
       <!-- ══ COMPACT (lite) VIEW ══════════════════════════════════════════ -->
       @if (compact()) {
@@ -205,50 +211,55 @@ function barPct(lp: number): number {
         </div>
       }
 
-      <!-- ══ TAB 3: 24h history sparkline ═════════════════════════════════ -->
+      <!-- ══ TAB 3: noise of the day, second by second ═══════════════════ -->
       @if (activeTab() === 'history') {
         <div class="npp__body">
           @if (historyLoading()) {
             <div class="npp__skeleton"><div class="npp__skeleton-shine"></div></div>
-          } @else if (history().length > 0) {
-            <div class="npp__history-header">
-              <span>Loudest second of every 5 min</span>
-              <span class="npp__history-range">
-                {{ history()[0].capturedAtUtc | date:'HH:mm' : 'UTC' }} →
-                {{ history()[history().length-1].capturedAtUtc | date:'HH:mm' : 'UTC' }} UTC
-              </span>
+          } @else if (historyFailed()) {
+            <div class="npp__empty">
+              <span>The noise could not be loaded.</span>
+              <button class="npp__retry" (click)="onHistoryTab()">Retry</button>
             </div>
-            <!-- Mini sparkline SVG -->
-            <svg class="npp__sparkline" viewBox="0 0 220 50" preserveAspectRatio="none">
-              <polyline
-                [attr.points]="sparklinePoints(history())"
-                fill="none" stroke="#2563eb" stroke-width="1.8"
-                stroke-linejoin="round" stroke-linecap="round"/>
-              <!-- Zero baseline -->
-              <line x1="0" y1="48" x2="220" y2="48"
-                    stroke="#e5e7eb" stroke-width="0.8"/>
-              @if (cursorX(); as x) {
-                <line [attr.x1]="x" y1="0" [attr.x2]="x" y2="50" stroke="#c2410c" stroke-width="1.5"/>
+          } @else if (series(); as s) {
+            <app-noise-chart [series]="s" [timezone]="timezone" [passes]="dayLevels()?.passes ?? []" [moment]="moment()" [(view)]="view"/>
+
+            @let n = shownNoise();
+            <div class="npp__figures">
+              <span class="npp__figures-title">{{ shownPeriod() }}</span>
+              <div title="Constant level with the same energy, silence included"><small>LAeq</small><b>{{ level(n.laeq) }}</b></div>
+              <div title="Loudest second"><small>LAmax</small><b>{{ level(n.lamax) }}</b></div>
+              <div title="Periods with aircraft heard; two aircraft at the same time count as one"><small>Events</small><b>{{ n.events }}</b></div>
+              <div title="Events that reach 70 dB(A)"><small>N70</small><b>{{ n.n70 }}</b></div>
+            </div>
+            @if (dayLevels(); as d) {
+              <div class="npp__figures">
+                <span class="npp__figures-title">Whole period, levels by time of day</span>
+                <div title="Day-evening-night level: the evening counts 5 dB more and the night 10 dB more"><small>Lden</small><b>{{ level(d.lden_dB) }}</b></div>
+                <div title="Day, 7 to 19 h"><small>Lday</small><b>{{ level(d.day.leq_dB) }}</b></div>
+                <div title="Evening, 19 to 23 h"><small>Levening</small><b>{{ level(d.evening.leq_dB) }}</b></div>
+                <div title="Night, 23 to 7 h"><small>Lnight</small><b>{{ level(d.night.leq_dB) }}</b></div>
+              </div>
+              <p class="npp__note">Aircraft only, computed and not measured. This Lden is for this period; the official one is for a year.</p>
+              @if (d.passes.length > 0) {
+                <h4 class="npp__passes-title">{{ d.passes.length }} aircraft passes above 45 dB(A)</h4>
+                <div class="npp__passes npp__passes--scroll">
+                  <table class="npp__table">
+                    <tr><th>Time</th><th>Flight</th><th title="Loudest second">LAmax</th>
+                        <th title="Sound exposure level: the whole pass, as if it lasted one second">SEL</th><th>km</th></tr>
+                    @for (p of d.passes; track p.startUtc + p.icao24) {
+                      <tr><td><button type="button" class="npp__pass" title="Show in the graph" (click)="showPass(p)">{{ clockOf(p.loudestUtc) }}</button></td>
+                          <td>{{ p.callsign || p.icao24.toUpperCase() }}</td>
+                          <td>{{ level(p.lmax_dB) }}</td><td>{{ level(p.sel_dB) }}</td><td>{{ p.distance_m / 1000 | number:'1.1-1' }}</td></tr>
+                    }
+                  </table>
+                </div>
               }
-            </svg>
-            <div class="npp__history-stats">
-              <div class="npp__history-stat">
-                <span class="npp__history-stat-label" title="Energy mean of the aircraft noise over the recorded time, silence included">Leq</span>
-                <span class="npp__history-stat-val">{{ statLabel(historyStats()?.leq_dB) }}</span>
-              </div>
-              <div class="npp__history-stat">
-                <span class="npp__history-stat-label">Lmax</span>
-                <span class="npp__history-stat-val">{{ statLabel(historyStats()?.lmax_dB) }}</span>
-              </div>
-              <div class="npp__history-stat">
-                <span class="npp__history-stat-label" title="Periods with aircraft in the cone">Events</span>
-                <span class="npp__history-stat-val">{{ historyStats()?.eventCount ?? 0 }}</span>
-              </div>
-            </div>
+            }
           } @else {
             <div class="npp__empty">
               <span class="npp__empty-icon">📈</span>
-              <span>{{ past ? 'Nothing recorded in this period' : 'Nothing recorded in the last 24 hours' }}</span>
+              <span>Nothing recorded in the last 24 hours</span>
             </div>
           }
         </div>
@@ -679,35 +690,19 @@ function barPct(lp: number): number {
     }
 
     /* ── History tab ─────────────────────────────────────────────────────── */
-    .npp__history-header {
-      display: flex; justify-content: space-between; align-items: center;
-      font-size: 0.68rem; color: #6b7280; gap: 0.4rem;
-      flex-wrap: wrap;
+    .npp--wide { width: min(600px, calc(100vw - 48px)); }
+    /* On a phone: above the bar of the replay. */
+    @media (max-width: 600px) { .npp--wide .npp__body { max-height: max(220px, calc(100dvh - 400px)); overflow-y: auto; } }
+    .npp__figures {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.15rem 0.3rem;
+      padding: 0.4rem 0.6rem; border: 1px solid #e5e7eb; border-radius: 8px;
+      div { display: flex; flex-direction: column; align-items: center; }
+      small { font-size: 0.66rem; font-weight: 600; color: #64748b; }
+      b { font-size: 0.95rem; color: #111827; font-variant-numeric: tabular-nums; }
     }
-    .npp__history-range {
-      font-family: 'Cascadia Code', 'Fira Code', monospace;
-      font-size: 0.65rem; white-space: nowrap;
-    }
-    .npp__sparkline {
-      width: 100%; height: 52px; display: block;
-      background: #f8fafc; border-radius: 6px;
-      border: 1px solid #e5e7eb;
-    }
-    .npp__history-stats {
-      display: flex; justify-content: space-around;
-      border: 1px solid #e5e7eb; border-radius: 8px; padding: 0.5rem 0.35rem;
-    }
-    .npp__history-stat {
-      display: flex; flex-direction: column; align-items: center; gap: 0.2rem;
-    }
-    .npp__history-stat-label {
-      font-size: 0.62rem; color: #94a3b8; font-weight: 600;
-      text-transform: uppercase; letter-spacing: 0.06em;
-    }
-    .npp__history-stat-val {
-      font-size: 0.75rem; font-weight: 700; color: #111827;
-      font-family: 'Cascadia Code', 'Fira Code', monospace;
-    }
+    .npp__figures-title { grid-column: 1 / -1; font-size: 0.68rem; color: #4b5563; }
+    .npp__passes--scroll { max-height: 130px; overflow-y: auto; }
+    .npp__pass { padding: 0; border: 0; background: none; font: inherit; color: #1d4ed8; text-decoration: underline; cursor: pointer; }
 
     /* ── Yearly indicators ───────────────────────────────────────────────── */
     .npp__lden { display: flex; align-items: center; gap: 0.7rem; font-size: 0.72rem; line-height: 1.5; color: #4b5563; }
@@ -752,6 +747,9 @@ export class NoisePointPopupComponent implements OnInit, OnDestroy {
   /** Period of the replay (Unix seconds): the history is that of this period. Set before the first display. */
   @Input() past: { from: number; to: number } | null = null;
 
+  /** Of the airport, for the times of the history. */
+  @Input() timezone = 'UTC';
+
   /** Emitted when the user clicks the close button in compact mode. */
   @Output() closeRequested = new EventEmitter<void>();
 
@@ -763,7 +761,23 @@ export class NoisePointPopupComponent implements OnInit, OnDestroy {
   readonly compact        = signal(false);  // toggle between full and lite popup
   readonly loading        = signal(true);
   readonly historyLoading = signal(false);
-  readonly history        = signal<NoiseHistoryStep[]>([]);
+  readonly historyFailed  = signal(false);
+  /** Levels of the period, and the part shown by the graph. */
+  readonly series         = signal<NoiseSeries | null>(null);
+  readonly view           = signal<Window>({ from: 0, to: 1 });
+  /** Lden and aircraft of a past period; those of Live are in their own tab. */
+  readonly dayLevels      = signal<NoiseIndicators | null>(null);
+  readonly shownNoise     = computed(() => summary(this.series()!, this.view()));
+  readonly shownPeriod    = computed(() => {
+    const s = this.series()!, w = this.view();
+    return w.from <= s.from && w.to >= endOf(s) ? 'Whole period: zoom in for the figures of a part'
+      : `Part shown: ${this.clock(w.from)} → ${this.clock(w.to)}, airport time`;
+  });
+  /** Time of the replay, in the graph. */
+  readonly moment         = computed(() => {
+    const shown = this.liveItem()?.capturedAtUtc;
+    return this.past && shown ? Date.parse(shown) / 1000 : null;
+  });
 
   /**
    * The latest PointNoiseLiveItem from the 1-second NoiseTickService.
@@ -775,8 +789,6 @@ export class NoisePointPopupComponent implements OnInit, OnDestroy {
   /** Live Lp value updated every second from NoiseTickService (exact visible positions).
    *  Null when no aircraft is heard, like the marker. */
   readonly liveLp = signal<number | null>(null);
-
-  readonly historyStats = signal<NoiseStatistics | null>(null);
 
   readonly indicators       = signal<NoiseIndicators | null>(null);
   readonly indicatorsFailed = signal(false);
@@ -858,57 +870,39 @@ export class NoisePointPopupComponent implements OnInit, OnDestroy {
 
   private _loadHistory(): void {
     this.historyLoading.set(true);
+    this.historyFailed.set(false);
     this._histSub?.unsubscribe();
     const past = this.past;
-    // The server gives 24 hours at most; the day with 25 hours loses the first one.
-    this._histSub = (past
-      ? this.api.getHistoryPointNoise(this.point.id, Math.max(past.from, past.to - 86_400), past.to, 300)
-      : this.api.getPointNoiseHistory(this.point.id, 300)).subscribe({
-      next: res => {
-        const obs = res.observations ?? [];
-        this.history.set(obs);
-        this.historyStats.set(res.statistics);
+    // The server gives one day at most, the one of 25 hours included.
+    const found: Observable<{ series: NoiseSeries | null; levels: NoiseIndicators | null }> = past
+      ? this.api.getHistoryPointNoise(this.point.id, Math.max(past.from, past.to - 90_000), past.to)
+          .pipe(map(noise => ({ series: pastSeries(noise), levels: noise.levels })))
+      : this.api.getPointNoiseHistory(this.point.id, LIVE_STEP_S)
+          .pipe(map(answer => ({ series: liveSeries(answer.observations ?? [], LIVE_STEP_S), levels: null })));
+    this._histSub = found.subscribe({
+      next: ({ series, levels }) => {
+        if (series) this.view.set({ from: series.from, to: endOf(series) });
+        this.series.set(series);
+        this.dayLevels.set(levels);
         this.historyLoading.set(false);
-        this.cdr.markForCheck();
       },
       error: () => {
+        this.historyFailed.set(true);
         this.historyLoading.set(false);
-        this.cdr.markForCheck();
-      }
+      },
     });
+  }
+
+  clock(utc: number): string { return airportClock(utc, this.timezone); }
+  clockOf(utc: string): string { return this.clock(Date.parse(utc) / 1000); }
+
+  /** This aircraft in the graph, with a little time around it. */
+  showPass(pass: NoisePass): void {
+    const start = Date.parse(pass.startUtc) / 1000;
+    this.view.set(inside(this.series()!, start - 30, start + pass.durationSeconds + 30));
   }
 
   sortedContribs(list: AircraftNoiseContribution[]): AircraftNoiseContribution[] {
     return [...list].sort((a, b) => b.lp_dB - a.lp_dB);
   }
-
-  statLabel(level: number | null | undefined): string {
-    return level == null ? '–' : `${level.toFixed(1)} dB(A)`;
-  }
-
-  /** Where the time of the replay is in the history, 0 to 220. Null in Live. */
-  readonly cursorX = computed(() => {
-    const steps = this.history(), shown = this.liveItem()?.capturedAtUtc;
-    if (!this.past || !shown || steps.length < 2) return null;
-    const [first, last] = [Date.parse(steps[0].capturedAtUtc), Date.parse(steps[steps.length - 1].capturedAtUtc) + 300_000];
-    const at = (Date.parse(shown) - first) / (last - first);
-    return at >= 0 && at <= 1 ? Math.max(0.1, at * 220) : null;
-  });
-
-  /** Build SVG polyline points string for the sparkline. */
-  sparklinePoints(steps: NoiseHistoryStep[]): string {
-    if (steps.length < 2) return '';
-    const vals  = steps.map(s => s.lmax_dB ?? 0);
-    const min   = Math.min(...vals);
-    const range = Math.max(...vals) - min || 1;
-    const w     = 220;
-    const h     = 46; // leave 2px margin bottom
-
-    return vals.map((v, i) => {
-      const x = (i / (vals.length - 1)) * w;
-      const y = h - ((v - min) / range) * h;
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    }).join(' ');
-  }
 }
-

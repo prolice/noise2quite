@@ -90,19 +90,18 @@ public static class HistoryEndpoints
         grp.MapGet("points/{id}/noise", async (
             string id, long from, long to,
             PastNoiseService noise, PointsDataService points, TrackHistoryService history, AirportSwitchService airports,
-            ClaimsPrincipal user, CancellationToken ct, int resolution = 300) =>
+            ClaimsPrincipal user, CancellationToken ct) =>
         {
-            if (!Past(from, to) || to - from > 24 * 3600) return Results.Problem("Ask for 24 hours at most, in the past.", statusCode: 400);
+            // The day when the clocks go back has 25 hours.
+            if (!Past(from, to) || to - from > 25 * 3600) return Results.Problem("Ask for one day at most, in the past.", statusCode: 400);
             if (points.GetById(id) is not { Properties: var point }) return Results.NotFound();
             var airport = airports.Current;
             if (from < await history.EarliestUtcAsync(airport, SignedIn(user), ct)) return TooOld(history, user);
 
-            var step = Math.Clamp(resolution, 60, 3600) / 60 * 60;
-            var (steps, statistics) = await noise.HistoryAsync(airport, point.Id, from, to, step, ct);
-            return Results.Ok(new PointNoiseHistoryResponse(point.Id, point.Name, point.InfluenceRadiusKm, step, steps, statistics));
+            return Results.Ok(await noise.StationAsync(airport, points.GetAllRaw().First(p => p.Id == point.Id), from, to, ct));
         })
         .WithName("GetHistoryPointNoise").AllowAnonymous()
-        .WithSummary("Noise of one station over a past period, like GET /api/points/{id}/history.");
+        .WithSummary("Noise of one station for each second of a past day, with its Lden and the aircraft heard.");
 
         grp.MapGet("footprint", async (
             string icao24, long at,

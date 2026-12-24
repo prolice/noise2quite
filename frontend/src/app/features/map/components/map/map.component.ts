@@ -2443,6 +2443,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       ref.instance.point = props;
       ref.instance.live  = this.mode() !== 'tracks';
       ref.instance.past  = this.mode() === 'replay' ? this.history.range() : null;
+      ref.instance.timezone = (ref.instance.past ? this.history.timezone() : this.airportSvc.active()?.timezone) || 'UTC';
       // ── Apply remembered compact preference ────────────────────────────
       ref.instance.compact.set(this._vnpPopupCompact);
       this.appRef.attachView(ref.hostView);
