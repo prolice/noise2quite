@@ -122,7 +122,8 @@ public static class UserEndpoints
     private static async Task<IResult> ChangePassword(
         ChangePasswordRequest req,
         ClaimsPrincipal principal,
-        UserManager<AppUser> userManager)
+        UserManager<AppUser> userManager,
+        TokenService tokenService)
     {
         var userId = GetUserId(principal);
         if (userId is null) return Results.Unauthorized();
@@ -143,7 +144,9 @@ public static class UserEndpoints
         }
 
         await PasswordChange.DoneAsync(userManager, user);
-        return Results.NoContent();
+        // Every session ends; whoever changed the password goes on with a new one.
+        await tokenService.RevokeAllAsync(user.Id);
+        return Results.Ok(await tokenService.CreateTokenPairAsync(user));
     }
 
     // ── Permissions ───────────────────────────────────────────────────────────

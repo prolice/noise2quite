@@ -9,13 +9,13 @@ import { AccountComponent } from './account.component';
 describe('AccountComponent › change of password', () => {
   let page: AccountComponent;
   let http: HttpTestingController;
-  const refresh = vi.fn();
+  const replace = vi.fn();
 
   beforeEach(() => {
-    refresh.mockReset();
+    replace.mockReset();
     TestBed.configureTestingModule({ providers: [
       provideHttpClient(), provideHttpClientTesting(),
-      { provide: AuthService, useValue: { currentUser: () => ({ mustChangePassword: true }), refreshAccessToken: refresh } },
+      { provide: AuthService, useValue: { currentUser: () => ({ mustChangePassword: true }), replaceSession: replace } },
       { provide: Router, useValue: { navigate: vi.fn() } },
     ] });
     http = TestBed.inject(HttpTestingController);
@@ -37,14 +37,15 @@ describe('AccountComponent › change of password', () => {
     http.expectNone(() => true);
   });
 
-  it('sends the change, clears the fields and gets the permissions', () => {
+  it('sends the change, clears the fields and goes on with the new session', () => {
     page.showPasswords.set(true);
     change('Temporary1234', 'Another12345');
     const sent = http.expectOne(r => r.url.endsWith('/api/user/password'));
     expect(sent.request.body).toEqual({ currentPassword: 'Temporary1234', newPassword: 'Another12345' });
-    sent.flush(null);
+    const tokens = { accessToken: 'A', refreshToken: 'R', expiresAt: '' };
+    sent.flush(tokens);
     expect(page.pwMsg()).toBe('Password changed successfully.');
     expect([page.currentPassword, page.newPassword, page.confirmPassword, page.showPasswords()]).toEqual(['', '', '', false]);
-    expect(refresh).toHaveBeenCalledOnce();
+    expect(replace).toHaveBeenCalledExactlyOnceWith(tokens);
   });
 });

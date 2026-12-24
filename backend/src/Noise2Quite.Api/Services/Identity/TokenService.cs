@@ -21,16 +21,25 @@ public sealed class TokenService
     private readonly AppDbContext   _db;
     private readonly ILogger<TokenService> _log;
     private readonly PermissionService _permissions;
+    private readonly SessionCheck _sessions;
+
+    /// <summary>
+    /// A browser that lost the answer (page reloaded, connection cut) presents its old token again:
+    /// for this long, that is no theft as long as the replacement was not used either.
+    /// </summary>
+    private static readonly TimeSpan LostAnswer = TimeSpan.FromSeconds(60);
 
     public TokenService(
         IOptions<JwtSettings> jwt,
         AppDbContext db,
         PermissionService permissions,
+        SessionCheck sessions,
         ILogger<TokenService> log)
     {
         _jwt         = jwt.Value;
         _db          = db;
         _permissions = permissions;
+        _sessions    = sessions;
         _log         = log;
     }
 
@@ -91,14 +100,16 @@ public sealed class TokenService
             return null;
         }
 
-        if (stored.RevokedAt is not null)
+        // Null for a token in use, and for one whose reuse is suspect.
+        var unused = stored.RevokedAt is { } at && DateTimeOffset.UtcNow - at < LostAnswer
+            ? await _db.RefreshTokens.FirstOrDefaultAsync(rt => rt.Id == stored.ReplacedByTokenId && rt.RevokedAt == null)
+            : null;
+
+        if (stored.RevokedAt is not null && unused is null)
         {
-            // The token was already rotated or explicitly revoked. A second
-            // presentation means either (a) replay of an old token by the
-            // legitimate client (rare; usually network retry), or (b) the
-            // token was stolen and is now being used after the real client
-            // has moved on. We can't distinguish them, so revoke the whole
-            // descendant chain — the legitimate user will re-login once.
+            // The token was rotated a while ago, its replacement was used, or it was
+            // explicitly revoked: it may be stolen, so revoke the whole descendant
+            // chain — the legitimate user will re-login once.
             await RevokeDescendantsAsync(stored.Id);
             await _db.SaveChangesAsync();
             await tx.CommitAsync();
@@ -123,7 +134,8 @@ public sealed class TokenService
         }
 
         // Mark as revoked atomically with the new pair issuance.
-        stored.RevokedAt = DateTimeOffset.UtcNow;
+        stored.RevokedAt ??= DateTimeOffset.UtcNow;
+        if (unused is not null) unused.RevokedAt = DateTimeOffset.UtcNow;
 
         // Create new pair (also persists the new RefreshToken row)
         var result = await CreateTokenPairAsync(stored.User, deviceInfo);
@@ -132,7 +144,10 @@ public sealed class TokenService
         var newHash = HashToken(result.RefreshToken);
         var newEntity = await _db.RefreshTokens.FirstOrDefaultAsync(rt => rt.TokenHash == newHash);
         if (newEntity is not null)
+        {
             stored.ReplacedByTokenId = newEntity.Id;
+            if (unused is not null) unused.ReplacedByTokenId = newEntity.Id;
+        }
 
         await _db.SaveChangesAsync();
         await tx.CommitAsync();
@@ -174,10 +189,16 @@ public sealed class TokenService
         return stored.UserId;
     }
 
-    /// <summary>Ends every session of a user. The access tokens already given last a few minutes more.</summary>
-    public Task RevokeAllAsync(string userId)
-        => _db.RefreshTokens.Where(rt => rt.UserId == userId && rt.RevokedAt == null)
+    /// <summary>
+    /// Ends every session of a user. Call it once the new security stamp or status is saved:
+    /// the access tokens already given are then refused too (<see cref="SessionCheck"/>).
+    /// </summary>
+    public async Task RevokeAllAsync(string userId)
+    {
+        await _db.RefreshTokens.Where(rt => rt.UserId == userId && rt.RevokedAt == null)
             .ExecuteUpdateAsync(rt => rt.SetProperty(x => x.RevokedAt, DateTimeOffset.UtcNow));
+        _sessions.Forget(userId);
+    }
 
     // ── Private helpers ───────────────────────────────────────────────────────
 
@@ -195,6 +216,7 @@ public sealed class TokenService
             new("display_name",  user.DisplayName ?? user.UserName ?? string.Empty),
             new("avatar_url",    user.AvatarUrl ?? string.Empty),
             new("access_level",  accessLevel),
+            new(SessionCheck.ClaimType, SessionCheck.MarkOf(user)),
         };
 
         // Embed permissions as individual claims

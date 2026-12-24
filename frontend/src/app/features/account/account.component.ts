@@ -5,7 +5,7 @@ import { Router } from '@angular/router';
 import { HttpClient } from '@angular/common/http';
 import { ThemeService, readTheme } from '../../core/theme.service';
 import { AuthService } from '../../core/auth/auth.service';
-import { UserProfile, ChangePasswordRequest, UpdateProfileRequest } from '../../core/auth/auth.models';
+import { UserProfile, ChangePasswordRequest, TokenResponse, UpdateProfileRequest } from '../../core/auth/auth.models';
 import { HasPermissionDirective } from '../../shared/directives/has-permission.directive';
 import { environment } from '../../../environments/environment';
 import { refusalMessage } from '../../core/services/refusal-message';
@@ -321,16 +321,16 @@ export class AccountComponent implements OnInit {
       currentPassword: this.currentPassword,
       newPassword: this.newPassword,
     };
-    this.http.put(`${environment.apiBaseUrl}/api/user/password`, body)
+    this.http.put<TokenResponse>(`${environment.apiBaseUrl}/api/user/password`, body)
       .subscribe({
-        next: () => {
+        next: (tokens) => {
+          // The old session is over everywhere; the new one also brings the permissions withheld until now.
+          this.auth.replaceSession(tokens);
           this.pwMsg.set('Password changed successfully.');
           this.currentPassword = '';
           this.newPassword = '';
           this.confirmPassword = '';
           this.showPasswords.set(false);
-          // The permissions withheld until now come with a new token.
-          if (this.auth.currentUser()?.mustChangePassword) void this.auth.refreshAccessToken();
         },
         error: (err) => {
           this.pwMsg.set('Error: ' + refusalMessage(err, 'Failed to change password.'));

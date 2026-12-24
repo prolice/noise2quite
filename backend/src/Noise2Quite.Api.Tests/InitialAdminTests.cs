@@ -53,7 +53,7 @@ public class InitialAdminTests
         var same = await before.PutAsJsonAsync("/api/user/password", new { CurrentPassword = Chosen, NewPassword = Chosen });
         Assert.Equal(HttpStatusCode.BadRequest, same.StatusCode);
         var changed = await before.PutAsJsonAsync("/api/user/password", new { CurrentPassword = Chosen, NewPassword = own });
-        Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
 
         var after = await api.SignInAsync("admin", own);
         Assert.Equal(HttpStatusCode.OK, (await after.GetAsync("/api/admin/access-levels")).StatusCode);
