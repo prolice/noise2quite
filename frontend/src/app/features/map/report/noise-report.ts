@@ -33,7 +33,7 @@ export interface NoiseReport {
   gaps: { fromUtc: number; toUtc: number }[];
 }
 
-const lg = (x: number): number => 10 * Math.log10(x);
+export const lg = (x: number): number => 10 * Math.log10(x);
 export const periodAt = (hour: number): Period => hour >= 7 && hour < 19 ? 'day' : hour >= 19 && hour < 23 ? 'evening' : 'night';
 
 /** Whole local days, the first and last one cut to the time asked: what is asked from the server at once. */
@@ -64,7 +64,7 @@ export function joinPasses(parts: readonly NoisePass[][]): NoisePass[] {
   return all;
 }
 
-class Sum {
+export class Sum {
   readonly energy  = { day: 0, evening: 0, night: 0 };
   readonly seconds = { day: 0, evening: 0, night: 0 };
   add(p: Period, energy: number, seconds: number): void { this.energy[p] += energy; this.seconds[p] += seconds; }

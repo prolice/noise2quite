@@ -412,6 +412,41 @@ public class TrackHistoryTests
     }
 
     [Fact]
+    public async Task AirportReport_CountsAFlightOnce_AndKeepsTheEnergyOfEachStation()
+    {
+        var noon = Midnight(1) + 43200;
+        using var history = new History([Fly(noon, -27, 26.1, 2500, 2500)], callsign: "TST12");
+        var admin = await history.Api.SignInAsync("admin", "Admin123!");
+        async Task<JsonElement> Get(string path) => await admin.GetFromJsonAsync<JsonElement>("/api/admin/nights/report" + path);
+        string Day(int ago) => $"/{Today.AddDays(-ago):yyyy-MM-dd}";
+
+        var head = await Get("");
+        head.GetProperty("days").EnumerateArray().Last().GetString().Should().Be(Day(1)[1..]);
+        head.GetProperty("runways")[0].GetArrayLength().Should().Be(4);
+        (await Get(Day(1))).GetProperty("stations").GetArrayLength().Should().Be(0, "nothing is computed yet, and the report computes nothing");
+        (await Run(history, null)).Should().BeTrue();
+
+        var day = await Get(Day(1));
+        var stations = day.GetProperty("stations").EnumerateArray().ToList();
+        stations.Should().HaveCount(head.GetProperty("stations").GetArrayLength());
+        var event1 = day.GetProperty("events").EnumerateArray().Should().ContainSingle("one flight is one event, whatever the number of stations").Subject;
+        event1.GetProperty("type").GetString().Should().Be("B738");
+        event1.GetProperty("stations").GetInt32().Should().Be(stations.Count(s => s.GetProperty("passes").GetInt32() > 0));
+
+        var loudest = stations.Single(s => s.GetProperty("id").GetString() == event1.GetProperty("stationId").GetString());
+        loudest.GetProperty("lmax_dB").GetDouble().Should().BeApproximately(event1.GetProperty("lmax_dB").GetDouble(), 0.1);
+        // The mean of the day is the one of the public answer.
+        var energy = loudest.GetProperty("energy").EnumerateArray().Select(e => e.GetDouble()).ToList();
+        var known  = loudest.GetProperty("seconds").EnumerateArray().Select(e => e.GetInt32()).ToList();
+        known.Sum().Should().Be((int)(Midnight(0) - Midnight(1)));
+        var levels = (await admin.GetFromJsonAsync<JsonElement>($"/api/history/points/{loudest.GetProperty("id").GetString()}/noise?from={Midnight(1)}&to={Midnight(0)}")).GetProperty("levels");
+        (10 * Math.Log10(energy.Skip(7).Take(12).Sum() / known.Skip(7).Take(12).Sum())).Should().BeApproximately(levels.GetProperty("day").GetProperty("leq_dB").GetDouble(), 0.1);
+
+        (await admin.GetAsync("/api/admin/nights/report" + Day(0))).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await history.Api.CreateClient().GetAsync("/api/admin/nights/report")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
     public async Task ARunThatFails_SaysWhy_AndStillDoesTheRest()
     {
         using var history = new History([Fly(Midnight(1) + 43200, -27, 26.1, 2500, 2500)], saved: day => day >= Today.AddDays(-2));

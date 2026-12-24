@@ -14,7 +14,7 @@ import {
   SetAccountStatusRequest,
   SetPermissionOverrideRequest,
 } from '../models/admin.models';
-import { NightAsk, NightOverview, NightRun, NightRuns } from '../models/night.models';
+import { AirportReportDay, AirportReportHead, NightAsk, NightOverview, NightRun, NightRuns } from '../models/night.models';
 
 /**
  * AdminService – wraps all /api/admin endpoints for the admin panel.
@@ -43,6 +43,8 @@ export class AdminService {
 
   getNightRuns(): Observable<NightRuns> { return this.http.get<NightRuns>(`${this.base}/nights/runs`); }
   getNightRun(id: string): Observable<NightRun> { return this.http.get<NightRun>(`${this.base}/nights/runs/${encodeURIComponent(id)}`); }
+  getAirportReport(): Observable<AirportReportHead> { return this.http.get<AirportReportHead>(`${this.base}/nights/report`); }
+  getAirportReportDay(date: string): Observable<AirportReportDay> { return this.http.get<AirportReportDay>(`${this.base}/nights/report/${date}`); }
   askNightRun(ask: NightAsk): Observable<void> { return this.http.post<void>(`${this.base}/nights/runs`, ask); }
 
   // ── Users ───────────────────────────────────────────────────────────────────

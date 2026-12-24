@@ -5,6 +5,7 @@ import { AuthService } from '../../../core/auth/auth.service';
 import { NightAsk, NightCell, NightOverview, NightRun, NightRuns, NoiseShare, RunRequest } from '../../../core/models/night.models';
 import { AdminService } from '../../../core/services/admin.service';
 import { ThemeService } from '../../../core/theme.service';
+import { AirportReportComponent } from '../report/airport-report.component';
 import { Choice, Dot, LDEN_STEPS, PASS_STEPS, barsOf, dotsOf, extend, fitOf, lasting, progressOf, stepOf, strength } from './night-figures';
 
 const FAST = 2_000, SLOW = 30_000;
@@ -18,7 +19,7 @@ const PLOT = { w: 520, h: 350, left: 42, right: 14, top: 14, bottom: 34 };
 @Component({
   selector: 'app-admin-nights',
   standalone: true,
-  imports: [DatePipe, DecimalPipe, RouterLink],
+  imports: [AirportReportComponent, DatePipe, DecimalPipe, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './nights.component.html',
   styleUrls: ['../_admin-shared.scss', './nights.component.scss'],
@@ -30,6 +31,7 @@ export class AdminNightsComponent {
   readonly theme  = inject(ThemeService);
   readonly canAsk = inject(AuthService).hasPermission('Feature.ManagePublicVnp');
 
+  readonly reporting = signal(false);
   readonly period   = signal(30);
   readonly overview = signal<NightOverview | null>(null);
   readonly runs     = signal<NightRuns | null>(null);

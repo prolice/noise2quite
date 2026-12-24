@@ -37,6 +37,13 @@ public static class NightEndpoints
                 => await nights.RunAsync(id, ct) is { } run ? Results.Ok(run) : Results.NotFound())
             .WithName("AdminNightRun").WithSummary("One run with the lines of its journal.");
 
+        group.MapGet("report", (AirportReportService report) => Results.Ok(report.Head()))
+            .WithName("AdminAirportReport").WithSummary("What the report of the whole airport can cover: days, stations, runways.");
+
+        group.MapGet("report/{date}", async (DateOnly date, AirportReportService report, CancellationToken ct)
+                => await report.DayAsync(date, ct) is { } day ? Results.Ok(day) : Results.Problem("This day is not past, or no longer kept.", statusCode: 400))
+            .WithName("AdminAirportReportDay").WithSummary("One day of the report of the whole airport: every station, every flight heard.");
+
         group.MapPost("runs", async (NightAsk ask, NightConsoleService nights, AdminGuard guard, ClaimsPrincipal user, CancellationToken ct) =>
             {
                 try

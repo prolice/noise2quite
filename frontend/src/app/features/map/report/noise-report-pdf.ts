@@ -4,13 +4,13 @@ import { airportClock, fullTime, offsetLabel } from '../services/airport-time';
 import { layout } from './formula';
 import { NoiseReport, PERIODS, profile } from './noise-report';
 
-const LEFT = 20, RIGHT = 190, WIDTH = RIGHT - LEFT, TOP = 22, BOTTOM = 276;
-const INK = '#1f2937', SOFT = '#64748b', NAVY = '#1e3a8a', BLUE = '#2a78d6', RULE = '#cbd5e1', NIGHT = '#e8edf6', UNKNOWN = '#d5d9e0';
+export const LEFT = 20, RIGHT = 190, WIDTH = RIGHT - LEFT, TOP = 22, BOTTOM = 276;
+export const INK = '#1f2937', SOFT = '#64748b', NAVY = '#1e3a8a', BLUE = '#2a78d6', RULE = '#cbd5e1', NIGHT = '#e8edf6', UNKNOWN = '#d5d9e0';
 /** In the list of a long period; the statistics always count every pass. */
 const MOST_PASSES = 400;
 
-const dB = (x: number | null): string => x === null ? '–' : x.toFixed(1);
-const percent = (x: number | null): string => x === null ? '–' : `${(Math.floor(x * 1000) / 10).toFixed(1)} %`;
+export const dB = (x: number | null): string => x === null ? '–' : x.toFixed(1);
+export const percent = (x: number | null): string => x === null ? '–' : `${(Math.floor(x * 1000) / 10).toFixed(1)} %`;
 const hms = (s: number): string => `${Math.floor(s / 3600)} h ${String(Math.floor(s % 3600 / 60)).padStart(2, '0')} min`;
 
 export const REFERENCES = [
@@ -45,9 +45,10 @@ export const EQUATIONS = {
 } as const;
 
 /** Writes from top to bottom, and starts a page when the next piece does not fit. */
-class Page {
+export class Page {
   y = TOP;
-  private equation = 0;
+  /** Number of the last one written. */
+  equation = 0;
   constructor(readonly pdf: jsPDF) {}
 
   room(height: number): void { if (this.y + height > BOTTOM) { this.pdf.addPage(); this.y = TOP; } }
@@ -132,6 +133,90 @@ class Page {
   }
 }
 
+/** What the model cannot say, in every report. */
+export const LIMITS: readonly string[] = [
+  'No comparison with sound level meters around this airport has been made. The uncertainty of the results is therefore not established, and no confidence interval is given.',
+  'Compared with passes of the 737-800 measured elsewhere and published, for an assumed height: −0.1 dB for the average of 19 departures at Manchester, +3.1 dB for the average arrival near Stansted. A difference of 1 dB between two results is not significant.',
+  'Types that start from their noise certificate are less certain: in level flight, their levels came out 0.5 to 5.3 dB below those of the tables.',
+  'Borrowed tables were tried on 43 jets that have their own: root mean square difference of 1.1 dB on arrival, 1.2 dB in level flight and 2.2 dB on departure at 650 m.',
+  'The official method computes each event from flight path segments and SEL tables ([2], section 2.7). This model works second by second from LAmax tables. Its results do not replace a strategic noise map.',
+  'ISO 20906 [10] covers permanently installed sound monitoring systems. A virtual station is not one, and this report does not claim conformity with it.',
+  'Buildings, relief, reflections, wind and other sources of noise are not modelled. The ground is taken as flat and soft.',
+  'The engine variant, the weight and the thrust are assumed. Reverse thrust, taxiing and engine tests are not included.',
+  'Tracks have a position every few seconds to minutes. Between them the path is interpolated, and near the runway the missing ends are estimated. Aircraft without ADS-B are absent.',
+];
+
+/** The formulas and the model: two sections, the same in every report. */
+export function writeMethod(p: Page, first: number): void {
+  p.heading(`${first}. Indicators`);
+  p.text('Levels are A-weighted [7]; lg is the logarithm to base 10. At each second, the energies of the aircraft heard are added:');
+  p.formula(EQUATIONS.sum, 'Lp,i: level of aircraft i at the station, dB(A). Contributions below 10 dB(A) are ignored.');
+  p.text('The mean level over a time T holds the same energy as the varying one. Here it is the sum of N seconds with traffic data, silent ones included:');
+  p.formula(EQUATIONS.leq);
+  p.text('The day-evening-night level follows Annex I of Directive 2002/49/EC [1], with its default periods in local time: day 07:00–19:00, evening 19:00–23:00, night 23:00–07:00.');
+  p.formula(EQUATIONS.lden);
+  p.text('The Directive defines Lday, Levening and Lnight as averages over all the periods of a year. Those of this report cover its period only. They use the same formula but are not the yearly indicators.');
+  p.text('Each pass of an aircraft is described by its loudest second, LAmax, and by its sound exposure level: the level of one second that holds the energy of the whole pass ([2], eq. 2.7.17).');
+  p.formula(EQUATIONS.sel, 't0 = 1 s. The integral covers every second in which the aircraft is heard, not only those within 10 dB of the maximum. A pass ends after 30 s of silence and is listed from 45 dB(A).');
+  p.text('Annex I, section 3 of the Directive names LAmax and SEL as supplementary indicators for the night, and the number of events as a reason to use them. Hence the counts of passes above fixed levels in this report.');
+
+  p.heading(`${first + 1}. Acoustic model`);
+  p.text('The level of one aircraft at one instant is computed from its source level, its directivity and what the path takes away:');
+  p.formula(EQUATIONS.level, 'P: engine thrust; d: distance to the aircraft when it emitted the sound; ψ: angle from its nose; β: angle above the horizon, in degrees; l: horizontal distance, m.');
+  const level = p.equation;
+  p.sub('Source and distance');
+  p.text('L(P, d) is read from the noise-power-distance tables (LAmax) of Directive (EU) 2015/996 [2], as amended by [3], for the types that have one. It is interpolated in thrust (eq. 2.7.19) and in the logarithm of the distance:');
+  p.formula(EQUATIONS.power, 'Pa and Pb: the two thrusts of the table on each side of P. Beyond the table, its first or last thrust is used.');
+  p.text('Types without a table, such as the A320neo, borrow that of a similar aircraft, shifted by the difference between the two noise certificates (method A of [5], vol. 1, section 6.4.4). The others start from the levels of their noise certificate:');
+  p.formula(EQUATIONS.cert, `Lref: certified level less 12 dB, to go from EPNdB to a maximum in dB(A); dref: distance assumed for the certification microphone. For an unknown type, typical levels of its class are used. The term ΔAatm of equation ${level} is then already included.`);
+  p.text('ADS-B gives no thrust. It is estimated from speed, vertical rate and height, for an assumed weight, as the force that balances drag and weight along the track.');
+  p.sub('Time taken by the sound');
+  p.text('An aircraft is heard where it was, not where it is. The delay τ is the positive solution of:');
+  p.formula(EQUATIONS.delay, 'v: velocity of the aircraft; c = 340 m/s.');
+  p.sub('Lateral attenuation');
+  p.text('Attenuation over soft ground of ECAC Doc 29 [5], vol. 2, eq. 4-18 and 4-19:');
+  p.formula(EQUATIONS.lateral, 'For 0° ≤ β ≤ 50°; zero above.');
+  p.formula(EQUATIONS.gamma, 'For l ≤ 914 m; 1 beyond. Doc 29 applies it to the side of the track. This model applies it in every direction, as it works instant by instant.');
+  p.sub('Directivity');
+  p.text('Jets rolling for takeoff follow ECAC Doc 29 [5], vol. 2, eq. 4-24a and 4-25, for 90° ≤ ψ ≤ 180° (ψ in degrees); it is multiplied by 762 / d beyond 762 m:');
+  p.formula(EQUATIONS.roll);
+  p.text('Climbing jets follow the German regulation AzB [8], loudest at ψ = 106°. Ahead of 53° the level is held, in line with measurements made for sonAIR [9]. The effect is full up to 5,000 ft and fades out at 10,000 ft, which is an assumption. None is applied to descents and to propeller aircraft.');
+  p.formula(EQUATIONS.climb);
+  p.sub('Absorption by the air');
+  p.text('The loss is computed in 24 one-third octave bands, from 50 Hz to 10 kHz, with the coefficients of ISO 9613-1 [6] for the temperature and humidity of the moment:');
+  p.formula(EQUATIONS.air, 'wk: share of band k in the A-weighted energy of a typical jet at the source; αk: absorption of that band, dB/m. ΔAatm(d) is the difference between this loss and that of the average atmosphere of the tables.');
+  p.text('The wind is left out, as in [5].');
+}
+
+export function writeReferences(p: Page, list: readonly string[]): void {
+  list.forEach((text, i) => {
+    p.font(8.6); const height = (p.pdf.splitTextToSize(text, WIDTH - 9) as string[]).length * 4.2;
+    p.room(height); p.font(8.6); p.pdf.text(`[${i + 1}]`, LEFT, p.y + 3.15);
+    p.text(text, 8.6, INK, LEFT + 9); p.y -= 0.6;
+  });
+}
+
+export function writeFooter(p: Page, warning: string, what: string): void {
+  // Said on every page: one can be shown without the others.
+  const { pdf } = p, pages = pdf.getNumberOfPages();
+  for (let i = 1; i <= pages; i++) {
+    pdf.setPage(i);
+    pdf.setDrawColor(RULE).setLineWidth(0.2).line(LEFT, 283, RIGHT, 283);
+    p.font(7.5, '#9a3412', 'bold'); pdf.text(warning, LEFT, 287.5);
+    p.font(7.5, SOFT); pdf.text(`${what}    ${i} / ${pages}`, RIGHT, 287.5, { align: 'right' });
+  }
+}
+
+/** What must be read before any figure. */
+export function writeNotice(p: Page, title: string, notice: string): void {
+  const { pdf } = p;
+  p.font(9.2); const lines = pdf.splitTextToSize(notice, WIDTH - 10) as string[];
+  pdf.setFillColor('#fff7ed').setDrawColor('#c2410c').setLineWidth(0.4).roundedRect(LEFT, p.y, WIDTH, 10 + lines.length * 4.5, 1.5, 1.5, 'FD');
+  p.font(10.5, '#9a3412', 'bold'); pdf.text(title, LEFT + 5, p.y + 6.5);
+  p.font(9.2); pdf.text(lines, LEFT + 5, p.y + 12, { lineHeightFactor: 1.38 });
+  p.y += 14 + lines.length * 4.5;
+}
+
 export async function writeReport(pdf: jsPDF, r: NoiseReport, parts: readonly StationNoise[], generatedUtc: number): Promise<void> {
   const p = new Page(pdf), tz = r.timezone, local = (utc: number) => fullTime(utc, tz).slice(0, 16), length = r.toUtc - r.fromUtc;
   const single = r.days.length === 1, x0 = LEFT + 9, plot = RIGHT - x0;
@@ -146,11 +231,7 @@ export async function writeReport(pdf: jsPDF, r: NoiseReport, parts: readonly St
 
   const notice = 'There is no microphone at this place. Every level in this report is computed from the recorded tracks of the aircraft and an acoustic model. '
     + 'It is not a measurement, it leaves out every other sound, and it cannot prove that a legal limit is met or exceeded.';
-  p.font(9.2); const lines = pdf.splitTextToSize(notice, WIDTH - 10) as string[];
-  pdf.setFillColor('#fff7ed').setDrawColor('#c2410c').setLineWidth(0.4).roundedRect(LEFT, p.y, WIDTH, 10 + lines.length * 4.5, 1.5, 1.5, 'FD');
-  p.font(10.5, '#9a3412', 'bold'); pdf.text('VIRTUAL NOISE STATION: COMPUTED, NOT MEASURED', LEFT + 5, p.y + 6.5);
-  p.font(9.2); pdf.text(lines, LEFT + 5, p.y + 12, { lineHeightFactor: 1.38 });
-  p.y += 14 + lines.length * 4.5;
+  writeNotice(p, 'VIRTUAL NOISE STATION: COMPUTED, NOT MEASURED', notice);
 
   p.heading('1. Results');
   const tile = (WIDTH - 9) / 4;
@@ -236,44 +317,7 @@ export async function writeReport(pdf: jsPDF, r: NoiseReport, parts: readonly St
     p.text(`Without traffic data: ${shown.join('; ')}${r.gaps.length > 12 ? `; and ${r.gaps.length - 12} more` : ''}.`);
   }
 
-  // ── Method ────────────────────────────────────────────────────────────────
-  p.heading('3. Indicators');
-  p.text('Levels are A-weighted [7]; lg is the logarithm to base 10. At each second, the energies of the aircraft heard are added:');
-  p.formula(EQUATIONS.sum, 'Lp,i: level of aircraft i at the station, dB(A). Contributions below 10 dB(A) are ignored.');
-  p.text('The mean level over a time T holds the same energy as the varying one. Here it is the sum of N seconds with traffic data, silent ones included:');
-  p.formula(EQUATIONS.leq);
-  p.text('The day-evening-night level follows Annex I of Directive 2002/49/EC [1], with its default periods in local time: day 07:00–19:00, evening 19:00–23:00, night 23:00–07:00.');
-  p.formula(EQUATIONS.lden);
-  p.text('The Directive defines Lday, Levening and Lnight as averages over all the periods of a year. Those of this report cover its period only. They use the same formula but are not the yearly indicators.');
-  p.text('Each pass of an aircraft is described by its loudest second, LAmax, and by its sound exposure level: the level of one second that holds the energy of the whole pass ([2], eq. 2.7.17).');
-  p.formula(EQUATIONS.sel, 't0 = 1 s. The integral covers every second in which the aircraft is heard, not only those within 10 dB of the maximum. A pass ends after 30 s of silence and is listed from 45 dB(A).');
-  p.text('Annex I, section 3 of the Directive names LAmax and SEL as supplementary indicators for the night, and the number of events as a reason to use them. Hence the counts of passes above fixed levels in this report.');
-
-  p.heading('4. Acoustic model');
-  p.text('The level of one aircraft at one instant is computed from its source level, its directivity and what the path takes away:');
-  p.formula(EQUATIONS.level, 'P: engine thrust; d: distance to the aircraft when it emitted the sound; ψ: angle from its nose; β: angle above the horizon, in degrees; l: horizontal distance, m.');
-  p.sub('Source and distance');
-  p.text('L(P, d) is read from the noise-power-distance tables (LAmax) of Directive (EU) 2015/996 [2], as amended by [3], for the types that have one. It is interpolated in thrust (eq. 2.7.19) and in the logarithm of the distance:');
-  p.formula(EQUATIONS.power, 'Pa and Pb: the two thrusts of the table on each side of P. Beyond the table, its first or last thrust is used.');
-  p.text('Types without a table, such as the A320neo, borrow that of a similar aircraft, shifted by the difference between the two noise certificates (method A of [5], vol. 1, section 6.4.4). The others start from the levels of their noise certificate:');
-  p.formula(EQUATIONS.cert, 'Lref: certified level less 12 dB, to go from EPNdB to a maximum in dB(A); dref: distance assumed for the certification microphone. For an unknown type, typical levels of its class are used. The term ΔAatm of equation 5 is then already included.');
-  p.text('ADS-B gives no thrust. It is estimated from speed, vertical rate and height, for an assumed weight, as the force that balances drag and weight along the track.');
-  p.sub('Time taken by the sound');
-  p.text('An aircraft is heard where it was, not where it is. The delay τ is the positive solution of:');
-  p.formula(EQUATIONS.delay, 'v: velocity of the aircraft; c = 340 m/s.');
-  p.sub('Lateral attenuation');
-  p.text('Attenuation over soft ground of ECAC Doc 29 [5], vol. 2, eq. 4-18 and 4-19:');
-  p.formula(EQUATIONS.lateral, 'For 0° ≤ β ≤ 50°; zero above.');
-  p.formula(EQUATIONS.gamma, 'For l ≤ 914 m; 1 beyond. Doc 29 applies it to the side of the track. This model applies it in every direction, as it works instant by instant.');
-  p.sub('Directivity');
-  p.text('Jets rolling for takeoff follow ECAC Doc 29 [5], vol. 2, eq. 4-24a and 4-25, for 90° ≤ ψ ≤ 180° (ψ in degrees); it is multiplied by 762 / d beyond 762 m:');
-  p.formula(EQUATIONS.roll);
-  p.text('Climbing jets follow the German regulation AzB [8], loudest at ψ = 106°. Ahead of 53° the level is held, in line with measurements made for sonAIR [9]. The effect is full up to 5,000 ft and fades out at 10,000 ft, which is an assumption. None is applied to descents and to propeller aircraft.');
-  p.formula(EQUATIONS.climb);
-  p.sub('Absorption by the air');
-  p.text('The loss is computed in 24 one-third octave bands, from 50 Hz to 10 kHz, with the coefficients of ISO 9613-1 [6] for the temperature and humidity of the moment:');
-  p.formula(EQUATIONS.air, 'wk: share of band k in the A-weighted energy of a typical jet at the source; αk: absorption of that band, dB/m. ΔAatm(d) is the difference between this loss and that of the average atmosphere of the tables.');
-  p.text('The wind is left out, as in [5].');
+  writeMethod(p, 3);
 
   // ── Reading ───────────────────────────────────────────────────────────────
   p.heading('5. European framework');
@@ -286,24 +330,10 @@ export async function writeReport(pdf: jsPDF, r: NoiseReport, parts: readonly St
   p.text('Directive (EU) 2020/367 [4] gives dose-effect relations for high annoyance and high sleep disturbance. They apply to yearly indicators and to an exposed population. This report has neither, so no health effect is estimated.');
 
   p.heading('6. Uncertainty and limits');
-  p.bullets([
-    'No comparison with sound level meters around this airport has been made. The uncertainty of the results is therefore not established, and no confidence interval is given.',
-    'Compared with passes of the 737-800 measured elsewhere and published, for an assumed height: −0.1 dB for the average of 19 departures at Manchester, +3.1 dB for the average arrival near Stansted. A difference of 1 dB between two results is not significant.',
-    'Types that start from their noise certificate are less certain: in level flight, their levels came out 0.5 to 5.3 dB below those of the tables.',
-    'Borrowed tables were tried on 43 jets that have their own: root mean square difference of 1.1 dB on arrival, 1.2 dB in level flight and 2.2 dB on departure at 650 m.',
-    'The official method computes each event from flight path segments and SEL tables ([2], section 2.7). This model works second by second from LAmax tables. Its results do not replace a strategic noise map.',
-    'ISO 20906 [10] covers permanently installed sound monitoring systems. A virtual station is not one, and this report does not claim conformity with it.',
-    'Buildings, relief, reflections, wind and other sources of noise are not modelled. The ground is taken as flat and soft.',
-    'The engine variant, the weight and the thrust are assumed. Reverse thrust, taxiing and engine tests are not included.',
-    'Tracks have a position every few seconds to minutes. Between them the path is interpolated, and near the runway the missing ends are estimated. Aircraft without ADS-B are absent.',
-  ]);
+  p.bullets(LIMITS);
 
   p.heading('7. References');
-  REFERENCES.forEach((text, i) => {
-    p.font(8.6); const height = (pdf.splitTextToSize(text, WIDTH - 9) as string[]).length * 4.2;
-    p.room(height); p.font(8.6); pdf.text(`[${i + 1}]`, LEFT, p.y + 3.15);
-    p.text(text, 8.6, INK, LEFT + 9); p.y -= 0.6;
-  });
+  writeReferences(p, REFERENCES);
 
   if (r.passes.length > 10) {
     pdf.addPage(); p.y = TOP - 4;
@@ -313,14 +343,7 @@ export async function writeReport(pdf: jsPDF, r: NoiseReport, parts: readonly St
     p.table(PASS_HEAD, listed.map(q => passRow(q, tz)), PASS_WIDTHS, PASS_ALIGN);
   }
 
-  // Said on every page: one can be shown without the others.
-  const pages = pdf.getNumberOfPages();
-  for (let i = 1; i <= pages; i++) {
-    pdf.setPage(i);
-    pdf.setDrawColor(RULE).setLineWidth(0.2).line(LEFT, 283, RIGHT, 283);
-    p.font(7.5, '#9a3412', 'bold'); pdf.text('Virtual noise station: computed, not measured', LEFT, 287.5);
-    p.font(7.5, SOFT); pdf.text(`${r.station.id}, ${local(r.fromUtc)} to ${local(r.toUtc)}    ${i} / ${pages}`, RIGHT, 287.5, { align: 'right' });
-  }
+  writeFooter(p, 'Virtual noise station: computed, not measured', `${r.station.id}, ${local(r.fromUtc)} to ${local(r.toUtc)}`);
 }
 
 const PASS_HEAD = ['Loudest, local time', 'Flight', 'ICAO address', 'LAmax, dB(A)', 'SEL, dB(A)', 'Duration, s', 'Distance, m'];

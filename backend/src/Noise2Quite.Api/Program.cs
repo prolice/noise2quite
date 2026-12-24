@@ -377,6 +377,7 @@ builder.Services.AddSingleton<IRunStore>(sp =>
     return new CosmosRunStore(tracks, tracks.Database.GetContainer("requests"), "EBCI");
 });
 builder.Services.AddSingleton<NightConsoleService>();
+builder.Services.AddSingleton<AirportReportService>();
 Container HistoryContainer(TrackHistoryOptions o)
 {
     var client = CosmosTrackStore.ClientOptions;

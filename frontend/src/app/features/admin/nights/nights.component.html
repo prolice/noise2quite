@@ -40,6 +40,7 @@
             <button type="button" class="b b--main" (click)="catchUp()" [disabled]="!overview() || !missing() || busy() || sending() || !!runsError()"
                     title="Reads the missing flights and computes the missing noise. Nothing that exists is changed.">▶ Catch up what is missing</button>
           }
+          <button type="button" class="b b--ghost" [attr.aria-expanded]="reporting()" (click)="reporting.set(!reporting())">📄 Airport report</button>
           <div class="seg" role="group" aria-label="Period">
             @for (d of [7, 14, 30]; track d) {
               <button type="button" [attr.aria-pressed]="period() === d" (click)="setPeriod(d)">{{ d }} days</button>
@@ -62,6 +63,7 @@
       </dl>
     </section>
 
+    @if (reporting()) { <app-airport-report /> }
     @if (runsError()) { <div class="note note--bad" role="status">⚠ {{ runsError() }}</div> }
     @if (answer(); as a) { <div class="note" [class.note--bad]="a.bad" [class.note--good]="!a.bad" role="status">{{ a.bad ? '⚠' : '✓' }} {{ a.text }}</div> }
 
