@@ -29,6 +29,7 @@ import {
              routerLink="/admin">Users</a>
           <a class="admin-topbar__nav-link"
              routerLink="/admin/access-levels">Roles</a>
+          <a class="admin-topbar__nav-link" routerLink="/admin/nights">Night runs</a>
         </div>
         <span class="admin-topbar__spacer"></span>
         <a class="admin-topbar__back" routerLink="/map">← Map</a>

@@ -1,0 +1,137 @@
+using Microsoft.Extensions.Caching.Memory;
+using Noise2Quite.Api.Models;
+using Noise2Quite.Tracks;
+
+namespace Noise2Quite.Api.Services;
+
+/// <param name="Saved">The flights are all there; otherwise nothing can be computed.</param>
+/// <param name="Recorded">Share of the day with traffic data, 0 to 1.</param>
+/// <param name="Missing">Aircraft whose track is not in the source.</param>
+/// <param name="Stations">With their noise, out of those of the site.</param>
+public sealed record NightDay(DateOnly Date, bool Saved, int Flights, double Recorded, int Missing, int Stations, bool Linked);
+
+/// <param name="Days">Same order as the days of the answer; null when it is not computed.</param>
+public sealed record NightStation(string Id, string Name, IReadOnlyList<NightCell?> Days);
+public sealed record NightCell(double? Lden_dB, int Passes);
+
+public sealed record NightLinks(
+    int Days, IReadOnlyList<NoiseShare> Types, IReadOnlyList<NoiseShare> Airlines, IReadOnlyList<NoiseShare> Kinds, IReadOnlyList<NoiseHourLink> Hours);
+
+/// <param name="Completion">Days of a station with their noise, 0 to 1.</param>
+public sealed record NightOverview(
+    string Airport, string Timezone, double Completion, IReadOnlyList<NightDay> Days, IReadOnlyList<NightStation> Stations, NightLinks Links);
+
+/// <param name="Waiting">Asked, but the agent has not started.</param>
+/// <param name="GbSeconds">Estimated use of Azure Functions since the first of the month.</param>
+public sealed record NightRuns(DateTime NowUtc, DateTime NextUtc, IReadOnlyList<NightRunItem> Runs, IReadOnlyList<RunRequest> Waiting, double GbSeconds, int FreeGbSeconds);
+public sealed record NightRunItem(NightRun Run, bool Cut);
+
+/// <param name="Flights">Read them again too.</param>
+/// <param name="OnlyMissing">Nothing again: only the flights and the noise that are not there.</param>
+public sealed record NightAsk(DateOnly From, DateOnly To, bool Flights = false, string? PointId = null, bool OnlyMissing = false);
+
+public enum NightAnswer { Asked, Busy, WrongDays, NoStation }
+
+/// <summary>What the console of the administrators shows of Noise2Quite.TrackAgent, and what they ask it.</summary>
+public sealed class NightConsoleService(
+    IRunStore runs, INoiseDayStore noise, TrackHistoryService history, PastNoiseService past, PointsDataService points,
+    AirportSwitchService airports) : IDisposable
+{
+    /// <summary>Reading the flights of a day again takes minutes and 3.5 GB of download.</summary>
+    public const int MaxFlightDays = 3;
+    /// <summary>A request that nobody has taken after this time is forgotten.</summary>
+    private static readonly TimeSpan Patience = TimeSpan.FromMinutes(20);
+    private const double InstanceGb = 0.5;
+    private const int    FreeGbSeconds = 100_000;
+
+    private readonly MemoryCache   _known = new(new MemoryCacheOptions());
+    private readonly SemaphoreSlim _asking = new(1, 1);
+    private string? _lastEnded;
+
+    public async Task<NightRuns> RunsAsync(CancellationToken ct)
+    {
+        var now   = history.Now.UtcDateTime;
+        var month = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+        var since = now.AddDays(-14) < month ? now.AddDays(-14) : month;
+        var all   = await runs.ListAsync(since, ct);
+
+        // What was computed or saved again must not stay hidden behind what this server remembers.
+        var ended = all.FirstOrDefault(r => r.EndUtc is not null)?.Id;
+        if (ended != _lastEnded)
+        {
+            if (_lastEnded is not null) { history.Forget(); past.Forget(); }
+            _known.Clear();
+            _lastEnded = ended;
+        }
+        var spent = all.Where(r => r.StartUtc >= month).Sum(r => ((r.EndUtc ?? r.SeenUtc) - r.StartUtc).TotalSeconds) * InstanceGb;
+        return new NightRuns(now, Next(now), all.Take(30).Select(r => new NightRunItem(r, r.IsCut(now))).ToList(),
+            Waiting(await runs.RequestsAsync(ct), all, now), Math.Round(spent), FreeGbSeconds);
+    }
+
+    public Task<NightRun?> RunAsync(string id, CancellationToken ct) => runs.ReadAsync(id, ct);
+
+    public async Task<NightOverview> OverviewAsync(int days, CancellationToken ct)
+    {
+        var airport = airports.Current;
+        var today   = TrackHistoryService.DateAt(airport, history.Now);
+        var key     = (airport.Icao, days, today);
+        if (_known.TryGetValue(key, out NightOverview? known)) return known!;
+
+        var first    = today.AddDays(-days);
+        var stations = points.VisibleTo(null).Where(p => p.Enabled).ToList();
+        var reading  = Task.WhenAll(stations.Select(p => noise.ReadDaysAsync(points.SeriesOf(airport.Icao, p), first, ct)));
+        var links    = (await noise.ReadLinksAsync(airport.Icao, first, ct)).Where(l => l.Date < today).ToList();
+        var flights  = (await history.DaysAsync(airport, signedIn: true, ct)).ToDictionary(d => d.Date);
+        var levels   = (await reading).Select(all => all.ToDictionary(d => d.Date)).ToList();
+
+        var dates = Enumerable.Range(0, days).Select(i => first.AddDays(i)).ToList();
+        var list  = new List<NightDay>();
+        foreach (var date in dates)
+        {
+            var day = flights.GetValueOrDefault(date);
+            list.Add(new NightDay(date, await history.IsSavedAsync(airport, date, ct), day?.Tracks ?? 0, day?.Recorded ?? 0, day?.Missing ?? 0,
+                levels.Count(l => l.ContainsKey(date)), links.Any(l => l.Date == date)));
+        }
+        var all = list.Count * stations.Count;
+        return _known.Set(key, new NightOverview(airport.Icao, airport.Timezone, all == 0 ? 0 : Math.Round(list.Sum(d => d.Stations) / (double)all, 4), list,
+            stations.Select((p, i) => new NightStation(p.Id, p.Name, dates.Select(d => levels[i].TryGetValue(d, out var l) ? new NightCell(l.Lden_dB, l.PassCount) : null).ToList())).ToList(),
+            new NightLinks(links.Count, NoiseLinks.Together(links.SelectMany(l => l.Types)), NoiseLinks.Together(links.SelectMany(l => l.Airlines)),
+                NoiseLinks.Together(links.SelectMany(l => l.Kinds)),
+                Enumerable.Range(0, 24).Select(h => new NoiseHourLink(links.Sum(l => l.Hours[h].Flights), links.Sum(l => l.Hours[h].Energy))).ToList())),
+            TimeSpan.FromMinutes(1));
+    }
+
+    /// <summary>One request at a time: the agent is a small computer.</summary>
+    public async Task<NightAnswer> AskAsync(NightAsk ask, string? who, CancellationToken ct)
+    {
+        var airport = airports.Current;
+        var today   = TrackHistoryService.DateAt(airport, history.Now);
+        var count   = ask.To.DayNumber - ask.From.DayNumber + 1;
+        if (count < 1 || ask.To >= today || ask.From < today.AddDays(-history.MemberDays) || ask is { Flights: true, OnlyMissing: false } && count > MaxFlightDays) return NightAnswer.WrongDays;
+        var point = ask.PointId is null ? null : points.Find(ask.PointId, null);
+        if (ask.PointId is not null && point is not { Enabled: true }) return NightAnswer.NoStation;
+
+        await _asking.WaitAsync(ct);
+        try
+        {
+            var now = history.Now.UtcDateTime;
+            var all = await runs.ListAsync(now.AddDays(-2), ct);
+            if (all.Any(r => r.State == RunState.Running && !r.IsCut(now)) || Waiting(await runs.RequestsAsync(ct), all, now).Count > 0) return NightAnswer.Busy;
+            await runs.AskAsync(new RunRequest($"{CosmosRunStore.IdOf(now)}-{Guid.NewGuid():N}"[..27], now, who, ask.From, ask.To, ask.Flights, point?.Id, ask.OnlyMissing), ct);
+            return NightAnswer.Asked;
+        }
+        finally { _asking.Release(); }
+    }
+
+    private static List<RunRequest> Waiting(IEnumerable<RunRequest> asked, IReadOnlyList<NightRun> all, DateTime now)
+        => asked.Where(r => now - r.AskedUtc < Patience && all.All(run => run.Request?.Id != r.Id)).OrderBy(r => r.AskedUtc).ToList();
+
+    /// <summary>The timer of the agent: 04:30 and 10:30 UTC.</summary>
+    public static DateTime Next(DateTime now)
+    {
+        var first = now.Date.AddHours(4.5);
+        return now < first ? first : now < first.AddHours(6) ? first.AddHours(6) : first.AddDays(1);
+    }
+
+    public void Dispose() { _known.Dispose(); _asking.Dispose(); }
+}

@@ -368,6 +368,15 @@ builder.Services.AddSingleton<INoiseDayStore>(sp =>
     var folder = o.NoiseFolder.Length > 0 ? o.NoiseFolder : o.Folder;
     return folder.Length > 0 || !o.Enabled ? new FolderNoiseStore(folder) : new CosmosNoiseStore(HistoryContainer(o), keepDetailDays: 0);
 });
+builder.Services.AddSingleton<IRunStore>(sp =>
+{
+    var o = sp.GetRequiredService<IOptions<TrackHistoryOptions>>().Value;
+    var folder = o.NoiseFolder.Length > 0 ? o.NoiseFolder : o.Folder;
+    if (folder.Length > 0 || !o.Enabled) return new FolderRunStore(folder);
+    var tracks = HistoryContainer(o);
+    return new CosmosRunStore(tracks, tracks.Database.GetContainer("requests"), "EBCI");
+});
+builder.Services.AddSingleton<NightConsoleService>();
 Container HistoryContainer(TrackHistoryOptions o)
 {
     var client = CosmosTrackStore.ClientOptions;
@@ -540,7 +549,8 @@ app.MapLiveEndpoints();
 app.MapAircraftEndpoints();
 app.MapAirportEndpoints();
 app.MapUserEndpoints();       // /api/user/...
-app.MapAdminEndpoints();      // /api/admin/...
+app.MapAdminEndpoints();
+app.MapNightEndpoints();      // /api/admin/...
 app.MapAcousticEndpoints();
 app.MapMetarEndpoints();
 app.MapTracksEndpoints();

@@ -3,34 +3,46 @@ using Noise2Quite.Tracks;
 
 namespace Noise2Quite.Api.Services;
 
-/// <summary>Computes once the noise of each past day at every public station. Run each morning by Noise2Quite.TrackAgent.</summary>
+/// <summary>Computes the noise of each past day at every public station. Run each morning by Noise2Quite.TrackAgent.</summary>
 public sealed class NoiseRecorder(
     TrackHistoryService history, PastNoiseService noise, PointsDataService points, AirportSwitchService airports,
     INoiseDayStore store, ILogger<NoiseRecorder> log)
 {
-    /// <summary>Saves the days that are not in the store, the latest first. A day that fails does not stop the others.</summary>
+    /// <summary>
+    /// Saves the days that are not in the store, or all of them <paramref name="again"/>, the latest
+    /// first. A day that fails does not stop the others.
+    /// </summary>
+    /// <param name="pointId">Only this station.</param>
     /// <returns>Number of days of a station that were computed.</returns>
-    public async Task<int> SaveMissingAsync(int days, CancellationToken ct)
+    public async Task<int> SaveAsync(DateOnly first, DateOnly last, bool again, string? pointId, IRunProgress? progress, CancellationToken ct)
     {
-        var airport = airports.Current;
-        var today   = TrackHistoryService.DateAt(airport, history.Now);
-        var known   = new Dictionary<string, HashSet<DateOnly>>();
-        var asked   = points.GetAllRaw().Where(p => p is { Enabled: true, IsPublic: true }).ToList();
-        foreach (var series in asked.Select(p => points.SeriesOf(airport.Icao, p)))
-            known[series] = (await store.ReadDaysAsync(series, today.AddDays(-days), ct))
-                .Where(d => d.Source == CosmosTrackStore.Version).Select(d => d.Date).ToHashSet();
+        var airport  = airports.Current;
+        var stations = points.GetAllRaw().Where(p => p is { Enabled: true, IsPublic: true }).ToList();
+        var asked    = stations.Where(p => pointId is null || p.Id.Equals(pointId, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (asked.Count == 0) throw new InvalidOperationException($"No public station {pointId}.");
+        var known = new Dictionary<string, HashSet<DateOnly>>();
+        foreach (var series in stations.Select(p => points.SeriesOf(airport.Icao, p)))
+            known[series] = (await store.ReadDaysAsync(series, first, ct)).Where(d => d.Source == CosmosTrackStore.Version).Select(d => d.Date).ToHashSet();
+        var linked = (await store.ReadLinksAsync(airport.Icao, first, ct)).Where(l => l.Source == CosmosTrackStore.Version).ToDictionary(l => l.Date, l => l.Stations);
+
+        var plan = new List<(DateOnly Date, List<VirtualNoisePoint> Missing)>();
+        for (var date = last; date >= first; date = date.AddDays(-1))
+        {
+            var missing = asked.Where(p => again || !known[points.SeriesOf(airport.Icao, p)].Contains(date)).ToList();
+            if (missing.Count > 0 || linked.GetValueOrDefault(date) != stations.Count) plan.Add((date, missing));
+        }
+        progress?.Plan(plan.Count);
 
         var (saved, errors) = (0, new List<Exception>());
-        for (var back = 1; back <= days; back++)
+        foreach (var (date, missing) in plan)
         {
-            var date = today.AddDays(-back);
+            progress?.Start(missing.Count > 0 ? RunKind.Noise : RunKind.Links, date);
             try
             {
-                var missing = asked.Where(p => !known[points.SeriesOf(airport.Icao, p)].Contains(date)).ToList();
-                if (missing.Count == 0) continue;
                 if (!await history.IsSavedAsync(airport, date, ct))
                 {
                     log.LogWarning("[Noise] The flights of {Date:yyyy-MM-dd} are not all saved.", date);
+                    progress?.End(RunState.Skipped, 0, "The flights are not all saved.");
                     continue;
                 }
                 var (from, to) = TrackHistoryService.PeriodOf(airport, date);
@@ -42,15 +54,29 @@ public sealed class NoiseRecorder(
                         PastNoiseService.Pack(day), ct);
                     saved++;
                 }
-                log.LogInformation("[Noise] {Date:yyyy-MM-dd}: {Count} stations.", date, missing.Count);
+                await SaveLinksAsync(airport, date, stations, ct);
+                if (missing.Count > 0) log.LogInformation("[Noise] {Date:yyyy-MM-dd}: {Count} station(s) computed.", date, missing.Count);
+                else log.LogInformation("[Noise] {Date:yyyy-MM-dd}: noise linked to the aircraft.", date);
+                progress?.End(RunState.Done, missing.Count > 0 ? missing.Count : stations.Count);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 log.LogError(ex, "[Noise] {Date:yyyy-MM-dd} failed; the next run tries again.", date);
+                progress?.End(RunState.Failed, 0, ex.Message);
                 errors.Add(ex);
             }
         }
         if (errors.Count > 0) throw new AggregateException($"The noise of {errors.Count} day(s) failed.", errors);
         return saved;
+    }
+
+    private async Task SaveLinksAsync(ActiveAirport airport, DateOnly date, List<VirtualNoisePoint> stations, CancellationToken ct)
+    {
+        var (from, to) = TrackHistoryService.PeriodOf(airport, date);
+        var days = new List<StationNoise>();
+        foreach (var point in stations)
+            if (await store.ReadDetailAsync(points.SeriesOf(airport.Icao, point), date, ct) is { } detail) days.Add(PastNoiseService.Unpack(detail));
+        var flights = (await history.ReadAsync(airport, from, to, ct)).Tracks;
+        await store.SaveLinksAsync(airport.Icao, NoiseLinks.Of(date, airport, flights, days), ct);
     }
 }

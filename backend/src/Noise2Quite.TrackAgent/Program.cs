@@ -23,8 +23,9 @@ if (args is ["record", var date, var folder])
 }
 
 // Compute the noise of the days in this folder: dotnet run -- noise <folder>
+// Do what is asked on the site of a developer (TrackHistory:NoiseFolder): dotnet run -- watch <folder>
 // With Tracks__CosmosEndpoint, the flights come from the database (read only) and the noise goes to the folder.
-var noiseFolder = args is ["noise", var given] ? given : null;
+var noiseFolder = args is ["noise" or "watch", var given] ? given : null;
 
 var builder = FunctionsApplication.CreateBuilder(noiseFolder is null ? args : []);
 var options = builder.Configuration.GetSection(TrackAgentOptions.Section).Get<TrackAgentOptions>() ?? new();
@@ -35,7 +36,8 @@ builder.Services.AddSingleton(sp => Recorder(
 builder.Services.AddSingleton(_ => new CosmosClient(options.CosmosEndpoint, new DefaultAzureCredential(), CosmosTrackStore.ClientOptions)
     .GetContainer(options.Database, options.Container));
 builder.Services.AddSingleton(sp => new CosmosTrackStore(sp.GetRequiredService<Container>(), options.KeepDays));
-builder.Services.AddSingleton<ITrackStore>(sp => sp.GetRequiredService<CosmosTrackStore>());
+builder.Services.AddSingleton<ITrackStore>(sp => noiseFolder is null ? sp.GetRequiredService<CosmosTrackStore>()
+    : new TrialTracks(options.CosmosEndpoint.Length > 0 ? sp.GetRequiredService<CosmosTrackStore>() : null, new FolderTrackStore(noiseFolder)));
 
 // The noise: the same computation as the site
 builder.Services.AddHttpClient(nameof(SitePoints), c => c.Timeout = TimeSpan.FromMinutes(2));
@@ -48,15 +50,40 @@ builder.Services.AddSingleton<ITrackReader>(sp => noiseFolder is null || options
 builder.Services.AddSingleton<INoiseDayStore>(sp => noiseFolder is null
     ? new CosmosNoiseStore(sp.GetRequiredService<Container>(), options.KeepDays) : new FolderNoiseStore(noiseFolder));
 builder.Services.AddSingleton<NoiseRecorder>();
-
-var app = builder.Build();
-if (noiseFolder is not null)
+builder.Services.AddSingleton<IRunStore>(sp =>
+{
+    if (noiseFolder is not null) return new FolderRunStore(noiseFolder);
+    var tracks = sp.GetRequiredService<Container>();
+    return new CosmosRunStore(tracks, tracks.Database.GetContainer("requests"), options.Airport);
+});
+builder.Services.AddSingleton<ILoggerProvider, RunLogProvider>();
+builder.Services.AddSingleton<Func<CancellationToken, Task>>(sp => async ct =>
 {
     if (options.SiteApi.Length > 0)
-        app.Services.GetRequiredService<PointsDataService>().Use(await SitePoints.ReadAsync(new HttpClient { Timeout = TimeSpan.FromMinutes(2) },
-            options.SiteApi, options.Lat, options.Lon, options.TrackRadiusKm, default));
-    var watch = System.Diagnostics.Stopwatch.StartNew();
-    var saved = await app.Services.GetRequiredService<NoiseRecorder>().SaveMissingAsync(options.KeepDays - 1, default);
+    {
+        using var http = sp.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(SitePoints));
+        sp.GetRequiredService<PointsDataService>().Use(await SitePoints.ReadAsync(http, options.SiteApi, options.Lat, options.Lon, options.TrackRadiusKm, ct));
+    }
+    else sp.GetRequiredService<ILogger<NightRunner>>().LogWarning("[Noise] Tracks:SiteApi is empty: the stations changed online are not known.");
+});
+builder.Services.AddSingleton<NightRunner>();
+
+var app = builder.Build();
+if (noiseFolder is not null && args[0] == "watch")
+{
+    var runs = app.Services.GetRequiredService<IRunStore>();
+    for (Console.WriteLine("Waiting for requests…"); ; await Task.Delay(1000))
+    {
+        var known = (await runs.ListAsync(DateTime.MinValue, default)).Select(r => r.Request?.Id).ToHashSet();
+        foreach (var request in (await runs.RequestsAsync(default)).Where(r => !known.Contains(r.Id)))
+            await app.Services.GetRequiredService<NightRunner>().RunAsync(request, options.KeepDays, default);
+    }
+}
+if (noiseFolder is not null)
+{
+    await app.Services.GetRequiredService<Func<CancellationToken, Task>>()(default);
+    var (watch, today) = (System.Diagnostics.Stopwatch.StartNew(), DateOnly.FromDateTime(DateTime.Now));
+    var saved = await app.Services.GetRequiredService<NoiseRecorder>().SaveAsync(today.AddDays(1 - options.KeepDays), today.AddDays(-1), false, null, null, default);
     Console.WriteLine($"{saved} days of a station in {watch.Elapsed.TotalSeconds:0} s, {Environment.WorkingSet / 1_000_000} MB");
     return 0;
 }
@@ -67,4 +94,12 @@ static TrackRecorder Recorder(HttpClient http, ILogger log, TrackAgentOptions o)
 {
     http.DefaultRequestHeaders.UserAgent.ParseAdd("track-recorder/1.0");
     return new TrackRecorder(http, log, new TrackedAirport(o.Airport, o.Lat, o.Lon, o.ElevationM), new TrackArea(o.RadiusKm, o.MaxAltitudeFt, o.TrackRadiusKm));
+}
+
+/// <summary>On a PC: the days of the database count as saved, but nothing is ever written there.</summary>
+sealed class TrialTracks(ITrackStore? database, FolderTrackStore folder) : ITrackStore
+{
+    public async Task<bool> HasAsync(string airport, DateOnly day, CancellationToken ct)
+        => database is not null && await database.HasAsync(airport, day, ct) || await folder.HasAsync(airport, day, ct);
+    public Task SaveAsync(TrackDay day, CancellationToken ct) => folder.SaveAsync(day, ct);
 }

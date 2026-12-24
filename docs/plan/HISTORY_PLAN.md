@@ -125,7 +125,7 @@ Règles :
 | Projet | Rôle |
 |---|---|
 | `Noise2Quite.Tracks` | `ReadsbArchive` (lecture et reprise), `Heatmap`, `TraceFile`, `PassageFinder`, `TrackPoints`, `TrackRecorder`, `CosmosTrackStore`. Commun à l'agent et à l'API |
-| `Noise2Quite.TrackAgent` | La fonction `RecordTracks`, à 04:30 et 10:30 UTC. Sans Azure : `dotnet run -- record 2026-12-22 <dossier>` |
+| `Noise2Quite.TrackAgent` | La fonction `RecordTracks`, à 04:30 et 10:30 UTC. Sans Azure : `dotnet run -- record 2026-12-22 <dossier>`. La fonction `RunRequests` fait ce qu'un administrateur demande sur le site (`/admin/nights`) |
 | `infra/tracks.bicep` | Base, agent, droits, journaux plafonnés, alerte de budget |
 
 L'enregistrement du prototype (SQLite) est retiré : `TrackHistoryService` lit maintenant Cosmos DB. Les points au sol ne sont pas gardés.

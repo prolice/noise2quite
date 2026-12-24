@@ -67,6 +67,8 @@ The API reads them with `TrackHistoryService` (`TrackHistory` section: `CosmosEn
 
 **Noise of the past days.** After the tracks, the agent computes with `NoiseRecorder` the noise of each past day (airport time) at every public station, with the code of the API (`AddPastNoise`, `PastNoiseService.ComputeStationAsync`): it references the API project. It asks the site for the stations (`Tracks:SiteApi`), since those changed online are only in the database of the API. `CosmosNoiseStore` keeps, in the container of the tracks, the hours of each day (400 days) and every second of it (as long as the tracks), under the name of the series (`NoiseSeries`): a station that moves, or a new `ModelVersion`, starts another one, computed again for 30 days. The API reads them for whole days (`SavedAsync`; otherwise it computes) and for `/api/history/points/{id}/levels`, the Lden tab of Replay. Private points are never saved. Without Azure: `dotnet run --project src/Noise2Quite.TrackAgent -- noise <folder>`, then `TrackHistory:NoiseFolder`.
 
+**Console of the night runs** (`/admin/nights`, `/api/admin/nights`). `NightRunner` is one run of the agent: flights, noise, then `NoiseLinks` (which types, airlines and hours make the noise, one document per day). `RunLog` writes its journal every few seconds in the container of the tracks (`CosmosRunStore`, 90 days); a run silent for 5 minutes was cut. An administrator asks for a run by a document in the container `requests`, the only one that the site may write in; it wakes up the function `RunRequests`. One run at a time; seen with `AdminPanel`, asked with `ManagePublicVnp`. The containers `requests` and `leases` must exist before the agent is published: deploy `infra/tracks.bicep`, then the agent, then the right of `infra/main.bicep`. Without Azure: the API with `TrackHistory:NoiseFolder`, and `dotnet run --project src/Noise2Quite.TrackAgent -- watch <folder>`, which never writes in the database.
+
 **Past flights** (`/api/history`). `PastTrafficService` adds to each arrival and departure what the receivers do not hear, from and to a stand (`FlightEndEstimator`, on the map of `resources/ground/<ICAO>.json`, rebuilt with `scripts/update-airport-ground.py`; the stand and exit are assumed). The noise uses the positions as received plus these ends. Smoothing is only for the eyes: `smooth-track.ts` in the browser, switched by `TrackHistoryService.smooth` in Replay and Tracks. Never send a smoothed position to a noise computation.
 
 ### Aircraft Enrichment Pipeline
@@ -179,6 +181,7 @@ Each file in `backend/src/Noise2Quite.Api/Endpoints/` registers routes as extens
 - `MetarEndpoints` — weather data proxy
 - `AdminEndpoints` — user/role/permission management
 - `HistoryEndpoints` — past days, their tracks and the route of one past flight, limited by account
+- `NightEndpoints` — console of the night runs, and requests to the agent
 - `DebugEndpoints` — diagnostics only; registered conditionally when `IsDevelopment()`
 
 ## Testing

@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Noise2Quite.Api.Endpoints;
 using Noise2Quite.Api.Models;
 using Noise2Quite.Api.Services;
@@ -302,7 +303,7 @@ public class TrackHistoryTests
     // ── Noise computed each morning ───────────────────────────────────────────
 
     private static Task<int> RecordNoise(History history, int days)
-        => ActivatorUtilities.CreateInstance<NoiseRecorder>(history.Api.Services).SaveMissingAsync(days, default);
+        => ActivatorUtilities.CreateInstance<NoiseRecorder>(history.Api.Services).SaveAsync(Today.AddDays(-days), Today.AddDays(-1), false, null, null, default);
 
     [Fact]
     public async Task NoiseOfPastDays_IsComputedOnce_ForThePublicStations()
@@ -344,6 +345,110 @@ public class TrackHistoryTests
 
         // A station that moves is another series: its days are computed again.
         points.SeriesOf("EBCI", station with { Lat = station.Lat + 0.001 }).Should().NotBe(series);
+    }
+
+    /// <summary>The runner of the agent on the folder of this history. The archives are never reached.</summary>
+    private static Task<bool> Run(History history, RunRequest? request, Func<CancellationToken, Task>? stations = null)
+    {
+        var services = history.Api.Services;
+        var logs     = LoggerFactory.Create(b => b.AddProvider(new RunLogProvider()));
+        var tracks   = (FolderTrackStore)services.GetRequiredService<ITrackReader>();
+        var recorder = new TrackRecorder(new HttpClient(new NoWeb()), logs.CreateLogger<TrackRecorder>(), new TrackedAirport("EBCI", Lat, Lon, ElevationM), new TrackArea()) { RetryDelay = TimeSpan.Zero };
+        var noise    = ActivatorUtilities.CreateInstance<NoiseRecorder>(services, logs.CreateLogger<NoiseRecorder>());
+        return new NightRunner(recorder, tracks, services.GetRequiredService<TrackHistoryService>(), noise, services.GetRequiredService<AirportSwitchService>(),
+            services.GetRequiredService<IRunStore>(), logs.CreateLogger<NightRunner>(), stations ?? (_ => Task.CompletedTask)).RunAsync(request, 3, default);
+    }
+
+    private sealed class NoWeb : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) => throw new HttpRequestException("no web in the tests");
+    }
+
+    [Fact]
+    public async Task Console_ShowsTheDays_AndWhatMadeTheNoise_AndRunsWhatIsAsked()
+    {
+        var noon = Midnight(1) + 43200;
+        using var history = new History([Fly(noon, -27, 26.1, 2500, 2500), Fly(noon - 86400, -27, 26.1, 2500, 2500)], callsign: "TST12");
+        var admin = await history.Api.SignInAsync("admin", "Admin123!");
+        async Task<JsonElement> Get(string path) => await admin.GetFromJsonAsync<JsonElement>("/api/admin/nights" + path);
+        async Task<HttpStatusCode> Ask(object ask) => (await admin.PostAsJsonAsync("/api/admin/nights/runs", ask)).StatusCode;
+        string Day(int ago) => $"{Today.AddDays(-ago):yyyy-MM-dd}";
+
+        (await Get("?days=7")).GetProperty("completion").GetDouble().Should().Be(0);
+        (await Run(history, null)).Should().BeTrue();
+        await Get("/runs");                                          // the console notices that a run has ended
+        var seen = await Get("?days=7");
+        var days = seen.GetProperty("days").EnumerateArray().ToList();
+        var stations = seen.GetProperty("stations").GetArrayLength();
+        days.Select(d => d.GetProperty("stations").GetInt32()).Should().Equal(0, 0, 0, 0, 0, stations, stations);
+        days[^1].GetProperty("linked").GetBoolean().Should().BeTrue();
+        seen.GetProperty("completion").GetDouble().Should().BeApproximately(2 / 7.0, 1e-3);
+        var type = seen.GetProperty("links").GetProperty("types").EnumerateArray().Should().ContainSingle().Subject;
+        type.GetProperty("name").GetString().Should().Be("B738");
+        type.GetProperty("flights").GetInt32().Should().Be(2);
+        type.GetProperty("passes").GetInt32().Should().BePositive();
+        seen.GetProperty("links").GetProperty("airlines")[0].GetProperty("name").GetString().Should().Be("TST");
+        seen.GetProperty("links").GetProperty("hours")[12].GetProperty("flights").GetInt32().Should().Be(2);
+
+        // Asked again: one at a time, taken by the agent, then told
+        (await Ask(new { from = Day(1), to = Day(0) })).Should().Be(HttpStatusCode.BadRequest);
+        (await Ask(new { from = Day(5), to = Day(1), flights = true })).Should().Be(HttpStatusCode.BadRequest);
+        (await Ask(new { from = Day(1), to = Day(1), pointId = "none" })).Should().Be(HttpStatusCode.NotFound);
+        (await Ask(new { from = Day(1), to = Day(1), pointId = "F104" })).Should().Be(HttpStatusCode.Accepted);
+        (await Ask(new { from = Day(1), to = Day(1) })).Should().Be(HttpStatusCode.Conflict);
+        var waiting = (await Get("/runs")).GetProperty("waiting").EnumerateArray().Should().ContainSingle().Subject;
+        waiting.GetProperty("askedBy").GetString().Should().Be("admin");
+        var request = (await history.Api.Services.GetRequiredService<IRunStore>().RequestsAsync(default)).Single();
+        (await Run(history, request)).Should().BeTrue();
+
+        var runs = await Get("/runs");
+        runs.GetProperty("waiting").GetArrayLength().Should().Be(0);
+        var last = runs.GetProperty("runs")[0].GetProperty("run");
+        last.GetProperty("state").GetString().Should().Be("Done");
+        last.GetProperty("steps").EnumerateArray().Should().ContainSingle().Which.GetProperty("count").GetInt32().Should().Be(1, "one station was asked");
+        (await Get("/runs/" + last.GetProperty("id").GetString())).GetProperty("lines").EnumerateArray().Select(l => l.GetProperty("text").GetString())
+            .Should().Contain(l => l!.Contains("of F104")).And.Contain(l => l!.Contains("1 station(s) computed"));
+        (await admin.GetAsync("/api/admin/nights/runs/none")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task ARunThatFails_SaysWhy_AndStillDoesTheRest()
+    {
+        using var history = new History([Fly(Midnight(1) + 43200, -27, 26.1, 2500, 2500)], saved: day => day >= Today.AddDays(-2));
+        // Three days back, the flights are not there and cannot be read.
+        (await Run(history, new RunRequest("r1", DateTime.UtcNow, "admin", Today.AddDays(-2), Today.AddDays(-1), Flights: true, OnlyMissing: true))).Should().BeFalse();
+        var store = history.Api.Services.GetRequiredService<IRunStore>();
+        var run   = (await store.ListAsync(DateTime.UtcNow.AddHours(-1), default)).Should().ContainSingle().Subject;
+        run.State.Should().Be(RunState.Failed);
+        run.Steps.Select(s => (s.Kind, s.State)).Should().Equal((RunKind.Flights, RunState.Failed), (RunKind.Noise, RunState.Done), (RunKind.Noise, RunState.Skipped));
+        (await store.ReadAsync(run.Id, default))!.Lines.Should().Contain(l => l.Level == "Error");
+
+        (await Run(history, null, _ => throw new HttpRequestException("the site sleeps"))).Should().BeFalse();
+        (await store.ReadAsync((await store.ListAsync(DateTime.UtcNow.AddHours(-1), default))[0].Id, default))!.Lines.Should().Contain(l => l.Text.Contains("the site sleeps"));
+    }
+
+    /// <summary>The site writes the request with the options of the database, Azure Functions reads it with its own.</summary>
+    [Fact]
+    public void ARequest_IsReadByTheTrigger()
+    {
+        var asked = new CosmosRunStore.RequestDocument("r1", "EBCI", new RunRequest("r1", DateTime.UtcNow, "admin", Today.AddDays(-2), Today, true, "F104", true), 86400);
+        var text  = JsonSerializer.Serialize(asked, CosmosTrackStore.ClientOptions.UseSystemTextJsonSerializerWithOptions);
+        text.Should().Contain("\"airport\":\"EBCI\"").And.Contain("\"ttl\":86400");
+        JsonSerializer.Deserialize<CosmosRunStore.RequestDocument>(text, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }).Should().Be(asked);
+    }
+
+    [Fact]
+    public void ARunThatIsSilent_WasCut_AndTheNextOneIsKnown()
+    {
+        var now = new DateTime(2026, 12, 24, 5, 0, 0, DateTimeKind.Utc);
+        var run = new NightRun("1", null, now.AddHours(-1), null, now.AddMinutes(-6), RunState.Running, null, 1, [], null);
+        run.IsCut(now).Should().BeTrue();
+        (run with { SeenUtc = now.AddMinutes(-1) }).IsCut(now).Should().BeFalse();
+        NightConsoleService.Next(now).Should().Be(now.Date.AddHours(10.5));
+        NightConsoleService.Next(now.Date).Should().Be(now.Date.AddHours(4.5));
+        NightConsoleService.Next(now.Date.AddHours(11)).Should().Be(now.Date.AddDays(1).AddHours(4.5));
+        NoiseLinks.Airline("RYR12AB").Should().Be("RYR");
+        NoiseLinks.Airline("OOABC").Should().Be("Private or other");
     }
 
     [Fact]

@@ -72,8 +72,21 @@ resource cosmos 'Microsoft.DocumentDB/databaseAccounts@2024-05-15' = {
         }
       }
     }
+
+    // What an administrator asks from the site: each new document wakes the agent up
+    resource requests 'containers' = {
+      name: 'requests'
+      properties: { resource: { id: 'requests', partitionKey: { paths: [ '/airport' ], kind: 'Hash' }, defaultTtl: 86400 } }
+    }
+
+    // Where the agent notes how far it has read them
+    resource leases 'containers' = {
+      name: 'leases'
+      properties: { resource: { id: 'leases', partitionKey: { paths: [ '/id' ], kind: 'Hash' } } }
+    }
   }
 
+  // The agent is both a reader and a writer of everything here
   resource agentWrites 'sqlRoleAssignments' = {
     name: guid(cosmos.id, agent.id, cosmosDataContributor)
     properties: {
@@ -138,6 +151,7 @@ resource agent 'Microsoft.Web/sites@2024-04-01' = {
         { name: 'Tracks__CosmosEndpoint', value: cosmos.properties.documentEndpoint }
         { name: 'Tracks__KeepDays', value: string(keepDays) }
         { name: 'Tracks__SiteApi', value: siteApi }
+        { name: 'Requests__accountEndpoint', value: cosmos.properties.documentEndpoint }
       ]
     }
   }

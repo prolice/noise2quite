@@ -187,7 +187,9 @@ import { refusalMessage } from '../../core/services/refusal-message';
   `,
   styles: [`
     .account-page {
-      min-height: 100vh;
+      height: 100vh;
+      height: 100dvh;
+      overflow-y: auto;
       background: #f1f5f9;
       display: flex;
       align-items: flex-start;

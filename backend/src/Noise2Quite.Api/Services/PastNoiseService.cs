@@ -140,6 +140,9 @@ public sealed class PastNoiseService(
         return (new StationNoise(point.Id, point.Name, fromUtc, toUtc, runs, gaps, levels), hours.Values);
     }
 
+    /// <summary>Days were computed again.</summary>
+    public void Forget() => _known.Clear();
+
     public static byte[] Pack(StationNoise noise)
     {
         using var packed = new MemoryStream();
