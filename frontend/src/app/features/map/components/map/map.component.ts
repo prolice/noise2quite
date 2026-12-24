@@ -40,6 +40,7 @@ import { sampleSmoothedTrackAt, nextPointInSeries } from '../../services/smooth-
 import { AircraftInterpolationService, InterpolatedAircraft, FuturePosition, TrackSeries, TrackSourceInfo } from '../../services/aircraft-interpolation.service';
 import { FlightPositionCacheService } from '../../services/flight-position-cache.service';
 import { MapFrame, MapMode, MapSceneService } from '../../services/map-scene.service';
+import { Map3dComponent } from '../../three-d/map-3d.component';
 import { TrailLayer } from '../../services/trail-layer';
 import { NOISE_COLOURS, noiseCategory } from '../../services/noise-level';
 import { DebugPanelService, LogEntry } from '../../../../core/services/debug-panel.service';
@@ -187,7 +188,7 @@ const POPUP_HANDLES = '.acp__header, .acp__compact, .npp__header, .npp__compact,
   selector: 'app-map',
   standalone: true,
   providers: [MapSceneService],
-  imports: [CommonModule, FormsModule, DatePipe, ListeningConeComponent, TrackBundleComponent, TrackFilterComponent, ReplayBarComponent, DraggableDirective],
+  imports: [CommonModule, FormsModule, DatePipe, ListeningConeComponent, TrackBundleComponent, TrackFilterComponent, ReplayBarComponent, DraggableDirective, Map3dComponent],
   templateUrl: './map.component.html',
   styleUrl: './map.component.scss',
 })
@@ -349,11 +350,23 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     local: airportClock(this.weatherUtc(), this.history.timezone()), utc: airportClock(this.weatherUtc(), 'UTC'),
   }));
 
+  /** The 3D map, over the flat one. */
+  readonly in3d = signal(false);
+
+  show3d(on: boolean): void {
+    if (on === this.in3d()) return;
+    if (on && this.mode() === 'tracks') this.setMode('replay');   // whole days are drawn on the flat map only
+    this.map.closePopup();
+    this.pins.closeAll();
+    this.in3d.set(on);
+  }
+
   setMode(mode: MapMode): void {
     const before = this.mode();
     if (mode === before || (mode === 'live' && !this.liveEnabled)) return;
     this.map.closePopup();
     this.pins.closeAll();
+    if (mode === 'tracks') this.in3d.set(false);
     if (before === 'live') {
       this._trafficBefore = this.trafficEnabled();
       this.toggleTraffic(false);
@@ -1823,6 +1836,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
   /** One image: markers, popups, footprint and trails, where the scene places the aircraft. */
   private readonly drawFrame = ({ nowMs, replayed, states }: MapFrame): void => {
+    if (this.in3d()) return;   // hidden
     this.applyInterpolatedStates(states);
 
     // ── Footprint: position and heading of the selected aircraft ─────────

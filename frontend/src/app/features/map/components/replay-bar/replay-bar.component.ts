@@ -45,7 +45,7 @@ export class ReplayBarComponent implements OnInit, OnDestroy {
   readonly span   = signal(SPANS[0]);
   readonly pickerOpen = signal(false);
   readonly pickerPlace = signal({ left: 0, below: false });
-  readonly fullTracks = signal(false);
+  readonly fullTracks = this.replay.fullTracks;
   /** While the user types a time, the clock does not write over it. */
   readonly typing     = signal(false);
 
@@ -116,6 +116,7 @@ export class ReplayBarComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     document.removeEventListener('visibilitychange', this.onVisibility);
     this.layer?.remove();
+    this.fullTracks.set(false);
   }
 
   /** Nothing is missed while the page is hidden. */

@@ -39,13 +39,16 @@
     "jspdf": "^4.2.1",
     "leaflet": "^1.9.4",
     "leaflet-control-geocoder": "^3.3.1",
+    "maplibre-gl": "^6.23.1",
     "rxjs": "~7.8.0",
+    "three": "^0.188.0",
     "tslib": "^2.3.0"
   },
   "devDependencies": {
     "@angular/build": "^21.1.5",
     "@angular/cli": "^21.1.5",
     "@angular/compiler-cli": "^21.1.0",
+    "@types/three": "^0.188.0",
     "jsdom": "^27.1.0",
     "png-to-ico": "^3.0.1",
     "sharp": "^0.34.5",
