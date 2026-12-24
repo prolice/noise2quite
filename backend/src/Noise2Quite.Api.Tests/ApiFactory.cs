@@ -8,6 +8,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Noise2Quite.Api.Models.Auth;
+using Noise2Quite.Api.Services;
 
 namespace Noise2Quite.Api.Tests;
 
@@ -34,6 +35,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         builder.ConfigureServices(services =>
         {
             services.AddSingleton<IStartupFilter, PeerFilter>();
+            services.AddHttpClient(nameof(GroundElevationService))   // no test asks the real one
+                .ConfigurePrimaryHttpMessageHandler(() => new FakeWeb(_ => GroundTests.Tile(147.5)));
             foreach (var d in services.Where(IsPoller).ToList()) services.Remove(d);
         });
     }

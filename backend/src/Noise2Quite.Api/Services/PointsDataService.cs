@@ -212,6 +212,21 @@ public sealed class PointsDataService
         }
     }
 
+    /// <summary>The saved points whose ground is not known, at every airport.</summary>
+    public IReadOnlyList<VirtualNoisePoint> WithoutGround()
+        => _scopes is null ? [] : InDb(db => db.NoisePoints.AsNoTracking().Where(p => p.GroundM == null && !p.Deleted).ToList()).Select(Model).ToList();
+
+    /// <summary>Unless the point has moved meanwhile.</summary>
+    public void SetGround(VirtualNoisePoint p, double groundM)
+    {
+        lock (_gate)
+        {
+            InDb(db => db.NoisePoints.Where(r => r.PointId == p.Id && r.Lat == p.Lat && r.Lon == p.Lon)
+                .ExecuteUpdate(r => r.SetProperty(x => x.GroundM, groundM)));
+            Reload();
+        }
+    }
+
     private static long Now     => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
     private static long NextEnd => Now + (long)TemporaryLife.TotalSeconds;
 
@@ -229,7 +244,7 @@ public sealed class PointsDataService
             }
             if (row is null) db.NoisePoints.Add(row = new NoisePoint { Airport = _icao, PointId = p.Id });
             (row.Name, row.Lat, row.Lon, row.Enabled, row.OwnerId, row.Deleted) = (p.Name, p.Lat, p.Lon, p.Enabled, p.OwnerId, deleted);
-            (row.InfluenceRadiusKm, row.ConeHalfAngleDeg, row.ExpiresUtc) = (p.InfluenceRadiusKm, p.ConeHalfAngleDeg, p.ExpiresUtc);
+            (row.InfluenceRadiusKm, row.ConeHalfAngleDeg, row.ExpiresUtc, row.GroundM) = (p.InfluenceRadiusKm, p.ConeHalfAngleDeg, p.ExpiresUtc, p.GroundM);
             return db.SaveChanges();
         });
         Reload();
@@ -269,7 +284,7 @@ public sealed class PointsDataService
     }
 
     private static VirtualNoisePoint Model(NoisePoint r)
-        => new(r.PointId, r.Name, r.Lat, r.Lon, r.Enabled, r.InfluenceRadiusKm, r.ConeHalfAngleDeg) { OwnerId = r.OwnerId, ExpiresUtc = r.ExpiresUtc };
+        => new(r.PointId, r.Name, r.Lat, r.Lon, r.Enabled, r.InfluenceRadiusKm, r.ConeHalfAngleDeg) { OwnerId = r.OwnerId, ExpiresUtc = r.ExpiresUtc, GroundM = r.GroundM };
 
     private GeoJsonFeature<PointProperties> ToFeature(VirtualNoisePoint p)
     {
@@ -287,7 +302,8 @@ public sealed class PointsDataService
                 InfluenceRadiusKm: cone.Length_km,
                 ConeHalfAngleDeg:  cone.HalfAngle_deg,
                 IsPublic:          p.IsPublic,
-                IsTemporary:       p.IsTemporary));
+                IsTemporary:       p.IsTemporary,
+                GroundM:           p.GroundM));
     }
 
     /// <summary>

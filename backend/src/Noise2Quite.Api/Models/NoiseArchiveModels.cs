@@ -19,7 +19,8 @@ public sealed class NoiseArchiveOptions
 
 /// <summary>
 /// Names what a series of levels describes: one place, heard one way, with one model. A point that
-/// is moved or listens differently starts a new series, so that no average mixes two places.
+/// is moved or listens differently starts a new series, so that no average mixes two places. So does
+/// one whose ground becomes known: its distance to the aircraft changes.
 /// </summary>
 public static class NoiseSeries
 {
@@ -30,8 +31,9 @@ public static class NoiseSeries
     {
         // Table Storage refuses these characters in a key.
         var id = string.Concat(p.Id.ToUpperInvariant().Select(c => c is '/' or '\\' or '#' or '?' or '|' || char.IsControl(c) ? '_' : c));
+        var ground = p.GroundM is { } m ? string.Create(CultureInfo.InvariantCulture, $"|g{m:0}") : "";
         return string.Create(CultureInfo.InvariantCulture,
-            $"{airport}|{id}|{p.Lat:F5}|{p.Lon:F5}|{cone.HalfAngle_deg:0.#}|{cone.Length_km:0.##}|m{ModelVersion}");
+            $"{airport}|{id}|{p.Lat:F5}|{p.Lon:F5}|{cone.HalfAngle_deg:0.#}|{cone.Length_km:0.##}|m{ModelVersion}{ground}");
     }
 }
 
