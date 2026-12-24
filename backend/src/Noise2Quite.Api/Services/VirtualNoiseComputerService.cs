@@ -105,16 +105,17 @@ public sealed class VirtualNoiseComputerService
         {
             var horizKm = HaversineKm(meta.Lat, meta.Lon, source.Lat, source.Lon);
             var ac      = source.Aircraft;
-            if (SourceHeight_m(ac, meta.Ground_m) is not { } height_m) continue;
-            if (!meta.Cone.MayHear(horizKm * 1000.0, height_m)) continue;
+            // The thrust depends on the height above the airport, the distance on that above the station.
+            if (SourceHeight_m(ac, meta.Airport_m) is not { } height_m) continue;
+            var above_m = AircraftHeight.AboveStation_m(height_m, meta.Airport_m, meta.Ground_m);
+            if (!meta.Cone.MayHear(horizKm * 1000.0, above_m)) continue;
 
             if (!levels.TryGetValue(ac.Icao24, out var profile))
                 levels[ac.Icao24] = profile = ProfileOf(ac.Icao24);
 
-            var state  = Snapshot(ac, height_m);
             var result = AircraftNoiseModel.ComputeVirtualNoiseSnapshot(
-                AircraftAcousticCalibrator.SelectAndBuild(profile, state, ac.Icao24, ac.VerticalRate),
-                state, receiver, meteo: meteo);
+                AircraftAcousticCalibrator.SelectAndBuild(profile, Snapshot(ac, height_m), ac.Icao24, ac.VerticalRate),
+                Snapshot(ac, above_m), receiver, meteo: meteo);
 
             if (!meta.Cone.Hears(result.Elevation_deg, result.EmissionDistance_m)) continue;
             if (!double.IsFinite(result.Lp_dB) || result.Lp_dB < AircraftAcousticParameters.MinContributionLp_dB) continue;
@@ -151,7 +152,8 @@ public sealed class VirtualNoiseComputerService
         // ── Step 1: geometry ─────────────────────────────────────────────────
         var horizKm = HaversineKm(meta.Lat, meta.Lon, ac.Latitude, ac.Longitude);
         // Same height above ground as the production paths
-        if (SourceHeight_m(ac.BaroAltitude, ac.TakeoffRoll, meta.Ground_m) is not { } alt_m) return null;
+        if (SourceHeight_m(ac.BaroAltitude, ac.TakeoffRoll, meta.Airport_m) is not { } alt_m) return null;
+        var above_m = AircraftHeight.AboveStation_m(alt_m, meta.Airport_m, meta.Ground_m);
 
         // ── Step 2: resolve acoustic parameters (same pipeline as production) ──
         string? resolvedType   = null;
@@ -217,7 +219,7 @@ public sealed class VirtualNoiseComputerService
         var latR_rad         = meta.Lat * Math.PI / 180.0;
         var dxA              = (ac.Longitude - meta.Lon) * Math.Cos(latR_rad) * ER * Math.PI / 180.0;
         var dyA              = (ac.Latitude  - meta.Lat) * ER * Math.PI / 180.0;
-        var aircraftPos      = new Noise2Quite.Acoustics.Vec3(dxA, dyA, alt_m);
+        var aircraftPos      = new Noise2Quite.Acoustics.Vec3(dxA, dyA, above_m);
         var receiverPos      = new Noise2Quite.Acoustics.Vec3(0.0, 0.0, ReceiverHeight_m);
 
         var trackRad         = (ac.TrueTrack ?? 0.0) * Math.PI / 180.0;
@@ -232,7 +234,7 @@ public sealed class VirtualNoiseComputerService
         // ── This is the single call to the authoritative routine ──
         var detail = AircraftNoiseModel.ComputeAircraftNoiseWithDetail(
             aircraftPos, aircraftVel, receiverPos, acParams, meteo.Air);
-        var passed = meta.Cone.MayHear(horizKm * 1000.0, alt_m)
+        var passed = meta.Cone.MayHear(horizKm * 1000.0, above_m)
                   && meta.Cone.Hears(detail.Elevation_deg, detail.Distance_m);
 
         return new NoiseDebugResult(
@@ -255,7 +257,7 @@ public sealed class VirtualNoiseComputerService
             SlantDistance_m:          Vec3.Norm(Vec3.Sub(receiverPos, aircraftPos)),
             SoundDelay_s:             detail.SoundDelay_s,
             EmissionDistance_m:       detail.Distance_m,
-            AircraftAlt_m:            alt_m,
+            AircraftAlt_m:            above_m,
             ReceiverHeight_m:         ReceiverHeight_m,
             Elevation_deg:            detail.Elevation_deg,
             ConeHalfAngleDeg:         meta.Cone.HalfAngle_deg,
@@ -380,13 +382,15 @@ public sealed class VirtualNoiseComputerService
         {
             if (!p.Enabled) continue;
 
-            var cone = _points.ConeOf(p);
+            var cone      = _points.ConeOf(p);
+            var airport_m = GroundElevation_m(p.Lat, p.Lon);
             list.Add(new PointMeta(
                 Id:               p.Id,
                 Name:             p.Name,
                 Lat:              p.Lat,
                 Lon:              p.Lon,
-                Ground_m:         GroundElevation_m(p.Lat, p.Lon),
+                Airport_m:        airport_m,
+                Ground_m:         p.GroundM ?? airport_m,
                 Cone:             cone,
                 Series:           NoiseSeries.Of(icao, p, cone)));
         }
@@ -404,6 +408,7 @@ public sealed class VirtualNoiseComputerService
         string Name,
         double Lat,
         double Lon,
+        double Airport_m,
         double Ground_m,
         ListeningCone Cone,
         string Series);

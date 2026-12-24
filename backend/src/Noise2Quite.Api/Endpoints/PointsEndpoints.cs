@@ -168,13 +168,14 @@ public static class PointsEndpoints
         => Results.Ok(new PointList(svc.VisibleTo(user.Id()).OrderBy(p => p.IsPublic).ToList(), svc.PrivateCount(user.Id()!), svc.MaxPerUser));
 
     private static async Task<IResult> CreatePoint(
-        PointRequest asked, PointsDataService svc, LiveSnapshotService live, PermissionService permissions, ClaimsPrincipal user)
+        PointRequest asked, PointsDataService svc, GroundElevationService ground, LiveSnapshotService live, PermissionService permissions, ClaimsPrincipal user,
+        CancellationToken ct)
     {
         if (Error(asked) is { } error) return Results.BadRequest(error);
         if (asked.IsPublic && !ManagesPublic(user)) return Results.Forbid();
         if (asked.IsPublic && !ValidId(asked.Id)) return Results.BadRequest("The id of a public point has 1 to 32 letters, digits, - or _.");
 
-        var (result, point) = svc.Create(Point(asked, asked.Id?.Trim() ?? "", asked.IsPublic ? null : user.Id()!),
+        var (result, point) = svc.Create(Point(asked, asked.Id?.Trim() ?? "", asked.IsPublic ? null : user.Id()!) with { GroundM = await ground.AtAsync(asked.Lat, asked.Lon, ct) },
             temporary: !asked.IsPublic && !await KeepsAsync(permissions, user));
         if (result == PointChange.LimitReached)
             return Results.Conflict($"You already have {svc.PrivateCount(user.Id()!)} private points; the limit is {svc.MaxPerUser}. Delete one first.");
@@ -184,14 +185,18 @@ public static class PointsEndpoints
     }
 
     private static async Task<IResult> UpdatePoint(
-        string id, PointRequest asked, PointsDataService svc, LiveSnapshotService live, PermissionService permissions, ClaimsPrincipal user)
+        string id, PointRequest asked, PointsDataService svc, GroundElevationService ground, LiveSnapshotService live, PermissionService permissions,
+        ClaimsPrincipal user, CancellationToken ct)
     {
         if (svc.Find(id, user.Id()) is not { } current) return Results.NotFound();
         if ((current.IsPublic || asked.IsPublic) && !ManagesPublic(user)) return Results.Forbid();
         if (Error(asked) is { } error) return Results.BadRequest(error);
         if (current.IsPublic && !asked.IsPublic) return Results.BadRequest("A public point cannot become private: other people may use it.");
 
-        var point = Point(asked, current.Id, asked.IsPublic ? null : current.OwnerId);
+        var point = Point(asked, current.Id, asked.IsPublic ? null : current.OwnerId) with
+        {
+            GroundM = (asked.Lat, asked.Lon) == (current.Lat, current.Lon) && current.GroundM is { } known ? known : await ground.AtAsync(asked.Lat, asked.Lon, ct),
+        };
         // Somebody who has received the permission since keeps the point by saving it.
         if (!point.IsPublic && !await KeepsAsync(permissions, user)) point = point with { ExpiresUtc = current.ExpiresUtc };
         if (svc.Update(point) == PointChange.NotFound) return Results.NotFound();

@@ -141,7 +141,7 @@ export const LIMITS: readonly string[] = [
   'Borrowed tables were tried on 43 jets that have their own: root mean square difference of 1.1 dB on arrival, 1.2 dB in level flight and 2.2 dB on departure at 650 m.',
   'The official method computes each event from flight path segments and SEL tables ([2], section 2.7). This model works second by second from LAmax tables. Its results do not replace a strategic noise map.',
   'ISO 20906 [10] covers permanently installed sound monitoring systems. A virtual station is not one, and this report does not claim conformity with it.',
-  'Buildings, relief, reflections, wind and other sources of noise are not modelled. The ground is taken as flat and soft.',
+  'Buildings, reflections, wind and other sources of noise are not modelled. The height of each station is known; the ground between it and the aircraft is taken as flat and soft.',
   'The engine variant, the weight and the thrust are assumed. Reverse thrust, taxiing and engine tests are not included.',
   'Tracks have a position every few seconds to minutes. Between them the path is interpolated, and near the runway the missing ends are estimated. Aircraft without ADS-B are absent.',
 ];
