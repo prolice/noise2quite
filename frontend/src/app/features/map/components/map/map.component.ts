@@ -7,6 +7,8 @@ import {
   inject,
   signal,
   computed,
+  effect,
+  untracked,
   ApplicationRef,
   ComponentRef,
   createComponent,
@@ -22,9 +24,11 @@ import { catchError, filter, first } from 'rxjs/operators';
 
 import { MapDataService }  from '../../services/map-data.service';
 import { TrafficService }  from '../../services/traffic.service';
-import { TRAFFIC_KINDS, buildTrafficIcon, trafficSvg } from './traffic-icon';
+import { TRAFFIC_KINDS, buildTrafficIcon, isAircraft, trafficSvg } from './traffic-icon';
 import { airportClock, airportUtc, dayLabel } from '../../services/airport-time';
 import { DraggableDirective, makeDraggable } from '../../services/draggable';
+import { PinnedPopups } from '../../services/pinned-popups';
+import { AircraftLabel, placeLabels } from './aircraft-label';
 import { ReplayNoiseService } from '../../services/replay-noise.service';
 import { ReplayService } from '../../services/replay.service';
 import { TrackHistoryService } from '../../services/track-history.service';
@@ -355,6 +359,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     const before = this.mode();
     if (mode === before || (mode === 'live' && !this.liveEnabled)) return;
     this.map.closePopup();
+    this.pins.closeAll();
     if (before === 'live') {
       this._trafficBefore = this.trafficEnabled();
       this.toggleTraffic(false);
@@ -821,6 +826,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     this.authSub?.unsubscribe();
     this.airportSub?.unsubscribe();
     if (this.airportSearchTimer) clearTimeout(this.airportSearchTimer);
+    this.pins?.closeAll();
     Object.keys(this.popupRefs).forEach(id => this.destroyPopupRef(id));
     Object.keys(this.noisePopupRefs).forEach(id => this.destroyNoisePopupRef(id));
     this.replayNoise.stop();
@@ -1417,6 +1423,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     // Refresh METAR immediately for the new airport
     if (this.mode() === 'live') this.metar.refresh();
 
+    this.pins.closeAll();   // about the airport before
+
     // Clear the position cache — old airport data is no longer relevant
     this.posCache.clear();
 
@@ -1694,6 +1702,40 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   /** icao24 of the aircraft whose popup is currently open (for live position updates). */
   private _openPopupIcao: string | null = null;
 
+  // ── Popups pinned by the user ──────────────────────────────────────────────
+  private pins!: PinnedPopups;
+  private readonly pinnedAircraft: Record<string, { ref: ComponentRef<AircraftPopupComponent>; flight: number | null }> = {};
+  private readonly aircraftLabels: Record<string, AircraftLabel> = {};
+  private _labelsPlacedMs = 0;
+  /** They are about the day shown: another one closes them. */
+  private readonly _dayPinned = effect(() => {
+    this.history.range();
+    untracked(() => this.pins?.closeAll());
+  });
+
+  /** A click on what is already pinned shows its window, instead of a second one. */
+  private showPinInstead(popup: L.Popup, key: string): void {
+    const open = popup.openOn.bind(popup);
+    popup.openOn = map => {
+      if (!this.pins.has(key)) return open(map);
+      this.pins.flash(key);
+      return popup;
+    };
+  }
+
+  /** Once the click is over: without its button on the page, the map would take it, and close its popup. */
+  private closePin(key: string, then?: () => void): void {
+    setTimeout(() => { this.pins.close(key); then?.(); });
+  }
+
+  /** The popup becomes a window at the same place, with the same content, and closes. */
+  private pinPopup(key: string, popup: L.Popup, content: HTMLElement, onClose: () => void): void {
+    const at = popup.getElement()!.querySelector('.leaflet-popup-content-wrapper')!.getBoundingClientRect();
+    this.pins.pin(key, { className: popup.options.className!, content, at, onClose });
+    popup.close();
+    popup.setContent('');   // it would take its content back when it opens again
+  }
+
   /** Wind direction helper — returns a CSS rotation so the arrow points the way the wind blows TO. */
   windArrowDeg(wdir: number | undefined): number {
     // Met convention: wdir is FROM. Arrow should point in the TO direction (+180°).
@@ -1706,6 +1748,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       zoom:        11,
       zoomControl: false,   // we add our own, offset below the topbar
     });
+    this.pins = new PinnedPopups(this.mapContainer.nativeElement, POPUP_HANDLES);
     // The popups can be moved like the other windows. They still follow what they are about.
     this.map.on('popupopen', ({ popup }) => {
       const box = popup.getElement()?.querySelector<HTMLElement>('.leaflet-popup-content-wrapper');
@@ -1842,7 +1885,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       );
       this.applyInterpolatedStates(states);
       if (replayed) {
-        const shown = states.find(s => s.icao24 === this.selectedIcao24());
+        const shown = states.find(s => s.icao24 === this.footprint.selectedIcao());
         if (shown && shown.baroAltitude !== null) this.footprint.update(shown.lat, shown.lon, shown.heading, shown.baroAltitude / 0.3048);
         this.updateTrails(states, nowMs);
         this.animFrameId = window.requestAnimationFrame(tick) as unknown as number;
@@ -1850,7 +1893,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       }
 
       // ── Footprint: update position + heading for selected aircraft ────────
-      const selIcao = this.selectedIcao24();
+      const selIcao = this.footprint.selectedIcao();
       if (selIcao) {
         const selState = states.find(s => s.icao24 === selIcao);
         if (selState && !selState.onGround && selState.baroAltitude !== null) {
@@ -1965,6 +2008,17 @@ export class MapComponent implements AfterViewInit, OnDestroy {
           }
         }
 
+        // ── Its pinned window, as long as it is on the same flight ───────
+        const pinned = this.pinnedAircraft[a.icao24];
+        if (pinned) {
+          const same = pinned.flight === this.flightStart(a.icao24);
+          pinned.ref.instance.away.set(!same);
+          if (same) {
+            pinned.ref.instance.update(a);
+            this.tellMoment(pinned.ref);
+          }
+        }
+
         // ── Update icon only when it would look different ───────────────
         const prev  = this.lastHeading[a.icao24] ?? -999;
         const look  = `${kind}${a.onGround}`;
@@ -1989,6 +2043,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
           ...(this.mode() === 'replay' ? { autoPanPaddingTopLeft: [60, 110], autoPanPaddingBottomRight: [20, 150] } as L.PopupOptions : {}),
           className:      'aircraft-leaflet-popup',
         });
+        const pinKey = `aircraft ${a.icao24}`;
+        this.showPinInstead(popup, pinKey);
 
         const marker = L.marker(latlng, { icon })
           .bindPopup(popup)
@@ -2013,7 +2069,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
           }
 
           // ── Noise footprint: start rendering ─────────────────────────────
-          if (!a.onGround && a.baroAltitude !== null) {
+          // Unless a pinned aircraft shows its own: there is one at a time.
+          if (!a.onGround && a.baroAltitude !== null && !this.footprint.footprintEnabled()) {
             const altFt = (a.baroAltitude / 0.3048);
             this.footprint.select(a.icao24, a.lat, a.lon, a.heading, altFt);
           }
@@ -2025,7 +2082,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
           });
           ref.instance.aircraft = a;
           ref.instance.kind     = this.kindOf(a.icao24);
-          if (this.mode() === 'replay') ref.instance.pastStart = this.replay.flightOf(a.icao24)?.startUtc ?? null;
+          ref.instance.pinnable = true;
+          ref.instance.pastStart = this.flightStart(a.icao24);
           this.tellMoment(ref);
           // ── Apply remembered compact preference ──────────────────────────
           ref.instance.compact.set(this._aircraftPopupCompact);
@@ -2037,7 +2095,23 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
           // Wire up close button in compact mode
           const closeSub = ref.instance.closeRequested.subscribe(() => {
-            marker.closePopup();
+            if (this.pins.has(pinKey)) this.closePin(pinKey); else marker.closePopup();
+          });
+          ref.instance.pinRequested.subscribe(() => {
+            if (this.pins.has(pinKey)) {
+              this.closePin(pinKey, () => this.aircraftMarkers[a.icao24]?.openPopup());
+              return;
+            }
+            ref.instance.pinned.set(true);
+            delete this.popupRefs[a.icao24];   // closing the popup must not end it
+            this.pinnedAircraft[a.icao24] = { ref, flight: this.flightStart(a.icao24) };
+            this.pinPopup(pinKey, popup, host, () => {
+              delete this.pinnedAircraft[a.icao24];
+              closeSub.unsubscribe();
+              this.appRef.detachView(ref.hostView);
+              ref.destroy();
+              if (this.footprint.selectedIcao() === a.icao24) this.footprint.deselect();
+            });
           });
 
           const stopFitting = keepPopupFitted(popup, host);
@@ -2059,7 +2133,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
           marker.once('popupclose', () => {
             clearInterval(pollCompact);
             stopFitting();
-            closeSub.unsubscribe();
+            if (!this.pins.has(pinKey)) closeSub.unsubscribe();
           });
         });
 
@@ -2068,8 +2142,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
           this.selectedIcao24.set(null);
           this.trackSync.setSelectedAircraft(null);
           this.destroyPopupRef(a.icao24);
-          // ── Hide noise footprint ──────────────────────────────────────────
-          this.footprint.deselect();
+          // ── Hide noise footprint, except that of a pinned aircraft ────────
+          if (this.footprint.selectedIcao() === a.icao24 && !this.pins.has(pinKey)) this.footprint.deselect();
         });
 
         this.aircraftMarkers[a.icao24] = marker;
@@ -2077,6 +2151,19 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         this.lastLook[a.icao24]        = `${kind}${a.onGround}`;
         if (this.mode() === 'replay' && this.replay.takeSelection(a.icao24)) marker.openPopup();
       }
+
+      if (isAircraft(kind)) (this.aircraftLabels[a.icao24] ??= new AircraftLabel()).show(this.aircraftMarkers[a.icao24].getElement(), a);
+    }
+
+    if (performance.now() - this._labelsPlacedMs > 300) {
+      this._labelsPlacedMs = performance.now();
+      placeLabels(states.filter(a => this.aircraftLabels[a.icao24]).map(a => ({
+        label: this.aircraftLabels[a.icao24], ...this.map.latLngToContainerPoint([a.lat, a.lon]), size: TRAFFIC_KINDS[this.kindOf(a.icao24)].size,
+      })));
+    }
+
+    for (const icao24 of Object.keys(this.pinnedAircraft)) {
+      if (!seen.has(icao24)) this.pinnedAircraft[icao24].ref.instance.away.set(true);
     }
 
     // ── Remove stale markers ─────────────────────────────────────────────────
@@ -2087,10 +2174,16 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         delete this.aircraftMarkers[icao24];
         delete this.lastHeading[icao24];
         delete this.lastLook[icao24];
+        delete this.aircraftLabels[icao24];
         // ── Remove footprint for vanished aircraft ──────────────────────────
         this.footprint.removeAircraft(icao24);
       }
     }
+  }
+
+  /** When its flight of the replay started; null in Live. */
+  private flightStart(icao24: string): number | null {
+    return this.mode() === 'replay' ? this.replay.flightOf(icao24)?.startUtc ?? null : null;
   }
 
   /** When the aircraft of this popup is where the map shows it. */
@@ -2386,6 +2479,9 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         });
         this.lastLpRendered = {};
         this.lastAcCount    = {};
+        for (const id of this.pinnedStations) {
+          if (!collection.features.some(f => f.properties.id === id)) this.pins.close(`station ${id}`);
+        }
         collection.features.forEach(f => this.addNoiseMarker(f));
         this.replayNoise.reload();
         this.debugSvc.info(
@@ -2394,6 +2490,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       },
     });
   }
+
+  private readonly pinnedStations = new Set<string>();
 
   private addNoiseMarker(feature: NoiseMeasurementFeature): void {
     const [lng, lat] = feature.geometry.coordinates;
@@ -2414,6 +2512,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       className:      'noise-point-leaflet-popup',
     });
 
+    const pinKey = `station ${props.id}`;
+    this.showPinInstead(popup, pinKey);
     marker.bindPopup(popup);
 
     marker.on('popupopen', () => {
@@ -2431,6 +2531,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         hostElement:         host,
       });
       ref.instance.point = props;
+      ref.instance.pinnable = this.mode() !== 'tracks';
       ref.instance.position = [lat, lng];
       ref.instance.live  = this.mode() !== 'tracks';
       ref.instance.past  = this.mode() === 'replay' ? this.history.range() : null;
@@ -2445,7 +2546,23 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
       // Wire up close button in compact mode
       const closeSub = ref.instance.closeRequested.subscribe(() => {
-        marker.closePopup();
+        if (this.pins.has(pinKey)) this.closePin(pinKey); else marker.closePopup();
+      });
+      ref.instance.pinRequested.subscribe(() => {
+        if (this.pins.has(pinKey)) {
+          this.closePin(pinKey, () => this.noiseMarkers[props.id]?.openPopup());
+          return;
+        }
+        ref.instance.pinned.set(true);
+        delete this.noisePopupRefs[props.id];   // closing the popup must not end it
+        this.pinnedStations.add(props.id);
+        this.pinPopup(pinKey, popup, host, () => {
+          this.pinnedStations.delete(props.id);
+          closeSub.unsubscribe();
+          this.appRef.detachView(ref.hostView);
+          ref.destroy();
+          this.noiseMarkers[props.id]?.fire('unpin');
+        });
       });
 
       const stopFitting = keepPopupFitted(popup, host);
@@ -2466,7 +2583,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       marker.once('popupclose', () => {
         clearInterval(pollCompact);
         stopFitting();
-        closeSub.unsubscribe();
+        if (!this.pins.has(pinKey)) closeSub.unsubscribe();
       });
     });
 
@@ -2497,7 +2614,9 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         .setLatLng([lat - reach(height) / 111_195, lng]).setContent(`aircraft at ${height} m`));
     }
     marker.on('popupopen',  () => details.addTo(this.markersLayer));
-    marker.on('popupclose', () => this.markersLayer.removeLayer(details));
+    marker.on('popupclose', () => { if (!this.pins.has(pinKey)) this.markersLayer.removeLayer(details); });
+    marker.on('unpin',      () => this.markersLayer.removeLayer(details));
+    if (this.pins.has(pinKey)) details.addTo(this.markersLayer);   // the stations were read again
 
     marker.addTo(this.markersLayer);
     this.noiseMarkers[props.id] = marker;
@@ -2621,6 +2740,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     this.aircraftMarkers = {};
     this.lastHeading     = {};
     this.lastLook        = {};
+    for (const id of Object.keys(this.aircraftLabels)) delete this.aircraftLabels[id];
+    for (const pinned of Object.values(this.pinnedAircraft)) pinned.ref.instance.away.set(true);
 
     // Also clear all flight trail segments
     for (const segs of Object.values(this.trailPolylines)) {

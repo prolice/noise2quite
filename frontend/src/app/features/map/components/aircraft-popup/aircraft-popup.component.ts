@@ -51,9 +51,13 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
             @if (passageInfo(); as p) {
               <span class="acp__compact-alt">{{ p.label }} · {{ p.times }}</span>
             } @else {
-            <span class="acp__compact-hdg">{{ _aircraft().heading | number:'1.0-0' }}°</span>
+            <span class="acp__compact-hdg">{{ away() ? 'no longer on the map' : (_aircraft().heading | number:'1.0-0') + '°' }}</span>
             }
           </div>
+          @if (pinnable) {
+            <button class="acp__compact-expand" (click)="pinRequested.emit()" [attr.aria-pressed]="pinned()"
+                    [title]="pinned() ? 'Unpin' : 'Pin: keep this window here'" [attr.aria-label]="pinned() ? 'Unpin' : 'Pin this window'">📌</button>
+          }
           <button class="acp__compact-expand" (click)="compact.set(false)" title="Expand popup">⤢</button>
           <button class="acp__compact-close"  (click)="closeRequested.emit()" title="Close popup">✕</button>
         </div>
@@ -77,6 +81,10 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
           </div>
         </div>
         <div class="acp__header-buttons">
+          @if (pinnable) {
+            <button class="acp__header-btn" (click)="pinRequested.emit()" [attr.aria-pressed]="pinned()"
+                    [title]="pinned() ? 'Unpin' : 'Pin: keep this window here'" [attr.aria-label]="pinned() ? 'Unpin' : 'Pin this window'">📌</button>
+          }
           <!-- Collapse to compact mode -->
           <button class="acp__header-btn" (click)="compact.set(true)" title="Collapse popup" aria-label="Collapse popup">⤡</button>
           <button class="acp__header-btn" (click)="closeRequested.emit()" title="Close popup" aria-label="Close popup">✕</button>
@@ -92,8 +100,8 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
         @if (passageInfo(); as p) {
           <span class="acp__status">{{ p.label }} · full track</span>
         } @else {
-        <span class="acp__status" [class.acp__status--ground]="_aircraft().onGround">
-          {{ _aircraft().onGround ? '🅿 Ground' : '▲ Airborne' }}
+        <span class="acp__status" [class.acp__status--ground]="away() || _aircraft().onGround">
+          {{ away() ? 'No longer on the map' : _aircraft().onGround ? '🅿 Ground' : '▲ Airborne' }}
         </span>
         }
         </div>
@@ -561,9 +569,9 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
               </div>
               <button
                 class="acp__fp-toggle-btn"
-                [class.acp__fp-toggle-btn--on]="footprintSvc.footprintEnabled()"
+                [class.acp__fp-toggle-btn--on]="footprintOn()"
                 role="switch"
-                [attr.aria-checked]="footprintSvc.footprintEnabled()"
+                [attr.aria-checked]="footprintOn()"
                 aria-label="Show noise footprint overlay"
                 (click)="onFootprintToggle()"
                 (keydown.space)="$event.preventDefault(); onFootprintToggle()"
@@ -573,7 +581,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
                   <span class="acp__fp-toggle-thumb"></span>
                 </span>
                 <span class="acp__fp-toggle-state-label">
-                  {{ footprintSvc.footprintEnabled() ? 'ON' : 'OFF' }}
+                  {{ footprintOn() ? 'ON' : 'OFF' }}
                 </span>
               </button>
             </div>
@@ -1428,6 +1436,14 @@ export class AircraftPopupComponent implements OnInit {
   /** The user wants to see this past flight move. */
   @Output() replayRequested = new EventEmitter<void>();
 
+  /** The map can keep this window on the screen. */
+  @Input() pinnable = false;
+  readonly pinned   = signal(false);
+  @Output() pinRequested = new EventEmitter<void>();
+
+  /** Pinned, but its flight is not on the map at this time: these are its last figures. */
+  readonly away = signal(false);
+
   /** Emitted when the user clicks the close button. */
   @Output() closeRequested = new EventEmitter<void>();
 
@@ -1447,6 +1463,7 @@ export class AircraftPopupComponent implements OnInit {
   private readonly noiseSvc  = inject(AircraftNoiseService);
   /** Exposed as `footprintSvc` so the template can read the `footprintEnabled` signal. */
   readonly footprintSvc      = inject(NoiseFootprintLayerService);
+  readonly footprintOn       = computed(() => this.footprintSvc.footprintEnabled() && this.footprintSvc.selectedIcao() === this._aircraft().icao24);
 
   readonly activeTab       = signal<'info' | 'aircraft' | 'position' | 'noise'>('info');
   readonly compact         = signal(false);  // toggle between full and lite popup
@@ -1549,7 +1566,9 @@ export class AircraftPopupComponent implements OnInit {
    */
   onFootprintToggle(): void {
     const a       = this._aircraft();
-    const enabled = !this.footprintSvc.footprintEnabled();
+    const enabled = !this.footprintOn();
+    // It may be on for another aircraft, whose popup is pinned.
+    if (enabled && !a.onGround && a.baroAltitude !== null) this.footprintSvc.select(a.icao24, a.lat, a.lon, a.heading, a.baroAltitude / 0.3048);
     this.footprintSvc.setFootprintEnabled(enabled);
 
     if (enabled && !a.onGround && a.baroAltitude !== null) {

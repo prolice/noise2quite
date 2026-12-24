@@ -42,6 +42,15 @@ describe('a floating window', () => {
     expect(panel.style.transform).toBe('translate(750px, 200px)');
   });
 
+  it('held from the start: in front of the others, and it can still be moved', () => {
+    stop();
+    stop = makeDraggable(panel, '.head', false, true);
+    expect(panel.style.zIndex).toBe('1001');
+    expect(panel.style.transform).toBe('translate(0px, 0px)');
+    drag(panel.querySelector('.head')!, 100, -50);
+    expect(panel.style.transform).toBe('translate(100px, -50px)');
+  });
+
   it('is not moved by its buttons nor by its content', () => {
     drag(panel.querySelector('button')!, 100, 100);
     drag(panel.querySelector('.body')!, 100, 100);

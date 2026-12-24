@@ -61,6 +61,10 @@ function barPct(lp: number): number {
               </span>
             }
           </div>
+          @if (pinnable) {
+            <button class="npp__compact-expand" (click)="pinRequested.emit()" [attr.aria-pressed]="pinned()"
+                    [title]="pinned() ? 'Unpin' : 'Pin: keep this window here'" [attr.aria-label]="pinned() ? 'Unpin' : 'Pin this window'">📌</button>
+          }
           <button class="npp__compact-expand" (click)="compact.set(false)" title="Expand popup">⤢</button>
           <button class="npp__compact-close"  (click)="closeRequested.emit()" title="Close popup">✕</button>
         </div>
@@ -82,6 +86,10 @@ function barPct(lp: number): number {
           <div class="npp__radius-badge" title="Listening cone: angle from the vertical, and length">
             {{ point.coneHalfAngleDeg }}° · {{ point.influenceRadiusKm.toFixed(1) }} km
           </div>
+          @if (pinnable) {
+            <button class="npp__collapse-btn" (click)="pinRequested.emit()" [attr.aria-pressed]="pinned()"
+                    [title]="pinned() ? 'Unpin' : 'Pin: keep this window here'" [attr.aria-label]="pinned() ? 'Unpin' : 'Pin this window'">📌</button>
+          }
           <!-- Collapse to compact mode -->
           <button class="npp__collapse-btn" (click)="compact.set(true)" title="Collapse popup" aria-label="Collapse popup">⤡</button>
           <button class="npp__collapse-btn" (click)="theme.toggle()" [title]="theme.theme() === 'dark' ? 'Light window' : 'Dark window'"
@@ -827,6 +835,11 @@ export class NoisePointPopupComponent implements OnInit, OnDestroy {
 
   /** Of the airport, for the times of the history. */
   @Input() timezone = 'UTC';
+
+  /** The map can keep this window on the screen. */
+  @Input() pinnable = false;
+  readonly pinned   = signal(false);
+  @Output() pinRequested = new EventEmitter<void>();
 
   /** Emitted when the user clicks the close button in compact mode. */
   @Output() closeRequested = new EventEmitter<void>();

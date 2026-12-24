@@ -150,7 +150,7 @@ export class NoiseFootprintLayerService implements OnDestroy {
   private footprintRenderer: L.SVG | null  = null;
 
   /** icao24 of the currently selected aircraft (null = no selection). */
-  private selectedIcao: string | null = null;
+  readonly selectedIcao = signal<string | null>(null);
 
   /**
    * Whether the footprint overlay is currently enabled by the user.
@@ -275,11 +275,12 @@ export class NoiseFootprintLayerService implements OnDestroy {
     if (!this.map) return;
 
     // Switching to a different aircraft → full cleanup of the old one
-    if (this.selectedIcao && this.selectedIcao !== icao24) {
-      this.removeAircraftLayers(this.selectedIcao);
+    const before = this.selectedIcao();
+    if (before && before !== icao24) {
+      this.removeAircraftLayers(before);
       this.footprintEnabled.set(false);
     }
-    this.selectedIcao = icao24;
+    this.selectedIcao.set(icao24);
 
     // Always update the basic debug fields regardless of enabled state
     const state = this.states.get(icao24);
@@ -323,9 +324,10 @@ export class NoiseFootprintLayerService implements OnDestroy {
    * profileState is preserved for re-selection without a round-trip.
    */
   deselect(): void {
-    if (this.selectedIcao) {
-      this.hideLayersForAircraft(this.selectedIcao);
-      this.selectedIcao = null;
+    const selected = this.selectedIcao();
+    if (selected) {
+      this.hideLayersForAircraft(selected);
+      this.selectedIcao.set(null);
     }
     this.footprintEnabled.set(false);
     this.debugSvc.patch({
@@ -348,10 +350,11 @@ export class NoiseFootprintLayerService implements OnDestroy {
     headingDeg: number,
     altFt:      number,
   ): void {
-    if (!this.selectedIcao || !this.map) return;
+    const selected = this.selectedIcao();
+    if (!selected || !this.map) return;
 
     // Always refresh altitude debug (even when overlay is disabled)
-    const state = this.states.get(this.selectedIcao);
+    const state = this.states.get(selected);
     this.debugSvc.patch({
       currentAltitudeFt: altFt,
       profileAltitudeFt: state?.profileState?.profile.profileAltitudeFt ?? null,
@@ -367,7 +370,7 @@ export class NoiseFootprintLayerService implements OnDestroy {
     // Without one, the last request failed: ask again.
     if ((!state.profileState || this.outdated(state, altFt))
         && state.fetchSub?.closed !== false && Date.now() - state.lastRequestMs >= (this.moment ? MIN_REPLAY_REFETCH_MS : MIN_REFETCH_MS)) {
-      this.fetchProfile(state, this.selectedIcao, lat, lon, headingDeg, altFt);
+      this.fetchProfile(state, selected, lat, lon, headingDeg, altFt);
     }
     if (!state.profileState) return;
 
@@ -379,8 +382,8 @@ export class NoiseFootprintLayerService implements OnDestroy {
 
   removeAircraft(icao24: string): void {
     this.removeAircraftLayers(icao24);
-    if (this.selectedIcao === icao24) {
-      this.selectedIcao = null;
+    if (this.selectedIcao() === icao24) {
+      this.selectedIcao.set(null);
       this.footprintEnabled.set(false);
       this.debugSvc.patch({
         selectedIcao24:         null,
@@ -506,7 +509,7 @@ export class NoiseFootprintLayerService implements OnDestroy {
       .subscribe(dto => {
         state.fetchSub = null;
         if (!dto) return;
-        if (this.selectedIcao !== icao24) return;
+        if (this.selectedIcao() !== icao24) return;
         if (!this.footprintEnabled()) {
           this.debugSvc.patch({ requestState: 'idle', reasonNotVisible: 'toggle off' });
           return;
@@ -833,7 +836,7 @@ export class NoiseFootprintLayerService implements OnDestroy {
     let reasonNotVisible = '';
     let overlayVisible   = false;
 
-    if (!this.selectedIcao) {
+    if (!this.selectedIcao()) {
       reasonNotVisible = 'no selection';
     } else if (!enabled) {
       reasonNotVisible = 'toggle off';
