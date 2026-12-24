@@ -134,6 +134,11 @@ public sealed class TrackHistoryService(ITrackReader reader, IOptions<TrackHisto
         return true;
     }
 
+    /// <summary>The reports saved for this period, without reading its tracks.</summary>
+    public async Task<IReadOnlyList<WeatherReport>> WeatherAsync(ActiveAirport airport, long fromUtc, long toUtc, CancellationToken ct)
+        => (await Task.WhenAll(UtcDays(fromUtc, toUtc).Select(d => SummaryAsync(airport.Icao, d, ct)))).OfType<TrackDaySummary>()
+            .SelectMany(d => d.Weather).Where(w => Unix(w.Utc) >= fromUtc && Unix(w.Utc) < toUtc).ToList();
+
     /// <summary>Days were saved again.</summary>
     public void Forget() { _days.Clear(); _summaries.Clear(); }
 

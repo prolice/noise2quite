@@ -1,4 +1,4 @@
-import { NightCell, NightOverview, NightRun, NoiseShare } from '../../../core/models/night.models';
+import { NightCell, NightDay, NightOverview, NightRun, NoiseShare } from '../../../core/models/night.models';
 
 /** Lower bound of each step of colour, in dB. */
 export const LDEN_STEPS = [0, 45, 50, 55, 60, 65];
@@ -24,6 +24,21 @@ export function dotsOf(o: NightOverview, station: string | null): Dot[] {
     const mean = cells.reduce((sum, c) => sum + 10 ** (c.lden_dB! / 10), 0) / cells.length;
     return [{ date: d.date, passes: cells.reduce((sum, c) => sum + c.passes, 0), lden: 10 * Math.log10(mean) }];
   });
+}
+
+export interface MetarGap { from: string; to: string; kind: 'none' | 'part'; fromUtc: number; toUtc: number }
+export interface MetarDay { expected: number; received: number; whole: number; gaps: MetarGap[]; slots: { state: string; from: string; to: string }[] }
+
+/** The half hours of a day, with the time at the airport. */
+export function metarOf(day: Pick<NightDay, 'fromUtc' | 'metar'>, timezone: string): MetarDay {
+  const clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: timezone || 'UTC' });
+  const utc = (i: number) => day.fromUtc + i * 1800, at = (i: number) => clock.format(utc(i) * 1000);
+  const slots = [...day.metar].map((state, i) => ({ state, from: at(i), to: at(i + 1) }));
+  const gaps = [...day.metar.matchAll(/0+|1+/g)].map(m => ({
+    kind: m[0][0] === '0' ? 'none' as const : 'part' as const,
+    from: at(m.index), to: at(m.index + m[0].length), fromUtc: utc(m.index), toUtc: utc(m.index + m[0].length),
+  }));
+  return { expected: slots.length, received: slots.filter(s => s.state !== '0').length, whole: slots.filter(s => s.state === '2').length, gaps, slots };
 }
 
 export interface Fit { r: number; slope: number; start: number }
