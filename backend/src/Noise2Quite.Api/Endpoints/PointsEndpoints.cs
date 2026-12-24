@@ -1,3 +1,4 @@
+using Noise2Quite.Api.Services.Identity;
 using System.Security.Claims;
 using Noise2Quite.Api.Data.Entities;
 using Noise2Quite.Acoustics;
@@ -63,7 +64,7 @@ public static class PointsEndpoints
         admin.MapPost("/", CreatePoint)
              .WithName("CreatePoint")
              .RequireAuthorization("CreateVnp").RequireRateLimiting(RateLimits.Expensive)
-             .WithSummary("Add a point: private to the caller, up to the limit, or public (Feature.ManagePublicVnp).")
+             .WithSummary("Add a point: private to the caller, up to the limit, or public (Feature.ManagePublicVnp). Without Feature.KeepVnp it ends with the session.")
              .Produces<VirtualNoisePoint>(201).Produces(409);
 
         admin.MapPut("/{id}", UpdatePoint)
@@ -166,13 +167,15 @@ public static class PointsEndpoints
     private static IResult GetAllRaw(PointsDataService svc, ClaimsPrincipal user)
         => Results.Ok(new PointList(svc.VisibleTo(user.Id()).OrderBy(p => p.IsPublic).ToList(), svc.PrivateCount(user.Id()!), svc.MaxPerUser));
 
-    private static IResult CreatePoint(PointRequest asked, PointsDataService svc, LiveSnapshotService live, ClaimsPrincipal user)
+    private static async Task<IResult> CreatePoint(
+        PointRequest asked, PointsDataService svc, LiveSnapshotService live, PermissionService permissions, ClaimsPrincipal user)
     {
         if (Error(asked) is { } error) return Results.BadRequest(error);
         if (asked.IsPublic && !ManagesPublic(user)) return Results.Forbid();
         if (asked.IsPublic && !ValidId(asked.Id)) return Results.BadRequest("The id of a public point has 1 to 32 letters, digits, - or _.");
 
-        var (result, point) = svc.Create(Point(asked, asked.Id?.Trim() ?? "", asked.IsPublic ? null : user.Id()!));
+        var (result, point) = svc.Create(Point(asked, asked.Id?.Trim() ?? "", asked.IsPublic ? null : user.Id()!),
+            temporary: !asked.IsPublic && !await KeepsAsync(permissions, user));
         if (result == PointChange.LimitReached)
             return Results.Conflict($"You already have {svc.PrivateCount(user.Id()!)} private points; the limit is {svc.MaxPerUser}. Delete one first.");
         if (point is null) return Results.Conflict($"A point with id '{asked.Id}' already exists.");
@@ -180,7 +183,8 @@ public static class PointsEndpoints
         return Results.Created($"/api/points/{point.Id}", point);
     }
 
-    private static IResult UpdatePoint(string id, PointRequest asked, PointsDataService svc, LiveSnapshotService live, ClaimsPrincipal user)
+    private static async Task<IResult> UpdatePoint(
+        string id, PointRequest asked, PointsDataService svc, LiveSnapshotService live, PermissionService permissions, ClaimsPrincipal user)
     {
         if (svc.Find(id, user.Id()) is not { } current) return Results.NotFound();
         if ((current.IsPublic || asked.IsPublic) && !ManagesPublic(user)) return Results.Forbid();
@@ -188,6 +192,8 @@ public static class PointsEndpoints
         if (current.IsPublic && !asked.IsPublic) return Results.BadRequest("A public point cannot become private: other people may use it.");
 
         var point = Point(asked, current.Id, asked.IsPublic ? null : current.OwnerId);
+        // Somebody who has received the permission since keeps the point by saving it.
+        if (!point.IsPublic && !await KeepsAsync(permissions, user)) point = point with { ExpiresUtc = current.ExpiresUtc };
         if (svc.Update(point) == PointChange.NotFound) return Results.NotFound();
         live.Refresh();
         return Results.Ok(point);
@@ -201,6 +207,10 @@ public static class PointsEndpoints
         live.Refresh();
         return Results.NoContent();
     }
+
+    /// <summary>From the database: a token given before the permission existed would make a point disappear.</summary>
+    private static Task<bool> KeepsAsync(PermissionService permissions, ClaimsPrincipal user)
+        => permissions.HasPermissionAsync(user.Id()!, PermissionCodes.KeepVnp);
 
     private static bool ManagesPublic(ClaimsPrincipal user) => user.HasClaim("permission", PermissionCodes.ManagePublicVnp);
 

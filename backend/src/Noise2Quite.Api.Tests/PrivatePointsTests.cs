@@ -229,14 +229,90 @@ public sealed class PrivatePointsTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadRequest, (await AddAsync(_ann, Body(lat: 91))).StatusCode);
     }
 
-    [Fact]
-    public async Task AMember_CannotAddAny()
+    private async Task<(HttpClient Client, string Id, string Refresh)> SignInMemberAsync()
     {
-        await CreateAsync("eve", Member);
-        Assert.Equal(HttpStatusCode.Forbidden, (await AddAsync(await _api.SignInAsync("eve", Password), Body())).StatusCode);
+        var id     = await CreateAsync("eve", Member);
+        var client = await _api.SignInAsync("eve", Password);
+        return (client, id, await RefreshTokenAsync(client));
     }
 
-    /// <summary>An administrator may already have given "Delete VNP" to Premium on the site.</summary>
+    private static async Task<string> RefreshTokenAsync(HttpClient client)
+        => (await (await client.PostAsJsonAsync("/api/auth/login", new { EmailOrUsername = "eve", Password })).Content
+            .ReadFromJsonAsync<JsonElement>()).GetProperty("refreshToken").GetString()!;
+
+    private void Ends(string owner, long inSeconds)
+    {
+        using (var scope = _api.Services.CreateScope())
+            scope.ServiceProvider.GetRequiredService<AppDbContext>().NoisePoints.Where(p => p.OwnerId == owner)
+                .ExecuteUpdate(p => p.SetProperty(x => x.ExpiresUtc, DateTimeOffset.UtcNow.ToUnixTimeSeconds() + inSeconds));
+        Points.Reload();
+    }
+
+    private static bool Temporary(JsonElement point) => point.GetProperty("isTemporary").GetBoolean();
+
+    /// <summary>A free account has everything a station offers, until it signs out.</summary>
+    [Fact]
+    public async Task APointOfAFreeAccount_EndsWithItsSession()
+    {
+        var (eve, id, refresh) = await SignInMemberAsync();
+        var added = await (await AddAsync(eve, Body())).Content.ReadFromJsonAsync<JsonElement>();
+        var point = added.GetProperty("id").GetString()!;
+        Assert.True(Temporary(added));
+        Assert.True(await SeesAsync(eve, point));
+        Assert.Equal(HttpStatusCode.OK, (await eve.GetAsync($"/api/points/{point}/indicators")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _admin.GetAsync($"/api/points/{point}")).StatusCode);
+
+        var edited = await (await eve.PutAsJsonAsync($"/api/points/admin/{point}", Body("Garden"))).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(Temporary(edited));
+        await AddedAsync(eve);
+        Assert.Equal(HttpStatusCode.Conflict, (await AddAsync(eve, Body())).StatusCode);   // the same limit
+        var kept = await AddedAsync(_ann);
+
+        await _visitor.PostAsJsonAsync("/api/auth/revoke", new { refreshToken = "wrong" });
+        Assert.True(await SeesAsync(eve, point));
+        Assert.Equal(HttpStatusCode.NoContent, (await _visitor.PostAsJsonAsync("/api/auth/revoke", new { refreshToken = refresh })).StatusCode);
+        Assert.False(await SeesAsync(eve, point));
+        Assert.Equal(0, Points.PrivateCount(id));
+        Assert.True(await SeesAsync(_ann, kept));
+    }
+
+    [Fact]
+    public async Task ATemporaryPoint_StaysWhileThePageIsOpen_AndEndsAfterIt()
+    {
+        var (eve, id, refresh) = await SignInMemberAsync();
+        var point = await AddedAsync(eve);
+
+        Ends(id, inSeconds: 60);
+        Assert.Equal(HttpStatusCode.OK, (await _visitor.PostAsJsonAsync("/api/auth/refresh", new { refreshToken = refresh })).StatusCode);
+        Assert.InRange(Points.Find(point, id)!.ExpiresUtc!.Value - DateTimeOffset.UtcNow.ToUnixTimeSeconds(), 3500, 3600);
+
+        Ends(id, inSeconds: 2);
+        Assert.NotNull(Points.Find(point, id));
+        await Task.Delay(3000);
+        Assert.Null(Points.Find(point, id));                 // without waiting for a cleaning
+        Assert.DoesNotContain(Points.GetAllRaw(), p => p.Id == point);
+        Assert.Equal(0, Points.PrivateCount(id));
+        await _visitor.PostAsJsonAsync("/api/auth/refresh", new { refreshToken = await RefreshTokenAsync(eve) });
+        Assert.Null(Points.Find(point, id));                 // what has ended does not come back
+        await AddedAsync(eve);
+    }
+
+    [Fact]
+    public async Task APaidAccount_KeepsItsPoints_AndThoseItHadBefore()
+    {
+        var kept = await (await AddAsync(_ann, Body())).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(Temporary(kept));
+
+        var (eve, id, refresh) = await SignInMemberAsync();
+        var point = await AddedAsync(eve);
+        await _admin.PutAsJsonAsync($"/api/admin/users/{id}/access-level", new { accessLevelId = Premium });
+        var saved = await (await eve.PutAsJsonAsync($"/api/points/admin/{point}", Body())).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(Temporary(saved));
+        await _visitor.PostAsJsonAsync("/api/auth/revoke", new { refreshToken = refresh });
+        Assert.NotNull(Points.Find(point, id));
+    }
+
+    /// <summary>An administrator may already have given these permissions on the site.</summary>
     [Fact]
     public async Task TheMigration_AcceptsAPermissionAlreadyGiven()
     {
@@ -246,7 +322,11 @@ public sealed class PrivatePointsTests : IAsyncLifetime
             await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite($"Data Source={file}").Options);
             await db.GetService<IMigrator>().MigrateAsync("FixPermissionSeedDate");
             await db.Database.ExecuteSqlRawAsync("INSERT INTO AccessLevelPermissions (AccessLevelId, PermissionId) VALUES (3, 5)");
+            await db.GetService<IMigrator>().MigrateAsync("PrivateNoisePoints");
+            await db.Database.ExecuteSqlRawAsync("INSERT INTO AccessLevelPermissions (AccessLevelId, PermissionId) VALUES (2, 3), (2, 4), (2, 5)");
             await db.Database.MigrateAsync();
+            Assert.Equal([1, 2, 3, 4, 5, 6, 14, 18], await db.AccessLevelPermissions.Where(p => p.AccessLevelId == 2).Select(p => p.PermissionId).Order().ToListAsync());
+            Assert.Equal([3, 4, 5, 6], await db.AccessLevelPermissions.Where(p => p.PermissionId == 20).Select(p => p.AccessLevelId).Order().ToListAsync());
             Assert.Equal(1, await db.AccessLevelPermissions.CountAsync(p => p.AccessLevelId == 3 && p.PermissionId == 5));
             Assert.Equal(2, await db.AccessLevelPermissions.CountAsync(p => p.PermissionId == 19));
         }

@@ -2332,7 +2332,7 @@
                 <span>Everybody{{ f.isPublic ? ' — this cannot be undone' : ' (now: only you)' }}</span>
               </label>
             } @else {
-              <span class="vnp-modal__check-row">🔒 Only you</span>
+              <span class="vnp-modal__check-row">{{ canKeepVnp() ? '🔒 Only you' : '⏳ Only you, until you sign out' }}</span>
             }
 
             @if (f.isPublic) {
@@ -2400,7 +2400,7 @@
       <div class="vnp-modal__body">
         <div class="vnp-modal__toolbar">
           <span class="vnp-modal__count">
-            @if (canCreateVnp()) { 🔒 {{ vnpPrivateCount() }} of {{ vnpMaxPrivate() }} private point(s) used }
+            @if (canCreateVnp()) { 🔒 {{ vnpPrivateCount() }} of {{ vnpMaxPrivate() }} private point(s) used{{ canKeepVnp() ? '' : ' — they disappear when you sign out, or an hour after you close the site' }} }
             @else { {{ vnpPoints().length }} point(s) }
           </span>
           @if (canCreateVnp()) {
@@ -2419,7 +2419,7 @@
               <span class="vnp-modal__row-icon">📡</span>
               <div class="vnp-modal__row-info">
                 <span class="vnp-modal__row-name">{{ p.name }}</span>
-                <span class="vnp-modal__row-id">{{ p.isPublic ? p.id : '🔒 Only you' }}</span>
+                <span class="vnp-modal__row-id">{{ p.isPublic ? p.id : p.isTemporary ? '⏳ Only you, until you sign out' : '🔒 Only you' }}</span>
                 <span class="vnp-modal__row-coords">
                   {{ p.lat | number:'1.4-4' }}°, {{ p.lon | number:'1.4-4' }}°
                   &nbsp;·&nbsp; cone {{ p.coneHalfAngleDeg || defaultCone.halfAngleDeg }}°, {{ p.influenceRadiusKm || defaultCone.lengthKm | number:'1.1-1' }} km

@@ -22,7 +22,9 @@ public static class PermissionCodes
     public const string CreateVnp             = "Feature.CreateVnp";
     public const string EditVnp               = "Feature.EditVnp";
     public const string DeleteVnp             = "Feature.DeleteVnp";
-    /// <summary>The three above only concern the points of the person; this one, those that everybody sees.</summary>
+    /// <summary>Without it, a point added online disappears with the session of the person.</summary>
+    public const string KeepVnp               = "Feature.KeepVnp";
+    /// <summary>Create, edit and delete only concern the points of the person; this one, those that everybody sees.</summary>
     public const string ManagePublicVnp       = "Feature.ManagePublicVnp";
 
     // ── Config ───────────────────────────────────────────────────────────────

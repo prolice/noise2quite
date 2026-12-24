@@ -116,6 +116,7 @@ Every window over the map can be moved: `appDraggable=".its-header"` on its elem
 ### Noise points: public and private
 - The public points come from `resources/virtualNoisePoints/`; what is changed or added online is in the database (`NoisePoints`), over the file, because a deployment replaces the file.
 - A point added online is private: `OwnerId`, never sent to anybody. `PointsDataService.GetAllRaw()` holds everybody's points and is for the computation only. **An answer uses `VisibleTo(user.Id())` / `Find(id, user.Id())`**, and a private point of somebody else is a 404, also for an administrator.
+- Without `Feature.KeepVnp` (free accounts) it is temporary: deleted at sign-out (`/api/auth/revoke`), or one hour after the last token refresh.
 - At most 2 per person by default, changed in the admin panel (`AppSettings`, `PUT /api/admin/private-points`).
 
 ### Past flights and noise report
@@ -159,6 +160,7 @@ Policies defined in `Program.cs` map to `Feature` enum values seeded in `AppDbCo
 | `ManageUsers` / `ManageRoles` / `ManagePermissions` | Corresponding manage features |
 | `SwitchAirport`, `UploadOverlay` | Feature-specific |
 | `CreateVnp`, `EditVnp`, `DeleteVnp` | Feature-specific, for the person's own points only |
+| `Feature.KeepVnp` (no policy) | Points stay after the session |
 | `ManagePublicVnp` | Points that everybody sees, and the number of private points per person |
 | `DebugMode` | `/api/debug/*`, `/api/noise/*`, `POST /api/points/noise/debug` |
 

@@ -81,9 +81,8 @@ public class RouteAccessTests(ApiFactory api) : IClassFixture<ApiFactory>
     [InlineData("PUT",  "/api/airports/active")]
     [InlineData("POST", "/api/points/noise/debug")]
     [InlineData("GET",  "/api/debug/tracks/stats")]
-    [InlineData("POST", "/api/points/admin")]
-    [InlineData("PUT",  "/api/points/admin/P1")]
-    [InlineData("DELETE", "/api/points/admin/P1")]
+    [InlineData("DELETE", "/api/points/admin/F104")]
+    [InlineData("PUT",  "/api/admin/private-points")]
     public async Task Member_LacksThePermission(string method, string path)
     {
         var client   = await NewMemberAsync();

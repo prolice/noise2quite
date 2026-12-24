@@ -169,7 +169,7 @@ interface VnpNoiseStatus {
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── VNP config types ──────────────────────────────────────────────────────────
-interface VnpFormPoint { id: string; name: string; lat: number; lon: number; enabled: boolean; influenceRadiusKm: number; coneHalfAngleDeg: number; isPublic: boolean; }
+interface VnpFormPoint { id: string; name: string; lat: number; lon: number; enabled: boolean; influenceRadiusKm: number; coneHalfAngleDeg: number; isPublic: boolean; isTemporary?: boolean; }
 interface VnpFormState extends VnpFormPoint { isNew: boolean; }
 
 /** What moves a popup: its header, or all of a folded one. */
@@ -516,6 +516,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   readonly canCreateVnp   = computed(() => this.authSvc.hasPermission('Feature.CreateVnp'));
   readonly canEditVnp     = computed(() => this.authSvc.hasPermission('Feature.EditVnp'));
   readonly canDeleteVnp   = computed(() => this.authSvc.hasPermission('Feature.DeleteVnp'));
+  /** Without it, the points of this user disappear when they sign out. */
+  readonly canKeepVnp     = computed(() => this.authSvc.hasPermission('Feature.KeepVnp'));
   /** The three above are for the user's own points; this one for those that everybody sees. */
   readonly canManagePublicVnp = computed(() => this.authSvc.hasPermission('Feature.ManagePublicVnp'));
   /** Layers panel: requires Feature.UploadOverlay (admin/premium). */
@@ -1532,7 +1534,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         id: p.id, name: p.name,
         lat: p.lat, lon: p.lon,
         enabled: p.enabled,
-        influenceRadiusKm: p.influenceRadiusKm, coneHalfAngleDeg: p.coneHalfAngleDeg, isPublic: p.isPublic,
+        influenceRadiusKm: p.influenceRadiusKm, coneHalfAngleDeg: p.coneHalfAngleDeg, isPublic: p.isPublic, isTemporary: p.isTemporary,
       }))); },
       error: () => this.vnpFormError.set('Could not load points from server.'),
     });
@@ -1660,7 +1662,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
         const point: VnpFormPoint = {
           id: saved.id, name: saved.name, lat: saved.lat, lon: saved.lon, enabled: saved.enabled,
-          influenceRadiusKm: saved.influenceRadiusKm, coneHalfAngleDeg: saved.coneHalfAngleDeg, isPublic: saved.isPublic,
+          influenceRadiusKm: saved.influenceRadiusKm, coneHalfAngleDeg: saved.coneHalfAngleDeg, isPublic: saved.isPublic, isTemporary: saved.isTemporary,
         };
         const wasPrivate = !f.isNew && !this.vnpPoints().find(p => p.id === id)?.isPublic;
         this.vnpPrivateCount.update(n => n + (saved.isPublic ? 0 : 1) - (wasPrivate ? 1 : 0));

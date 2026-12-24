@@ -162,16 +162,16 @@ public sealed class TokenService
         }
     }
 
-    /// <summary>Revokes a refresh token (logout).</summary>
-    public async Task<bool> RevokeAsync(string rawRefreshToken)
+    /// <summary>Revokes a refresh token (logout). Returns its user, null when it was not valid.</summary>
+    public async Task<string?> RevokeAsync(string rawRefreshToken)
     {
         var hash = HashToken(rawRefreshToken);
         var stored = await _db.RefreshTokens.FirstOrDefaultAsync(rt => rt.TokenHash == hash);
-        if (stored is null || stored.RevokedAt is not null) return false;
+        if (stored is null || stored.RevokedAt is not null) return null;
 
         stored.RevokedAt = DateTimeOffset.UtcNow;
         await _db.SaveChangesAsync();
-        return true;
+        return stored.UserId;
     }
 
     /// <summary>Ends every session of a user. The access tokens already given last a few minutes more.</summary>

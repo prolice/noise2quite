@@ -1,3 +1,4 @@
+using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
@@ -133,19 +134,24 @@ public static class AuthEndpoints
 
     private static async Task<IResult> Refresh(
         RefreshRequest req,
-        TokenService tokenService)
+        TokenService tokenService,
+        PointsDataService points)
     {
         var result = await tokenService.RefreshAsync(req.RefreshToken);
-        return result is not null ? Results.Ok(result) : Results.Unauthorized();
+        if (result is null) return Results.Unauthorized();
+        // An open page renews its token before it expires: its temporary points stay.
+        points.KeepTemporary(new JwtSecurityTokenHandler().ReadJwtToken(result.AccessToken).Subject);
+        return Results.Ok(result);
     }
 
     // ── Revoke (logout) ───────────────────────────────────────────────────────
 
     private static async Task<IResult> Revoke(
         RefreshRequest req,
-        TokenService tokenService)
+        TokenService tokenService,
+        PointsDataService points)
     {
-        await tokenService.RevokeAsync(req.RefreshToken);
+        if (await tokenService.RevokeAsync(req.RefreshToken) is { } user) points.EndTemporary(user);
         return Results.NoContent();
     }
 
