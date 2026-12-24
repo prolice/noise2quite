@@ -1,3 +1,7 @@
+using Noise2Quite.Tracks;
+using Microsoft.Extensions.Options;
+using Microsoft.Azure.Cosmos;
+using Azure.Identity;
 using System.Text;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authentication;
@@ -360,6 +364,29 @@ builder.Services.AddHttpClient(nameof(AdsbLolService), c =>
 });
 builder.Services.AddSingleton<AdsbLolService>();
 builder.Services.AddSingleton<AircraftTypeFinder>();
+
+// Past days, saved by Noise2Quite.TrackAgent
+builder.Services.Configure<TrackHistoryOptions>(builder.Configuration.GetSection(TrackHistoryOptions.Section));
+builder.Services.AddSingleton<ITrackReader>(sp =>
+{
+    var o = sp.GetRequiredService<IOptions<TrackHistoryOptions>>().Value;
+    if (o.Folder.Length > 0 || !o.Enabled) return new FolderTrackStore(o.Folder);   // not enabled: the routes answer 503
+    var client = CosmosTrackStore.ClientOptions;
+    (client.MaxRetryAttemptsOnRateLimitedRequests, client.MaxRetryWaitTimeOnRateLimitedRequests) = (9, TimeSpan.FromSeconds(15));
+    var identity = new DefaultAzureCredential(new DefaultAzureCredentialOptions
+    {
+        TenantId = o.TenantId,
+        // On a developer's computer the search for a managed identity can wait for minutes.
+        ExcludeManagedIdentityCredential = builder.Environment.IsDevelopment(),
+    });
+    return new CosmosTrackStore(new CosmosClient(o.CosmosEndpoint, identity, client).GetContainer(o.Database, o.Container), keepDays: 0);
+});
+builder.Services.AddSingleton<TrackHistoryService>();
+builder.Services.AddSingleton<AirportGround>();
+builder.Services.AddSingleton<PastTrafficService>();
+builder.Services.AddSingleton<PastNoiseService>();
+// A day of tracks is several MB of JSON. The answers hold no secret, so that compressing them is safe with HTTPS.
+builder.Services.AddResponseCompression(o => o.EnableForHttps = true);
 builder.Services.AddSingleton<TrafficSourceService>();
 
 // Named HttpClient for Planespotters photo proxy
@@ -384,8 +411,10 @@ builder.Services.AddSingleton<CountryFlagService>();
 // Traffic time-shift buffer – stores the last 2 minutes of snapshots
 builder.Services.AddSingleton<TrafficBufferService>();
 
-// Background poller – fetches OpenSky every 15 s and feeds the buffer
-builder.Services.AddHostedService<TrafficPollerService>();
+// Background poller – fetches OpenSky every 15 s and feeds the buffer.
+// Live:Enabled = false: past flights only, nothing is asked to the live traffic sources.
+if (builder.Configuration.GetValue("Live:Enabled", true))
+    builder.Services.AddHostedService<TrafficPollerService>();
 
 // METAR – fetches weather from aviationweather.gov every 15 min
 builder.Services.Configure<MetarOptions>(
@@ -496,6 +525,8 @@ app.UseRateLimiter();
     }
 }
 
+app.UseWhen(c => c.Request.Path.StartsWithSegments("/api/history"), history => history.UseResponseCompression());
+
 // Authentication & Authorization must come AFTER CORS and BEFORE endpoint mapping
 app.UseAuthentication();
 app.UseAuthorization();
@@ -514,6 +545,7 @@ app.MapAdminEndpoints();      // /api/admin/...
 app.MapAcousticEndpoints();
 app.MapMetarEndpoints();
 app.MapTracksEndpoints();
+app.MapHistoryEndpoints();
 app.MapDebugEndpoints();
 app.MapOverlayEndpoints();
 

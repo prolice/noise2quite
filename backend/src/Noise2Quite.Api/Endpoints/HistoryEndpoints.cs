@@ -1,0 +1,165 @@
+using System.Security.Claims;
+using Microsoft.Extensions.Options;
+using Noise2Quite.Acoustics;
+using Noise2Quite.Api.Models;
+using Noise2Quite.Api.Services;
+using Noise2Quite.Tracks;
+
+namespace Noise2Quite.Api.Endpoints;
+
+/// <summary>The past days near the airport. How far back depends on the account, and is checked here.</summary>
+public static class HistoryEndpoints
+{
+    private const int MaxHours = 48;
+    private const int MaxNoiseMinutes = 10;
+
+    public static void MapHistoryEndpoints(this WebApplication app)
+    {
+        var grp = app.MapGroup("/api/history").WithTags("History").RequireRateLimiting(RateLimits.Expensive)
+            .AddEndpointFilter(async (context, next) =>
+                context.HttpContext.RequestServices.GetRequiredService<IOptions<TrackHistoryOptions>>().Value.Enabled
+                    ? await next(context)
+                    : Results.Problem("The history is not configured on this server.", statusCode: 503));
+
+        grp.MapGet("days", async (
+            TrackHistoryService history, AirportSwitchService airports, IOptions<TrackHistoryOptions> options,
+            ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            var airport = airports.Current;
+            return Results.Ok(new
+            {
+                Airport = airport.Icao, airport.Timezone, DaysBack = await history.DaysBackAsync(airport, SignedIn(user), ct), options.Value.MemberDays, MaxHours,
+                Days    = await history.DaysAsync(airport, SignedIn(user), ct),
+            });
+        })
+        .WithName("GetHistoryDays").AllowAnonymous()
+        .WithSummary("The days this person can see: number of passages and hours without data.");
+
+        grp.MapGet("tracks", async (
+            long from, long to,
+            TrackHistoryService history, AirportSwitchService airports, TrafficKindService kinds, PastTrafficService traffic,
+            ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            if (from < 0 || to <= from || to - from > MaxHours * 3600L)
+                return Results.Problem($"Ask for a period of {MaxHours} hours at most, in Unix seconds.", statusCode: 400);
+
+            var airport = airports.Current;
+            if (from < await history.EarliestUtcAsync(airport, SignedIn(user), ct))
+                return TooOld(history, user);
+
+            var period = await history.ReadAsync(airport, from, Math.Min(to, DateTimeOffset.UtcNow.ToUnixTimeSeconds()), ct);
+            var pictures = period.Tracks.Select(t => t.Icao24).Distinct().ToDictionary(id => id, id => kinds.Of(id, onGround: false));
+            return Results.Ok(new
+            {
+                Airport = airport.Icao, FromUtc = from, ToUtc = to, period.Gaps, Weather = PastWeather.Observe(airport.Icao, period.Weather),
+                PointFields = new[] { "seconds after startUtc", "lat", "lon", "pressureFt", "satelliteFt", "speedKt", "trackDeg", "verticalRateFtMin", "seaLevelM" },
+                Tracks = period.Tracks.Select(t =>
+                {
+                    var flight = traffic.Of(t, period.Weather);
+                    return new
+                    {
+                        Id = $"{t.StartUtc}_{t.Icao24}", t.Icao24, t.Callsign, t.AircraftType, t.Registration, Traffic = pictures[t.Icao24], t.Kind, t.StartUtc, t.EndUtc, t.MinHeightM,
+                        Points = TrackPoints.Read(t.Points, t.StartUtc).Select((p, i) => new double?[]
+                            { Math.Round(p.Utc - t.StartUtc, 1), p.Lat, p.Lon, p.PressureFt, p.SatelliteFt, p.SpeedKt, p.TrackDeg, p.VerticalRateFtMin, Metres(flight.Points[flight.Before + i].AltM) }),
+                        // Not recorded: from the stand to the first point, and from the last one to the stand
+                        Before = flight.Points.Take(flight.Before).Select(p => Estimated(p, t.StartUtc)),
+                        After  = flight.Points.TakeLast(flight.After).Select(p => Estimated(p, t.StartUtc)),
+                        // On the ground until the first one, and from the second one (seconds after startUtc)
+                        TakeoffS = Seconds(flight.Points.Take(flight.Before).LastOrDefault(p => p.OnGround), t.StartUtc),
+                        LandingS = Seconds(flight.Points.TakeLast(flight.After).FirstOrDefault(p => p.OnGround), t.StartUtc),
+                    };
+                }),
+            });
+        })
+        .WithName("GetHistoryTracks").AllowAnonymous()
+        .WithSummary("Every passage of a period with all its points. seaLevelM is corrected like the live traffic, the other altitudes are as received. before and after are estimated, from and to a stand.");
+
+        grp.MapGet("noise", async (
+            long from,
+            PastNoiseService noise, TrackHistoryService history, AirportSwitchService airports, ClaimsPrincipal user, CancellationToken ct, int minutes = MaxNoiseMinutes) =>
+        {
+            if (minutes is < 1 or > MaxNoiseMinutes || !Past(from, from + minutes * 60L))
+                return Results.Problem($"Ask for {MaxNoiseMinutes} minutes at most, in the past.", statusCode: 400);
+            var airport = airports.Current;
+            if (from < await history.EarliestUtcAsync(airport, SignedIn(user), ct)) return TooOld(history, user);
+            return await noise.TimelineAsync(airport, from, minutes * 60, ct) is { } timeline ? Results.Ok(timeline) : Results.NoContent();
+        })
+        .WithName("GetHistoryNoise").AllowAnonymous()
+        .WithSummary("Noise of every station for each second of a past period, like in GET /api/live. 204 without traffic data.");
+
+        grp.MapGet("points/{id}/noise", async (
+            string id, long from, long to,
+            PastNoiseService noise, PointsDataService points, TrackHistoryService history, AirportSwitchService airports,
+            ClaimsPrincipal user, CancellationToken ct, int resolution = 300) =>
+        {
+            if (!Past(from, to) || to - from > 24 * 3600) return Results.Problem("Ask for 24 hours at most, in the past.", statusCode: 400);
+            if (points.GetById(id) is not { Properties: var point }) return Results.NotFound();
+            var airport = airports.Current;
+            if (from < await history.EarliestUtcAsync(airport, SignedIn(user), ct)) return TooOld(history, user);
+
+            var step = Math.Clamp(resolution, 60, 3600) / 60 * 60;
+            var (steps, statistics) = await noise.HistoryAsync(airport, point.Id, from, to, step, ct);
+            return Results.Ok(new PointNoiseHistoryResponse(point.Id, point.Name, point.InfluenceRadiusKm, step, steps, statistics));
+        })
+        .WithName("GetHistoryPointNoise").AllowAnonymous()
+        .WithSummary("Noise of one station over a past period, like GET /api/points/{id}/history.");
+
+        grp.MapGet("footprint", async (
+            string icao24, long at,
+            PastNoiseService noise, VirtualNoiseComputerService computer, FootprintProfileService footprint,
+            TrackHistoryService history, AirportSwitchService airports, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            if (!Past(at, at + 1)) return Results.Problem("Ask for a moment in the past.", statusCode: 400);
+            var airport = airports.Current;
+            if (at < await history.EarliestUtcAsync(airport, SignedIn(user), ct)) return TooOld(history, user);
+            if (await noise.AircraftAsync(airport, icao24, at, ct) is not
+                { State: { BaroAltitude: { } altitude, Latitude: { } lat, Longitude: { } lon } aircraft, Weather: var weather }) return Results.NotFound();
+
+            var height = AircraftHeight.AboveGround_m(altitude, computer.GroundElevation_m(lat, lon));
+            return Results.Ok(footprint.GetOrCompute(computer.ResolveAcousticParams(aircraft, height), height / 0.3048, weather,
+                aircraft.Velocity ?? 0, aircraft.VerticalRate ?? 0));
+        })
+        .WithName("GetHistoryFootprint").AllowAnonymous()
+        .WithSummary("Noise footprint of an aircraft at a past moment, like GET /api/traffic/{icao24}/footprint-profile.");
+
+        grp.MapGet("route", async (
+            string icao24, long start,
+            TrackHistoryService history, AirportSwitchService airports, FlightRouteService routes, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            // A flight shown to this person can have started a little before their first day.
+            var earliest = await history.EarliestUtcAsync(airports.Current, SignedIn(user), ct);
+            if (start < earliest - 6 * 3600) return TooOld(history, user);
+            if (start > DateTimeOffset.UtcNow.ToUnixTimeSeconds()) return Results.NotFound();
+
+            var flight = (await history.ReadAsync(airports.Current, start, start + 1, ct)).Tracks
+                .FirstOrDefault(t => t.StartUtc == start && t.Icao24.Equals(icao24, StringComparison.OrdinalIgnoreCase));
+            if (flight is null) return Results.NotFound();
+            if (flight.EndUtc <= earliest) return TooOld(history, user);
+            return routes.OfPast(flight) is { } route ? Results.Ok(route) : Results.NoContent();
+        })
+        .WithName("GetHistoryRoute").AllowAnonymous()
+        .WithSummary("Origin and destination of a past flight: usual route of its callsign, when its track agrees. 204 when unknown.");
+    }
+
+    private static double? Metres(double? altitude) => altitude is { } m ? Math.Round(m) : null;
+
+    private static double?[] Estimated(TrajectoryPoint p, long startUtc) =>
+    [
+        Math.Round((p.TimestampUtc - DateTime.UnixEpoch).TotalSeconds - startUtc, 1), Math.Round(p.Lat, 6), Math.Round(p.Lon, 6), null, null,
+        Tenth(p.SpeedMs / 0.514444), Tenth(p.TrackDeg), Metres(p.VerticalRateMs / 0.00508), Metres(p.AltM),
+    ];
+
+    private static double? Tenth(double? value) => value is { } v ? Math.Round(v, 1) : null;
+
+    private static double? Seconds(TrajectoryPoint? p, long startUtc)
+        => p is null ? null : Math.Round((p.TimestampUtc - DateTime.UnixEpoch).TotalSeconds - startUtc, 1);
+
+    /// <summary>A real period that is over.</summary>
+    private static bool Past(long from, long to) => from > 0 && to > from && to <= DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+    private static IResult TooOld(TrackHistoryService history, ClaimsPrincipal user) => SignedIn(user)
+        ? Results.Problem($"The history goes back {history.MemberDays} days.", statusCode: 403)
+        : Results.Problem("Sign in to go further back.", statusCode: 401);
+
+    private static bool SignedIn(ClaimsPrincipal user) => user.Identity?.IsAuthenticated == true;
+}

@@ -156,6 +156,7 @@ public sealed record MetarObservation
         ["SG"] = "snow grains",  ["PL"] = "ice pellets",    ["GR"] = "hail",
         ["GS"] = "graupel",      ["SHRA"] = "rain showers", ["SHSN"] = "snow showers",
         ["SHGR"] = "hail showers", ["TS"] = "thunderstorm", ["TSRA"] = "thunderstorm with rain",
+        ["MIFG"] = "shallow fog", ["BCFG"] = "fog patches", ["PRFG"] = "partial fog", ["FZFG"] = "freezing fog",
         ["BR"] = "mist",         ["FG"] = "fog",            ["HZ"] = "haze",
         ["SA"] = "sand",         ["DU"] = "dust",           ["FU"] = "smoke",
         ["FZRA"] = "freezing rain", ["FZDZ"] = "freezing drizzle",

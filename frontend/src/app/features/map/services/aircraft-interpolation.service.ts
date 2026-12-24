@@ -60,6 +60,8 @@ export interface InterpolatedAircraft {
   trackTier:     'smoothInterpolated' | 'interpolated' | 'deadReckoned';
   /** Track quality from the backend (Poor / Improving / Good), null for dead-reckoned. */
   trackQuality:  'Poor' | 'Improving' | 'Good' | null;
+  /** In a replay: near the runway, where no position was received. */
+  estimated?:    boolean;
 }
 
 export interface FuturePosition {

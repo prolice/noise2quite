@@ -20,6 +20,10 @@ const ALT_RECOMPUTE_THRESHOLD_FT = 300;
 
 /** Shortest time between two requests while the selected aircraft climbs or descends. */
 const MIN_REFETCH_MS = 10_000;
+/** The same in a replay, where the time can go 60 times faster. */
+const MIN_REPLAY_REFETCH_MS = 2_000;
+/** In a replay, a profile is not kept further from its moment (s). */
+const MAX_PROFILE_AGE_S = 180;
 
 // ─── Band definitions ─────────────────────────────────────────────────────────
 
@@ -116,6 +120,8 @@ interface AircraftFootprintState {
    * altitude is a height above ground, so it cannot be compared with it.
    */
   lastProfileAltFt: number;
+  /** Moment of the replay it was computed for (Unix seconds). */
+  lastMomentUtc:    number;
   lastRequestMs: number;
   /** Pending HTTP fetch subscription. */
   fetchSub: Subscription | null;
@@ -162,6 +168,23 @@ export class NoiseFootprintLayerService implements OnDestroy {
   private _reqTotal     = 0;
   private _reqSuccess   = 0;
   private _reqError     = 0;
+
+  /** Time shown by the replay (Unix seconds), null in Live. */
+  private moment: (() => number) | null = null;
+
+  /** Live or replay: the footprints of the other one are forgotten. */
+  follow(moment: (() => number) | null): void {
+    this.deselect();
+    for (const icao of [...this.states.keys()]) this.removeAircraftLayers(icao);
+    this.states.clear();
+    this.moment = moment;
+  }
+
+  /** The profile no longer fits: another altitude, or a jump in the replay, maybe to another flight. */
+  private outdated(st: AircraftFootprintState, altFt: number): boolean {
+    return Math.abs(altFt - st.lastProfileAltFt) >= ALT_RECOMPUTE_THRESHOLD_FT
+        || (this.moment !== null && Math.abs(this.moment() - st.lastMomentUtc) > MAX_PROFILE_AGE_S);
+  }
 
   ngOnDestroy(): void {
     this.detach();
@@ -277,12 +300,11 @@ export class NoiseFootprintLayerService implements OnDestroy {
 
     let st = this.states.get(icao24);
     if (!st) {
-      st = { icao24, bandLayers: [], reachLayer: null, profileState: null, lastProfileAltFt: NaN, lastRequestMs: 0, fetchSub: null };
+      st = { icao24, bandLayers: [], reachLayer: null, profileState: null, lastProfileAltFt: NaN, lastMomentUtc: 0, lastRequestMs: 0, fetchSub: null };
       this.states.set(icao24, st);
     }
 
-    const needsFetch = !st.profileState
-      || Math.abs(altFt - st.lastProfileAltFt) >= ALT_RECOMPUTE_THRESHOLD_FT;
+    const needsFetch = !st.profileState || this.outdated(st, altFt);
 
     if (needsFetch) {
       this.fetchProfile(st, icao24, lat, lon, headingDeg, altFt);
@@ -343,8 +365,8 @@ export class NoiseFootprintLayerService implements OnDestroy {
 
     // The current profile stays on screen, and moves, until the answer is there.
     // Without one, the last request failed: ask again.
-    if ((!state.profileState || Math.abs(altFt - state.lastProfileAltFt) >= ALT_RECOMPUTE_THRESHOLD_FT)
-        && state.fetchSub?.closed !== false && Date.now() - state.lastRequestMs >= MIN_REFETCH_MS) {
+    if ((!state.profileState || this.outdated(state, altFt))
+        && state.fetchSub?.closed !== false && Date.now() - state.lastRequestMs >= (this.moment ? MIN_REPLAY_REFETCH_MS : MIN_REFETCH_MS)) {
       this.fetchProfile(state, this.selectedIcao, lat, lon, headingDeg, altFt);
     }
     if (!state.profileState) return;
@@ -442,7 +464,9 @@ export class NoiseFootprintLayerService implements OnDestroy {
     state.fetchSub = null;
 
     // Build the request URL exactly as ApiService does, for debug display
-    const requestUrl = `/api/traffic/${encodeURIComponent(icao24)}/footprint-profile?altFt=${Math.round(altFt)}`;
+    const at = this.moment ? Math.floor(this.moment()) : null;
+    const requestUrl = at !== null ? `/api/history/footprint?icao24=${encodeURIComponent(icao24)}&at=${at}`
+      : `/api/traffic/${encodeURIComponent(icao24)}/footprint-profile?altFt=${Math.round(altFt)}`;
     const startMs    = Date.now();
 
     this._reqTotal++;
@@ -459,7 +483,7 @@ export class NoiseFootprintLayerService implements OnDestroy {
     });
 
     state.lastRequestMs = Date.now();
-    state.fetchSub = this.api.getFootprintProfile(icao24, altFt)
+    state.fetchSub = (at !== null ? this.api.getHistoryFootprint(icao24, at) : this.api.getFootprintProfile(icao24, altFt))
       .pipe(
         catchError((err: unknown) => {
           const responseMs = Date.now();
@@ -503,6 +527,7 @@ export class NoiseFootprintLayerService implements OnDestroy {
 
         state.profileState     = ps;
         state.lastProfileAltFt = altFt;
+        state.lastMomentUtc    = at ?? 0;
 
         // Profile age
         const profileAgeSeconds = dto.computedAtUtc

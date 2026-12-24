@@ -1,0 +1,98 @@
+using System.Net;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.Azure.Cosmos;
+
+namespace Noise2Quite.Tracks;
+
+/// <summary>
+/// One partition per airport and UTC day: one document per passage, and one named "day" with the
+/// weather and the hours received. That one is written last: without it the day is not complete.
+/// Every document has its own date of deletion, counted from the day of the flights.
+/// </summary>
+public sealed class CosmosTrackStore(Container container, int keepDays, TimeProvider? time = null) : ITrackStore, ITrackReader
+{
+    private const string DayId = "day";
+    /// <summary>Raised when the days already saved must be read again from the archives.</summary>
+    public const int Version = 2;
+
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() },
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    public static CosmosClientOptions ClientOptions => new()
+    {
+        ConnectionMode = ConnectionMode.Gateway,
+        UseSystemTextJsonSerializerWithOptions = Json,
+        // A day costs more than the free 1,000 units per second: wait instead of failing.
+        MaxRetryAttemptsOnRateLimitedRequests = 50,
+        MaxRetryWaitTimeOnRateLimitedRequests = TimeSpan.FromMinutes(2),
+    };
+
+    public sealed record TrackDocument(
+        string Id, string Day, string Icao24, string? Callsign, string? AircraftType, string? Registration, TrackKind Kind,
+        long StartUtc, long EndUtc, int MinHeightM, int PointCount, byte[] Points, int Ttl);
+
+    public sealed record DayDocument(
+        string Id, string Day, int Version, string Source, int TrackCount, IReadOnlyList<long> Starts,
+        IReadOnlyList<int> Snapshots, IReadOnlyList<WeatherReport> Weather, int Ttl, int Missing = 0);
+
+    public static string PartitionOf(string airport, DateOnly day) => $"{airport}_{day:yyyy-MM-dd}";
+
+    public async Task<bool> HasAsync(string airport, DateOnly day, CancellationToken ct)
+        => await ReadDayAsync(airport, day, ct) is not null;
+
+    public async Task<TrackDaySummary?> ReadSummaryAsync(string airport, DateOnly day, CancellationToken ct)
+        => await ReadDayAsync(airport, day, ct) is { } d ? new TrackDaySummary(day, d.Starts, d.Snapshots, d.Weather, d.Missing) : null;
+
+    public async Task<TrackDay?> ReadAsync(string airport, DateOnly day, CancellationToken ct)
+    {
+        var partition = PartitionOf(airport, day);
+        if (await ReadDayAsync(airport, day, ct) is not { } d) return null;
+
+        var tracks = new List<FlightTrack>();
+        using var pages = container.GetItemQueryIterator<TrackDocument>(
+            new QueryDefinition("SELECT * FROM c WHERE c.id != @day").WithParameter("@day", DayId),
+            requestOptions: new QueryRequestOptions { PartitionKey = new PartitionKey(partition), MaxItemCount = -1 });
+        while (pages.HasMoreResults)
+            tracks.AddRange((await pages.ReadNextAsync(ct)).Select(t => new FlightTrack
+            {
+                Airport = airport, Icao24 = t.Icao24, Callsign = t.Callsign, AircraftType = t.AircraftType, Registration = t.Registration,
+                Kind = t.Kind, StartUtc = t.StartUtc, EndUtc = t.EndUtc, MinHeightM = t.MinHeightM, PointCount = t.PointCount, Points = t.Points,
+            }));
+        return new TrackDay(airport, day, d.Source, d.Snapshots, d.Weather, tracks.OrderBy(t => t.StartUtc).ToList(), d.Missing);
+    }
+
+    private async Task<DayDocument?> ReadDayAsync(string airport, DateOnly day, CancellationToken ct)
+    {
+        using var response = await container.ReadItemStreamAsync(DayId, new PartitionKey(PartitionOf(airport, day)), cancellationToken: ct);
+        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+        response.EnsureSuccessStatusCode();
+        using var saved = await JsonDocument.ParseAsync(response.Content, cancellationToken: ct);
+        return saved.RootElement.TryGetProperty("version", out var version) && version.GetInt32() >= Version
+            ? saved.RootElement.Deserialize<DayDocument>(Json) : null;
+    }
+
+    public async Task SaveAsync(TrackDay day, CancellationToken ct)
+    {
+        var partition = PartitionOf(day.Airport, day.Day);
+        var ttl       = SecondsToKeep(day.Day);
+        foreach (var t in day.Tracks)
+            await Write(new TrackDocument($"{t.StartUtc}_{t.Icao24}", partition, t.Icao24, t.Callsign, t.AircraftType, t.Registration,
+                t.Kind, t.StartUtc, t.EndUtc, t.MinHeightM, t.PointCount, t.Points, ttl));
+        await Write(new DayDocument(DayId, partition, Version, day.Source, day.Tracks.Count,
+            day.Tracks.Select(t => t.StartUtc).ToList(), day.Snapshots, day.Weather, ttl, day.Missing));
+
+        Task Write<T>(T document) => container.UpsertItemAsync(document, new PartitionKey(partition),
+            new ItemRequestOptions { EnableContentResponseOnWrite = false }, ct);
+    }
+
+    /// <summary>The day stays while it is one of the last <c>keepDays</c>, whenever it was saved.</summary>
+    public int SecondsToKeep(DateOnly day)
+    {
+        var end = day.AddDays(keepDays + 1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        return Math.Max(1, (int)(end - (time ?? TimeProvider.System).GetUtcNow().UtcDateTime).TotalSeconds);
+    }
+}

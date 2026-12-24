@@ -131,3 +131,46 @@ app-root {
   font-size: 11px;
   white-space: nowrap;
 }
+
+// ── Choice between past flights that pass at the same place (built outside Angular) ──
+// The frame and the tip come from .aircraft-leaflet-popup.
+.track-chooser {
+  width: 270px; font-size: 0.78rem; line-height: 1.4; color: #1f2937; background: #fff;
+  button { font: inherit; cursor: pointer; }
+  header {
+    display: flex; align-items: center; justify-content: space-between; padding: 0.45rem 0.7rem;
+    color: #fff; background: linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%);
+    strong { font-size: 0.72rem; letter-spacing: 0.07em; text-transform: uppercase; }
+    button {
+      min-width: 24px; min-height: 24px; line-height: 1; color: #e2e8f0;
+      background: rgba(255, 255, 255, .15); border: 1px solid rgba(255, 255, 255, .25); border-radius: 5px;
+      &:hover { background: rgba(255, 255, 255, .3); color: #fff; }
+      &:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+    }
+  }
+  div button {
+    display: flex; align-items: center; gap: 0.6rem; width: 100%; min-height: 34px; padding: 0 0.7rem;
+    text-align: left; color: inherit; background: none; border: 0; border-bottom: 1px solid #f1f5f9;
+    time { color: #1d4ed8; font: 600 0.72rem 'Cascadia Code', 'Fira Code', monospace; }
+    b    { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    span { padding: 0.08rem 0.4rem; font-size: 0.65rem; font-weight: 700; white-space: nowrap; border-radius: 4px;
+           background: color-mix(in srgb, currentColor 11%, #fff); }
+    &:hover, &:focus-visible { background: #eff6ff; }
+    &:focus-visible { outline: 2px solid #1d4ed8; outline-offset: -2px; }
+  }
+  small { display: block; padding: 0.4rem 0.7rem; font-size: 0.68rem; color: #64748b; background: #f8fafc; }
+}
+.metar-hud[hidden], .map-legend[hidden], .disclaimer[hidden] { display: none !important; }
+
+// Station of the noise map while past flights are shown: a place, without a level.
+.vnp-dot { background: #0f172a; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 1px 3px rgba(0, 0, 0, .4); }
+
+// ── Windows that the user can move ────────────────────────────────────────────
+.drag-grip { flex-shrink: 0; line-height: 1; opacity: .5; }
+.drag-grip, .coord-hud, .metar-hud__header, .map-legend__header, .disclaimer__header, .tbp__head, .rb__picker-head,
+.acp__header, .acp__compact, .npp__header, .npp__compact, .track-chooser header {
+  cursor: grab !important; touch-action: none; user-select: none;
+  &:active { cursor: grabbing !important; }
+}
+// A popup away from its place no longer points at it.
+.leaflet-popup:has(.is-moved) .leaflet-popup-tip-container { visibility: hidden; }

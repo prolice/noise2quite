@@ -25,6 +25,10 @@
     <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\Noise2Quite.Tracks\Noise2Quite.Tracks.csproj" />
+  </ItemGroup>
+
   <!--
     Runtime resource files.
     ────────────────────────────────────────────────────────────────────────────
@@ -35,6 +39,7 @@
       virtualNoisePoints/      – VNP JSON files per airport ICAO
       aircraft-registry.zip    – type, airline and registration of each aircraft
       airports.dat             – OpenFlights airport database (flat file)
+      ground/                  – runways, taxiways and stands per airport ICAO
       noise_raw.csv            – ICAO/FAA noise certification database
 
     Two source locations feed the same output folder:
@@ -49,6 +54,8 @@
     <EmbeddedResource Include="Acoustics\Anp\*.csv" LogicalName="%(Filename)%(Extension)" />
 
     <!-- A) Project-local resources: images, data files -->
+    <!-- The Web SDK already adds the JSON files -->
+    <Content Remove="resources\**\*.json" />
     <Content Include="resources\**\*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>

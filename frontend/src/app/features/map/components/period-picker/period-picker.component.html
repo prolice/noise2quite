@@ -1,0 +1,26 @@
+<div class="pp">
+  <div class="pp__week" aria-hidden="true">
+    @for (d of ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su']; track d) { <span>{{ d }}</span> }
+  </div>
+  <div class="pp__days">
+    @for (d of calendar(); track $index) {
+      @if (d) {
+        <button type="button" class="pp__day" [disabled]="d.recorded === 0" [attr.aria-pressed]="picked() === d.date"
+                [class.pp__day--partial]="d.recorded > 0 && d.recorded < 1"
+                [title]="dayTitle(d)" [attr.aria-label]="dayTitle(d)" (click)="picked.set(d.date)">
+          <b>{{ +d.date.slice(8) }}</b><small>{{ d.recorded === 0 ? '–' : d.tracks }}</small>
+        </button>
+      } @else { <span></span> }
+    }
+  </div>
+  <p class="pp__hint">Number of flights under each day. Yesterday arrives at about 05:30.</p>
+  <div class="pp__times">
+    <label>From <input type="time" [value]="from()" (change)="from.set($any($event.target).value)"></label>
+    <label>To <input type="time" [value]="to()" (change)="to.set($any($event.target).value)"></label>
+  </div>
+  <button type="button" class="pp__go" [disabled]="!picked()" (click)="load()">Show flights</button>
+  @if (!signedIn()) {
+    <p class="pp__hint"><button type="button" class="pp__link" (click)="signIn.emit()">Sign in</button>
+      to go back {{ history.days()?.memberDays ?? 30 }} days.</p>
+  }
+</div>

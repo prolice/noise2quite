@@ -3,7 +3,8 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { NoiseMeasurementCollection, NoiseMeasurementFeature, PointNoiseResponse, NoiseIndicators, PointNoiseHistoryResponse, NoiseDebugRequest, NoiseDebugResult } from '../models/geo-json.models';
-import { TrackLevel, DelayedTrafficResponse, SmoothedTrafficResponse, LiveView } from '../models/traffic.models';
+import { TrackLevel, DelayedTrafficResponse, SmoothedTrafficResponse, LiveView, NoiseTimeline } from '../models/traffic.models';
+import { HistoryDays, HistoryTracks } from '../models/history.models';
 import { NoiseDataResponse } from '../models/noise.models';
 import { AircraftTypeResponse, FlightRouteInfo } from '../models/aircraft.models';
 import { AirportDto, ActiveAirportDto, SetActiveAirportRequest } from '../models/airport.models';
@@ -99,14 +100,47 @@ export class ApiService {
   getAircraftEnrich(
     icao24:    string,
     typeHint?: string,
-    callsign?: string
+    callsign?: string,
+    route = true
   ): Observable<AircraftTypeResponse> {
     let url = `${this.base}/api/aircraft/${encodeURIComponent(icao24)}/enrich`;
     const params: string[] = [];
     if (typeHint)      params.push(`typeHint=${encodeURIComponent(typeHint)}`);
     if (callsign)      params.push(`callsign=${encodeURIComponent(callsign)}`);
+    if (!route)        params.push('route=false');
     if (params.length) url += '?' + params.join('&');
     return this.http.get<AircraftTypeResponse>(url);
+  }
+
+  /** GET /api/history/days – the past days this person can see. */
+  getHistoryDays(): Observable<HistoryDays> {
+    return this.http.get<HistoryDays>(`${this.base}/api/history/days`);
+  }
+
+  /** GET /api/history/tracks – every passage of a period, in Unix seconds, 48 h at most. */
+  getHistoryTracks(from: number, to: number): Observable<HistoryTracks> {
+    return this.http.get<HistoryTracks>(`${this.base}/api/history/tracks`, { params: { from, to } });
+  }
+
+  /** GET /api/history/noise – every station, second by second. Null without traffic data. */
+  getHistoryNoise(from: number, minutes: number): Observable<NoiseTimeline | null> {
+    return this.http.get<NoiseTimeline | null>(`${this.base}/api/history/noise`, { params: { from, minutes } });
+  }
+
+  /** GET /api/history/points/{id}/noise – one station, 24 hours at most. */
+  getHistoryPointNoise(id: string, from: number, to: number, resolution: number): Observable<PointNoiseHistoryResponse> {
+    return this.http.get<PointNoiseHistoryResponse>(
+      `${this.base}/api/history/points/${encodeURIComponent(id)}/noise`, { params: { from, to, resolution } });
+  }
+
+  /** GET /api/history/footprint – of an aircraft at a past moment (Unix seconds). */
+  getHistoryFootprint(icao24: string, at: number): Observable<FootprintProfileDto> {
+    return this.http.get<FootprintProfileDto>(`${this.base}/api/history/footprint`, { params: { icao24, at } });
+  }
+
+  /** GET /api/history/route – origin and destination of a past flight. Null when unknown. */
+  getHistoryRoute(icao24: string, start: number): Observable<FlightRouteInfo | null> {
+    return this.http.get<FlightRouteInfo | null>(`${this.base}/api/history/route`, { params: { icao24, start } });
   }
 
   /**

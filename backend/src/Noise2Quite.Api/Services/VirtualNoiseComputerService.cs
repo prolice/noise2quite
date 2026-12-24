@@ -57,11 +57,15 @@ public sealed class VirtualNoiseComputerService
     /// Everything that does not change between two of them is resolved only once: the points,
     /// the weather, and the reference levels of each aircraft.
     /// </summary>
+    /// <param name="weather">Weather of each instant, for a past period; that of now without it.</param>
+    /// <param name="pointId">Only this point.</param>
     public IReadOnlyList<NoiseFrame> Compute(
-        IReadOnlyList<(DateTime Utc, IReadOnlyList<AircraftState> Aircraft)> instants)
+        IReadOnlyList<(DateTime Utc, IReadOnlyList<AircraftState> Aircraft)> instants,
+        Func<DateTime, Meteo>? weather = null, string? pointId = null)
     {
         var metas  = BuildPointMetas();
-        var meteo  = _metar.CurrentMeteo;
+        if (pointId is not null) metas = metas.Where(m => m.Id.Equals(pointId, StringComparison.OrdinalIgnoreCase)).ToList();
+        var now    = _metar.CurrentMeteo;
         var levels = new Dictionary<string, AircraftAcousticParametersV2>(StringComparer.OrdinalIgnoreCase);
 
         return instants.Select(instant =>
@@ -74,6 +78,7 @@ public sealed class VirtualNoiseComputerService
                 if (ac.BaroAltitude is null && !ac.TakeoffRoll) continue;
                 sources.Add(new Source(ac, lat, lon));
             }
+            var meteo = weather?.Invoke(instant.Utc) ?? now;
             return new NoiseFrame
             {
                 CapturedAtUtc = instant.Utc,
@@ -81,6 +86,9 @@ public sealed class VirtualNoiseComputerService
             };
         }).ToList();
     }
+
+    /// <summary>Changes when a point is added, removed or moved: older results are no longer right.</summary>
+    public string PointsKey() => string.Join(';', BuildPointMetas().Select(m => m.Series));
 
     private PointNoiseLiveItem ComputePoint(
         PointMeta meta, DateTime utc, List<Source> sources, Meteo meteo,

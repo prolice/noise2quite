@@ -1,4 +1,5 @@
 using Noise2Quite.Api.Models;
+using Noise2Quite.Tracks;
 
 namespace Noise2Quite.Api.Services;
 
@@ -15,14 +16,33 @@ public sealed class FlightRouteService(
     public async Task<FlightRouteInfo?> GetAsync(string icao24, string? callsign, CancellationToken ct = default)
         => Usual(icao24, callsign) ?? await openSky.GetFlightRouteAsync(icao24, callsign, ct);
 
+    /// <summary>Route of a past flight. OpenSky is not asked: it would tell the flight of today.</summary>
+    public FlightRouteInfo? OfPast(FlightTrack flight)
+    {
+        var track = TrackPoints.Read(flight.Points, flight.StartUtc).Select(p => new TrajectoryPoint(
+            DateTime.UnixEpoch.AddSeconds(p.Utc), p.Lat, p.Lon, p.AltitudeM, p.SpeedKt * 0.514444, p.TrackDeg,
+            OnGround: false, IsOutlier: false, p.VerticalRateFtMin * 0.00508)).ToList();
+        var route = Usual(flight.Icao24, flight.Callsign, track);
+        return flight.Kind switch
+        {
+            TrackKind.Arrival   when route?.DestinationAirport?.Icao != flight.Airport => null,
+            TrackKind.Departure when route?.OriginAirport?.Icao      != flight.Airport => null,
+            _ => route,
+        };
+    }
+
     private FlightRouteInfo? Usual(string icao24, string? callsign)
     {
-        if (string.IsNullOrWhiteSpace(callsign) || table.Find(callsign) is not { } stops) return null;
-        if (tracks.GetTrajectory(icao24) is not { } trajectory) return null;
+        if (string.IsNullOrWhiteSpace(callsign) || tracks.GetTrajectory(icao24) is not { } trajectory) return null;
 
         IReadOnlyList<TrajectoryPoint> track;
         lock (trajectory) track = trajectory.WithGround(tracks.Level, DateTime.MinValue, DateTime.MaxValue);
+        return Usual(icao24, callsign, track);
+    }
 
+    private FlightRouteInfo? Usual(string icao24, string? callsign, IReadOnlyList<TrajectoryPoint> track)
+    {
+        if (string.IsNullOrWhiteSpace(callsign) || table.Find(callsign) is not { } stops) return null;
         if (RouteCheck.Leg(stops.Select(airports.FindByIcao).ToList(), track) is not { } leg) return null;
         return new FlightRouteInfo(
             Icao24:             icao24.Trim().ToUpperInvariant(),

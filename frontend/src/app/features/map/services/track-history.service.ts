@@ -1,0 +1,165 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { Injectable, computed, inject, signal } from '@angular/core';
+import { Subscription } from 'rxjs';
+import { ApiService } from '../../../core/services/api.service';
+import { HistoryDays, HistoryGap, HistoryTrack, PassageKind } from '../../../core/models/history.models';
+import { MetarObservation } from '../../../core/models/metar.models';
+import { airportUtc, dayLabel } from './airport-time';
+import { smoothTrack } from './smooth-track';
+
+export const PASSAGES: Record<PassageKind, { label: string; plural: string; colour: string; sign: string }> = {
+  Arrival:    { label: 'Arrival',      plural: 'Arrivals',      colour: '#c2410c', sign: '↘' },
+  Departure:  { label: 'Departure',    plural: 'Departures',    colour: '#1d4ed8', sign: '↗' },
+  Overflight: { label: 'Overflight',   plural: 'Overflights',   colour: '#4b5563', sign: '→' },
+  Local:      { label: 'Local flight', plural: 'Local flights', colour: '#a21caf', sign: '↻' },
+};
+export const PASSAGE_KINDS = Object.keys(PASSAGES) as PassageKind[];
+
+export interface HistoryPeriod { date: string; from: string; to: string; }
+export const WHOLE_DAY = { from: '00:00', to: '23:59' };
+
+/** The past flights shown on the map: period, filters and selected flight. */
+@Injectable({ providedIn: 'root' })
+export class TrackHistoryService {
+  private readonly api = inject(ApiService);
+  private request?: Subscription;
+
+  readonly days     = signal<HistoryDays | null>(null);
+  readonly period   = signal<HistoryPeriod | null>(null);
+  /** As received. */
+  readonly tracks   = signal<HistoryTrack[]>([]);
+  /** What the map shows: smoothed lines, or the positions as received. The noise always uses the second ones. */
+  readonly smooth   = signal(true);
+  private readonly smoothed = computed(() => this.tracks().map(smoothTrack));
+  readonly flights  = computed(() => this.smooth() ? this.smoothed() : this.tracks());
+  readonly gaps     = signal<HistoryGap[]>([]);
+  /** The loaded period in Unix seconds. Set last: the flights are there. */
+  readonly range    = signal<{ from: number; to: number } | null>(null);
+  readonly weather  = signal<MetarObservation[]>([]);
+  /** Moment whose weather is shown when no clock runs (Unix seconds): the last one replayed or selected. */
+  readonly weatherAt = signal(0);
+  readonly loading  = signal(false);
+  readonly error    = signal<string | null>(null);
+
+  readonly kinds    = signal<ReadonlySet<PassageKind>>(new Set(PASSAGE_KINDS));
+  readonly query    = signal('');
+  readonly colourBy = signal<'kind' | 'altitude'>('kind');
+  readonly selectedId = signal<string | null>(null);
+
+  readonly label    = computed(() => {
+    const p = this.period();
+    if (!p) return 'Choose a day';
+    const whole = p.from === WHOLE_DAY.from && p.to === WHOLE_DAY.to;
+    return dayLabel(p.date) + (whole ? '' : ` · ${p.from}–${p.to}`);
+  });
+  /** Aircraft that the source lacks on this day. A few are usual. */
+  readonly missing = computed(() => {
+    const missing = this.days()?.days.find(d => d.date === this.period()?.date)?.missing ?? 0;
+    return missing > 5 ? missing : 0;
+  });
+  readonly timezone = computed(() => this.days()?.timezone ?? 'UTC');
+  readonly shown    = computed(() => {
+    const query = this.query().trim().toLowerCase();
+    return this.flights().filter(t => this.kinds().has(t.kind)
+      && (!query || [t.callsign, t.registration, t.aircraftType, t.icao24].some(v => v?.toLowerCase().includes(query))));
+  });
+  /** Never a flight that the filters hide. */
+  readonly selected = computed(() => this.shown().find(t => t.id === this.selectedId()) ?? null);
+
+  /** Reads the days, then shows this one, or the last recorded one. Keeps what is already there. */
+  open(date?: string | null): void {
+    if (this.range() && (!date || this.period()?.date === date)) { this.error.set(null); return; }
+    this.stop();
+    this.loading.set(true);
+    this.error.set(null);
+    this.request = this.api.getHistoryDays().subscribe({
+      next: days => {
+        this.days.set(days);
+        const recorded = days.days.filter(d => d.recorded > 0.1);   // the first hour of yesterday comes with the day before
+        const day = recorded.find(d => d.date === date) ?? recorded[0];
+        if (day) {
+          this.load({ date: day.date, ...WHOLE_DAY });
+          // A link to another day must not show this one without a word.
+          if (date && day.date !== date)
+            this.error.set(`${days.daysBack < days.memberDays && !days.days.some(d => d.date === date) ? 'Sign in to see' : 'There is no data for'} ${dayLabel(date)}. This is ${dayLabel(day.date)}.`);
+        } else {
+          this.loading.set(false);
+          this.error.set('Yesterday\'s flights are not there yet. They usually arrive at about 05:30.');
+        }
+      },
+      error: err => this.fail(err),
+    });
+  }
+
+  load(period: HistoryPeriod): void {
+    const from = airportUtc(period.date, period.from, this.timezone());
+    const to   = airportUtc(period.date, period.to, this.timezone()) + 60;   // the last minute is included
+    if (!(to > from)) {
+      this.error.set('The end must come after the start.');
+      return;
+    }
+    this.request?.unsubscribe();
+    this.loading.set(true);
+    this.error.set(null);
+    this.request = this.api.getHistoryTracks(from, to).subscribe({
+      next: answer => {
+        this.selectedId.set(null);
+        this.period.set(period);
+        this.gaps.set(answer.gaps);
+        this.tracks.set(answer.tracks);
+        this.weather.set(answer.weather ?? []);
+        if (!(this.weatherAt() >= from && this.weatherAt() < to)) this.weatherAt.set((from + to) / 2);
+        this.range.set({ from, to });
+        this.loading.set(false);
+      },
+      error: err => this.fail(err),
+    });
+  }
+
+  toggleKind(kind: PassageKind): void {
+    const kinds = new Set(this.kinds());
+    if (!kinds.delete(kind)) kinds.add(kind);
+    this.kinds.set(kinds);
+  }
+
+  /** Forgets the flights: they take several MB. */
+  stop(): void {
+    this.request?.unsubscribe();
+    this.loading.set(false);
+    this.error.set(null);
+    this.selectedId.set(null);
+    this.period.set(null);
+    this.range.set(null);
+    this.tracks.set([]);
+    this.gaps.set([]);
+    this.weather.set([]);
+  }
+
+  /** The last weather report at this moment, else the first one after it: the one used for the noise. */
+  reportAt(utc: number): MetarObservation | null {
+    const reports = this.weather();
+    return reports.filter(r => Date.parse(r.observedAtUtc) / 1000 <= utc).at(-1) ?? reports[0] ?? null;
+  }
+
+  /** The weather report before or after the one shown. Null at the ends of the period. */
+  reportBeside(direction: -1 | 1): MetarObservation | null {
+    const shown = this.reportAt(this.weatherAt());
+    return shown ? this.weather()[this.weather().indexOf(shown) + direction] ?? null : null;
+  }
+
+  stepWeather(direction: -1 | 1): void {
+    const report = this.reportBeside(direction);
+    if (report) this.weatherAt.set(Date.parse(report.observedAtUtc) / 1000);
+  }
+
+  private fail(err: unknown): void {
+    this.loading.set(false);
+    const status = err instanceof HttpErrorResponse ? err.status : 0;
+    this.error.set(
+      status === 401 ? 'Sign in to see older days.'
+      : status === 403 ? 'This day is too old.'
+      : status === 429 ? 'Too many requests. Try again in a minute.'
+      : status === 503 ? 'Past flights are not available on this server.'
+      : 'The flights could not be loaded.');
+  }
+}

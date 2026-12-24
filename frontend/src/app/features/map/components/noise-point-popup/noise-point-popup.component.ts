@@ -1,5 +1,5 @@
 import {
-  Component, Input, OnInit, OnDestroy, signal, ChangeDetectionStrategy,
+  Component, Input, OnInit, OnDestroy, computed, signal, ChangeDetectionStrategy,
   inject, ChangeDetectorRef, Output, EventEmitter
 } from '@angular/core';
 import { CommonModule, DecimalPipe, DatePipe } from '@angular/common';
@@ -77,6 +77,12 @@ function barPct(lp: number): number {
         </div>
       </div>
 
+      @if (!live) {
+        <div class="npp__body">
+          <div class="npp__empty"><span>Noise levels are shown in Live and in Replay.</span></div>
+          <app-listening-cone class="npp__cone" [halfAngleDeg]="point.coneHalfAngleDeg" [lengthKm]="point.influenceRadiusKm"/>
+        </div>
+      } @else {
       <!-- ── Tab bar ─────────────────────────────────────────────────────── -->
       <div class="npp__tabs">
         <button class="npp__tab" [class.npp__tab--active]="activeTab() === 'noise'"
@@ -85,8 +91,10 @@ function barPct(lp: number): number {
                 (click)="onContribTab()">✈ Aircraft</button>
         <button class="npp__tab" [class.npp__tab--active]="activeTab() === 'history'"
                 (click)="onHistoryTab()">📈 History</button>
-        <button class="npp__tab" [class.npp__tab--active]="activeTab() === 'year'"
-                (click)="onYearTab()">📊 Lden</button>
+        @if (!past) {
+          <button class="npp__tab" [class.npp__tab--active]="activeTab() === 'year'"
+                  (click)="onYearTab()">📊 Lden</button>
+        }
       </div>
 
       <!-- ══ TAB 1: Noise level ═══════════════════════════════════════════ -->
@@ -100,7 +108,7 @@ function barPct(lp: number): number {
               <!-- Live indicator -->
               <div class="npp__live-row">
                 <span class="npp__live-dot npp__live-dot--active"></span>
-                <span class="npp__live-label">Live · 1s</span>
+                <span class="npp__live-label">{{ past ? 'Replay' : 'Live · 1s' }}</span>
               </div>
               <div class="npp__gauge-value"
                    [class]="'npp__gauge-value--' + category(displayLp)">
@@ -219,6 +227,9 @@ function barPct(lp: number): number {
               <!-- Zero baseline -->
               <line x1="0" y1="48" x2="220" y2="48"
                     stroke="#e5e7eb" stroke-width="0.8"/>
+              @if (cursorX(); as x) {
+                <line [attr.x1]="x" y1="0" [attr.x2]="x" y2="50" stroke="#c2410c" stroke-width="1.5"/>
+              }
             </svg>
             <div class="npp__history-stats">
               <div class="npp__history-stat">
@@ -237,7 +248,7 @@ function barPct(lp: number): number {
           } @else {
             <div class="npp__empty">
               <span class="npp__empty-icon">📈</span>
-              <span>Nothing recorded in the last 24 hours</span>
+              <span>{{ past ? 'Nothing recorded in this period' : 'Nothing recorded in the last 24 hours' }}</span>
             </div>
           }
         </div>
@@ -293,6 +304,8 @@ function barPct(lp: number): number {
           }
         </div>
       }
+
+      } <!-- /live -->
 
       } <!-- /full view -->
 
@@ -734,6 +747,10 @@ function barPct(lp: number): number {
 })
 export class NoisePointPopupComponent implements OnInit, OnDestroy {
   @Input({ required: true }) point!: PointProperties;
+  /** False when the map shows whole past flights: no level of now, then. Set before the first display. */
+  @Input() live = true;
+  /** Period of the replay (Unix seconds): the history is that of this period. Set before the first display. */
+  @Input() past: { from: number; to: number } | null = null;
 
   /** Emitted when the user clicks the close button in compact mode. */
   @Output() closeRequested = new EventEmitter<void>();
@@ -774,6 +791,7 @@ export class NoisePointPopupComponent implements OnInit, OnDestroy {
   readonly barPct        = barPct;
 
   ngOnInit(): void {
+    if (!this.live) return;
     // ── Seed immediately from the current snapshot ────────────────────────────
     // NoiseTickService holds a BehaviorSubject so data$ replays the latest value
     // on subscribe — liveItem is populated before the first tick arrives.
@@ -841,7 +859,11 @@ export class NoisePointPopupComponent implements OnInit, OnDestroy {
   private _loadHistory(): void {
     this.historyLoading.set(true);
     this._histSub?.unsubscribe();
-    this._histSub = this.api.getPointNoiseHistory(this.point.id, 300).subscribe({
+    const past = this.past;
+    // The server gives 24 hours at most; the day with 25 hours loses the first one.
+    this._histSub = (past
+      ? this.api.getHistoryPointNoise(this.point.id, Math.max(past.from, past.to - 86_400), past.to, 300)
+      : this.api.getPointNoiseHistory(this.point.id, 300)).subscribe({
       next: res => {
         const obs = res.observations ?? [];
         this.history.set(obs);
@@ -863,6 +885,15 @@ export class NoisePointPopupComponent implements OnInit, OnDestroy {
   statLabel(level: number | null | undefined): string {
     return level == null ? '–' : `${level.toFixed(1)} dB(A)`;
   }
+
+  /** Where the time of the replay is in the history, 0 to 220. Null in Live. */
+  readonly cursorX = computed(() => {
+    const steps = this.history(), shown = this.liveItem()?.capturedAtUtc;
+    if (!this.past || !shown || steps.length < 2) return null;
+    const [first, last] = [Date.parse(steps[0].capturedAtUtc), Date.parse(steps[steps.length - 1].capturedAtUtc) + 300_000];
+    const at = (Date.parse(shown) - first) / (last - first);
+    return at >= 0 && at <= 1 ? Math.max(0.1, at * 220) : null;
+  });
 
   /** Build SVG polyline points string for the sparkline. */
   sparklinePoints(steps: NoiseHistoryStep[]): string {

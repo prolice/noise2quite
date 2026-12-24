@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Noise2Quite.Acoustics;
 using Noise2Quite.Api.Models;
+using Noise2Quite.Tracks;
 
 namespace Noise2Quite.Api.Services;
 
@@ -38,6 +39,24 @@ public sealed class AltitudeService(AirportSwitchService airports, MetarService 
         return states
             .Select(ac => ac with { BaroAltitude = Altitude(ac, utc, geoidUndulation_m, qnh_hPa) })
             .ToList();
+    }
+
+    /// <summary>
+    /// Altitude above sea level (m) of each point of a past flight, with the weather of that time.
+    /// One flight only: nothing is shared with the live traffic.
+    /// </summary>
+    public IReadOnlyList<double?> OfPast(FlightTrack flight, IReadOnlyList<WeatherReport> weather)
+    {
+        var past = new AltitudeService(airports, metar);
+        var qnh  = PastWeather.At(weather, DateTimeOffset.FromUnixTimeSeconds(flight.StartUtc).UtcDateTime).Qnh_hPa;
+        return TrackPoints.Read(flight.Points, flight.StartUtc)
+            .Select(p =>
+            {
+                var utc = DateTimeOffset.FromUnixTimeMilliseconds((long)(p.Utc * 1000)).UtcDateTime;
+                foreach (var (icao24, gap) in past._gaps) if (utc - gap.Utc > GapLifetime) past._gaps.TryRemove(icao24, out _);
+                return past.Altitude(new AircraftState(flight.Icao24, null, null, p.Lon, p.Lat, p.PressureFt * 0.3048, null, null, false,
+                    GeoAltitude: p.SatelliteFt * 0.3048), utc, airports.Current.GeoidUndulationM, qnh);
+            }).ToList();
     }
 
     private double? Altitude(AircraftState ac, DateTime utc, double? geoidUndulation_m, double? qnh_hPa)
