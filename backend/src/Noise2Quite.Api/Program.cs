@@ -563,7 +563,7 @@ app.UseAuthorization();
 
 // ─── Endpoints ────────────────────────────────────────────────────────────────
 
-app.MapHealthChecks("/health").AllowAnonymous().DisableRateLimiting();
+app.MapHealthChecks("/health", AppVersion.HealthOptions).AllowAnonymous().DisableRateLimiting();
 app.MapAuthEndpoints();       // /api/auth/...
 app.MapPointsEndpoints();
 app.MapTrafficEndpoints();

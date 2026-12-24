@@ -214,6 +214,9 @@ resource apiApp 'Microsoft.Web/sites@2023-01-01' = {
         { name: 'WEBSITES_ENABLE_APP_SERVICE_STORAGE',     value: 'true' }
         { name: 'ConnectionStrings__DefaultConnection',    value: 'Data Source=/home/data/noise2quite.db;Vfs=unix-dotfile' }
         { name: 'OverlayUploads__Directory',               value: '/home/data/overlays' }
+        // The package is mounted whole and read-only: a deployment no longer replaces the files of
+        // a running API. Nothing may be written next to the program: see /home/data above.
+        { name: 'WEBSITE_RUN_FROM_PACKAGE',                value: '1' }
         // Without it, the API does not start on a new database.
         { name: 'MIGRATE_ON_STARTUP',                      value: 'true' }
         { name: 'NoiseArchive__Endpoint',                  value: noiseStorage.properties.primaryEndpoints.table }
