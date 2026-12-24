@@ -3,6 +3,9 @@ import * as THREE from 'three';
 /** What shines adds its light to the picture behind it. */
 export const GLOW = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide } as const;
 
+/** A colour that comes out exactly as it is written, to match a legend: Three.js would convert it. */
+export const exactly = (colour: string): THREE.Color => new THREE.Color().setStyle(colour, THREE.LinearSRGBColorSpace);
+
 /** Read by every shader of the scene. */
 export interface SharedUniforms {
   /** Seconds since the start: for what moves by itself. */

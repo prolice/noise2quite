@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLOW, SharedUniforms, free } from './glow';
+import { GLOW, SharedUniforms, exactly, free } from './glow';
 
 /** Height of the column of a level (m). */
 export const columnHeight = (level: number): number => Math.max(60, (level - 30) * 13);
@@ -29,7 +29,7 @@ export class LevelColumn {
     this.height += ((level === null || !visible ? 0 : columnHeight(level)) - this.height) * (1 - Math.exp(-dt * 7));
     this.mesh.visible = visible && this.height > 8;
     this.mesh.scale.z = Math.max(1, this.height);
-    if (level !== null) this.mesh.material.uniforms['colour'].value.set(colour);
+    if (level !== null) this.mesh.material.uniforms['colour'].value.copy(exactly(colour));
   }
 
   remove(): void { free(this.mesh); }

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Observable, Subscription } from 'rxjs';
 import { FootprintProfileDto } from '../../../core/models/footprint.models';
 import { FOOTPRINT_COLOURS } from '../services/noise-footprint-layer.service';
-import { SharedUniforms, free, geometry } from './glow';
+import { SharedUniforms, exactly, free, geometry } from './glow';
 import { GROUND_CELLS, GROUND_M, Ground } from './ground';
 
 /** An aircraft that makes noise on the ground. */
@@ -89,7 +89,7 @@ export class NoiseCarpet {
   constructor(private readonly scene: THREE.Scene, shared: SharedUniforms) {
     this.material = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide,
-      uniforms: { radii: { value: this.radii }, source: { value: this.sources }, clock: shared.clock, colours: { value: FOOTPRINT_COLOURS.map(c => new THREE.Color(c)) } },
+      uniforms: { radii: { value: this.radii }, source: { value: this.sources }, clock: shared.clock, colours: { value: FOOTPRINT_COLOURS.map(exactly) } },
       vertexShader: 'varying vec3 p; void main() { p = position; gl_Position = projectionMatrix * vec4(position, 1.); }',
       fragmentShader: `
         uniform sampler2D radii; uniform vec4 source[${MAX_SOURCES}]; uniform vec3 colours[5]; uniform float clock; varying vec3 p;
