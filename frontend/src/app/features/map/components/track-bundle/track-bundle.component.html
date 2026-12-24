@@ -9,7 +9,7 @@
   </div>
 
   <div class="tbp__body" [hidden]="collapsed() && !history.loading() && !history.error()">
-    @if (history.loading()) { <div class="tbp__loading" role="status">Loading flights…</div> }
+    @if (history.loading()) { <div class="tbp__loading" role="status">{{ history.progress() }}</div> }
     @if (history.error(); as error) {
       <p class="tbp__error" role="alert">{{ error }}
         <button type="button" class="tbp__link" (click)="history.open(date())">Try again</button></p>

@@ -2,6 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Subscription } from 'rxjs';
 import { ApiService } from '../../../core/services/api.service';
+import { waitForServer } from '../../../core/services/server-wait';
 import { HistoryDays, HistoryGap, HistoryTrack, PassageKind } from '../../../core/models/history.models';
 import { MetarObservation } from '../../../core/models/metar.models';
 import { airportUtc, dayLabel } from './airport-time';
@@ -41,6 +42,9 @@ export class TrackHistoryService {
   /** Moment whose weather is shown when no clock runs (Unix seconds): the last one replayed or selected. */
   readonly weatherAt = signal(0);
   readonly loading  = signal(false);
+  /** The server starts: the flights are asked again until it answers. */
+  readonly waiting  = signal(false);
+  readonly progress = computed(() => this.waiting() ? 'The server is starting. The flights will show up by themselves…' : 'Loading flights…');
   readonly error    = signal<string | null>(null);
 
   readonly kinds    = signal<ReadonlySet<PassageKind>>(new Set(PASSAGE_KINDS));
@@ -77,8 +81,9 @@ export class TrackHistoryService {
     this.stop();
     this.loading.set(true);
     this.error.set(null);
-    this.request = this.api.getHistoryDays().subscribe({
+    this.request = this.api.getHistoryDays().pipe(waitForServer(() => this.waiting.set(true))).subscribe({
       next: days => {
+        this.waiting.set(false);
         this.days.set(days);
         const recorded = days.days.filter(d => d.recorded > 0.1);   // the first hour of yesterday comes with the day before
         const day = recorded.find(d => d.date === date) ?? recorded[0];
@@ -105,9 +110,11 @@ export class TrackHistoryService {
     }
     this.request?.unsubscribe();
     this.loading.set(true);
+    this.waiting.set(false);
     this.error.set(null);
-    this.request = this.api.getHistoryTracks(from, to).subscribe({
+    this.request = this.api.getHistoryTracks(from, to).pipe(waitForServer(() => this.waiting.set(true))).subscribe({
       next: answer => {
+        this.waiting.set(false);
         this.selectedId.set(null);
         this.selection.newFlights();
         this.period.set(period);
@@ -132,6 +139,7 @@ export class TrackHistoryService {
   stop(): void {
     this.request?.unsubscribe();
     this.loading.set(false);
+    this.waiting.set(false);
     this.error.set(null);
     this.selectedId.set(null);
     this.period.set(null);
@@ -160,6 +168,7 @@ export class TrackHistoryService {
 
   private fail(err: unknown): void {
     this.loading.set(false);
+    this.waiting.set(false);
     const status = err instanceof HttpErrorResponse ? err.status : 0;
     this.error.set(
       status === 401 ? 'Sign in to see older days.'

@@ -1,6 +1,7 @@
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Observable, ReplaySubject, Subject, defer, retry, startWith, switchMap, tap, timer } from 'rxjs';
 import { retryDelayMs } from '../../../core/services/retry-delay';
+import { waitForServer } from '../../../core/services/server-wait';
 import { AuthService } from '../../../core/auth/auth.service';
 import { ApiService } from '../../../core/services/api.service';
 import { NoiseMeasurementCollection, NoiseMeasurementFeature } from '../../../core/models/geo-json.models';
@@ -57,7 +58,7 @@ export class MapDataService {
   }
 
   private fetch(): Observable<NoiseMeasurementCollection> {
-    return defer(() => this.api.getPoints()).pipe(
+    return defer(() => this.api.getPoints().pipe(waitForServer(() => undefined))).pipe(
       tap({ error: () => this.failed.set(true) }),
       retry({ delay: (_, failures) => timer(retryDelayMs(failures)) }),
       tap(col => {

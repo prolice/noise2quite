@@ -28,8 +28,16 @@ describe('MapDataService', () => {
   });
   afterEach(() => { http.verify({ ignoreCancelled: true }); vi.useRealTimers(); });
 
-  it('says that it failed, tries again by itself, then forgets the failure', () => {
+  it('says nothing while the server starts, and asks again', () => {
     http.expectOne(() => true).flush('', down);
+    expect(service.failed()).toBe(false);
+    vi.advanceTimersByTime(2_000);
+    http.expectOne(() => true).flush(answer('A'));
+    expect(sizes).toEqual([1]);
+  });
+
+  it('says that it failed, tries again by itself, then forgets the failure', () => {
+    http.expectOne(() => true).flush('', { status: 500, statusText: 'Internal Server Error' });
     expect(service.failed()).toBe(true);
 
     vi.advanceTimersByTime(4_999);

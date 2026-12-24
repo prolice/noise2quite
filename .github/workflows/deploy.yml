@@ -101,7 +101,7 @@ jobs:
         run: dotnet restore noise2quite.sln
 
       - name: Build (Release)
-        run: dotnet build noise2quite.sln --no-restore --configuration Release
+        run: dotnet build noise2quite.sln --no-restore --configuration Release -p:SourceRevisionId=${{ github.sha }}
 
       - name: Start Azurite (Table Storage emulator)
         run: >
@@ -176,6 +176,8 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
 
     steps:
+      - uses: actions/checkout@v4
+
       - name: Download publish artifact
         uses: actions/download-artifact@v4
         with:
@@ -188,4 +190,8 @@ jobs:
           app-name: ${{ env.API_APP_NAME }}
           publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
           package: backend-publish
+
+      # Azure says "deployed" while the version before still answers.
+      - name: Check that the new version answers
+        run: bash scripts/check-deployment.sh "https://${{ env.API_APP_NAME }}.azurewebsites.net" "${{ github.sha }}"
 

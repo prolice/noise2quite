@@ -42,6 +42,17 @@ public sealed class ErrorAnswerTests
         }
     }
 
+    [Fact]
+    public async Task Health_NamesTheVersion_ThatTheDeploymentWaitsFor()
+    {
+        using var api = new ApiFactory("Production");
+        var answer = await api.CreateClient().GetAsync("/health");
+        Assert.Equal("Healthy", await answer.Content.ReadAsStringAsync());
+        Assert.Equal(Noise2Quite.Api.Services.AppVersion.Commit, Assert.Single(answer.Headers.GetValues("X-App-Version")));
+        Assert.Equal("abc123", Noise2Quite.Api.Services.AppVersion.CommitOf("1.0.0+abc123"));
+        Assert.Equal("unknown", Noise2Quite.Api.Services.AppVersion.CommitOf("1.0.0"));
+    }
+
     [Theory]
     [InlineData("Production")]
     [InlineData("Development")]

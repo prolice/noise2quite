@@ -199,6 +199,7 @@ Spec files colocated with components. Coverage includes auth enforcement, tier d
 
 ## Known Gotchas
 
+- **Nothing is written next to the program:** online, the API runs from a read-only package (`WEBSITE_RUN_FROM_PACKAGE`). Accounts and uploads are in `/home/data`. `/health` gives the deployed commit in `X-App-Version`, and `scripts/check-deployment.sh` fails the deployment when the new one does not answer.
 - **Content security policy:** `frontend/public/staticwebapp.config.json` lists every outside address the site may reach (`connect-src`). A new base map or service must be added there, or the browser blocks it online while it works with `ng serve`, which does not send the policy. No script or `onerror="…"` in the pages. `security-policy.spec.ts` checks this.
 - **SQLite DateTime ordering:** SQLite stores `DateTimeOffset` as text; ordering by it requires special handling. See `SqliteDateTimeOffsetOrderingTests` for the regression test covering this.
 - **In-memory state:** All trajectory caches and the 24h noise history ring buffer (`NoiseHistoryService`) are in-memory only — restarting the backend clears all live data. There is no persistence for real-time pipeline state.

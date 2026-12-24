@@ -51,7 +51,7 @@
       </div>
     }
     @if (noise.error(); as error) { <span class="rb__warn" role="status">⚠ {{ error }}</span> }
-    @if (history.loading()) { <span class="rb__count" role="status">Loading flights…</span> }
+    @if (history.loading()) { <span class="rb__count" role="status">{{ history.progress() }}</span> }
     @if (history.error(); as error) {
       <span class="rb__error" role="alert">{{ error }}
         <button type="button" class="rb__link" (click)="history.open(date())">Try again</button></span>
