@@ -2321,13 +2321,26 @@
       @if (vnpForm(); as f) {
         <div class="vnp-modal__form">
           <div class="vnp-modal__form-title">
-            {{ f.isNew ? '➕ New noise point' : '✏️ Edit — ' + f.id }}
+            {{ f.isNew ? '➕ New noise point' : '✏️ Edit — ' + (f.isPublic ? f.id : f.name) }}
           </div>
           <div class="vnp-modal__form-grid">
-            <label class="vnp-modal__label">ID <span class="vnp-modal__req">*</span></label>
-            <input class="vnp-modal__input" [value]="f.id"
-                   (input)="vnpFormPatch('id', $any($event.target).value)"
-                   placeholder="e.g. F120" [disabled]="!f.isNew"/>
+            <span class="vnp-modal__label">Visible to</span>
+            @if (canManagePublicVnp()) {
+              <label class="vnp-modal__check-row">
+                <input type="checkbox" [checked]="f.isPublic" [disabled]="!f.isNew && isPublicVnp(f.id)"
+                       (change)="vnpFormPatch('isPublic', $any($event.target).checked)"/>
+                <span>Everybody{{ f.isPublic ? ' — this cannot be undone' : ' (now: only you)' }}</span>
+              </label>
+            } @else {
+              <span class="vnp-modal__check-row">🔒 Only you</span>
+            }
+
+            @if (f.isPublic) {
+              <label class="vnp-modal__label">ID <span class="vnp-modal__req">*</span></label>
+              <input class="vnp-modal__input" [value]="f.id"
+                     (input)="vnpFormPatch('id', $any($event.target).value)"
+                     placeholder="e.g. F120" [disabled]="!f.isNew"/>
+            }
 
             <label class="vnp-modal__label">Name <span class="vnp-modal__req">*</span></label>
             <input class="vnp-modal__input" [value]="f.name"
@@ -2386,9 +2399,14 @@
       <!-- Toolbar -->
       <div class="vnp-modal__body">
         <div class="vnp-modal__toolbar">
-          <span class="vnp-modal__count">{{ vnpPoints().length }} point(s)</span>
+          <span class="vnp-modal__count">
+            @if (canCreateVnp()) { 🔒 {{ vnpPrivateCount() }} of {{ vnpMaxPrivate() }} private point(s) used }
+            @else { {{ vnpPoints().length }} point(s) }
+          </span>
           @if (canCreateVnp()) {
-            <button class="vnp-modal__btn vnp-modal__btn--primary" (click)="startPlace()">
+            <button class="vnp-modal__btn vnp-modal__btn--primary" (click)="startPlace()"
+                    [disabled]="vnpLimitReached() && !canManagePublicVnp()"
+                    [title]="vnpLimitReached() && !canManagePublicVnp() ? 'Delete a private point first' : ''">
               📍 Place on map
             </button>
           }
@@ -2401,19 +2419,21 @@
               <span class="vnp-modal__row-icon">📡</span>
               <div class="vnp-modal__row-info">
                 <span class="vnp-modal__row-name">{{ p.name }}</span>
-                <span class="vnp-modal__row-id">{{ p.id }}</span>
+                <span class="vnp-modal__row-id">{{ p.isPublic ? p.id : '🔒 Only you' }}</span>
                 <span class="vnp-modal__row-coords">
                   {{ p.lat | number:'1.4-4' }}°, {{ p.lon | number:'1.4-4' }}°
                   &nbsp;·&nbsp; cone {{ p.coneHalfAngleDeg || defaultCone.halfAngleDeg }}°, {{ p.influenceRadiusKm || defaultCone.lengthKm | number:'1.1-1' }} km
                 </span>
               </div>
               <div class="vnp-modal__row-actions">
-                @if (canEditVnp()) {
-                  <button class="vnp-modal__icon-btn" title="Edit" (click)="vnpEdit(p)">✏️</button>
-                }
-                @if (canDeleteVnp()) {
-                  <button class="vnp-modal__icon-btn vnp-modal__icon-btn--danger"
-                          title="Delete" (click)="vnpDelete(p.id)">🗑</button>
+                @if (canChangeVnp(p)) {
+                  @if (canEditVnp()) {
+                    <button class="vnp-modal__icon-btn" title="Edit" (click)="vnpEdit(p)">✏️</button>
+                  }
+                  @if (canDeleteVnp()) {
+                    <button class="vnp-modal__icon-btn vnp-modal__icon-btn--danger"
+                            title="Delete" (click)="vnpDelete(p.id)">🗑</button>
+                  }
                 }
               </div>
             </div>

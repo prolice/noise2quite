@@ -2,12 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { signal } from '@angular/core';
+import { AuthService } from '../../../core/auth/auth.service';
 import { MapDataService } from './map-data.service';
 
 describe('MapDataService', () => {
   let service: MapDataService;
   let http:    HttpTestingController;
   let sizes:   number[];
+  const person = signal<{ id: string } | null>(null);
 
   const answer = (...ids: string[]) =>
     ({ type: 'FeatureCollection', features: ids.map(id => ({ properties: { id } })) });
@@ -15,7 +18,9 @@ describe('MapDataService', () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
-    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    person.set(null);
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(),
+      { provide: AuthService, useValue: { currentUser: person } }] });
     service = TestBed.inject(MapDataService);
     http    = TestBed.inject(HttpTestingController);
     sizes   = [];
@@ -41,6 +46,20 @@ describe('MapDataService', () => {
     http.expectOne(() => true).flush(answer('A'));
     vi.advanceTimersByTime(60_000);
     http.expectNone(() => true);           // the try that was planned is gone
+  });
+
+  it('forgets the private points at once when the person changes, not when their token is renewed', () => {
+    http.expectOne(() => true).flush(answer('A'));
+    person.set({ id: 'ann' }); TestBed.tick();
+    http.expectOne(() => true).flush(answer('A', 'P-1'));
+    person.set({ id: 'ann' }); TestBed.tick();
+    http.expectNone(() => true);
+
+    person.set(null); TestBed.tick();
+    expect(sizes.at(-1)).toBe(0);
+    expect(service.getFeatureById('P-1')).toBeUndefined();
+    http.expectOne(() => true).flush(answer('A'));
+    expect(sizes).toEqual([1, 0, 2, 0, 1]);
   });
 
   it('a late answer does not replace that of the latest demand', () => {

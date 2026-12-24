@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Noise2Quite.Api.Data.Entities;
 using Noise2Quite.Acoustics;
 using Noise2Quite.Api.Models;
@@ -47,7 +48,7 @@ public static class PointsEndpoints
              .Produces(400).Produces(404);
 
         // ── VNP CRUD admin endpoints ───────────────────────────────────────
-        // GET  /api/points/admin         – all points including disabled
+        // GET  /api/points/admin         – public points and those of the caller, including disabled
         // POST /api/points/admin         – create new point
         // PUT  /api/points/admin/{id}    – update existing point
         // DELETE /api/points/admin/{id}  – delete point
@@ -56,50 +57,50 @@ public static class PointsEndpoints
         admin.MapGet("/", GetAllRaw)
              .WithName("GetAllPointsAdmin")
              .RequireAuthorization(Policies.ViewVnp)
-             .WithSummary("All virtual noise points including disabled ones (list of the Sensors panel).")
-             .Produces<IReadOnlyList<VirtualNoisePoint>>(200);
+             .WithSummary("The public points and those of the caller, disabled ones included (list of the Sensors panel).")
+             .Produces<PointList>(200);
 
         admin.MapPost("/", CreatePoint)
              .WithName("CreatePoint")
-             .RequireAuthorization("CreateVnp")
-             .WithSummary("Create a new virtual noise point and persist to JSON.")
+             .RequireAuthorization("CreateVnp").RequireRateLimiting(RateLimits.Expensive)
+             .WithSummary("Add a point: private to the caller, up to the limit, or public (Feature.ManagePublicVnp).")
              .Produces<VirtualNoisePoint>(201).Produces(409);
 
         admin.MapPut("/{id}", UpdatePoint)
              .WithName("UpdatePoint")
-             .RequireAuthorization("EditVnp")
-             .WithSummary("Update an existing virtual noise point and persist to JSON.")
+             .RequireAuthorization("EditVnp").RequireRateLimiting(RateLimits.Expensive)
+             .WithSummary("Change a point of the caller, or a public one (Feature.ManagePublicVnp).")
              .Produces<VirtualNoisePoint>(200).Produces(404);
 
         admin.MapDelete("/{id}", DeletePoint)
              .WithName("DeletePoint")
-             .RequireAuthorization("DeleteVnp")
-             .WithSummary("Delete a virtual noise point and persist to JSON.")
+             .RequireAuthorization("DeleteVnp").RequireRateLimiting(RateLimits.Expensive)
+             .WithSummary("Delete a point of the caller, or a public one (Feature.ManagePublicVnp).")
              .Produces(204).Produces(404);
 
         return app;
     }
-    private static IResult GetAllPoints(PointsDataService svc)
-        => Results.Ok(svc.GetFeatureCollection());
-    private static IResult GetPointById(string id, PointsDataService svc)
+    private static IResult GetAllPoints(PointsDataService svc, ClaimsPrincipal user)
+        => Results.Ok(svc.GetFeatureCollection(user.Id()));
+    private static IResult GetPointById(string id, PointsDataService svc, ClaimsPrincipal user)
     {
-        var f = svc.GetById(id);
+        var f = svc.GetById(id, user.Id());
         return f is not null ? Results.Ok(f) : Results.NotFound();
     }
     private static IResult GetPointNoise(
-        string id, PointsDataService points, NoiseHistoryService history, LiveNoiseService noise)
+        string id, PointsDataService points, NoiseHistoryService history, LiveNoiseService noise, ClaimsPrincipal user)
     {
-        var f = points.GetById(id);
+        var f = points.GetById(id, user.Id());
         if (f is null) return Results.NotFound();
         var response = ToResponse(f.Properties, history, noise.FrameShownAt(DateTime.UtcNow));
         return response.Latest is not null ? Results.Ok(response) : Results.NoContent();
     }
 
     private static IResult GetPointHistory(
-        string id, PointsDataService points, NoiseHistoryService history,
+        string id, PointsDataService points, NoiseHistoryService history, ClaimsPrincipal user,
         DateTimeOffset? from = null, DateTimeOffset? to = null, int resolution = 60)
     {
-        var f = points.GetById(id);
+        var f = points.GetById(id, user.Id());
         if (f is null) return Results.NotFound();
 
         var toUtc   = to?.UtcDateTime   ?? DateTime.UtcNow;
@@ -114,14 +115,14 @@ public static class PointsEndpoints
     }
 
     private static async Task<IResult> GetPointIndicators(
-        string id, NoiseIndicatorService indicators, CancellationToken ct)
-        => await indicators.GetAsync(id, ct) is { } found ? Results.Ok(found) : Results.NotFound();
+        string id, NoiseIndicatorService indicators, ClaimsPrincipal user, CancellationToken ct)
+        => await indicators.GetAsync(id, ct, user.Id()) is { } found ? Results.Ok(found) : Results.NotFound();
 
     private static IResult GetAllPointsNoise(
-        PointsDataService points, NoiseHistoryService history, LiveNoiseService noise)
+        PointsDataService points, NoiseHistoryService history, LiveNoiseService noise, ClaimsPrincipal user)
     {
         var frame = noise.FrameShownAt(DateTime.UtcNow);
-        return Results.Ok(points.GetFeatureCollection().Features
+        return Results.Ok(points.GetFeatureCollection(user.Id()).Features
             .Select(f => ToResponse(f.Properties, history, frame)).ToList());
     }
 
@@ -134,22 +135,26 @@ public static class PointsEndpoints
             history.GetCount(point.Id));
     }
 
-    private static IResult GetAllPointsNoiseLive(LiveNoiseService noise)
+    private static IResult GetAllPointsNoiseLive(LiveNoiseService noise, PointsDataService points, ClaimsPrincipal user)
     {
         var frame = noise.FrameShownAt(DateTime.UtcNow);
         if (frame is null || frame.Items.Count == 0)
             return Results.NoContent();
-        return Results.Ok(frame.Items);
+        var seen = points.VisibleTo(user.Id()).Select(p => p.Id).ToHashSet();
+        return Results.Ok(frame.Items.Where(i => seen.Contains(i.PointId)));
     }
 
     /// <summary>POST /api/points/noise/debug — full step-by-step trace for one aircraft + one VNP.</summary>
     private static async Task<IResult> ComputeDebugTrace(
         NoiseDebugRequest           req,
         VirtualNoiseComputerService computerSvc,
+        PointsDataService           points,
+        ClaimsPrincipal             user,
         CancellationToken           ct)
     {
         if (req?.Aircraft is null || string.IsNullOrWhiteSpace(req.PointId))
             return Results.BadRequest("Aircraft and PointId are required.");
+        if (points.Find(req.PointId, user.Id()) is null) return Results.NotFound($"Point '{req.PointId}' not found.");
 
         var result = await computerSvc.ComputeDebugAsync(req.Aircraft, req.PointId, ct)
             .ConfigureAwait(false);
@@ -158,40 +163,64 @@ public static class PointsEndpoints
 
     // ── VNP CRUD handlers ─────────────────────────────────────────────────────
 
-    private static IResult GetAllRaw(PointsDataService svc)
-        => Results.Ok(svc.GetAllRaw());
+    private static IResult GetAllRaw(PointsDataService svc, ClaimsPrincipal user)
+        => Results.Ok(new PointList(svc.VisibleTo(user.Id()).OrderBy(p => p.IsPublic).ToList(), svc.PrivateCount(user.Id()!), svc.MaxPerUser));
 
-    private static IResult CreatePoint(VirtualNoisePoint point, PointsDataService svc, LiveSnapshotService live)
+    private static IResult CreatePoint(PointRequest asked, PointsDataService svc, LiveSnapshotService live, ClaimsPrincipal user)
     {
-        if (string.IsNullOrWhiteSpace(point.Id) || string.IsNullOrWhiteSpace(point.Name))
-            return Results.BadRequest("Id and Name are required.");
-        if (ConeError(point) is { } error) return Results.BadRequest(error);
-        if (!svc.Create(point)) return Results.Conflict($"A point with id '{point.Id}' already exists.");
+        if (Error(asked) is { } error) return Results.BadRequest(error);
+        if (asked.IsPublic && !ManagesPublic(user)) return Results.Forbid();
+        if (asked.IsPublic && !ValidId(asked.Id)) return Results.BadRequest("The id of a public point has 1 to 32 letters, digits, - or _.");
+
+        var (result, point) = svc.Create(Point(asked, asked.Id?.Trim() ?? "", asked.IsPublic ? null : user.Id()!));
+        if (result == PointChange.LimitReached)
+            return Results.Conflict($"You already have {svc.PrivateCount(user.Id()!)} private points; the limit is {svc.MaxPerUser}. Delete one first.");
+        if (point is null) return Results.Conflict($"A point with id '{asked.Id}' already exists.");
         live.Refresh();
         return Results.Created($"/api/points/{point.Id}", point);
     }
 
-    private static IResult UpdatePoint(string id, VirtualNoisePoint point, PointsDataService svc, LiveSnapshotService live)
+    private static IResult UpdatePoint(string id, PointRequest asked, PointsDataService svc, LiveSnapshotService live, ClaimsPrincipal user)
     {
-        if (ConeError(point) is { } error) return Results.BadRequest(error);
-        var toUpdate = point with { Id = id };
-        if (!svc.Update(toUpdate)) return Results.NotFound();
+        if (svc.Find(id, user.Id()) is not { } current) return Results.NotFound();
+        if ((current.IsPublic || asked.IsPublic) && !ManagesPublic(user)) return Results.Forbid();
+        if (Error(asked) is { } error) return Results.BadRequest(error);
+        if (current.IsPublic && !asked.IsPublic) return Results.BadRequest("A public point cannot become private: other people may use it.");
+
+        var point = Point(asked, current.Id, asked.IsPublic ? null : current.OwnerId);
+        if (svc.Update(point) == PointChange.NotFound) return Results.NotFound();
         live.Refresh();
-        return Results.Ok(toUpdate);
+        return Results.Ok(point);
     }
 
-    /// <summary>Why the listening cone of a point is refused, null when it is fine. 0 asks for the default.</summary>
-    public static string? ConeError(VirtualNoisePoint p)
-        => p.ConeHalfAngleDeg != 0 && p.ConeHalfAngleDeg is not (>= ListeningCone.NarrowestHalfAngle_deg and <= ListeningCone.WidestHalfAngle_deg)
-            ? $"The cone half-angle must be between {ListeningCone.NarrowestHalfAngle_deg} and {ListeningCone.WidestHalfAngle_deg} degrees."
-         : p.InfluenceRadiusKm is not (>= 0 and <= ListeningCone.Longest_km)
-            ? $"The cone length must be between 0 and {ListeningCone.Longest_km} km."
-         : null;
-
-    private static IResult DeletePoint(string id, PointsDataService svc, LiveSnapshotService live)
+    private static IResult DeletePoint(string id, PointsDataService svc, LiveSnapshotService live, ClaimsPrincipal user)
     {
-        if (!svc.Delete(id)) return Results.NotFound();
+        if (svc.Find(id, user.Id()) is not { } current) return Results.NotFound();
+        if (current.IsPublic && !ManagesPublic(user)) return Results.Forbid();
+        if (svc.Delete(current.Id) == PointChange.NotFound) return Results.NotFound();
         live.Refresh();
         return Results.NoContent();
     }
+
+    private static bool ManagesPublic(ClaimsPrincipal user) => user.HasClaim("permission", PermissionCodes.ManagePublicVnp);
+
+    private static VirtualNoisePoint Point(PointRequest p, string id, string? owner)
+        => new(id, p.Name!.Trim(), p.Lat, p.Lon, p.Enabled, p.InfluenceRadiusKm, p.ConeHalfAngleDeg) { OwnerId = owner };
+
+    private static bool ValidId(string? id)
+        => id?.Trim() is { Length: > 0 and <= 32 } text && text.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
+
+    /// <summary>Why a point is refused, null when it is fine.</summary>
+    private static string? Error(PointRequest p)
+        => p.Name?.Trim() is not { Length: > 0 and <= 100 } ? "Give a name of 100 characters at most."
+         : p.Lat is not (>= -90 and <= 90) || p.Lon is not (>= -180 and <= 180) ? "The coordinates are not on the Earth."
+         : ConeError(p.ConeHalfAngleDeg, p.InfluenceRadiusKm);
+
+    /// <summary>Why a listening cone is refused, null when it is fine. 0 asks for the default.</summary>
+    public static string? ConeError(double halfAngleDeg, double lengthKm)
+        => halfAngleDeg != 0 && halfAngleDeg is not (>= ListeningCone.NarrowestHalfAngle_deg and <= ListeningCone.WidestHalfAngle_deg)
+            ? $"The cone half-angle must be between {ListeningCone.NarrowestHalfAngle_deg} and {ListeningCone.WidestHalfAngle_deg} degrees."
+         : lengthKm is not (>= 0 and <= ListeningCone.Longest_km)
+            ? $"The cone length must be between 0 and {ListeningCone.Longest_km} km."
+         : null;
 }

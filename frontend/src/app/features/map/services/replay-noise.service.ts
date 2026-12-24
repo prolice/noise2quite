@@ -63,6 +63,15 @@ export class ReplayNoiseService {
     this.tick.show(silence(this.tick.snapshot, 0));
   }
 
+  /** The points have changed, or the person who sees them: what was loaded is no longer right. */
+  reload(): void {
+    this.asked.forEach(s => s.unsubscribe());
+    this.asked.clear();
+    this.parts.clear();
+    this.retryAt.clear();
+    this.received.update(n => n + 1);
+  }
+
   private show(utc: number): void {
     const part = this.parts.get(partOf(utc));
     // Not there yet, or no data: no level, and never that of another moment.

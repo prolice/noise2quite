@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Noise2Quite.Api.Endpoints;
 using Noise2Quite.Api.Models;
 using Noise2Quite.Api.Services;
 using Noise2Quite.Tracks;
@@ -275,6 +276,35 @@ public class TrackHistoryTests
         whole.GetProperty("passes")[1].GetProperty("durationSeconds").GetInt32().Should().BeLessThan(300);
         var energy = whole.GetProperty("passes").EnumerateArray().Sum(p => Math.Pow(10, p.GetProperty("sel_dB").GetDouble() / 10));
         whole.GetProperty("lden_dB").GetDouble().Should().BeApproximately(10 * Math.Log10(energy) - 10 * Math.Log10(86400), 0.11);
+    }
+
+    /// <summary>What was computed for one person is kept for the next ones: it must not reach them.</summary>
+    [Fact]
+    public async Task Noise_OfAPrivatePoint_IsForItsOwnerOnly()
+    {
+        var noon = Midnight(1) + 43200;
+        using var history = new History([Fly(noon, -27, 26.1, 2500, 2500)], callsign: "TST1");
+        var (owner, visitor) = (await history.Api.SignInAsync("admin", "Admin123!"), history.Api.CreateClient());
+        var before = await visitor.GetStringAsync(Noise(noon));
+        var added  = await owner.PostAsJsonAsync("/api/points/admin", new { name = "Home", lat = Lat, lon = Lon });
+        var id     = (await added.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+        var day    = $"/api/history/points/{id}/noise?from={noon}&to={noon + 600}";
+
+        var seen = await owner.GetFromJsonAsync<JsonElement>(Noise(noon));
+        Total(seen, id).Max().Should().BeGreaterThan(50);
+        (await owner.GetFromJsonAsync<JsonElement>(day)).GetProperty("runs").GetArrayLength().Should().BeGreaterThan(0);
+
+        (await visitor.GetStringAsync(Noise(noon))).Should().Be(before);
+        (await visitor.GetAsync(day)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        seen.GetProperty("points").GetArrayLength().Should().Be(JsonDocument.Parse(before).RootElement.GetProperty("points").GetArrayLength() + 1);
+    }
+
+    [Fact]
+    public void LiveNoise_OfAPrivatePoint_IsRemovedForTheOthers()
+    {
+        var all = new NoiseTimeline(DateTime.UtcNow, [true], [new("F101", [50], []), new("P-1", [60], [])]);
+        LiveEndpoints.Seen(all, [new("F101", "", 50, 4, true)])!.Points.Select(p => p.PointId).Should().Equal("F101");
+        LiveEndpoints.Seen(null, []).Should().BeNull();
     }
 
     [Fact]

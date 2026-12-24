@@ -22,6 +22,8 @@ public static class PermissionCodes
     public const string CreateVnp             = "Feature.CreateVnp";
     public const string EditVnp               = "Feature.EditVnp";
     public const string DeleteVnp             = "Feature.DeleteVnp";
+    /// <summary>The three above only concern the points of the person; this one, those that everybody sees.</summary>
+    public const string ManagePublicVnp       = "Feature.ManagePublicVnp";
 
     // ── Config ───────────────────────────────────────────────────────────────
     public const string SavePersonalConfig    = "Feature.SavePersonalConfig";
@@ -66,5 +68,6 @@ public static class Policies
     public const string CreateVnp          = "CreateVnp";
     public const string EditVnp            = "EditVnp";
     public const string DeleteVnp          = "DeleteVnp";
+    public const string ManagePublicVnp    = "ManagePublicVnp";
     public const string DebugMode          = "DebugMode";
 }

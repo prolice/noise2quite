@@ -2,6 +2,7 @@ import { Component, inject, OnInit, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
+import { AuthService } from '../../../core/auth/auth.service';
 import { AdminService } from '../../../core/services/admin.service';
 import {
   PaginatedResult,
@@ -45,6 +46,18 @@ import {
               </button>
             </div>
           </div>
+
+          @if (maxPoints() !== null) {
+            <form class="ul-limit" (ngSubmit)="saveMaxPoints()">
+              <label for="max-points">Private noise points per user</label>
+              <input id="max-points" name="maxPoints" type="number" min="0" max="50" step="1" required class="admin-input"
+                     [ngModel]="maxPoints()" (ngModelChange)="maxPoints.set($event); maxPointsMsg.set('')"
+                     [disabled]="!canSetMaxPoints" />
+              @if (canSetMaxPoints) { <button type="submit" class="admin-btn admin-btn--primary admin-btn--sm">Save</button> }
+              <span role="status">{{ maxPointsMsg() }}</span>
+              <small>Lowering it removes no existing point.</small>
+            </form>
+          }
 
           <!-- Filters -->
           <div class="admin-panel__filters">
@@ -156,6 +169,9 @@ import {
   `,
   styles: [`
     @use '../admin-shared' as *;
+    .ul-limit { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 0.9rem; font-size: 0.8rem; color: #374151; }
+    .ul-limit input { width: 4.5rem; }
+    .ul-limit small { color: #6b7280; }
   `],
 })
 export class AdminUserListComponent implements OnInit {
@@ -175,7 +191,22 @@ export class AdminUserListComponent implements OnInit {
 
   totalPages = () => Math.max(1, Math.ceil((this.result()?.totalCount ?? 0) / this.pageSize));
 
+  /** Null until it is known. */
+  readonly maxPoints       = signal<number | null>(null);
+  readonly maxPointsMsg    = signal('');
+  readonly canSetMaxPoints = inject(AuthService).hasPermission('Feature.ManagePublicVnp');
+
+  saveMaxPoints(): void {
+    const max = this.maxPoints();
+    if (max === null || !Number.isInteger(max) || max < 0 || max > 50) { this.maxPointsMsg.set('Give a number from 0 to 50.'); return; }
+    this.admin.setPrivatePointsLimit(max).subscribe({
+      next:  () => this.maxPointsMsg.set('Saved.'),
+      error: err => this.maxPointsMsg.set(err?.error?.error ?? 'Not saved. Please try again.'),
+    });
+  }
+
   ngOnInit(): void {
+    this.admin.getPrivatePointsLimit().subscribe({ next: l => this.maxPoints.set(l.maxPerUser), error: () => { /* not shown */ } });
     this.admin.getAccessLevels().subscribe(levels => this.accessLevels.set(levels));
     this.loadUsers();
   }

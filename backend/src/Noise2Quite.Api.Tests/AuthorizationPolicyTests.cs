@@ -27,6 +27,7 @@ public class AuthorizationPolicyTests
         "CreateVnp",
         "EditVnp",
         "DeleteVnp",
+        "ManagePublicVnp",
     ];
 
     // ── Permission codes expected in the Permissions catalog ─────────────────
@@ -38,6 +39,7 @@ public class AuthorizationPolicyTests
         "Feature.CreateVnp",
         "Feature.EditVnp",
         "Feature.DeleteVnp",
+        "Feature.ManagePublicVnp",
         "Feature.SavePersonalConfig",
         "Feature.ManageSharedConfig",
         "Feature.ExportData",
@@ -67,6 +69,7 @@ public class AuthorizationPolicyTests
         ["CreateVnp"]         = "Feature.CreateVnp",
         ["EditVnp"]           = "Feature.EditVnp",
         ["DeleteVnp"]         = "Feature.DeleteVnp",
+        ["ManagePublicVnp"]   = "Feature.ManagePublicVnp",
     };
 
     // ── PermissionRequirement unit tests ──────────────────────────────────────
@@ -175,12 +178,12 @@ public class AuthorizationPolicyTests
     // ── Catalog completeness ──────────────────────────────────────────────────
 
     [Fact]
-    public void PermissionCatalog_Contains18Permissions()
+    public void PermissionCatalog_Contains19Permissions()
     {
-        // The seed data defines exactly 18 permissions (IDs 1-18).
+        // The seed data defines exactly 19 permissions (IDs 1-19).
         // If a permission is added, this test will remind the developer to also
         // add a policy and update the frontend permission constants.
-        Assert.Equal(18, ExpectedPermissionCodes.Length);
+        Assert.Equal(19, ExpectedPermissionCodes.Length);
     }
 
     // ── Access level / permission membership ─────────────────────────────────

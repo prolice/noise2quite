@@ -113,6 +113,11 @@ For both modes, the route comes from `/api/history/route`, checked with the reco
 ### Floating windows
 Every window over the map can be moved: `appDraggable=".its-header"` on its element (`features/map/services/draggable.ts`). Map popups get it on `popupopen`. Past days show their own METAR, decoded by `PastWeather.Observe`, at the time of the replay or at `TrackHistoryService.weatherAt` for the tracks.
 
+### Noise points: public and private
+- The public points come from `resources/virtualNoisePoints/`; what is changed or added online is in the database (`NoisePoints`), over the file, because a deployment replaces the file.
+- A point added online is private: `OwnerId`, never sent to anybody. `PointsDataService.GetAllRaw()` holds everybody's points and is for the computation only. **An answer uses `VisibleTo(user.Id())` / `Find(id, user.Id())`**, and a private point of somebody else is a 404, also for an administrator.
+- At most 2 per person by default, changed in the admin panel (`AppSettings`, `PUT /api/admin/private-points`).
+
 ### Past flights and noise report
 - `track-selection.service.ts` (`features/map/services/`) holds what isolates flights in Tracks: criteria, zones drawn with `zone-draw.ts`, flights kept by hand. `TrackHistoryService.shown` applies it.
 - `features/map/report/` makes the PDF of a station in the browser (`jspdf`, loaded on demand). `EQUATIONS` and the text of `noise-report-pdf.ts` describe the server's model: **change them with it**.
@@ -152,7 +157,9 @@ Policies defined in `Program.cs` map to `Feature` enum values seeded in `AppDbCo
 | `AuthenticatedUser` | Any valid JWT |
 | `AdminPanel` | `Feature.ViewAdminPanel` |
 | `ManageUsers` / `ManageRoles` / `ManagePermissions` | Corresponding manage features |
-| `SwitchAirport`, `UploadOverlay`, `CreateVnp`, `EditVnp`, `DeleteVnp` | Feature-specific |
+| `SwitchAirport`, `UploadOverlay` | Feature-specific |
+| `CreateVnp`, `EditVnp`, `DeleteVnp` | Feature-specific, for the person's own points only |
+| `ManagePublicVnp` | Points that everybody sees, and the number of private points per person |
 | `DebugMode` | `/api/debug/*`, `/api/noise/*`, `POST /api/points/noise/debug` |
 
 ## Endpoint Reference
@@ -160,7 +167,7 @@ Policies defined in `Program.cs` map to `Feature` enum values seeded in `AppDbCo
 Each file in `backend/src/Noise2Quite.Api/Endpoints/` registers routes as extension methods on `IEndpointRouteBuilder`:
 
 - `AuthEndpoints` — login, register, token refresh, social OAuth callbacks
-- `PointsEndpoints` — VNP GeoJSON, noise history, live SSE stream
+- `PointsEndpoints` — VNP GeoJSON, noise history, add/change/delete points
 - `AirportEndpoints` — airport list, switch active airport
 - `TracksEndpoints` — live trajectory data for map display
 - `AcousticEndpoints` — noise computations on demand, `DebugMode` only

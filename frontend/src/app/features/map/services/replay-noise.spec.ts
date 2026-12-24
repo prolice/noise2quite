@@ -53,6 +53,14 @@ describe('ReplayNoiseService', () => {
     go(7150); expect(asked).toEqual([0, 600, 1200, 6600]);
   });
 
+  it('asks again once the points have changed', () => {
+    go(130);
+    service.reload();
+    go(130);
+    expect(asked).toEqual([0, 0]);
+    expect(level()).toBe(42);
+  });
+
   it('asks nothing while the slider moves', () => {
     go(100);
     for (let s = 700; s < 6100; s += 200) go(s, 40);

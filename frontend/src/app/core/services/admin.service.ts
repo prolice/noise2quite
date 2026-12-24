@@ -23,6 +23,17 @@ export class AdminService {
   private readonly http = inject(HttpClient);
   private readonly base = `${environment.apiBaseUrl}/api/admin`;
 
+  // ── Settings ────────────────────────────────────────────────────────────────
+
+  /** How many private noise points one user may have. */
+  getPrivatePointsLimit(): Observable<{ maxPerUser: number }> {
+    return this.http.get<{ maxPerUser: number }>(`${this.base}/private-points`);
+  }
+
+  setPrivatePointsLimit(maxPerUser: number): Observable<void> {
+    return this.http.put<void>(`${this.base}/private-points`, { maxPerUser });
+  }
+
   // ── Users ───────────────────────────────────────────────────────────────────
 
   getUsers(query: AdminUserQuery = {}): Observable<PaginatedResult<UserListItem>> {

@@ -58,13 +58,12 @@ public sealed class VirtualNoiseComputerService
     /// the weather, and the reference levels of each aircraft.
     /// </summary>
     /// <param name="weather">Weather of each instant, for a past period; that of now without it.</param>
-    /// <param name="pointId">Only this point.</param>
+    /// <param name="pointIds">Only these points.</param>
     public IReadOnlyList<NoiseFrame> Compute(
         IReadOnlyList<(DateTime Utc, IReadOnlyList<AircraftState> Aircraft)> instants,
-        Func<DateTime, Meteo>? weather = null, string? pointId = null)
+        Func<DateTime, Meteo>? weather = null, IReadOnlyCollection<string>? pointIds = null)
     {
-        var metas  = BuildPointMetas();
-        if (pointId is not null) metas = metas.Where(m => m.Id.Equals(pointId, StringComparison.OrdinalIgnoreCase)).ToList();
+        var metas  = Metas(pointIds);
         var now    = _metar.CurrentMeteo;
         var levels = new Dictionary<string, AircraftAcousticParametersV2>(StringComparer.OrdinalIgnoreCase);
 
@@ -87,8 +86,12 @@ public sealed class VirtualNoiseComputerService
         }).ToList();
     }
 
-    /// <summary>Changes when a point is added, removed or moved: older results are no longer right.</summary>
-    public string PointsKey() => string.Join(';', BuildPointMetas().Select(m => m.Series));
+    /// <summary>Changes when one of these points is added, removed or moved: older results are no longer right.</summary>
+    public string PointsKey(IReadOnlyCollection<string> pointIds) => string.Join(';', Metas(pointIds).Select(m => m.Series));
+
+    private IReadOnlyList<PointMeta> Metas(IReadOnlyCollection<string>? pointIds)
+        => pointIds is null ? BuildPointMetas()
+            : BuildPointMetas().Where(m => pointIds.Contains(m.Id, StringComparer.OrdinalIgnoreCase)).ToList();
 
     private PointNoiseLiveItem ComputePoint(
         PointMeta meta, DateTime utc, List<Source> sources, Meteo meteo,

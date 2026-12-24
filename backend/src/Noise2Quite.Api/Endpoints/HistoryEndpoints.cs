@@ -82,7 +82,7 @@ public static class HistoryEndpoints
                 return Results.Problem($"Ask for {MaxNoiseMinutes} minutes at most, in the past.", statusCode: 400);
             var airport = airports.Current;
             if (from < await history.EarliestUtcAsync(airport, SignedIn(user), ct)) return TooOld(history, user);
-            return await noise.TimelineAsync(airport, from, minutes * 60, ct) is { } timeline ? Results.Ok(timeline) : Results.NoContent();
+            return await noise.TimelineAsync(airport, from, minutes * 60, user.Id(), ct) is { } timeline ? Results.Ok(timeline) : Results.NoContent();
         })
         .WithName("GetHistoryNoise").AllowAnonymous()
         .WithSummary("Noise of every station for each second of a past period, like in GET /api/live. 204 without traffic data.");
@@ -94,11 +94,11 @@ public static class HistoryEndpoints
         {
             // The day when the clocks go back has 25 hours.
             if (!Past(from, to) || to - from > 25 * 3600) return Results.Problem("Ask for one day at most, in the past.", statusCode: 400);
-            if (points.GetById(id) is not { Properties: var point }) return Results.NotFound();
+            if (points.Find(id, user.Id()) is not { } point) return Results.NotFound();
             var airport = airports.Current;
             if (from < await history.EarliestUtcAsync(airport, SignedIn(user), ct)) return TooOld(history, user);
 
-            return Results.Ok(await noise.StationAsync(airport, points.GetAllRaw().First(p => p.Id == point.Id), from, to, ct));
+            return Results.Ok(await noise.StationAsync(airport, point, from, to, ct));
         })
         .WithName("GetHistoryPointNoise").AllowAnonymous()
         .WithSummary("Noise of one station for each second of a past day, with its Lden and the aircraft heard.");

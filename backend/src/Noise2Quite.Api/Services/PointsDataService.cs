@@ -1,192 +1,219 @@
+using System.Globalization;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Noise2Quite.Acoustics;
+using Noise2Quite.Api.Data;
+using Noise2Quite.Api.Data.Entities;
 using Noise2Quite.Api.Models;
 
 namespace Noise2Quite.Api.Services;
 
+public enum PointChange { Done, NotFound, Exists, LimitReached }
+
 /// <summary>
-/// Manages the virtual noise points loaded from (and persisted back to)
-/// virtual_noise_points_ebci.json.
+/// The virtual noise points of the active airport: those of the shipped file, with the changes and
+/// the additions kept in the database (a new version of the application replaces the file).
 ///
-/// Supports full CRUD.  All mutating operations re-write the source JSON file
-/// so changes survive a process restart.
-/// Thread-safety: a ReaderWriterLockSlim protects the in-memory list.
+/// A point with an owner is private: whoever reads points for a person has to give that person,
+/// and gets the public points and their own. Only the computation uses <see cref="GetAllRaw"/>.
 /// </summary>
 public sealed class PointsDataService
 {
+    public const int DefaultMaxPerUser = 2;
+    public const int HighestMaxPerUser = 50;
+    private const string MaxPerUserKey = "points.maxPrivatePerUser";
+
     private static readonly JsonSerializerOptions _readOptions = new()
     {
         PropertyNameCaseInsensitive    = true,
         UnmappedMemberHandling         = JsonUnmappedMemberHandling.Skip,
     };
 
-    private static readonly JsonSerializerOptions _writeOptions = new()
-    {
-        WriteIndented          = true,
-        PropertyNamingPolicy   = JsonNamingPolicy.CamelCase,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-    };
-
-    private string                   _filePath;
-    private AirportReferenceOptions  _airport;
     private readonly ILogger<PointsDataService> _log;
+    private readonly IServiceScopeFactory?      _scopes;
 
-    // In-memory mutable list – protected by _rwl
-    private readonly List<VirtualNoisePoint> _raw = [];
-    private readonly ReaderWriterLockSlim _rwl    = new();
+    /// <summary>One change at a time, database included. Reading needs no lock: the list is replaced, never changed.</summary>
+    private readonly object _gate = new();
+    private volatile AirportReferenceOptions _airport;
+    private volatile IReadOnlyList<VirtualNoisePoint> _raw = [];
+    private IReadOnlyList<VirtualNoisePoint> _shipped = [];
+    private string _icao = "EBCI";
 
+    /// <param name="scopes">Without it, only the points of the file.</param>
     public PointsDataService(
         ILogger<PointsDataService>     logger,
         IOptions<TrafficPollerOptions> opts,
-        ResourcePathResolver           resolver)
+        ResourcePathResolver           resolver,
+        IServiceScopeFactory?          scopes = null)
     {
         _log     = logger;
+        _scopes  = scopes;
         _airport = opts.Value.AirportReference;
 
-        _filePath = resolver.VirtualNoisePointsFile("ebci");
-
-        if (!File.Exists(_filePath))
+        var file = resolver.VirtualNoisePointsFile("ebci");
+        if (!File.Exists(file))
         {
-            logger.LogError("[PointsData] Virtual noise points file not found at {Path}", _filePath);
+            logger.LogError("[PointsData] Virtual noise points file not found at {Path}", file);
             return;
         }
-
-        var json     = File.ReadAllText(_filePath);
-        var loaded   = JsonSerializer.Deserialize<VirtualNoisePoint[]>(json, _readOptions) ?? [];
-        _raw.AddRange(loaded);
-
-        logger.LogInformation("[PointsData] Loaded {Count} virtual noise points from {File}",
-            _raw.Count, _filePath);
+        // The database may not be ready yet: the application calls Reload() once it is.
+        _raw = _shipped = ReadFile(file);
+        logger.LogInformation("[PointsData] Loaded {Count} virtual noise points from {File}", _raw.Count, file);
     }
 
-    // ── Runtime reload (airport switch) ───────────────────────────────────────
+    // ── Loading ───────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// Replaces the in-memory point list from the given JSON file.
-    /// Also updates the airport reference lat/lon used for radius computation.
-    /// Returns the number of points loaded.  Called by AirportSwitchService.
+    /// Points of another airport, from its file (null: it has none) and the database. The default
+    /// radii depend on the position of the airport. Returns the number of public points.
     /// </summary>
-    public int LoadFromFile(string filePath, double airportLat, double airportLon)
+    public int Load(string icao, string? filePath, double airportLat, double airportLon)
     {
-        var json   = File.ReadAllText(filePath);
-        var loaded = JsonSerializer.Deserialize<VirtualNoisePoint[]>(json, _readOptions) ?? [];
-
-        _rwl.EnterWriteLock();
-        try
+        lock (_gate)
         {
-            _raw.Clear();
-            _raw.AddRange(loaded);
-            MoveAirport(airportLat, airportLon);
-            _filePath = filePath;
+            _airport = _airport with { Lat = airportLat, Lon = airportLon };
+            _icao    = icao.ToUpperInvariant();
+            _raw = _shipped = [];
+            if (filePath is not null) _raw = _shipped = ReadFile(filePath);
+            Reload();
         }
-        finally { _rwl.ExitWriteLock(); }
-
-        _log.LogInformation("[PointsDataService] Runtime reload: {Count} points from {File}",
-            loaded.Length, filePath);
-        return loaded.Length;
+        _log.LogInformation("[PointsData] {Count} points for {Icao}", _raw.Count, _icao);
+        return _raw.Count(p => p.IsPublic);
     }
 
-    /// <summary>The radii depend on the distance to this airport (called under write lock).</summary>
-    private void MoveAirport(double lat, double lon) => _airport = _airport with { Lat = lat, Lon = lon };
-
-    /// <summary>Removes all points from memory (called when no VNP file exists for the airport).</summary>
-    public void Clear(double airportLat, double airportLon)
+    /// <summary>Reads the database again: at the start, and after an account was deleted with its points.</summary>
+    public void Reload()
     {
-        _rwl.EnterWriteLock();
-        try { _raw.Clear(); MoveAirport(airportLat, airportLon); }
-        finally { _rwl.ExitWriteLock(); }
-        _log.LogInformation("[PointsDataService] All points cleared.");
+        if (_scopes is null) return;
+        lock (_gate)
+        {
+            var saved = InDb(db => db.NoisePoints.AsNoTracking().Where(p => p.Airport == _icao).ToList());
+            var changed = saved.Where(p => p.OwnerId is null).ToDictionary(p => p.PointId, StringComparer.OrdinalIgnoreCase);
+            var shipped = _shipped.Select(p => changed.Remove(p.Id, out var row) ? row.Deleted ? null : Model(row) : p);
+            _raw = shipped.OfType<VirtualNoisePoint>()
+                .Concat(changed.Values.Where(p => !p.Deleted).Select(Model))
+                .Concat(saved.Where(p => p.OwnerId is not null).Select(Model))
+                .ToList();
+        }
     }
+
+    private static VirtualNoisePoint[] ReadFile(string path)
+        => JsonSerializer.Deserialize<VirtualNoisePoint[]>(File.ReadAllText(path), _readOptions) ?? [];
 
     // ── Read ──────────────────────────────────────────────────────────────────
 
-    public GeoJsonFeatureCollection<PointProperties> GetFeatureCollection()
-    {
-        _rwl.EnterReadLock();
-        try
-        {
-            var features = _raw
-                .Where(p => p.Enabled)
-                .Select(p => ToFeature(p))
-                .ToList()
-                .AsReadOnly();
-            return new(GeoJsonType.FeatureCollection, features);
-        }
-        finally { _rwl.ExitReadLock(); }
-    }
+    /// <summary>Every point, those that are private included: for the computation, never for an answer.</summary>
+    public IReadOnlyList<VirtualNoisePoint> GetAllRaw() => _raw;
 
-    public GeoJsonFeature<PointProperties>? GetById(string id)
-    {
-        _rwl.EnterReadLock();
-        try
-        {
-            var p = _raw.FirstOrDefault(x =>
-                string.Equals(x.Id, id, StringComparison.OrdinalIgnoreCase));
-            return p is null ? null : ToFeature(p);
-        }
-        finally { _rwl.ExitReadLock(); }
-    }
+    /// <summary>What this person may see, disabled points included. Null: a visitor.</summary>
+    public IReadOnlyList<VirtualNoisePoint> VisibleTo(string? viewer)
+        => _raw.Where(p => p.IsPublic || p.OwnerId == viewer).ToList();
 
-    /// <summary>Returns ALL points (including disabled) for the CRUD admin list.</summary>
-    public IReadOnlyList<VirtualNoisePoint> GetAllRaw()
-    {
-        _rwl.EnterReadLock();
-        try { return _raw.ToList().AsReadOnly(); }
-        finally { _rwl.ExitReadLock(); }
-    }
+    public VirtualNoisePoint? Find(string id, string? viewer)
+        => VisibleTo(viewer).FirstOrDefault(p => p.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+
+    public GeoJsonFeatureCollection<PointProperties> GetFeatureCollection(string? viewer = null)
+        => new(GeoJsonType.FeatureCollection, VisibleTo(viewer).Where(p => p.Enabled).Select(ToFeature).ToList());
+
+    public GeoJsonFeature<PointProperties>? GetById(string id, string? viewer = null)
+        => Find(id, viewer) is { } p ? ToFeature(p) : null;
 
     // ── Write ─────────────────────────────────────────────────────────────────
 
-    /// <summary>Add a new point.  Returns false if the ID already exists.</summary>
-    public bool Create(VirtualNoisePoint point)
+    /// <summary>
+    /// Adds a point: public, with the id asked, or private to its owner, with an id chosen here. An
+    /// id already taken would tell that somebody else has such a point.
+    /// </summary>
+    public (PointChange Result, VirtualNoisePoint? Point) Create(VirtualNoisePoint point)
     {
-        _rwl.EnterWriteLock();
-        try
+        lock (_gate)
         {
-            if (_raw.Any(p => string.Equals(p.Id, point.Id, StringComparison.OrdinalIgnoreCase)))
-                return false;
-            _raw.Add(point);
-            Persist();
-            return true;
+            if (point.OwnerId is { } owner)
+            {
+                if (PrivateCount(owner) >= MaxPerUser) return (PointChange.LimitReached, null);
+                point = point with { Id = $"P-{RandomNumberGenerator.GetHexString(10)}" };
+            }
+            if (_raw.Any(p => p.Id.Equals(point.Id, StringComparison.OrdinalIgnoreCase))) return (PointChange.Exists, null);
+            Save(point);
+            return (PointChange.Done, point);
         }
-        finally { _rwl.ExitWriteLock(); }
     }
 
-    /// <summary>Update an existing point.  Returns false when not found.</summary>
-    public bool Update(VirtualNoisePoint point)
+    /// <summary>Replaces a point, its owner included.</summary>
+    public PointChange Update(VirtualNoisePoint point)
     {
-        _rwl.EnterWriteLock();
-        try
+        lock (_gate)
         {
-            var idx = _raw.FindIndex(p =>
-                string.Equals(p.Id, point.Id, StringComparison.OrdinalIgnoreCase));
-            if (idx < 0) return false;
-            _raw[idx] = point;
-            Persist();
-            return true;
+            if (!_raw.Any(p => p.Id == point.Id)) return PointChange.NotFound;
+            Save(point);
+            return PointChange.Done;
         }
-        finally { _rwl.ExitWriteLock(); }
     }
 
-    /// <summary>Delete a point by ID.  Returns false when not found.</summary>
-    public bool Delete(string id)
+    public PointChange Delete(string id)
     {
-        _rwl.EnterWriteLock();
-        try
+        lock (_gate)
         {
-            var idx = _raw.FindIndex(p =>
-                string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase));
-            if (idx < 0) return false;
-            _raw.RemoveAt(idx);
-            Persist();
-            return true;
+            if (_raw.FirstOrDefault(p => p.Id == id) is not { } point) return PointChange.NotFound;
+            Save(point, deleted: true);
+            return PointChange.Done;
         }
-        finally { _rwl.ExitWriteLock(); }
     }
+
+    /// <summary>The database first: a point that could not be saved must not look as if it was.</summary>
+    private void Save(VirtualNoisePoint p, bool deleted = false)
+    {
+        if (_scopes is null) throw new InvalidOperationException("The points cannot be changed without a database.");
+        InDb(db =>
+        {
+            var row = db.NoisePoints.FirstOrDefault(r => r.Airport == _icao && r.PointId == p.Id);
+            if (deleted && !_shipped.Any(s => s.Id == p.Id))
+            {
+                if (row is not null) db.NoisePoints.Remove(row);
+                return db.SaveChanges();
+            }
+            if (row is null) db.NoisePoints.Add(row = new NoisePoint { Airport = _icao, PointId = p.Id });
+            (row.Name, row.Lat, row.Lon, row.Enabled, row.OwnerId, row.Deleted) = (p.Name, p.Lat, p.Lon, p.Enabled, p.OwnerId, deleted);
+            (row.InfluenceRadiusKm, row.ConeHalfAngleDeg) = (p.InfluenceRadiusKm, p.ConeHalfAngleDeg);
+            return db.SaveChanges();
+        });
+        Reload();
+    }
+
+    // ── Limit ─────────────────────────────────────────────────────────────────
+
+    /// <summary>Private points that one person may have, all airports together. Lowering it removes none.</summary>
+    public int MaxPerUser
+    {
+        get => _scopes is null ? DefaultMaxPerUser : InDb(db =>
+            int.TryParse(db.AppSettings.Where(s => s.Key == MaxPerUserKey).Select(s => s.Value).FirstOrDefault(),
+                NumberStyles.None, CultureInfo.InvariantCulture, out var max) ? max : DefaultMaxPerUser);
+        set => InDb(db =>
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, HighestMaxPerUser);
+            var row = db.AppSettings.Find(MaxPerUserKey);
+            if (row is null) db.AppSettings.Add(row = new AppSetting { Key = MaxPerUserKey });
+            row.Value = value.ToString(CultureInfo.InvariantCulture);
+            return db.SaveChanges();
+        });
+    }
+
+    public int PrivateCount(string owner) => _scopes is null ? 0 : InDb(db => db.NoisePoints.Count(p => p.OwnerId == owner));
 
     // ── Private helpers ───────────────────────────────────────────────────────
+
+    private T InDb<T>(Func<AppDbContext, T> work)
+    {
+        using var scope = _scopes!.CreateScope();
+        return work(scope.ServiceProvider.GetRequiredService<AppDbContext>());
+    }
+
+    private static VirtualNoisePoint Model(NoisePoint r)
+        => new(r.PointId, r.Name, r.Lat, r.Lon, r.Enabled, r.InfluenceRadiusKm, r.ConeHalfAngleDeg) { OwnerId = r.OwnerId };
 
     private GeoJsonFeature<PointProperties> ToFeature(VirtualNoisePoint p)
     {
@@ -202,7 +229,8 @@ public sealed class PointsDataService
                 MeasuredAt:        null,
                 Enabled:           p.Enabled,
                 InfluenceRadiusKm: cone.Length_km,
-                ConeHalfAngleDeg:  cone.HalfAngle_deg));
+                ConeHalfAngleDeg:  cone.HalfAngle_deg,
+                IsPublic:          p.IsPublic));
     }
 
     /// <summary>
@@ -225,22 +253,6 @@ public sealed class PointsDataService
         if (distKm >= a.FarThresholdKm)  return a.MinRadiusKm;
         var t = (distKm - a.NearThresholdKm) / (a.FarThresholdKm - a.NearThresholdKm);
         return a.MaxRadiusKm + t * (a.MinRadiusKm - a.MaxRadiusKm);
-    }
-
-    /// <summary>Serialise the current list back to the JSON file (called under write lock).</summary>
-    private void Persist()
-    {
-        try
-        {
-            var json = JsonSerializer.Serialize(_raw, _writeOptions);
-            File.WriteAllText(_filePath, json);
-            _log.LogInformation("[PointsDataService] Persisted {Count} points to {File}",
-                _raw.Count, _filePath);
-        }
-        catch (Exception ex)
-        {
-            _log.LogError(ex, "[PointsDataService] Failed to persist points to {File}", _filePath);
-        }
     }
 
     private static double HaversineKm(double lat1, double lon1, double lat2, double lon2)

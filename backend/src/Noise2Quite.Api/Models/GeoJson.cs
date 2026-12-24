@@ -43,7 +43,9 @@ public sealed record PointProperties(
     /// <summary>Length of the listening cone (km).</summary>
     double          InfluenceRadiusKm = 5.0,
     /// <summary>Half-angle of the listening cone, from the vertical (degrees).</summary>
-    double          ConeHalfAngleDeg  = Noise2Quite.Acoustics.ListeningCone.DefaultHalfAngle_deg
+    double          ConeHalfAngleDeg  = Noise2Quite.Acoustics.ListeningCone.DefaultHalfAngle_deg,
+    /// <summary>False: only the person who asks sees it.</summary>
+    bool            IsPublic = true
 );
 
 // ─── Raw resource models ──────────────────────────────────────────────────────
@@ -62,7 +64,23 @@ public sealed record VirtualNoisePoint(
     double InfluenceRadiusKm = 0,
     /// <summary>Half-angle of the listening cone, from the vertical (degrees). 0: the default one.</summary>
     double ConeHalfAngleDeg  = 0
-);
+)
+{
+    /// <summary>The only person who sees it, null when it is public. Never sent, never received.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public string? OwnerId { get; init; }
+
+    public bool IsPublic => OwnerId is null;
+}
+
+/// <summary>A point as a person asks for it.</summary>
+/// <param name="Id">Of a new public point. A private one receives its own.</param>
+/// <param name="IsPublic">Seen by everybody. Private when it is not given.</param>
+public sealed record PointRequest(
+    string? Id, string? Name, double Lat, double Lon, bool Enabled = true,
+    double InfluenceRadiusKm = 0, double ConeHalfAngleDeg = 0, bool IsPublic = false);
+
+/// <summary>The points that a person may see, and how many private ones they have and may have.</summary>
+public sealed record PointList(IReadOnlyList<VirtualNoisePoint> Points, int PrivateCount, int MaxPrivate);
 
 // ─── Noise history ────────────────────────────────────────────────────────────
 

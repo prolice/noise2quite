@@ -1,12 +1,14 @@
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Observable, ReplaySubject, Subject, defer, retry, startWith, switchMap, tap, timer } from 'rxjs';
 import { retryDelayMs } from '../../../core/services/retry-delay';
+import { AuthService } from '../../../core/auth/auth.service';
 import { ApiService } from '../../../core/services/api.service';
 import { NoiseMeasurementCollection, NoiseMeasurementFeature } from '../../../core/models/geo-json.models';
 
 @Injectable({ providedIn: 'root' })
 export class MapDataService {
-  private readonly api = inject(ApiService);
+  private readonly api  = inject(ApiService);
+  private readonly auth = inject(AuthService);
 
   /** Cache of features by id, populated when points$ emits. */
   private _featuresById = new Map<string, NoiseMeasurementFeature>();
@@ -25,6 +27,19 @@ export class MapDataService {
   private readonly _load$ = new Subject<void>();
 
   constructor() {
+    // Private points are those of one person: gone at once when somebody else, or nobody, is signed in.
+    const person = computed(() => this.auth.currentUser()?.id ?? null);
+    let known = untracked(person);
+    effect(() => {
+      const now = person();
+      if (now === known) return;
+      known = now;
+      untracked(() => {
+        this._featuresById.clear();
+        this._points$.next({ type: 'FeatureCollection', features: [] });
+        this.reload();
+      });
+    });
     // The latest demand replaces the one before, its retries included.
     this._load$.pipe(startWith(undefined), switchMap(() => this.fetch())).subscribe();
   }

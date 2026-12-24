@@ -11,7 +11,7 @@ import { AirportDto, ActiveAirportDto, SetActiveAirportRequest } from '../models
 import { RawTrackResponse, InterpolatedTrackResponse } from '../models/trajectory.models';
 import { FootprintProfileDto } from '../models/footprint.models';
 
-/** Shape stored in / returned from the JSON file. */
+/** A noise point as it is edited. The server chooses the id of a private one. */
 export interface VirtualNoisePointRaw {
   id:                string;
   name:              string;
@@ -21,6 +21,15 @@ export interface VirtualNoisePointRaw {
   /** Listening cone; 0 asks for the default. */
   influenceRadiusKm: number;
   coneHalfAngleDeg:  number;
+  /** False: only this user sees it. */
+  isPublic:          boolean;
+}
+
+export interface NoisePointList {
+  /** The public ones and those of this user. */
+  points:       VirtualNoisePointRaw[];
+  privateCount: number;
+  maxPrivate:   number;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -265,9 +274,9 @@ export class ApiService {
 
   // ── VNP CRUD ────────────────────────────────────────────────────────────────
 
-  /** GET /api/points/admin – all points including disabled */
-  getAllPointsRaw(): Observable<VirtualNoisePointRaw[]> {
-    return this.http.get<VirtualNoisePointRaw[]>(`${this.base}/api/points/admin`);
+  /** GET /api/points/admin – the points this user sees, including disabled */
+  getAllPointsRaw(): Observable<NoisePointList> {
+    return this.http.get<NoisePointList>(`${this.base}/api/points/admin`);
   }
 
   /** POST /api/points/admin – create */

@@ -22,11 +22,10 @@ public sealed class NoiseIndicatorService(
     private readonly TimeProvider _clock = time ?? TimeProvider.System;
     private readonly ConcurrentDictionary<string, (DateTimeOffset At, IReadOnlyList<NoiseHourTotal> Hours)> _archived = new();
 
-    /// <summary>Null when there is no such point.</summary>
-    public async Task<NoiseIndicators?> GetAsync(string pointId, CancellationToken ct)
+    /// <summary>Null when this person sees no such point.</summary>
+    public async Task<NoiseIndicators?> GetAsync(string pointId, CancellationToken ct, string? viewer = null)
     {
-        var point = points.GetAllRaw().FirstOrDefault(p => p.Enabled && string.Equals(p.Id, pointId, StringComparison.OrdinalIgnoreCase));
-        if (point is null) return null;
+        if (points.Find(pointId, viewer) is not { Enabled: true } point) return null;
 
         var airport = airports.Current;
         var series  = NoiseSeries.Of(airport.Icao, point, points.ConeOf(point));

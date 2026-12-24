@@ -217,6 +217,7 @@ var policyMap = new (string Policy, string Permission)[]
     (Policies.CreateVnp,         PermissionCodes.CreateVnp),
     (Policies.EditVnp,           PermissionCodes.EditVnp),
     (Policies.DeleteVnp,         PermissionCodes.DeleteVnp),
+    (Policies.ManagePublicVnp,   PermissionCodes.ManagePublicVnp),
 };
 
 var authBuilderPolicies = builder.Services.AddAuthorizationBuilder()
@@ -479,6 +480,7 @@ using (var scope = app.Services.CreateScope())
         scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>(),
         app.Configuration, app.Environment.IsDevelopment(), app.Logger);
 }
+app.Services.GetRequiredService<PointsDataService>().Reload();
 
 // ─── Middleware pipeline ───────────────────────────────────────────────────────
 
