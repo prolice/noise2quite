@@ -24,6 +24,11 @@ public sealed class PointsDataService
 {
     public const int DefaultMaxPerUser = 2;
     public const int HighestMaxPerUser = 50;
+    /// <summary>
+    /// Life of a temporary point once its owner has closed the site without signing out. An open page
+    /// renews its token, and this delay, every quarter of an hour.
+    /// </summary>
+    public static readonly TimeSpan TemporaryLife = TimeSpan.FromHours(1);
     private const string MaxPerUserKey = "points.maxPrivatePerUser";
 
     private static readonly JsonSerializerOptions _readOptions = new()
@@ -90,7 +95,12 @@ public sealed class PointsDataService
         if (_scopes is null) return;
         lock (_gate)
         {
-            var saved = InDb(db => db.NoisePoints.AsNoTracking().Where(p => p.Airport == _icao).ToList());
+            var saved = InDb(db =>
+            {
+                var now = Now;
+                db.NoisePoints.Where(p => p.ExpiresUtc <= now).ExecuteDelete();
+                return db.NoisePoints.AsNoTracking().Where(p => p.Airport == _icao).ToList();
+            });
             var changed = saved.Where(p => p.OwnerId is null).ToDictionary(p => p.PointId, StringComparer.OrdinalIgnoreCase);
             var shipped = _shipped.Select(p => changed.Remove(p.Id, out var row) ? row.Deleted ? null : Model(row) : p);
             _raw = shipped.OfType<VirtualNoisePoint>()
@@ -106,11 +116,15 @@ public sealed class PointsDataService
     // ── Read ──────────────────────────────────────────────────────────────────
 
     /// <summary>Every point, those that are private included: for the computation, never for an answer.</summary>
-    public IReadOnlyList<VirtualNoisePoint> GetAllRaw() => _raw;
+    public IReadOnlyList<VirtualNoisePoint> GetAllRaw()
+    {
+        var (points, now) = (_raw, Now);
+        return points.Any(p => p.ExpiresUtc <= now) ? points.Where(p => !(p.ExpiresUtc <= now)).ToList() : points;
+    }
 
     /// <summary>What this person may see, disabled points included. Null: a visitor.</summary>
     public IReadOnlyList<VirtualNoisePoint> VisibleTo(string? viewer)
-        => _raw.Where(p => p.IsPublic || p.OwnerId == viewer).ToList();
+        => GetAllRaw().Where(p => p.IsPublic || p.OwnerId == viewer).ToList();
 
     public VirtualNoisePoint? Find(string id, string? viewer)
         => VisibleTo(viewer).FirstOrDefault(p => p.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
@@ -127,10 +141,11 @@ public sealed class PointsDataService
     /// Adds a point: public, with the id asked, or private to its owner, with an id chosen here. An
     /// id already taken would tell that somebody else has such a point.
     /// </summary>
-    public (PointChange Result, VirtualNoisePoint? Point) Create(VirtualNoisePoint point)
+    public (PointChange Result, VirtualNoisePoint? Point) Create(VirtualNoisePoint point, bool temporary = false)
     {
         lock (_gate)
         {
+            if (temporary) point = point with { ExpiresUtc = NextEnd };
             if (point.OwnerId is { } owner)
             {
                 if (PrivateCount(owner) >= MaxPerUser) return (PointChange.LimitReached, null);
@@ -163,6 +178,33 @@ public sealed class PointsDataService
         }
     }
 
+    /// <summary>The session of this person goes on: so do their temporary points.</summary>
+    public void KeepTemporary(string owner)
+    {
+        if (!GetAllRaw().Any(p => p.IsTemporary && p.OwnerId == owner)) return;
+        lock (_gate)
+        {
+            var (now, end) = (Now, NextEnd);
+            InDb(db => db.NoisePoints.Where(p => p.OwnerId == owner && p.ExpiresUtc > now)
+                .ExecuteUpdate(p => p.SetProperty(x => x.ExpiresUtc, end)));
+            Reload();
+        }
+    }
+
+    /// <summary>This person signs out.</summary>
+    public void EndTemporary(string owner)
+    {
+        if (!_raw.Any(p => p.IsTemporary && p.OwnerId == owner)) return;
+        lock (_gate)
+        {
+            InDb(db => db.NoisePoints.Where(p => p.OwnerId == owner && p.ExpiresUtc != null).ExecuteDelete());
+            Reload();
+        }
+    }
+
+    private static long Now     => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+    private static long NextEnd => Now + (long)TemporaryLife.TotalSeconds;
+
     /// <summary>The database first: a point that could not be saved must not look as if it was.</summary>
     private void Save(VirtualNoisePoint p, bool deleted = false)
     {
@@ -177,7 +219,7 @@ public sealed class PointsDataService
             }
             if (row is null) db.NoisePoints.Add(row = new NoisePoint { Airport = _icao, PointId = p.Id });
             (row.Name, row.Lat, row.Lon, row.Enabled, row.OwnerId, row.Deleted) = (p.Name, p.Lat, p.Lon, p.Enabled, p.OwnerId, deleted);
-            (row.InfluenceRadiusKm, row.ConeHalfAngleDeg) = (p.InfluenceRadiusKm, p.ConeHalfAngleDeg);
+            (row.InfluenceRadiusKm, row.ConeHalfAngleDeg, row.ExpiresUtc) = (p.InfluenceRadiusKm, p.ConeHalfAngleDeg, p.ExpiresUtc);
             return db.SaveChanges();
         });
         Reload();
@@ -202,7 +244,11 @@ public sealed class PointsDataService
         });
     }
 
-    public int PrivateCount(string owner) => _scopes is null ? 0 : InDb(db => db.NoisePoints.Count(p => p.OwnerId == owner));
+    public int PrivateCount(string owner)
+    {
+        var now = Now;
+        return _scopes is null ? 0 : InDb(db => db.NoisePoints.Count(p => p.OwnerId == owner && (p.ExpiresUtc == null || p.ExpiresUtc > now)));
+    }
 
     // ── Private helpers ───────────────────────────────────────────────────────
 
@@ -213,7 +259,7 @@ public sealed class PointsDataService
     }
 
     private static VirtualNoisePoint Model(NoisePoint r)
-        => new(r.PointId, r.Name, r.Lat, r.Lon, r.Enabled, r.InfluenceRadiusKm, r.ConeHalfAngleDeg) { OwnerId = r.OwnerId };
+        => new(r.PointId, r.Name, r.Lat, r.Lon, r.Enabled, r.InfluenceRadiusKm, r.ConeHalfAngleDeg) { OwnerId = r.OwnerId, ExpiresUtc = r.ExpiresUtc };
 
     private GeoJsonFeature<PointProperties> ToFeature(VirtualNoisePoint p)
     {
@@ -230,7 +276,8 @@ public sealed class PointsDataService
                 Enabled:           p.Enabled,
                 InfluenceRadiusKm: cone.Length_km,
                 ConeHalfAngleDeg:  cone.HalfAngle_deg,
-                IsPublic:          p.IsPublic));
+                IsPublic:          p.IsPublic,
+                IsTemporary:       p.IsTemporary));
     }
 
     /// <summary>

@@ -74,7 +74,7 @@ function barPct(lp: number): number {
           <span class="npp__icon">📡</span>
           <div class="npp__title-block">
             <span class="npp__name">{{ point.name }}</span>
-            <span class="npp__id">{{ point.isPublic === false ? '🔒 Only you see this point' : point.id }}</span>
+            <span class="npp__id">{{ point.isTemporary ? '⏳ Only you, until you sign out' : point.isPublic === false ? '🔒 Only you see this point' : point.id }}</span>
           </div>
         </div>
         <div class="npp__header-right">

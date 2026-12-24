@@ -256,6 +256,21 @@ namespace Noise2Quite.Api.Data.Migrations
                         new
                         {
                             AccessLevelId = 2,
+                            PermissionId = 3
+                        },
+                        new
+                        {
+                            AccessLevelId = 2,
+                            PermissionId = 4
+                        },
+                        new
+                        {
+                            AccessLevelId = 2,
+                            PermissionId = 5
+                        },
+                        new
+                        {
+                            AccessLevelId = 2,
                             PermissionId = 6
                         },
                         new
@@ -317,6 +332,11 @@ namespace Noise2Quite.Api.Data.Migrations
                         {
                             AccessLevelId = 3,
                             PermissionId = 18
+                        },
+                        new
+                        {
+                            AccessLevelId = 3,
+                            PermissionId = 20
                         },
                         new
                         {
@@ -377,6 +397,11 @@ namespace Noise2Quite.Api.Data.Migrations
                         {
                             AccessLevelId = 4,
                             PermissionId = 18
+                        },
+                        new
+                        {
+                            AccessLevelId = 4,
+                            PermissionId = 20
                         },
                         new
                         {
@@ -475,6 +500,11 @@ namespace Noise2Quite.Api.Data.Migrations
                         },
                         new
                         {
+                            AccessLevelId = 5,
+                            PermissionId = 20
+                        },
+                        new
+                        {
                             AccessLevelId = 6,
                             PermissionId = 1
                         },
@@ -567,6 +597,11 @@ namespace Noise2Quite.Api.Data.Migrations
                         {
                             AccessLevelId = 6,
                             PermissionId = 19
+                        },
+                        new
+                        {
+                            AccessLevelId = 6,
+                            PermissionId = 20
                         });
                 });
 
@@ -742,6 +777,9 @@ namespace Noise2Quite.Api.Data.Migrations
                     b.Property<bool>("Enabled")
                         .HasColumnType("INTEGER");
 
+                    b.Property<long?>("ExpiresUtc")
+                        .HasColumnType("INTEGER");
+
                     b.Property<double>("InfluenceRadiusKm")
                         .HasColumnType("REAL");
 
@@ -855,6 +893,14 @@ namespace Noise2Quite.Api.Data.Migrations
                             Code = "Feature.ManagePublicVnp",
                             CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             DisplayName = "Manage Public VNPs"
+                        },
+                        new
+                        {
+                            Id = 20,
+                            Category = "VNP",
+                            Code = "Feature.KeepVnp",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            DisplayName = "Keep VNPs After Session"
                         },
                         new
                         {

@@ -23,6 +23,8 @@ export interface VirtualNoisePointRaw {
   coneHalfAngleDeg:  number;
   /** False: only this user sees it. */
   isPublic:          boolean;
+  /** Set by the server: it disappears when this user signs out. */
+  isTemporary?:      boolean;
 }
 
 export interface NoisePointList {

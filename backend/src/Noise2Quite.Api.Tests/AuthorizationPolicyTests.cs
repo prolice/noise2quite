@@ -40,6 +40,7 @@ public class AuthorizationPolicyTests
         "Feature.EditVnp",
         "Feature.DeleteVnp",
         "Feature.ManagePublicVnp",
+        "Feature.KeepVnp",
         "Feature.SavePersonalConfig",
         "Feature.ManageSharedConfig",
         "Feature.ExportData",
@@ -178,12 +179,12 @@ public class AuthorizationPolicyTests
     // ── Catalog completeness ──────────────────────────────────────────────────
 
     [Fact]
-    public void PermissionCatalog_Contains19Permissions()
+    public void PermissionCatalog_Contains20Permissions()
     {
-        // The seed data defines exactly 19 permissions (IDs 1-19).
+        // The seed data defines exactly 20 permissions (IDs 1-20).
         // If a permission is added, this test will remind the developer to also
         // add a policy and update the frontend permission constants.
-        Assert.Equal(19, ExpectedPermissionCodes.Length);
+        Assert.Equal(20, ExpectedPermissionCodes.Length);
     }
 
     // ── Access level / permission membership ─────────────────────────────────
@@ -191,8 +192,8 @@ public class AuthorizationPolicyTests
     [Fact]
     public void MemberLevel_ShouldNotHaveAdminPermissions()
     {
-        // IDs from seed: Member(2) has permissions [1,2,6,14,18]
-        var memberPermIds = new[] { 1, 2, 6, 14, 18 };
+        // IDs from seed: Member(2) has permissions [1,2,3,4,5,6,14,18]
+        var memberPermIds = new[] { 1, 2, 3, 4, 5, 6, 14, 18 };
         var adminOnlyIds  = new[] { 10, 11, 12, 13, 16, 17 };
 
         var forbidden = adminOnlyIds.Intersect(memberPermIds).ToArray();

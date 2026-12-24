@@ -39,6 +39,8 @@ export interface PointProperties {
   coneHalfAngleDeg: number;
   /** False: only this user sees it. */
   isPublic?: boolean;
+  /** It disappears when this user signs out. */
+  isTemporary?: boolean;
 }
 
 /** Convenience alias for a typed noise-point feature */

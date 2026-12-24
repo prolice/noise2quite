@@ -20,6 +20,9 @@ public sealed class NoisePoint
     public string?  OwnerId { get; set; }
     public AppUser? Owner   { get; set; }
 
+    /// <summary>Unix seconds when a temporary point ends, moved on while its owner is there. Null: it is kept.</summary>
+    public long? ExpiresUtc { get; set; }
+
     /// <summary>A shipped point that was deleted: the file still has it.</summary>
     public bool Deleted { get; set; }
 }

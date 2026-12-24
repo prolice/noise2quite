@@ -45,7 +45,9 @@ public sealed record PointProperties(
     /// <summary>Half-angle of the listening cone, from the vertical (degrees).</summary>
     double          ConeHalfAngleDeg  = Noise2Quite.Acoustics.ListeningCone.DefaultHalfAngle_deg,
     /// <summary>False: only the person who asks sees it.</summary>
-    bool            IsPublic = true
+    bool            IsPublic = true,
+    /// <summary>It disappears when the session of its owner ends.</summary>
+    bool            IsTemporary = false
 );
 
 // ─── Raw resource models ──────────────────────────────────────────────────────
@@ -69,7 +71,11 @@ public sealed record VirtualNoisePoint(
     /// <summary>The only person who sees it, null when it is public. Never sent, never received.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public string? OwnerId { get; init; }
 
-    public bool IsPublic => OwnerId is null;
+    /// <summary>When a temporary point ends (Unix seconds), null when it is kept.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public long? ExpiresUtc { get; init; }
+
+    public bool IsPublic    => OwnerId is null;
+    public bool IsTemporary => ExpiresUtc is not null;
 }
 
 /// <summary>A point as a person asks for it.</summary>

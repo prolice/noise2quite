@@ -196,6 +196,7 @@ describe('Frontend/backend permission alignment — code constants', () => {
     editVnp:           'Feature.EditVnp',
     deleteVnp:         'Feature.DeleteVnp',
     managePublicVnp:   'Feature.ManagePublicVnp',
+    keepVnp:           'Feature.KeepVnp',
     debugMode:         'Feature.DebugMode',
     switchAirport:     'Feature.SwitchAirport',
     savePersonalConfig:'Feature.SavePersonalConfig',

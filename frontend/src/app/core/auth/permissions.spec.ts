@@ -36,6 +36,7 @@ describe('Permission code constants', () => {
     'Feature.EditVnp',
     'Feature.DeleteVnp',
     'Feature.ManagePublicVnp',
+    'Feature.KeepVnp',
     'Feature.ExportData',
     'Feature.UploadOverlay',
     'Feature.ManageSharedConfig',
