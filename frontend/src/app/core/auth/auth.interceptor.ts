@@ -1,9 +1,12 @@
 import { HttpInterceptorFn, HttpErrorResponse } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { from, switchMap, catchError, throwError } from 'rxjs';
+import { environment } from '../../../environments/environment';
 import { AuthService } from './auth.service';
 
-/** URLs that should NOT receive a Bearer token. */
+const API_ORIGIN = new URL(environment.apiBaseUrl, location.href).origin;
+
+/** Paths that should NOT receive a Bearer token. */
 const PUBLIC_URLS = [
   '/api/auth/login',
   '/api/auth/register',
@@ -19,13 +22,10 @@ const PUBLIC_URLS = [
  * 2. On 401 response, attempts token refresh and retries the request once.
  */
 export const authInterceptor: HttpInterceptorFn = (req, next) => {
-  // First, without AuthService: it renews an expired token while it is being created.
-  if (PUBLIC_URLS.some(url => req.url.includes(url))) {
-    return next(req);
-  }
-
-  // Only attach token to API calls
-  if (!req.url.includes('/api/')) {
+  // The token goes to our server only: another address may well contain "/api/".
+  // Public paths first, without AuthService: it renews an expired token while it is being created.
+  const { origin, pathname } = new URL(req.url, location.href);
+  if (origin !== API_ORIGIN || !pathname.startsWith('/api/') || PUBLIC_URLS.includes(pathname)) {
     return next(req);
   }
 
@@ -38,8 +38,9 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
   return next(authedReq).pipe(
     catchError((error: HttpErrorResponse) => {
       if (error.status === 401 && token) {
-        // Try refresh
-        return from(auth.refreshAccessToken()).pipe(
+        // Renewed since this request left: its new token is enough. Otherwise ask for one.
+        const current = auth.getAccessToken();
+        return from(current && current !== token ? Promise.resolve(true) : auth.refreshAccessToken()).pipe(
           switchMap(success => {
             if (success) {
               const newToken = auth.getAccessToken();

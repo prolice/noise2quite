@@ -238,6 +238,8 @@ public static class AdminEndpoints
         string id,
         SetAccountStatusRequest req,
         AdminGuard guard,
+        TokenService tokens,
+        SessionCheck sessions,
         AppDbContext db)
     {
         if (!Enum.TryParse<AccountStatus>(req.Status, true, out var status))
@@ -256,7 +258,11 @@ public static class AdminEndpoints
         var previous = user.AccountStatus;
         user.AccountStatus = status;
         user.UpdatedAt     = DateTimeOffset.UtcNow;
+        // The tokens of before stay refused, even once the account is active again.
+        if (status != AccountStatus.Active) user.SecurityStamp = Guid.NewGuid().ToString("N");
         await db.SaveChangesAsync();
+        if (status != AccountStatus.Active) await tokens.RevokeAllAsync(id);
+        sessions.Forget(id);   // an account active again can be used at once
         guard.Done("SetStatus", id, $"{previous} -> {status}");
 
         return Results.NoContent();
@@ -269,6 +275,7 @@ public static class AdminEndpoints
         UserManager<AppUser> userManager,
         AdminGuard guard,
         PointsDataService points,
+        SessionCheck sessions,
         AppDbContext db)
     {
         var user = await db.Users.FindAsync(id);
@@ -285,6 +292,7 @@ public static class AdminEndpoints
             var errors = string.Join("; ", result.Errors.Select(e => e.Description));
             return Results.BadRequest(new { error = $"Failed to delete user: {errors}" });
         }
+        sessions.Forget(id);
         points.Reload();   // theirs went with the account
         guard.Done("DeleteUser", id, $"level {user.AccessLevelId}");
 

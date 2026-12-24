@@ -18,6 +18,8 @@ const ACCESS_TOKEN_KEY  = 'n2q_access_token';
 const REFRESH_TOKEN_KEY = 'n2q_refresh_token';
 const TOKEN_EXPIRY_KEY  = 'n2q_token_expiry';
 const RETURN_URL_KEY    = 'n2q_return_url';
+/** One tab at a time renews the session. */
+const REFRESH_LOCK      = 'n2q_refresh';
 
 /**
  * AuthService – manages JWT-based authentication.
@@ -45,6 +47,7 @@ export class AuthService implements OnDestroy {
 
   constructor() {
     this.ready = this.restoreSession();
+    window.addEventListener('storage', this.onOtherTab);
   }
 
   // ── Public API ──────────────────────────────────────────────────────────────
@@ -99,6 +102,11 @@ export class AuthService implements OnDestroy {
     this.handleTokens(tokens);
   }
 
+  /** Tokens received outside a sign-in: a changed password ends the session it was changed in. */
+  replaceSession(tokens: TokenResponse): void {
+    this.handleTokens(tokens);
+  }
+
   /** Request a password reset email. */
   async forgotPassword(email: string): Promise<void> {
     const body: ForgotPasswordRequest = { email };
@@ -115,20 +123,20 @@ export class AuthService implements OnDestroy {
     );
   }
 
-  /** Log out – revoke refresh token and clear local state. */
+  /** Log out – clear local state, then revoke the refresh token. */
   async logout(): Promise<void> {
     const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
-    if (refreshToken) {
-      try {
-        await firstValueFrom(
-          this.http.post(`${this.base}/api/auth/revoke`, { refreshToken })
-        );
-      } catch {
-        // Best-effort revocation
-      }
-    }
     this.clearSession();
     this.router.navigate(['/login']);
+    if (refreshToken) await this.revoke(refreshToken);
+  }
+
+  private async revoke(refreshToken: string): Promise<void> {
+    try {
+      await firstValueFrom(this.http.post(`${this.base}/api/auth/revoke`, { refreshToken }));
+    } catch {
+      // Best-effort revocation
+    }
   }
 
   /** Check if the user has a specific permission. */
@@ -143,20 +151,37 @@ export class AuthService implements OnDestroy {
 
   /** Attempt to refresh the access token. Returns true on success. Demands at the same time share one request. */
   refreshAccessToken(): Promise<boolean> {
-    return this.refreshing ??= this.askNewTokens().finally(() => this.refreshing = null);
+    return this.refreshing ??= this.renewInTurn().finally(() => this.refreshing = null);
+  }
+
+  /** The tabs share one session: the first renews it, the others take what it got. */
+  private async renewInTurn(): Promise<boolean> {
+    const before = localStorage.getItem(REFRESH_TOKEN_KEY);
+    const renew  = async () =>
+      localStorage.getItem(REFRESH_TOKEN_KEY) !== before && this.takeStoredSession() || await this.askNewTokens();
+    return navigator.locks ? await navigator.locks.request(REFRESH_LOCK, renew) : await renew();
   }
 
   private async askNewTokens(): Promise<boolean> {
     const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
     if (!refreshToken) return false;
+    // While the answer was on its way: signed out, signed in again or renewed, here or in another tab.
+    const replaced = () => localStorage.getItem(REFRESH_TOKEN_KEY) !== refreshToken;
 
     try {
       const tokens = await firstValueFrom(
         this.http.post<TokenResponse>(`${this.base}/api/auth/refresh`, { refreshToken })
       );
+      // A browser may show what another tab stored only after this renewal left. The server cancelled that
+      // token when it gave this one, so for the same account the answer just received is the good one.
+      if (replaced() && this.decodeToken(tokens.accessToken)?.sub !== this.decodeToken(this.getAccessToken() ?? '')?.sub) {
+        void this.revoke(tokens.refreshToken);
+        return this.takeStoredSession();
+      }
       this.handleTokens(tokens);
       return true;
     } catch (err) {
+      if (replaced()) return this.takeStoredSession();
       // Only a refusal ends the session: a server that is down, slow or busy says nothing about it.
       if ([400, 401, 403].includes((err as HttpErrorResponse).status)) this.clearSession();
       return false;
@@ -164,6 +189,7 @@ export class AuthService implements OnDestroy {
   }
 
   ngOnDestroy(): void {
+    window.removeEventListener('storage', this.onOtherTab);
     if (this.refreshTimer) clearTimeout(this.refreshTimer);
   }
 
@@ -171,8 +197,8 @@ export class AuthService implements OnDestroy {
 
   private handleTokens(tokens: TokenResponse): void {
     localStorage.setItem(ACCESS_TOKEN_KEY, tokens.accessToken);
-    localStorage.setItem(REFRESH_TOKEN_KEY, tokens.refreshToken);
     localStorage.setItem(TOKEN_EXPIRY_KEY, tokens.expiresAt);
+    localStorage.setItem(REFRESH_TOKEN_KEY, tokens.refreshToken);   // last: the other tabs read all three when it changes
 
     const payload = this.decodeToken(tokens.accessToken);
     if (payload) {
@@ -180,6 +206,25 @@ export class AuthService implements OnDestroy {
     }
 
     this.scheduleRefresh(tokens.expiresAt);
+  }
+
+  /** Another tab signed in, renewed the session or signed out. */
+  private readonly onOtherTab = (e: StorageEvent): void => {
+    if (e.key !== REFRESH_TOKEN_KEY && e.key !== null) return;
+    if (localStorage.getItem(REFRESH_TOKEN_KEY)) this.takeStoredSession();
+    else if (this.isLoggedIn()) {
+      this.clearSession();
+      this.router.navigate(['/login']);
+    }
+  };
+
+  /** Takes the session another tab stored. False when there is none, or an expired one. */
+  private takeStoredSession(): boolean {
+    const payload = this.decodeToken(this.getAccessToken() ?? '');
+    if (!payload || Date.now() >= payload.exp * 1000) return false;
+    this._user.set(this.toUser(payload));
+    this.scheduleRefresh(localStorage.getItem(TOKEN_EXPIRY_KEY) ?? new Date(payload.exp * 1000).toISOString());
+    return true;
   }
 
   private async restoreSession(): Promise<void> {

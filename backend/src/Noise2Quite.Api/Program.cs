@@ -160,6 +160,10 @@ var authBuilder = builder.Services
             IssuerSigningKey         = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSettings.SecretKey)),
             ClockSkew                = TimeSpan.FromSeconds(30),
         };
+        options.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = c => c.HttpContext.RequestServices.GetRequiredService<SessionCheck>().ValidateAsync(c),
+        };
     });
 
 // ── External OAuth providers (optional – configured via appsettings) ──────────
@@ -236,6 +240,9 @@ foreach (var (policy, permission) in policyMap)
 
 // ── Identity services ─────────────────────────────────────────────────────────
 builder.Services.AddScoped<TokenService>();
+builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<SessionCheck>();
+builder.Services.AddHostedService<SessionCleanupService>();
 builder.Services.AddScoped<PermissionService>();
 builder.Services.AddScoped<AdminGuard>();
 builder.Services.Configure<EmailSettings>(builder.Configuration.GetSection(EmailSettings.Section));
