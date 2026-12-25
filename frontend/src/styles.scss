@@ -212,6 +212,17 @@ app-root {
   b { font-weight: 700; }
 }
 
+// ── Dark basemap: only its pictures are filtered, whatever the map ───────────
+.leaflet-container.basemap-dark {
+  background: #1a1a1a;
+  .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.45); }
+  &.basemap-gray .leaflet-tile-pane { filter: grayscale(1) invert(1) brightness(.75) contrast(.9); }
+  // Dark blue on black: a thin light edge, so that the colours stay those of the legend.
+  .aircraft-icon svg { filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff) !important; }
+  .leaflet-trackBundle-pane { filter: drop-shadow(0 0 1px rgba(255, 255, 255, .8)); }
+  .aircraft-label { color: #f8fafc; text-shadow: 0 0 2px #000, 0 0 2px #000, 0 0 3px #000, 0 0 4px #000; }
+}
+
 // A popup away from its place no longer points at it.
 .leaflet-popup:has(.is-moved) .leaflet-popup-tip-container { visibility: hidden; }
 

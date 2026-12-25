@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { environment } from '../../environments/environment.production';
-import { BASEMAP_REGISTRY } from './models/basemap.models';
+import { availableBasemaps } from './models/basemap.models';
 import { BASEMAP_3D } from '../features/map/three-d/basemap-3d';
 
 const read   = (path: string) => readFileSync(path, 'utf8');
@@ -16,7 +16,7 @@ const allowed = (url: string) => policy['connect-src'].some((source: string) => 
 
 describe('Content security policy', () => {
   it('lets every base map load', () => {
-    for (const map of BASEMAP_REGISTRY)
+    for (const map of availableBasemaps('key'))
       expect(allowed(map.urlTemplate.replace('{s}', map.subdomains?.[0] ?? '').replace(/[{}]/g, '')), map.id).toBe(true);
     for (const url of Object.values(BASEMAP_3D)) expect(allowed(url.replace(/[{}]/g, '')), url).toBe(true);
   });
