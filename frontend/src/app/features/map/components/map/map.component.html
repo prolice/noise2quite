@@ -94,6 +94,21 @@
           <button type="button" class="bar-item" data-closes (click)="news.show()"><i>✨</i><span>{{ 'What’s new' | t }}<small>{{ 'Version {0}' | t:news.version }}</small></span></button>
         </app-bar-menu>
 
+        <!-- ── The airport behind the noise: runways, beacons, routes ── -->
+          <app-bar-menu name="airport-layers" icon="🧭" [label]="'Airport' | t" [hint]="'Runways, beacons and routes of the airport' | t" [active]="aero.open()">
+            <button type="button" class="bar-item" data-closes [attr.aria-pressed]="aero.open()" (click)="aero.open.set(!aero.open())">
+              <i>🗂</i><span>{{ 'Manage the layers' | t }}<small>{{ 'Legend, list, strength and sources' | t }}</small></span></button>
+            @if (aero.state() === 'ready') {
+              <h3 class="bar-title">{{ 'On the map' | t }}</h3>
+              @for (l of aeroLayers; track l) {
+                @if (aero.counts()[l]) {
+                  <button type="button" class="bar-item" [attr.aria-pressed]="aero.shown(l)" (click)="aero.toggle(l)"><i class="aero-dot aero-dot--{{ l }}"></i><span>{{ aeroNames[l] }}</span></button>
+                }
+              }
+            } @else if (aero.state() === 'none') { <p class="bar-none">{{ 'Nothing is published on this site for this airport yet.' | t }}</p> }
+            <a class="bar-item" data-closes href="#/docs/airport" target="_blank" rel="noopener"><i>📖</i><span>{{ 'What these signs mean' | t }}</span></a>
+          </app-bar-menu>
+
         <!-- ── Where is this station? ── -->
         <app-bar-menu name="stations" icon="📡" [label]="'Stations' | t" [hint]="'Find a noise station on the map' | t">
           <button type="button" class="bar-item" [attr.aria-pressed]="stationTable.open()" (click)="stationTable.open.set(!stationTable.open())">
@@ -2178,6 +2193,7 @@
     }
 
     @if (stationTable.open()) { <app-station-table appDraggable=".st__head" /> }
+    @if (aero.open()) { <app-airport-layers appDraggable=".al__head" /> }
     @if (news.open()) { <app-whats-new /> }
     @if (reliability.open()) { <app-reliability /> }
 

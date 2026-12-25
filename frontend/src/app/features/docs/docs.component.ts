@@ -1,6 +1,7 @@
 import { AfterViewInit, ChangeDetectionStrategy, Component, DestroyRef, ElementRef, ViewChild, computed, inject, signal } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { CHAPTERS, Chapter } from '../../core/help/help-topics';
 import { LANGUAGES, TextPipe, chooseLanguage, language, tr } from '../../core/i18n/i18n';
@@ -11,6 +12,9 @@ import { DayDialComponent } from './day-dial.component';
 import { DocsText, searchDocs } from './docs-text';
 import { FlyOver } from './fly-over';
 import { SumComponent } from './sum.component';
+import { REFERENCES, REF_GROUPS, RefGroup } from './references';
+import { navaidSymbol } from '../map/aero/aero-symbols';
+import { NavaidKind } from '../../core/models/aero.models';
 
 /** The documentation: one page, whose address may name a chapter (/docs/lden). */
 @Component({
@@ -29,6 +33,13 @@ export class DocsComponent implements AfterViewInit {
   readonly theme     = inject(ThemeService);
   readonly docs      = this.route.snapshot.data['docs'] as DocsText;
   readonly chapters  = CHAPTERS;
+  readonly refGroups = REF_GROUPS;
+  readonly navaidKinds: NavaidKind[] = ['VOR', 'DME', 'VORDME', 'TACAN', 'VORTAC', 'NDB', 'LOC', 'MARKER'];
+  private readonly safe = inject(DomSanitizer);
+  /** Drawn by this site (aero-symbols.ts): no text from outside goes in. */
+  private readonly signs = new Map<NavaidKind, SafeHtml>();
+  sign(kind: NavaidKind): SafeHtml { let s = this.signs.get(kind); if (!s) this.signs.set(kind, s = this.safe.bypassSecurityTrustHtml(navaidSymbol(kind, 34))); return s; }
+  refsOf(group: RefGroup) { return REFERENCES.filter(r => r.group === group); }
   readonly languages = LANGUAGES;
   readonly language  = language();
   readonly chooseLanguage = chooseLanguage;

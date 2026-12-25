@@ -64,6 +64,19 @@
         } @else {
           <dl [class.words]="id === 'words'">@for (p of c.points; track p[0]) { <div><dt>{{ p[0] }}</dt><dd>{{ p[1] }}</dd></div> }</dl>
         }
+        @if (id === 'airport') {
+          <figure class="card signs"><figcaption>{{ docs.symbolsTitle }}</figcaption>
+            <ul>@for (k of navaidKinds; track k) { <li><span [innerHTML]="sign(k)"></span><b>{{ k === 'VORDME' ? 'VOR/DME' : k }}</b></li> }</ul>
+          </figure>
+        }
+        @if (id === 'references') {
+          @for (g of refGroups; track g) {
+            <h3 class="refs-title">{{ docs.refGroups[g] }}</h3>
+            <ul class="refs">@for (r of refsOf(g); track r.id) {
+              <li [id]="'ref-' + r.id"><a [href]="r.url" target="_blank" rel="noopener noreferrer"><b>{{ r.number }}</b><span>{{ r.title }}</span></a><p>{{ docs.refs[r.id] }}</p></li>
+            }</ul>
+          }
+        }
         @if (c.note) { <p class="note">{{ c.note }}</p> }
 
         @switch (id) {

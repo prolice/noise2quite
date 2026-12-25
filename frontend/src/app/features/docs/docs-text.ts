@@ -1,5 +1,6 @@
 import { Chapter } from '../../core/help/help-topics';
 import { Language, language } from '../../core/i18n/i18n';
+import { RefGroup, RefId } from './references';
 
 /** [name, explanation] */
 export type Entry = readonly [string, string];
@@ -17,6 +18,8 @@ export interface DocsText {
   lab: { height: string; side: string; departure: string; arrival: string; distance: string; delay: string; heard: string; outside: string; angle: string; far: string; drawing: string };
   day: { day: string; evening: string; night: string; result: string; none: string; say: string; dial: string; example: string };
   gap: { title: string; departures: string; arrivals: string; low: string; high: string };
+  /** The references: what each one says for this site. Their titles are in references.ts. */
+  symbolsTitle: string; refGroups: Record<RefGroup, string>; refs: Record<RefId, string>;
 }
 
 const FILES: Record<Language, () => Promise<DocsText>> = {

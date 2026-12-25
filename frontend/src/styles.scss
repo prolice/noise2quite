@@ -349,3 +349,55 @@ app-root {
 .vnp-dot__hit { position: absolute; inset: -6px; }
 .vnp-names-hidden .vnp-name { display: none; }
 .leaflet-container[data-basemap^='dark'] .vnp-name { color: #f8fafc; text-shadow: 0 0 2px #000, 0 0 2px #000, 0 0 3px #000, 0 0 4px #000; }
+
+// ── Layers of the airport: runways, beacons, points, routes, airspace (drawn by Leaflet, outside Angular) ──
+// The inks of an aeronautical chart, quiet enough to stay behind the noise. Lighter on a dark background.
+.leaflet-container {
+  --aero-ink: #1b3a6b; --aero-halo: rgba(255, 255, 255, .92); --aero-runway: #334155; --aero-runway-line: #fff;
+  --aero-sid: #0f766e; --aero-star: #b45309; --aero-app: #6d28d9; --aero-ctr: #1d4ed8; --aero-tma: #a21caf; --aero-chip-text: #fff;
+}
+.leaflet-container[data-basemap^='dark'] {
+  --aero-ink: #bcd4ff; --aero-halo: rgba(8, 15, 35, .9); --aero-runway: #e2e8f0; --aero-runway-line: #0f172a;
+  --aero-sid: #5eead4; --aero-star: #fbbf24; --aero-app: #c4b5fd; --aero-ctr: #93c5fd; --aero-tma: #f0abfc; --aero-chip-text: #0b1220;
+}
+// In the 3D view the landscape may be dark or bright: light ink, dark edge.
+.aero-3d { --aero-ink: #eef4ff; --aero-halo: rgba(8, 15, 35, .95); position: absolute; left: 0; top: 0; cursor: default; pointer-events: auto; }
+.aero-pane { transition: opacity .25s; }
+.aero-runway { stroke: var(--aero-halo); fill: var(--aero-runway); }
+.aero-axis { stroke: var(--aero-ink); opacity: .55; }
+.aero-beam { stroke: var(--aero-ink); fill: var(--aero-ink); }
+.aero-air { stroke: var(--aero-ctr); fill: var(--aero-ctr); }
+.aero-air--tma, .aero-air--cta { stroke: var(--aero-tma); fill: var(--aero-tma); }
+.aero-proc-halo { stroke: var(--aero-halo); opacity: .75; }
+.aero-proc { transition: stroke-width .15s; }
+.aero-proc--sid, .aero-arrow--sid { stroke: var(--aero-sid); color: var(--aero-sid); }
+.aero-proc--star, .aero-arrow--star { stroke: var(--aero-star); color: var(--aero-star); }
+.aero-proc--app, .aero-arrow--app { stroke: var(--aero-app); color: var(--aero-app); }
+.aero-proc:hover { stroke-width: 4px; }
+.aero-arrow svg { display: block; filter: drop-shadow(0 0 1.5px var(--aero-halo)); }
+.aero-mark {
+  display: grid; place-items: center; color: var(--aero-ink); overflow: visible;
+  svg { display: block; filter: drop-shadow(0 0 1.2px var(--aero-halo)) drop-shadow(0 0 1.2px var(--aero-halo)); transition: transform .15s; }
+  &:hover svg { transform: scale(1.18); }
+  &__name { position: absolute; left: calc(100% + 3px); top: 50%; translate: 0 -50%; font: 700 10.5px/1 ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace; letter-spacing: .04em; white-space: nowrap;
+    color: var(--aero-ink); text-shadow: 0 0 2px var(--aero-halo), 0 0 2px var(--aero-halo), 0 0 3px var(--aero-halo); pointer-events: none; }
+  &--fixes &__name { font-weight: 600; font-size: 9.5px; opacity: .9; }
+}
+.aero-rwy-name { display: grid; place-items: center; pointer-events: none;
+  b { padding: 1px 4px; border-radius: 3px; font: 700 10px/1.2 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; color: var(--aero-runway-line); background: var(--aero-runway); } }
+.aero-chip { pointer-events: none;
+  span { position: absolute; translate: -50% -50%; padding: 2px 6px; border-radius: 999px; font: 700 10px/1.2 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; letter-spacing: .03em; white-space: nowrap;
+    color: var(--aero-chip-text); box-shadow: 0 0 0 1.5px var(--aero-halo); }
+  &--sid span { background: var(--aero-sid); } &--star span { background: var(--aero-star); } &--app span { background: var(--aero-app); } }
+// Pointed at from the window: it beats twice, then stays as it was.
+.aero-mark.is-pointed svg { animation: aero-point 1s ease-in-out 3; }
+path.is-pointed { animation: aero-flash 1s ease-in-out 3; }
+@keyframes aero-point { 50% { transform: scale(1.9); } }
+@keyframes aero-flash { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .aero-mark.is-pointed svg, path.is-pointed { animation: none; } .aero-pane, .aero-mark svg, .aero-proc { transition: none; } }
+.aero-tip.leaflet-tooltip {
+  padding: 5px 9px; border: 0; border-radius: 8px; color: #eaf1ff; background: rgba(13, 24, 54, .94); box-shadow: 0 4px 16px rgba(0, 0, 0, .35);
+  font: 500 11.5px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  b { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; letter-spacing: .03em; } i { margin-left: 4px; font-style: normal; font-size: 10px; opacity: .7; } em { opacity: .75; }
+  &::before { display: none; }
+}

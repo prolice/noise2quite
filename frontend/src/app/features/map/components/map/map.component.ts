@@ -91,6 +91,9 @@ import { HelpComponent } from '../../../../core/help/help.component'; import { s
 import { FlagComponent } from '../../../../shared/components/flag.component';
 import { ACCESS_LEVEL_WORDS, LANGUAGES, TextPipe, chooseLanguage, language, tr } from '../../../../core/i18n/i18n';
 import { StationTable, StationTableComponent } from '../station-table/station-table.component';
+import { AirportLayersComponent } from '../airport-layers/airport-layers.component';
+import { AeroLayersService } from '../../aero/aero-layers.service';
+import { AERO_LAYERS } from '../../../../core/models/aero.models';
 import { ModalFocusDirective } from '../../../../shared/directives/modal-focus.directive';
 import { weatherText } from './weather-text';
 
@@ -204,7 +207,7 @@ const POPUP_HANDLES = '.acp__header, .acp__compact, .npp__header, .npp__compact,
   selector: 'app-map',
   standalone: true,
   providers: [MapSceneService],
-  imports: [CommonModule, FormsModule, DatePipe, ListeningConeComponent, TrackBundleComponent, TrackFilterComponent, ReplayBarComponent, DraggableDirective, Map3dComponent, BarMenuComponent, WhatsNewComponent, ReliabilityComponent, StationTableComponent, ModalFocusDirective, HelpComponent, FlagComponent, TextPipe],
+  imports: [CommonModule, FormsModule, DatePipe, ListeningConeComponent, TrackBundleComponent, TrackFilterComponent, ReplayBarComponent, DraggableDirective, Map3dComponent, BarMenuComponent, WhatsNewComponent, ReliabilityComponent, StationTableComponent, AirportLayersComponent, ModalFocusDirective, HelpComponent, FlagComponent, TextPipe],
   templateUrl: './map.component.html',
   styleUrls: ['./map.component.scss', './top-bar.scss'],
 })
@@ -451,6 +454,11 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   /** How far the levels can be trusted: told at the first visit. */
   readonly reliability    = inject(Reliability);
   readonly stationTable   = inject(StationTable);
+  /** Runways, beacons, routes and airspace of the airport, behind the noise. */
+  readonly aero           = inject(AeroLayersService);
+  readonly aeroLayers     = AERO_LAYERS;
+  readonly aeroNames: Record<string, string> = { runways: tr('Runways'), navaids: tr('Radio beacons'), fixes: tr('Points'), sid: tr('Departure routes'), star: tr('Arrival routes'), approach: tr('Approaches'), airspace: tr('Controlled airspace') };
+  private readonly _aeroAirport = effect(() => { const icao = this.activeAirport().icao; if (icao) untracked(() => this.aero.load(icao)); });
   readonly languages      = LANGUAGES;
   readonly language       = language();
   readonly chooseLanguage = chooseLanguage;
@@ -1829,6 +1837,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
     // Attach the overlay render service so it can create panes and render GeoJSON
     this.overlayRender.attach(this.map);
+    this.aero.attach(this.map);
 
     // Attach the noise footprint layer service so it can create the dedicated
     // 'footprintPane' and SVG renderer.  Without this call, NoiseFootprintLayerService

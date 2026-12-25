@@ -405,6 +405,11 @@ namespace Noise2Quite.Api.Data.Migrations
                         },
                         new
                         {
+                            AccessLevelId = 4,
+                            PermissionId = 21
+                        },
+                        new
+                        {
                             AccessLevelId = 5,
                             PermissionId = 1
                         },
@@ -505,6 +510,11 @@ namespace Noise2Quite.Api.Data.Migrations
                         },
                         new
                         {
+                            AccessLevelId = 5,
+                            PermissionId = 21
+                        },
+                        new
+                        {
                             AccessLevelId = 6,
                             PermissionId = 1
                         },
@@ -602,6 +612,11 @@ namespace Noise2Quite.Api.Data.Migrations
                         {
                             AccessLevelId = 6,
                             PermissionId = 20
+                        },
+                        new
+                        {
+                            AccessLevelId = 6,
+                            PermissionId = 21
                         });
                 });
 
@@ -979,6 +994,14 @@ namespace Noise2Quite.Api.Data.Migrations
                             Code = "Feature.ViewMap",
                             CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             DisplayName = "View Map"
+                        },
+                        new
+                        {
+                            Id = 21,
+                            Category = "Map",
+                            Code = "Feature.ViewAirportProcedures",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            DisplayName = "View Airport Routes"
                         },
                         new
                         {

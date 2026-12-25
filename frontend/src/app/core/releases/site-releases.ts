@@ -6,6 +6,14 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.9.0-alpha', date: '2026-12-25', title: 'The airport on the map, and the legal references',
+    changes: [
+      { kind: 'new',    text: 'Airport layers, in 2D and in 3D: runway and its axis, radio beacons with the signs of aeronautical charts, and controlled airspace. Advanced accounts also see the named points, the departure routes (SID), the arrival routes (STAR) and the approaches.' },
+      { kind: 'new',    text: 'An Airport menu and a window to manage these layers: switches, list of every item with a button to find it on the map, runway filter, legend, strength and sources.' },
+      { kind: 'new',    text: 'Documentation: a chapter on what the airport layers show, and a chapter with every European, Walloon and technical text and every data source the site relies on.' },
+    ],
+  },
+  {
     version: '0.8.1-alpha', date: '2026-12-25', title: 'The report is back, and a full review',
     changes: [
       { kind: 'fixed',  text: 'The PDF report of a station without settings of its own could not be made.' },

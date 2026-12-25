@@ -3,6 +3,8 @@ import {
 } from '@angular/core';
 import * as L from 'leaflet';
 import * as ml from 'maplibre-gl';
+import { Aero3d } from '../aero/aero-3d';
+import { AeroLayersService, aeroCredit } from '../aero/aero-layers.service';
 import { Subscription } from 'rxjs';
 import { NoiseMeasurementFeature, PointNoiseLiveItem } from '../../../core/models/geo-json.models';
 import { HistoryTrack, PassageKind } from '../../../core/models/history.models';
@@ -100,6 +102,9 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
   private readonly airport = inject(AirportService);
   private readonly api     = inject(ApiService);
   private readonly metar   = inject(MetarService);
+  /** Runways, beacons, routes and airspace of the airport, as on the flat map. */
+  private readonly aero    = inject(AeroLayersService);
+  private aero3d?: Aero3d;
 
   /** Until the scene is there. */
   readonly loading = signal(true);
@@ -194,6 +199,7 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
       if (this.wholeDay() && !this.loading()) untracked(() => this.drawDay());
     });
     effect(() => { if (this.shown().sound) this.sound.start(); else this.sound.stop(); });
+    effect(() => { const d = this.aero.data(), view = this.aero.view(); if (!this.loading()) untracked(() => this.aero3d?.show(d, { ...view, shown: l => view.shown.includes(l) })); });
     effect(() => {
       const visibility = this.shown().buildings ? 'visible' : 'none';
       if (!this.loading()) this.map?.setLayoutProperty('buildings', 'visibility', visibility);
@@ -245,12 +251,16 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
     this.sound.stop();
     this.footprints.clear();
     this.tip?.remove();
+    this.aero.use3d(null);
+    this.aero3d?.remove();
     this.map?.remove();
     ml.removeProtocol(CITY);
   }
 
   private start(): void {
     this.map!.addLayer(this.scene);
+    this.aero3d = new Aero3d(this.map!, this.scene.id, this.labelBox.nativeElement, aeroCredit(this.aero.data()?.credit ?? tr('official aeronautical publication')));
+    this.aero.use3d(at => { this.go('free'); this.map?.flyTo({ center: [at[1], at[0]], zoom: Math.max(this.map.getZoom(), 11.5), duration: 1200 }); });
     this.paintSky(this.shownUtc());
     this.scene.beforeDraw = () => this.draw();
     this.go('airport', ARRIVAL);
@@ -396,6 +406,7 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
     }
     for (const [icao24, label] of this.labels) if (!seen.has(icao24)) { label.remove(); this.labels.delete(icao24); }
     if (this.lit) this.put(this.lit.label, this.goal!.x, this.goal!.y, this.goal!.z + 330, null, -16);
+    for (const m of this.aero3d?.marks ?? []) { const [x, y] = this.frame.toLocal(m.lat, m.lon); this.put(m.el, x, y, this.ground.at(x, y), null, -12); }
     for (const s of this.stations) if (this.wholeDay()) s.label.style.display = 'none'; else this.put(s.label, s.x, s.y, s.z + s.column.height, null, -26);
   }
 

@@ -48,6 +48,8 @@ public static class PermissionCodes
     public const string ViewMap               = "Feature.ViewMap";
     public const string UploadOverlay         = "Feature.UploadOverlay";
     public const string UseAddressSearch      = "Feature.UseAddressSearch";
+    /// <summary>Named points, departure and arrival routes and approaches of the airport: their publisher restricts who may receive them.</summary>
+    public const string ViewAirportProcedures = "Feature.ViewAirportProcedures";
 
     // ── Developer ────────────────────────────────────────────────────────────
     public const string DebugMode             = "Feature.DebugMode";
