@@ -6,6 +6,7 @@ import * as L from 'leaflet';
 import { HistoryTrack } from '../../../../core/models/history.models';
 import { airportTime } from '../../services/airport-time';
 import { InterpolatedAircraft } from '../../services/aircraft-interpolation.service';
+import { MapWindowsService } from '../../services/map-windows';
 import { keepPopupFitted } from '../../services/popup-fit';
 import { ALTITUDE_BANDS, TrackBundleLayer } from '../../services/track-bundle-layer';
 import { PASSAGES, PASSAGE_KINDS, TrackHistoryService } from '../../services/track-history.service';
@@ -34,6 +35,7 @@ export class TrackBundleComponent implements OnInit, OnDestroy {
   /** This flight must be played again. */
   readonly replay    = output<HistoryTrack>();
 
+  readonly windows  = inject(MapWindowsService);
   readonly history  = inject(TrackHistoryService);
   readonly selection = inject(TrackSelectionService);
   private readonly appRef   = inject(ApplicationRef);

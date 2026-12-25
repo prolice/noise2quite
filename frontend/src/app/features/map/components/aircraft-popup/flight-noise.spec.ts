@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { FlightNoise } from '../../../../core/models/history.models';
 import { PointNoiseLiveItem } from '../../../../core/models/geo-json.models';
-import { liveRows, pastRows, shortList, stationSign } from './flight-noise.component';
+import { liveRows, pastRows, shortList } from './flight-noise.component';
+import { stationSign } from '../../services/station-locator';
 
 const heard = (pointId: string, startUtc: number): FlightNoise =>
   ({ pointId, pointName: `Name ${pointId}`, startUtc, loudestUtc: startUtc + 20, endUtc: startUtc + 40, lmax_dB: 70.2, sel_dB: 80, distance_m: 900 });

@@ -285,3 +285,58 @@ app-root {
   .adr__at   { margin-top: 0.3rem; font: 0.7rem 'Cascadia Code', 'Fira Code', monospace; color: var(--adr-soft); }
 }
 [data-theme='dark'] .address-popup .adr__head { background: linear-gradient(135deg, #0f172a 0%, #1e3a5f 100%); }
+
+// ── "Where is this station?" on the flat map (built outside Angular, see station-beacon.ts) ──
+.stn-beacon {
+  position: absolute; left: 0; top: 0; --c: 34, 211, 238;
+  > i { position: absolute; left: 0; top: 0; opacity: 0; border-radius: 50%; }
+  // A spotlight that closes on it: the rest of the map goes dark for a moment.
+  &__spot { width: 6000px; height: 6000px; margin: -3000px; background: radial-gradient(circle, transparent 95px, rgba(2, 8, 23, .35) 150px, rgba(2, 8, 23, .66) 420px); }
+  &__sweep { width: 340px; height: 340px; margin: -170px; background: conic-gradient(from 0deg, transparent 0 62%, rgba(var(--c), .5)); mask: radial-gradient(circle, #000 0 70%, transparent 71%);
+             box-shadow: inset 0 0 0 1px rgba(var(--c), .6); }
+  &__ring { width: 340px; height: 340px; margin: -170px; border: 2px solid rgb(var(--c)); box-shadow: 0 0 18px rgba(var(--c), .55), inset 0 0 18px rgba(var(--c), .35); }
+  > .stn-beacon__beam { left: -30px; top: auto; bottom: 22px; width: 60px; height: 70vh; border-radius: 0; transform-origin: bottom; clip-path: polygon(0 0, 100% 0, 62% 100%, 38% 100%);
+             background: linear-gradient(0deg, rgba(var(--c), .85), rgba(var(--c), .25) 45%, transparent); }
+  > .stn-beacon__lock { width: 92px; height: 72px; margin: -36px -46px; border-radius: 4px; --l: 3px solid #fff; filter: drop-shadow(0 0 4px rgb(var(--c))) drop-shadow(0 0 2px #0369a1);
+             background: conic-gradient(#fff 0 0) 0 0 / 18px 3px, conic-gradient(#fff 0 0) 0 0 / 3px 18px, conic-gradient(#fff 0 0) 100% 0 / 18px 3px, conic-gradient(#fff 0 0) 100% 0 / 3px 18px,
+                         conic-gradient(#fff 0 0) 0 100% / 18px 3px, conic-gradient(#fff 0 0) 0 100% / 3px 18px, conic-gradient(#fff 0 0) 100% 100% / 18px 3px, conic-gradient(#fff 0 0) 100% 100% / 3px 18px;
+             background-repeat: no-repeat; }
+  &__tag {
+    position: absolute; left: 0; top: 52px; display: flex; align-items: center; gap: 6px; width: max-content; max-width: min(420px, 92vw); padding: 7px 7px 7px 14px; transform: translateX(-50%); opacity: 0;
+    color: #f8fafc; background: rgba(15, 23, 42, .94); border-radius: 12px; box-shadow: 0 0 0 1px rgba(var(--c), .7), 0 10px 30px rgba(2, 8, 23, .5); pointer-events: none;
+    font: 600 14px/1.3 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    b { margin-right: .5em; color: rgb(var(--c)); }
+    button { flex: none; min-height: 30px; padding: 0 9px; border: 0; border-radius: 7px; background: rgba(255, 255, 255, .14); color: inherit; font: 600 12px/1 inherit; font-family: inherit; cursor: pointer;
+      &:hover { background: rgba(255, 255, 255, .28); } &:focus-visible { outline: 2px solid #fff; } }
+  }
+  &.is-there {
+    .stn-beacon__spot  { animation: stn-spot 3.2s ease-out both; }
+    .stn-beacon__sweep { animation: stn-turn 2s linear 4, stn-sweep 8s ease both; }
+    .stn-beacon__ring  { animation: stn-ring 2.4s cubic-bezier(.1, .6, .4, 1) infinite both; }
+    .stn-beacon__ring + .stn-beacon__ring { animation-delay: .8s; }
+    .stn-beacon__ring + .stn-beacon__ring + .stn-beacon__ring { animation-delay: 1.6s; }
+    .stn-beacon__beam  { animation: stn-beam 5.5s ease-out both; }
+    .stn-beacon__lock  { animation: stn-lock .75s cubic-bezier(.2, .9, .3, 1.15) .15s both; }
+    .stn-beacon__tag   { animation: stn-tag .45s cubic-bezier(.2, .9, .3, 1.2) .55s both; pointer-events: auto; }
+  }
+}
+@keyframes stn-spot  { 0% { opacity: 0; transform: scale(3); } 22%, 60% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@keyframes stn-turn  { to { rotate: 360deg; } }
+@keyframes stn-sweep { 0%, 100% { opacity: 0; } 10%, 75% { opacity: 1; } }
+@keyframes stn-ring  { 0% { opacity: 1; transform: scale(.12); } 100% { opacity: 0; transform: scale(1); } }
+@keyframes stn-beam  { 0% { opacity: 0; transform: scaleY(0); } 12% { opacity: 1; transform: none; } 65% { opacity: .9; } 100% { opacity: 0; } }
+@keyframes stn-lock  { 0% { opacity: 0; transform: scale(3.4) rotate(90deg); } 100% { opacity: 1; transform: none; } }
+@keyframes stn-tag   { 0% { opacity: 0; transform: translate(-50%, 14px); } 100% { opacity: 1; transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) {   // its place and its name, without the show
+  .stn-beacon.is-there { > * { animation: none !important; } .stn-beacon__lock, .stn-beacon__tag { opacity: 1; } .stn-beacon__ring:nth-of-type(3) { opacity: .8; transform: scale(.55); } }
+}
+
+// ── Name of each station, under its level ─────────────────────────────────────
+.vnp-name {
+  position: absolute; left: 50%; top: calc(100% + 2px); max-width: 110px; overflow: hidden; transform: translateX(-50%); pointer-events: none;
+  font: 700 10px/1.25 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; text-overflow: ellipsis; white-space: nowrap; color: #0f172a; text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff, 0 0 4px #fff;
+}
+.vnp-dot__hit { position: absolute; inset: -6px; }
+.vnp-names-hidden .vnp-name { display: none; }
+.leaflet-container[data-basemap^='dark'] .vnp-name { color: #f8fafc; text-shadow: 0 0 2px #000, 0 0 2px #000, 0 0 3px #000, 0 0 4px #000; }

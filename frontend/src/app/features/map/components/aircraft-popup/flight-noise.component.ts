@@ -8,6 +8,7 @@ import { ApiService } from '../../../../core/services/api.service';
 import { airportTime } from '../../services/airport-time';
 import { NOISE_COLOURS, noiseCategory } from '../../services/noise-level';
 import { NoiseTickService } from '../../services/noise-tick.service';
+import { StationLocatorService, stationSign } from '../../services/station-locator';
 
 export interface HeardRow { id: string; name: string; dB: number; at: number | null; state: 'done' | 'now' | 'next'; title: string }
 
@@ -38,10 +39,6 @@ export function shortList(rows: HeardRow[]): HeardRow[] {
   return rows.filter(r => kept.has(r));
 }
 
-/** The id of a private station says nothing: its name does. */
-export const stationSign = (r: Pick<HeardRow, 'id' | 'name'>): { id: string; name: string } =>
-  /^P-[0-9A-F]{10}$/i.test(r.id) ? { id: '', name: r.name || 'Private station' } : r;
-
 /** Noise tab of the popup of an aircraft: the stations it made react. */
 @Component({
   selector: 'app-flight-noise',
@@ -63,7 +60,9 @@ export const stationSign = (r: Pick<HeardRow, 'id' | 'name'>): { id: string; nam
         @for (r of shown(); track r.id) {
           <li [class.next]="r.state === 'next'" [title]="r.title">
             <strong [style.background]="r.state === 'next' ? null : colour(r.dB)">{{ r.dB | number:'1.0-0' }}<small> dB</small></strong>
-            <span><b>{{ sign(r).id }}</b> {{ sign(r).name }}</span>
+            @if (locator.known(r.id)) {
+              <button type="button" class="find" title="Show this station on the map" (click)="locator.locate(r.id)"><b>{{ sign(r).id }}</b> {{ sign(r).name }}<i aria-hidden="true">🎯</i></button>
+            } @else { <span><b>{{ sign(r).id }}</b> {{ sign(r).name }}</span> }
             <em>@if (r.state === 'now' && start() !== null) { <i>now</i> } {{ r.at === null ? '' : time(r.at) }}</em>
           </li>
         } @empty { <li class="none">{{ start() === null ? 'No station hears this aircraft now.' : 'No station reached 45 dB(A) with this flight.' }}</li> }
@@ -90,6 +89,9 @@ export const stationSign = (r: Pick<HeardRow, 'id' | 'name'>): { id: string; nam
     ul { max-height: 190px; scrollbar-width: thin; scrollbar-color: #cbd5e1 transparent; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
     li { display: grid; grid-template-columns: 3.4rem minmax(0, 1fr) auto; align-items: center; gap: 0.5rem; padding: 0.22rem 0; border-bottom: 1px solid #f1f5f9; font-size: 0.72rem; color: #334155; }
     li:last-child { border-bottom: 0; }
+    .find { position: relative; overflow: hidden; padding: 0.15rem 1.2rem 0.15rem 0; color: #1e3a8a; text-align: left; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+    .find i { position: absolute; right: 0; top: 50%; margin: 0; padding: 0; background: none; color: #1d4ed8; font-size: 0.75rem; transform: translateY(-50%); }
+    .find:hover { text-decoration: underline; }
     li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     strong { padding: 0.12rem 0; border-radius: 6px; background: #e2e8f0; color: #fff; text-align: center; font-size: 0.74rem; }
     small { font-size: 0.58rem; font-weight: 600; }
@@ -104,6 +106,7 @@ export const stationSign = (r: Pick<HeardRow, 'id' | 'name'>): { id: string; nam
 })
 export class FlightNoiseComponent {
   private readonly api  = inject(ApiService);
+  readonly locator = inject(StationLocatorService);
   private readonly tick = toSignal(inject(NoiseTickService).data$);
 
   @Input({ required: true }) set icao24(v: string) { this._icao24.set(v); }

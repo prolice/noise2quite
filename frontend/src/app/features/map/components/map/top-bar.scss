@@ -1,0 +1,115 @@
+
+// ── Top bar ───────────────────────────────────────────────────────────────────
+// Menus on the left, the moment shown in the middle, clocks and account on the right, over the whole width.
+// What repeats a menu goes first when there is less room; under $narrow, the menus are behind one button.
+$bar-h: 48px;
+$narrow: 900px;   // also in bar-menu.component.ts
+
+.topbar {
+  --bar-text: clamp(.78rem, .62rem + .18vw, .95rem);
+  position: absolute; inset: 0 0 auto; z-index: 1100; display: grid; grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr); align-items: center; gap: 12px;
+  height: $bar-h; padding: 0 12px; color: #fff; background: linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%); box-shadow: 0 2px 8px rgba(0, 0, 0, .25); user-select: none;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+
+  &__left { display: flex; align-items: center; gap: 12px; }
+  &__brand { display: flex; align-items: center; gap: .45rem; color: #fff; text-decoration: none; }
+  &__brand-name { font-size: var(--bar-text); font-weight: 700; letter-spacing: -.02em; white-space: nowrap; }
+  &__logo { display: block; width: auto; height: 28px; max-width: 120px; object-fit: contain; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .5)); }
+  &__nav { display: flex; align-items: center; gap: clamp(0px, .3vw, 8px); }
+  &__now { display: flex; align-items: center; justify-content: center; gap: 10px; }
+  &__right { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+  &__live { display: flex; gap: 6px; }
+  &__past { font-size: var(--bar-text); }
+
+  &__flat { display: flex; flex-shrink: 0; padding: 2px; border-radius: 9px; background: rgba(15, 23, 42, .35);
+    button { min-height: 30px; padding: 0 .8em; border: 0; border-radius: 7px; background: none; color: #e2e8f0; font: 600 var(--bar-text)/1 inherit; font-family: inherit; cursor: pointer;
+      &[aria-pressed='true'] { background: #fff; color: #1e3a8a; }
+      &:focus-visible { outline: 2px solid #fff; outline-offset: 1px; } } }
+
+  &__signin { min-height: 34px; padding: 0 1em; border: 0; border-radius: 8px; background: #fff; color: #1d4ed8; font: 700 var(--bar-text)/1 inherit; font-family: inherit; white-space: nowrap; cursor: pointer;
+    &:hover { background: #eff6ff; } &:focus-visible { outline: 2px solid #fff; outline-offset: 2px; } }
+
+  &__burger { display: none; place-content: center; gap: 5px; width: 40px; height: 40px; border: 0; border-radius: 8px; background: rgba(255, 255, 255, .12); cursor: pointer;
+    i { display: block; width: 20px; height: 2px; border-radius: 1px; background: #fff; transition: transform .25s, opacity .2s; }
+    &:focus-visible { outline: 2px solid #fff; outline-offset: 1px; } }
+}
+
+// ── Inside the menus ──────────────────────────────────────────────────────────
+.bar-item {
+  display: flex; align-items: center; gap: .6rem; width: 100%; min-height: 38px; padding: .3rem .7rem; border: 0; border-radius: 8px; background: none; color: #e2e8f0;
+  font: 500 .84rem/1.3 inherit; font-family: inherit; text-align: left; cursor: pointer;
+  i { flex: none; width: 1.3em; font-style: normal; text-align: center; }
+  span { flex: 1; min-width: 0; }
+  small { display: block; color: #a3b3cc; font-size: .72rem; font-weight: 400; }
+  &:hover, &:focus-visible { background: rgba(96, 165, 250, .2); color: #fff; }
+  &:focus-visible { outline: 2px solid #93c5fd; outline-offset: -2px; }
+  &:disabled { opacity: .45; cursor: default; }
+  &[aria-checked]::after { content: ''; flex: none; }
+  &[role='menuitemradio'][aria-checked='true'] { background: rgba(96, 165, 250, .16); &::after { content: '✓'; color: #7dd3fc; font-weight: 700; } }
+  &[role='menuitemcheckbox']::after {   // a switch
+    width: 30px; height: 16px; border-radius: 8px; background: radial-gradient(circle at 8px 50%, #fff 0 5px, transparent 5.6px) rgba(255, 255, 255, .22); transition: background-color .15s; }
+  &[role='menuitemcheckbox'][aria-checked='true']::after { background: radial-gradient(circle at 22px 50%, #fff 0 5px, transparent 5.6px) #3b82f6; }
+  &--admin { color: #fbbf24; } &--danger { color: #fca5a5; }
+}
+.bar-title { padding: .55rem .7rem .3rem; color: #a3b3cc; font-size: .72rem; font-weight: 600; }
+.bar-head { padding: .45rem .7rem .5rem; b { display: block; font-size: .9rem; } small { color: #a3b3cc; font-size: .74rem; } }
+.bar-none { padding: .4rem .7rem .7rem; color: #a3b3cc; font-size: .8rem; }
+.bar-clocks { display: flex; gap: 6px; padding: 0 .4rem .5rem;
+  div { flex: 1; padding: .35rem .6rem; border-radius: 8px; background: rgba(255, 255, 255, .07); }
+  dt { color: #a3b3cc; font-size: .68rem; } dd { font: 600 1rem 'Cascadia Code', 'Fira Code', Consolas, monospace; font-variant-numeric: tabular-nums; } }
+.bar-search { position: relative; padding: 0 .4rem .4rem;
+  input { width: 100%; height: 36px; padding: 0 .7rem; border: 1px solid rgba(255, 255, 255, .25); border-radius: 8px; background: rgba(255, 255, 255, .08); color: #fff; font: inherit; font-size: .84rem; color-scheme: dark;
+    &::placeholder { color: #a3b3cc; } &:focus { outline: 2px solid #60a5fa; outline-offset: -1px; } }
+  &__wait { position: absolute; right: 1rem; top: 11px; width: 14px; height: 14px; border: 2px solid rgba(255, 255, 255, .25); border-top-color: #fff; border-radius: 50%; animation: bar-turn .7s linear infinite; } }
+@keyframes bar-turn { to { transform: rotate(360deg); } }
+.bar-pair { display: flex; gap: 6px; padding: .4rem .4rem .5rem;
+  button { flex: 1; min-height: 32px; padding: 0 .6rem; border: 1px solid rgba(255, 255, 255, .22); border-radius: 8px; background: none; color: #e2e8f0; font: 600 .74rem/1 inherit; font-family: inherit; white-space: nowrap; cursor: pointer;
+    &:hover { background: rgba(255, 255, 255, .1); } &:focus-visible { outline: 2px solid #93c5fd; } } }
+
+// ── Clocks and badges ─────────────────────────────────────────────────────────
+.tb-clock-group { display: flex; gap: 6px; }
+.tb-clock { display: flex; align-items: baseline; gap: .4em; padding: .3em .65em; border-radius: 7px; background: rgba(255, 255, 255, .1); font-size: var(--bar-text); white-space: nowrap;
+  &__label { color: #c3d3f5; font-size: .72em; font-weight: 700; &--local { color: #fcd34d; } }
+  &__time { font: 600 1em/1 'Cascadia Code', 'Fira Code', Consolas, monospace; font-variant-numeric: tabular-nums; } }
+.tb-badge { padding: .25em .75em; border-radius: 99px; background: #bfdbfe; color: #1e3a8a; font-size: .74rem; font-weight: 700; white-space: nowrap;
+  &--delay { background: #1e3a8a; color: #fbbf24; box-shadow: inset 0 0 0 1.5px #fbbf24; font-variant-numeric: tabular-nums; } }
+.tb-debug-pill { padding: .2em .6em; border-radius: 99px; background: rgba(34, 211, 238, .18); color: #67e8f9; font-size: .7rem; font-weight: 700; white-space: nowrap;
+  &--needs-traffic { background: rgba(251, 191, 36, .18); color: #fbbf24; } }
+
+// ── Less room ─────────────────────────────────────────────────────────────────
+@media (max-width: 1500px) { .topbar__brand-name { display: none; } .tb-debug-pill { display: none; } }
+@media (max-width: 1280px) { .tb-clock:not(.tb-clock--local) { display: none; } }
+@media (max-width: 1120px) { .tb-clock-group { display: none; } }   // they are in the menu of the airport
+@media (max-width: 1000px) { .topbar { gap: 6px; } .bar-user { max-width: 110px; } }
+
+@media (max-width: $narrow) {
+  .topbar { grid-template-columns: auto 1fr auto; gap: 10px; padding: 0 8px; }
+  .topbar__burger { display: grid; }
+  .topbar__nav {
+    position: absolute; top: $bar-h; left: 0; right: 0; display: none; flex-direction: column; align-items: stretch; gap: 0; margin: 0; padding: 6px 8px 14px; max-height: calc(100vh - #{$bar-h}); overflow-y: auto;
+    background: #14213d; box-shadow: 0 20px 40px rgba(2, 8, 23, .5); }
+  .topbar--open {
+    .topbar__nav { display: flex; animation: bar-unfold .22s cubic-bezier(.2, .8, .3, 1); }
+    .topbar__burger { i:nth-child(1) { transform: translateY(7px) rotate(45deg); } i:nth-child(2) { opacity: 0; } i:nth-child(3) { transform: translateY(-7px) rotate(-45deg); } } }
+  .bar-item { min-height: 44px; font-size: .92rem; }
+  .bar-user { max-width: 130px; }
+}
+@keyframes bar-unfold { from { opacity: 0; transform: translateY(-12px); } }
+@media (max-width: 460px) { .topbar { gap: 7px; } .bar-user { max-width: 62px; } .tb-badge { font-size: .68rem; padding: .25em .55em; } }
+@media (max-width: 350px) { .topbar__past, .topbar__logo { display: none; } }
+@media (prefers-reduced-motion: reduce) { .topbar__nav, .topbar__burger i { animation: none !important; transition: none; } }
+
+// ── Closing a floating window ─────────────────────────────────────────────────
+.is-closed { display: none !important; }
+.win-close { flex: none; padding: .18rem .38rem; line-height: 1; font: inherit; font-size: .65rem; cursor: pointer; color: #e2e8f0; background: rgba(255, 255, 255, .15); border: 1px solid rgba(255, 255, 255, .25); border-radius: 5px;
+  &:hover { color: #fff; background: rgba(255, 255, 255, .3); }
+  &--light { color: #1d4ed8; background: #eff6ff; border-color: #bfdbfe; &:hover { color: #1d4ed8; background: #dbeafe; } } }
+
+// ── The stations window, moved aside while the map shows one of them ──────────
+.vnp-modal.vnp-modal--aside { top: 60px; left: auto; right: 12px; transform: none; max-height: calc(100vh - 100px - var(--replay-h, 0px)); animation: aside-in .35s cubic-bezier(.2, .8, .3, 1); }
+@keyframes aside-in { from { opacity: .3; transform: translateX(-30vw); } }
+.vnp-modal__find { display: flex; align-items: center; gap: .4rem; }
+@media (prefers-reduced-motion: reduce) { .vnp-modal.vnp-modal--aside { animation: none; } }
+
+// Its header stays below the bar, whatever the height of the replay controls.
+.map-legend.above-replay .map-legend__body { max-height: calc(100vh - var(--replay-h, 116px) - 145px); }

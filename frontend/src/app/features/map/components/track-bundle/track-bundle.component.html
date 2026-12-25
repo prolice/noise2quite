@@ -6,6 +6,7 @@
     </button>
     <button type="button" class="tbp__icon" [attr.aria-expanded]="!collapsed()" (click)="collapsed.set(!collapsed())"
             [attr.aria-label]="collapsed() ? 'Show the list of flights' : 'Hide the list of flights'">{{ collapsed() ? '▾' : '▴' }}</button>
+    <button type="button" class="tbp__icon" (click)="windows.close('flights')" title="Close: the View menu opens it again" aria-label="Close this window">✕</button>
   </div>
 
   <div class="tbp__body" [hidden]="collapsed() && !history.loading() && !history.error()">

@@ -35,7 +35,8 @@ app-map-3d {
   }
   &__panel &__place { font-size: 17px; }
   &__db { padding: 1px 7px; border-radius: 6px; color: #fff; }
-  &__where { margin-top: 4px; font-size: 13px; }
+  app-map-3d &__where { margin-top: 6px; font-size: 13px; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+  app-map-3d &__found-station { position: absolute; left: 0; top: 0; padding: 7px 16px; pointer-events: auto; font-size: 16px; font-weight: 700; white-space: nowrap; color: #f8fafc; background: rgba(8, 20, 48, .88); border-radius: 12px; box-shadow: 0 0 0 1px #22d3ee, 0 0 26px rgba(34, 211, 238, .55); }
   &__big { display: inline-block; min-width: 74px; margin: 8px 0 4px; padding: 2px 14px; font-size: 44px; line-height: 1.15; text-align: center; color: #fff; background: rgba(255, 255, 255, .14); border-radius: 12px; font-variant-numeric: tabular-nums; }
   app-map-3d &__close { position: absolute; right: 8px; top: 8px; width: 30px; height: 30px; border-radius: 6px; &:hover { background: rgba(255, 255, 255, .15); } }
 

@@ -7,13 +7,17 @@
   <div class="m3__veil" role="status"><p>Loading the landscape…</p></div>
 }
 
+@if (windows.shown('cameras')) {
 <div class="m3__cameras" role="group" aria-label="Camera">
   @for (c of cameras; track c.id) { <button type="button" [attr.aria-pressed]="camera() === c.id" [title]="c.title" [disabled]="wholeDay() && c.id !== 'free' && c.id !== 'airport'" (click)="go(c.id)">{{ c.label }}</button> }
+  <button type="button" (click)="windows.close('cameras')" title="Close: the View menu opens it again" aria-label="Close this window">✕</button>
 </div>
+}
 
 <aside class="m3__side" [class.m3__side--left]="wholeDay()">
-  @if (wholeDay()) {
+  @if (wholeDay() && windows.shown('day')) {
     <section class="m3__panel" aria-label="Whole day">
+      <button type="button" class="m3__close" (click)="windows.close('day')" title="Close: the View menu opens it again" aria-label="Close this window">✕</button>
       <h2 class="m3__place" role="status">{{ dayText() }}</h2>
       <div class="m3__do"><button type="button" (click)="playDay()">{{ dayRuns() ? 'Start again' : 'Play the day' }}</button></div>
     </section>
@@ -27,8 +31,10 @@
       <div class="m3__do"><button type="button" (click)="replayFlight.emit(f)">Replay this flight</button></div>
     </section>
   }
+  @if (windows.shown('scene')) {
   <details class="m3__panel" [open]="roomy">
     <summary>3D view</summary>
+    <button type="button" class="m3__close" (click)="windows.close('scene')" title="Close: the View menu opens it again" aria-label="Close this window">✕</button>
     <div class="m3__seg" role="group" aria-label="Light">
       @for (l of lights; track l.id) { <button type="button" [attr.aria-pressed]="light() === l.id" (click)="light.set(l.id)">{{ l.label }}</button> }
     </div>
@@ -41,6 +47,7 @@
       }
     }
   </details>
+  }
 
   @if (card(); as c) {
     <section class="m3__panel" aria-label="Selected aircraft">
@@ -53,7 +60,7 @@
         <div><dt>Climb</dt><dd>{{ c.climb }}</dd></div>
         <div><dt>Loudest station</dt><dd>@if (c.heard; as h) { <span class="m3__db" [style.background]="h.colour">{{ h.level }} dB(A)</span> } @else { Not heard }</dd></div>
       </dl>
-      @if (c.heard; as h) { <p class="m3__where">{{ h.station }}</p> }
+      @if (c.heard; as h) { <button type="button" class="m3__where" title="Show this station on the map" (click)="locator.locate(h.id)">🎯 {{ h.station }}</button> }
       @if (c.profile; as p) {
         <svg viewBox="0 0 100 30" preserveAspectRatio="none" role="img" aria-label="Altitude during the flight">
           <polyline [attr.points]="p.line" [attr.stroke]="p.colour"/><line [attr.x1]="p.x" [attr.x2]="p.x" y1="0" y2="30"/>

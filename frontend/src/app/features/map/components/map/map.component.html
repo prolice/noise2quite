@@ -6,311 +6,168 @@
        [style.--panel-h]="debugEnabled() ? (noiseDebugMode() && noiseDbg.result() ? '520px' : activeDebugTab() === 'stats' ? '420px' : activeDebugTab() === 'diagnostics' ? '500px' : activeDebugTab() === 'footprint' ? '540px' : '220px') : '0px'">
 
     <!-- ── Map toolbar — the one and only navigation bar ── -->
-    <header class="topbar" [class.topbar--full]="canSwitchAirport()" role="banner">
+    <header class="topbar" [class.topbar--open]="menus.all()" role="banner">
+      <div class="topbar__left">
+      <button type="button" class="topbar__burger" (click)="menus.open.set(null); menus.all.set(!menus.all())"
+              [attr.aria-expanded]="menus.all()" aria-controls="topbar-menus" aria-label="Menus"><i></i><i></i><i></i></button>
 
-      <!-- ── Brand ─────────────────────────────────────────────────────────── -->
-      <a class="topbar__brand" (click)="$event.stopPropagation()" href="/map"
-         title="Noise2Quite — back to map">
-        <img class="topbar__logo" [src]="imageUrl.logoTransparentUrl" alt="Noise2Quite"
-             (error)="$any($event.target).style.display = 'none'" />
+      <a class="topbar__brand" (click)="$event.stopPropagation()" href="/map" title="Noise2Quite — back to map">
+        <img class="topbar__logo" [src]="imageUrl.logoTransparentUrl" alt="Noise2Quite" (error)="$any($event.target).style.display = 'none'" />
         <span class="topbar__brand-name">Noise2Quite</span>
       </a>
 
-      <!-- ── Airport selector — full for admins, read-only for others ──────── -->
-      <div class="airport-selector" (click)="$event.stopPropagation()">
-        @if (canSwitchAirport()) {
-        <!-- Active airport pill -->
-        <div class="airport-selector__active" [class.airport-selector__active--switching]="airportSwitching()">
-          <span class="airport-selector__icao">{{ activeAirport().icao }}</span>
-          <span class="airport-selector__sep">|</span>
-          <span class="airport-selector__city">{{ activeAirport().city || activeAirport().name }}</span>
-          @if (activeAirport().hasVnpFile) {
-            <span class="airport-selector__vnp-badge" title="{{ activeAirport().vnpCount }} noise sensors loaded">
-              📡
-            </span>
-          }
-        </div>
+      <nav class="topbar__nav" id="topbar-menus" aria-label="Map controls">
 
-        <!-- Search box + dropdown -->
-        <div class="airport-selector__search-wrap">
-          <input
-            class="airport-selector__input"
-            type="text"
-            [value]="airportSearchQuery()"
-            (input)="onAirportSearchInput($any($event.target).value)"
-            (focus)="onAirportSearchInput(airportSearchQuery())"
-            (blur)="closeAirportSearch()"
-            placeholder="Search airport…"
-            autocomplete="off"
-            spellcheck="false"
-            aria-label="Search airport by ICAO, name or city"/>
-          @if (airportSwitching()) {
-            <span class="airport-selector__spinner"></span>
-          } @else {
-            <span class="airport-selector__icon">✈</span>
-          }
-
-          @if (airportSearchOpen()) {
-            <div class="airport-selector__dropdown" role="listbox">
-              @for (apt of airportSearchResults(); track apt.icao) {
-                <div class="airport-selector__option"
-                     role="option"
-                     (mousedown)="selectAirport(apt)">
-                  <div class="airport-selector__option-top">
-                    <span class="airport-selector__option-icao">{{ apt.icao }}</span>
-                    @if (apt.iata) {
-                      <span class="airport-selector__option-iata">{{ apt.iata }}</span>
-                    }
-                    @if (apt.hasVnpFile) {
-                      <span class="airport-selector__option-vnp" title="Noise sensors file available">📡</span>
-                    }
-                  </div>
-                  <div class="airport-selector__option-bot">
-                    <span class="airport-selector__option-name">{{ apt.name }}</span>
-                    <span class="airport-selector__option-country">{{ apt.city }}{{ apt.city && apt.country ? ', ' : '' }}{{ apt.country }}</span>
-                  </div>
-                </div>
-              }
+        <!-- ── Airport: only administrators change it ── -->
+        <app-bar-menu name="airport" icon="✈" hint="Airport" [label]="activeAirport().icao + (activeAirport().city ? ' · ' + activeAirport().city : '')">
+          <div class="bar-head"><b>{{ activeAirport().name || activeAirport().icao }}</b>
+            <small>{{ activeAirport().hasVnpFile ? activeAirport().vnpCount + ' noise stations' : 'No noise station' }}</small></div>
+          <dl class="bar-clocks">
+            <div><dt>UTC</dt><dd>{{ utcClock() }}</dd></div>
+            @if (localClock()) { <div><dt>{{ localClockLabel() }}</dt><dd>{{ localClock() }}</dd></div> }
+          </dl>
+          @if (canSwitchAirport()) {
+            <div class="bar-search">
+              <input type="search" [value]="airportSearchQuery()" (input)="onAirportSearchInput($any($event.target).value)" placeholder="Search airport…"
+                     autocomplete="off" spellcheck="false" aria-label="Search airport by ICAO, name or city"/>
+              @if (airportSwitching()) { <span class="bar-search__wait" role="status" aria-label="Changing airport"></span> }
             </div>
-          }
-        </div>
-        } @else {
-          <!-- Read-only airport display for non-admins -->
-          <div class="airport-selector__readonly" title="Active airport (switching is admin-only)">
-            <span class="airport-selector__icao">{{ activeAirport().icao }}</span>
-            <span class="airport-selector__sep">|</span>
-            <span class="airport-selector__city">{{ activeAirport().city || activeAirport().name }}</span>
-            @if (activeAirport().hasVnpFile) {
-              <span class="airport-selector__vnp-badge" title="{{ activeAirport().vnpCount }} noise sensors loaded">📡</span>
+            @if (airportSearchOpen()) {
+              @for (apt of airportSearchResults(); track apt.icao) {
+                <button type="button" class="bar-item" role="menuitem" (click)="selectAirport(apt)">
+                  <i>{{ apt.hasVnpFile ? '📡' : '✈' }}</i>
+                  <span>{{ apt.icao }}{{ apt.iata ? ' / ' + apt.iata : '' }} · {{ apt.name }}<small>{{ apt.city }}{{ apt.city && apt.country ? ', ' : '' }}{{ apt.country }}</small></span>
+                </button>
+              }
             }
+          }
+        </app-bar-menu>
+
+        <!-- ── What the map shows ── -->
+        <app-bar-menu name="mode" [icon]="modes[mode()].icon" [label]="modes[mode()].label" hint="What the map shows">
+          @for (m of modeList; track m) {
+            <button type="button" class="bar-item" role="menuitemradio" [attr.aria-checked]="mode() === m" (click)="setMode(m)">
+              <i>{{ modes[m].icon }}</i><span>{{ modes[m].label }}<small>{{ modes[m].about }}</small></span></button>
+          }
+        </app-bar-menu>
+
+        <!-- ── View: every floating window, and what is drawn on the map ── -->
+        <app-bar-menu name="view" icon="👁" label="View" hint="Windows and layers of the map">
+          <h3 class="bar-title">Windows</h3>
+          @for (w of windowList(); track w.id) {
+            <button type="button" class="bar-item" role="menuitemcheckbox" [attr.aria-checked]="windows.shown(w.id)" (click)="windows.toggle(w.id)">
+              <i>{{ w.icon }}</i><span>{{ w.label }}</span></button>
+          }
+          @if (mode() === 'tracks') {
+            <button type="button" class="bar-item" role="menuitemcheckbox" [attr.aria-checked]="trackSelection.open()" (click)="trackSelection.open.set(!trackSelection.open())">
+              <i>⛶</i><span>Select flights</span></button>
+          }
+          @if (canUseDebug()) {
+            <button type="button" class="bar-item" role="menuitemcheckbox" [attr.aria-checked]="debugEnabled()" (click)="toggleDebug()">
+              <i>🐞</i><span>Debug console</span></button>
+          }
+          <div class="bar-pair">
+            <button type="button" (click)="showAllWindows()">Show all</button>
+            <button type="button" (click)="windows.tidy()" title="Each window goes back to its first place">Put back in place</button>
           </div>
+          @if (!in3d()) {
+            <h3 class="bar-title">On the map</h3>
+            @if (mode() === 'live') {
+              <button type="button" class="bar-item" role="menuitemcheckbox" [attr.aria-checked]="trafficEnabled()" (click)="toggleTraffic(!trafficEnabled())">
+                <i>✈</i><span>Traffic</span></button>
+            }
+            <button type="button" class="bar-item" role="menuitemcheckbox" [attr.aria-checked]="vnpMarkersVisible()" (click)="toggleVnpMarkers(!vnpMarkersVisible())">
+              <i>📡</i><span>Noise stations</span></button>
+            <button type="button" class="bar-item" role="menuitemcheckbox" [attr.aria-checked]="stationNames()" [disabled]="!vnpMarkersVisible()" (click)="stationNames.set(!stationNames())">
+              <i>🏷</i><span>Names of the stations</span></button>
+            <button type="button" class="bar-item" role="menuitemcheckbox" [attr.aria-checked]="vnpCirclesVisible()" (click)="toggleVnpCircles(!vnpCirclesVisible())">
+              <i>◎</i><span>Listening cones</span></button>
+            <button type="button" class="bar-item" role="menuitemcheckbox" [attr.aria-checked]="bboxEnabled()" (click)="toggleBbox(!bboxEnabled())">
+              <i>⬡</i><span>Monitoring area</span></button>
+          }
+        </app-bar-menu>
+
+        <!-- ── Where is this station? ── -->
+        <app-bar-menu name="stations" icon="📡" label="Stations" hint="Find a noise station on the map">
+          <h3 class="bar-title">Find on the map</h3>
+          @for (s of locator.stations(); track s.id) {
+            <button type="button" class="bar-item" role="menuitem" (click)="locator.locate(s.id)">
+              <i>🎯</i><span>@if (sign(s).id) { <b>{{ s.id }}</b> } {{ sign(s).name }}@if (!sign(s).id) { <small>Private</small> }</span></button>
+          } @empty { <p class="bar-none">No noise station at this airport.</p> }
+        </app-bar-menu>
+
+        @if (canUseAnyTool()) {
+          <app-bar-menu name="tools" icon="🛠" label="Tools" hint="Map tools" [active]="vnpConfigOpen() || overlayPanelOpen() || settingsOpen()">
+            @if (canUseSensors()) {
+              <button type="button" class="bar-item" role="menuitem" (click)="openVnpConfig()"><i>📡</i><span>Sensors<small>Configure the virtual noise points</small></span></button>
+            }
+            @if (canUseLayers()) {
+              <button type="button" class="bar-item" role="menuitem" (click)="openOverlayPanel()"><i>🗂</i><span>Layers<small>Your own layers on the map</small></span></button>
+            }
+            @if (canUseSettings()) {
+              <button type="button" class="bar-item" role="menuitem" (click)="openSettings()"><i>⚙</i><span>Settings<small>Background, labels, calculation</small></span></button>
+            }
+          </app-bar-menu>
         }
+      </nav>
       </div>
 
-      <!-- Centre: control groups -->
-      <nav class="topbar__controls" aria-label="Map controls">
-
-        <!-- ── Live, or past flights ─────────────────────────────────────── -->
-        <div class="topbar__modes" role="group" aria-label="What the map shows">
-          @if (liveEnabled) {
-            <button type="button" [attr.aria-pressed]="mode() === 'live'" (click)="setMode('live')">● Live</button>
-          }
-          <button type="button" [attr.aria-pressed]="mode() === 'replay'" (click)="setMode('replay')"
-                  title="A past day, played again">⏪ Replay</button>
-          <button type="button" [attr.aria-pressed]="mode() === 'tracks'" (click)="setMode('tracks')"
-                  title="Whole flights of a past day">〰 Tracks</button>
-        </div>
-        <div class="topbar__modes" role="group" aria-label="Flat map or 3D map">
+      <!-- ── The moment shown, in the middle ── -->
+      <div class="topbar__now">
+        <div class="topbar__flat" role="group" aria-label="Flat map or 3D map">
           <button type="button" [attr.aria-pressed]="!in3d()" (click)="show3d(false)">2D</button>
           <button type="button" [attr.aria-pressed]="in3d()" (click)="show3d(true)" title="The same aircraft above the landscape">3D</button>
         </div>
-
-        <!-- ── Traffic group ──────────────────────────────────────────────── -->
         @if (mode() !== 'live') {
           @if (trackDate(); as date) {
             <span class="tb-badge topbar__past">{{ dayLabel(date) }}{{ mode() === 'replay' && replay.speed() !== 1 ? ' · ' + replay.speed() + '×' : '' }}</span>
           }
         } @else {
-        <div class="topbar__group" aria-label="Traffic controls">
-          <span class="topbar__group-label">✈ Traffic</span>
-
-          <!-- Traffic ON/OFF toggle -->
-          <label class="tb-toggle" [class.tb-toggle--on]="trafficEnabled()"
-                 title="Show ADS-B traffic (always delayed)">
-            <input type="checkbox"
-                   [checked]="trafficEnabled()"
-                   (change)="toggleTraffic($any($event.target).checked)"
-                   aria-label="Show traffic"/>
-            <span class="tb-toggle__track">
-              <span class="tb-toggle__thumb"></span>
-            </span>
-            <span class="tb-toggle__text">Traffic</span>
-          </label>
-
-          <!-- Mandatory delay badge -->
-          <span class="tb-badge tb-badge--amber tb-badge--delay" title="Mandatory delay — live data is not available">
-            −{{ delayS() }} s
-          </span>
-
-          <!-- Aircraft count badge -->
-          @if (trafficEnabled()) {
-            <span class="tb-badge">{{ aircraftCount() }}</span>
-          }
-        </div>
-        }
-
-        <div class="topbar__divider" aria-hidden="true"></div>
-
-        <!-- ── Area group ─────────────────────────────────────────────────── -->
-        <div class="topbar__group" aria-label="Monitoring area">
-          <span class="topbar__group-label">⬡ Area</span>
-          <label class="tb-toggle tb-toggle--violet" [class.tb-toggle--on]="bboxEnabled()" title="Show monitoring area">
-            <input type="checkbox"
-                   [checked]="bboxEnabled()"
-                   (change)="toggleBbox($any($event.target).checked)"
-                   aria-label="Show monitoring area"/>
-            <span class="tb-toggle__track">
-              <span class="tb-toggle__thumb"></span>
-            </span>
-            <span class="tb-toggle__text">{{ bboxEnabled() ? 'Visible' : 'Hidden' }}</span>
-          </label>
-        </div>
-
-        @if (canUseAnyTool()) {
-          <div class="topbar__divider" aria-hidden="true"></div>
-
-          <!-- ── Tools group ────────────────────────────────────────────── -->
-          <!-- Sensors, Layers, and Settings are grouped into a single      -->
-          <!-- dropdown to keep the topbar compact.  Each item is gated by  -->
-          <!-- the corresponding backend permission code.                    -->
-          <div class="topbar__group" aria-label="Map tools">
-            <span class="topbar__group-label">🛠 Tools</span>
-            <div class="topbar__dropdown"
-                 [class.topbar__dropdown--open]="toolsDropOpen()"
-                 (click)="$event.stopPropagation()">
-              <button class="tb-btn tb-btn--ghost topbar__dropdown-toggle"
-                      [class.tb-btn--active]="toolsDropOpen() || vnpConfigOpen() || overlayPanelOpen() || settingsOpen()"
-                      (click)="toolsDropOpen.set(!toolsDropOpen())"
-                      aria-haspopup="true"
-                      [attr.aria-expanded]="toolsDropOpen()"
-                      title="Map tools — Sensors, Layers, Settings">
-                🛠 Tools
-                <span class="topbar__caret">▾</span>
-              </button>
-              @if (toolsDropOpen()) {
-                <div class="topbar__dropdown-menu" role="menu">
-                  @if (canUseSensors()) {
-                    <button class="topbar__dropdown-item"
-                            [class.topbar__dropdown-item--active]="vnpConfigOpen()"
-                            role="menuitem"
-                            (click)="openVnpConfig(); toolsDropOpen.set(false)"
-                            title="Configure virtual noise points">
-                      📡 Sensors
-                    </button>
-                  }
-                  @if (canUseLayers()) {
-                    <button class="topbar__dropdown-item"
-                            [class.topbar__dropdown-item--active]="overlayPanelOpen()"
-                            role="menuitem"
-                            (click)="openOverlayPanel(); toolsDropOpen.set(false)"
-                            title="Upload and manage GeoJSON overlay layers">
-                      🗂 Layers
-                    </button>
-                  }
-                  @if (canUseSettings()) {
-                    <button class="topbar__dropdown-item"
-                            [class.topbar__dropdown-item--active]="settingsOpen()"
-                            role="menuitem"
-                            (click)="openSettings(); toolsDropOpen.set(false)"
-                            title="Display settings">
-                      ⚙ Settings
-                    </button>
-                  }
-                </div>
-              }
-            </div>
+          <div class="topbar__live" aria-label="Traffic controls">
+            <span class="tb-badge tb-badge--amber tb-badge--delay" title="Mandatory delay — live data is not available">−{{ delayS() }} s</span>
+            @if (trafficEnabled()) { <span class="tb-badge" title="Aircraft on the map">{{ aircraftCount() }}</span> }
           </div>
         }
+        @if (debugEnabled()) {
+          <span class="tb-debug-pill" [class.tb-debug-pill--needs-traffic]="!trafficEnabled()" title="Debug overlay: cyan = next checkpoint, orange = position in 15 s">
+            {{ trafficEnabled() ? '🎯 Overlay ON' : '🎯 Need traffic' }}</span>
+        }
+      </div>
 
-      </nav>
-
-      <!-- Right: clock + debug -->
       <div class="topbar__right">
-
-        <!-- Dual clock: UTC + local airport time -->
         <div class="tb-clock-group" [title]="'UTC · ' + (activeAirport().timezone || 'local')">
-          <!-- UTC -->
-          <div class="tb-clock">
-            <span class="tb-clock__label">UTC</span>
-            <span class="tb-clock__time">{{ utcClock() }}</span>
-          </div>
-          <!-- Separator -->
+          <div class="tb-clock"><span class="tb-clock__label">UTC</span><span class="tb-clock__time">{{ utcClock() }}</span></div>
           @if (localClock()) {
-            <span class="tb-clock__sep">·</span>
-            <!-- Local airport time -->
-            <div class="tb-clock tb-clock--local">
-              <span class="tb-clock__label tb-clock__label--local">{{ localClockLabel() }}</span>
-              <span class="tb-clock__time">{{ localClock() }}</span>
-            </div>
+            <div class="tb-clock tb-clock--local"><span class="tb-clock__label tb-clock__label--local">{{ localClockLabel() }}</span><span class="tb-clock__time">{{ localClock() }}</span></div>
           }
         </div>
 
-        <div class="topbar__divider" aria-hidden="true"></div>
-
-        <!-- ── Debug toggle — admin-only ────────────────────────────────────── -->
-        @if (canUseDebug()) {
-          @if (debugEnabled()) {
-            <span class="tb-debug-pill"
-                  [class.tb-debug-pill--needs-traffic]="!trafficEnabled()"
-                  title="Debug overlay: cyan = next checkpoint, orange = position in 15 s">
-              {{ trafficEnabled() ? '🎯 Overlay ON' : '🎯 Need traffic' }}
-            </span>
-          }
-          <button
-            class="tb-icon-btn"
-            [class.tb-icon-btn--active]="debugEnabled()"
-            (click)="toggleDebug()"
-            [title]="debugEnabled() ? 'Debug ON – click to disable' : 'Debug OFF – click to enable console + map overlay'"
-            aria-label="Toggle debug console">
-            ⚙
-          </button>
-          <div class="topbar__divider" aria-hidden="true"></div>
-        }
-
-        <!-- ── Auth controls ─────────────────────────────────────────────── -->
-        <div class="topbar__auth" (click)="$event.stopPropagation()">
-          @if (isLoggedIn()) {
-            <!-- User dropdown -->
-            <button class="topbar__auth-btn"
-                    [class.topbar__auth-btn--open]="topbarUserOpen()"
-                    (click)="topbarUserOpen.set(!topbarUserOpen())"
-                    aria-haspopup="true"
-                    [attr.aria-expanded]="topbarUserOpen()"
-                    title="{{ currentUser()?.displayName ?? currentUser()?.username }}">
-              <span class="topbar__auth-avatar">👤</span>
-              <span class="topbar__auth-name">{{ currentUser()?.displayName ?? currentUser()?.username }}</span>
-              <span class="topbar__auth-caret">▾</span>
-            </button>
-            @if (topbarUserOpen()) {
-              <div class="topbar__auth-menu" role="menu">
-                <div class="topbar__auth-menu-header">
-                  <span class="topbar__auth-menu-level">{{ currentUser()?.accessLevel }}</span>
-                </div>
-                <button class="topbar__auth-item" role="menuitem" (click)="goToAccount(); topbarUserOpen.set(false)">
-                  👤 My Account
-                </button>
-                @if (authSvc.hasPermission('Feature.ViewAdminPanel')) {
-                  <button class="topbar__auth-item topbar__auth-item--admin" role="menuitem"
-                          (click)="goToAdmin(); topbarUserOpen.set(false)">
-                    🔧 Admin Panel
-                  </button>
-                }
-                <div class="topbar__auth-divider"></div>
-                <button class="topbar__auth-item topbar__auth-item--danger" role="menuitem"
-                        (click)="logout(); topbarUserOpen.set(false)">
-                  🚪 Sign out
-                </button>
-              </div>
+        @if (isLoggedIn()) {
+          <app-bar-menu class="bar-user" name="user" icon="👤" [end]="true" hint="Your account" [label]="currentUser()?.displayName ?? currentUser()?.username ?? 'Account'">
+            <div class="bar-head"><b>{{ currentUser()?.displayName ?? currentUser()?.username }}</b><small>{{ currentUser()?.accessLevel }}</small></div>
+            <button type="button" class="bar-item" role="menuitem" (click)="goToAccount()"><i>👤</i><span>My Account</span></button>
+            @if (authSvc.hasPermission('Feature.ViewAdminPanel')) {
+              <button type="button" class="bar-item bar-item--admin" role="menuitem" (click)="goToAdmin()"><i>🔧</i><span>Admin Panel</span></button>
             }
-          } @else {
-            <button class="topbar__auth-signin" (click)="login()">Sign In</button>
-          }
-        </div>
-
+            <button type="button" class="bar-item bar-item--danger" role="menuitem" (click)="logout()"><i>🚪</i><span>Sign out</span></button>
+          </app-bar-menu>
+        } @else {
+          <button type="button" class="topbar__signin" (click)="login()">Sign In</button>
+        }
       </div>
     </header>
 
     @if (mode() === 'tracks' && leafletMap(); as theMap) {
-      <app-track-bundle appDraggable=".tbp__head" [map]="theMap" [date]="trackDate()" (dateShown)="onTrackDate($event)" (signIn)="login()"
+      <app-track-bundle appDraggable=".tbp__head" [class.is-closed]="!windows.shown('flights')" [map]="theMap" [date]="trackDate()" (dateShown)="onTrackDate($event)" (signIn)="login()"
                         (replay)="replayFlight($event)"/>
       @if (trackSelection.open()) { <app-track-filter appDraggable=".tf__head" [map]="theMap"/> }
     }
     @if (mode() === 'replay' && leafletMap(); as theMap) {
-      <app-replay-bar appDraggable=".rb__row" [map]="theMap" [date]="trackDate()" (moment)="onReplayMoment($event)" (signIn)="login()"/>
+      <app-replay-bar appDraggable=".rb__row" [class.is-closed]="!windows.shown('replay')" [map]="theMap" [date]="trackDate()" (moment)="onReplayMoment($event)" (signIn)="login()"/>
     }
 
     <!-- ── Coordinate HUD (draggable) ──────────────────────────────────── -->
-    <div class="coord-hud" appDraggable=".coord-hud"
+    <div class="coord-hud" appDraggable=".coord-hud" [class.is-closed]="!windows.shown('coordinates')"
          aria-label="Map coordinates" aria-live="polite">
 
       <!-- drag handle -->
@@ -335,10 +192,11 @@
       } @else {
         <span class="coord-hud__hint">Hover map for coordinates</span>
       }
+      <button type="button" class="win-close win-close--light" (click)="windows.close('coordinates')" title="Close: the View menu opens it again" aria-label="Close this window">✕</button>
     </div>
 
     <!-- ── METAR HUD (draggable): now, or at the moment shown of a past day ──────────────────────────── -->
-    <div class="metar-hud" appDraggable=".metar-hud__header" [class.metar-hud--past]="mode() !== 'live'"
+    <div class="metar-hud" appDraggable=".metar-hud__header" [class.is-closed]="!windows.shown('weather')" [class.metar-hud--past]="mode() !== 'live'"
          aria-label="METAR weather" aria-live="polite">
 
       <!-- drag handle -->
@@ -363,6 +221,7 @@
         }
         <button type="button" class="metar-hud__fold" (click)="metarCollapsed.set(!metarCollapsed())"
                 [attr.aria-expanded]="!metarCollapsed()" aria-label="Weather details">{{ metarCollapsed() ? '▼' : '▲' }}</button>
+        <button type="button" class="win-close win-close--light" (click)="windows.close('weather')" title="Close: the View menu opens it again" aria-label="Close this window">✕</button>
       </div>
 
       @if (!metarCollapsed()) {
@@ -2092,7 +1951,7 @@
     }
 
     <!-- Legend (bottom-right, above debug panel when open) -->
-    <div class="map-legend" appDraggable=".map-legend__header" [hidden]="mode() === 'tracks'" [class.above-replay]="mode() === 'replay'" [class.map-legend--collapsed]="legendCollapsed()" aria-label="Noise level legend">
+    <div class="map-legend" appDraggable=".map-legend__header" [hidden]="mode() === 'tracks'" [class.is-closed]="!windows.shown('legend')" [class.above-replay]="mode() === 'replay' && windows.shown('replay')" [class.map-legend--collapsed]="legendCollapsed()" aria-label="Noise level legend">
 
       <!-- Header -->
       <div class="map-legend__header">
@@ -2108,6 +1967,7 @@
           aria-label="Toggle legend">
           {{ legendCollapsed() ? '▲' : '▼' }}
         </button>
+        <button type="button" class="win-close" (click)="windows.close('legend')" title="Close: the View menu opens it again" aria-label="Close this window">✕</button>
       </div>
 
       <!-- Body — hidden when collapsed -->
@@ -2230,7 +2090,7 @@
     </div><!-- /.map-legend -->
 
     <!-- ── Disclaimer (bottom-left, collapsible) ─────────────────────────── -->
-    <div class="disclaimer" appDraggable=".disclaimer__header" [hidden]="mode() === 'tracks'" [class.above-replay]="mode() === 'replay'" [class.disclaimer--collapsed]="disclaimerCollapsed()" aria-label="Virtual station disclaimer">
+    <div class="disclaimer" appDraggable=".disclaimer__header" [hidden]="mode() === 'tracks'" [class.is-closed]="!windows.shown('notice')" [class.above-replay]="mode() === 'replay' && windows.shown('replay')" [class.disclaimer--collapsed]="disclaimerCollapsed()" aria-label="Virtual station disclaimer">
 
       <!-- Always-visible header -->
       <div class="disclaimer__header">
@@ -2248,6 +2108,7 @@
           aria-label="Toggle disclaimer">
           {{ disclaimerCollapsed() ? '▲' : '▼' }}
         </button>
+        <button type="button" class="win-close" (click)="windows.close('notice')" title="Close: the View menu opens it again" aria-label="Close this window">✕</button>
       </div>
 
       <!-- Body — hidden when collapsed -->
@@ -2321,8 +2182,8 @@
 
   <!-- ── VNP Configuration Modal (hidden while placing) ──────────────────── -->
   @if (vnpConfigOpen() && !vnpPlacing()) {
-    <div class="vnp-modal-backdrop" (click)="closeVnpConfig()"></div>
-    <div class="vnp-modal" role="dialog" aria-modal="true" aria-label="Noise point configuration">
+    @if (!vnpAside()) { <div class="vnp-modal-backdrop" (click)="closeVnpConfig()"></div> }
+    <div class="vnp-modal" [class.vnp-modal--aside]="vnpAside()" role="dialog" [attr.aria-modal]="!vnpAside()" aria-label="Noise point configuration">
 
       <!-- Header -->
       <div class="vnp-modal__header">
@@ -2441,6 +2302,7 @@
                 </span>
               </div>
               <div class="vnp-modal__row-actions">
+                <button class="vnp-modal__icon-btn" title="Show on the map" [attr.aria-label]="'Show ' + p.name + ' on the map'" (click)="showVnp(p)">🎯</button>
                 @if (canChangeVnp(p)) {
                   @if (canEditVnp()) {
                     <button class="vnp-modal__icon-btn" title="Edit" (click)="vnpEdit(p)">✏️</button>

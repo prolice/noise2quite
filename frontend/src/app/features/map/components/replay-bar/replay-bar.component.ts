@@ -4,6 +4,7 @@ import {
 import * as L from 'leaflet';
 import { airportClock, airportTime, airportUtc } from '../../services/airport-time';
 import { DraggableDirective } from '../../services/draggable';
+import { MapWindowsService } from '../../services/map-windows';
 import { ReplayNoiseService } from '../../services/replay-noise.service';
 import { ReplayService, SPEEDS, flown } from '../../services/replay.service';
 import { TrackBundleLayer } from '../../services/track-bundle-layer';
@@ -35,6 +36,7 @@ export class ReplayBarComponent implements OnInit, OnDestroy {
   /** Day, time and speed to keep in the address. */
   readonly moment = output<{ date: string; time: string; speed: number }>();
 
+  readonly windows = inject(MapWindowsService);
   readonly history = inject(TrackHistoryService);
   readonly replay  = inject(ReplayService);
   readonly noise   = inject(ReplayNoiseService);
@@ -110,14 +112,22 @@ export class ReplayBarComponent implements OnInit, OnDestroy {
     L.DomEvent.disableScrollPropagation(this.host.nativeElement);
     this.layer = new TrackBundleLayer(this.map());
     document.addEventListener('visibilitychange', this.onVisibility);
+    this.sized.observe(this.host.nativeElement);
     this.history.open(this.date());
   }
 
   ngOnDestroy(): void {
     document.removeEventListener('visibilitychange', this.onVisibility);
+    this.sized.disconnect();
     this.layer?.remove();
     this.fullTracks.set(false);
   }
+
+  /** One to four rows: the windows above it need its height. */
+  private readonly sized = new ResizeObserver(() => {
+    const bar = this.host.nativeElement;
+    if (bar.offsetHeight) bar.closest<HTMLElement>('.map-container')?.style.setProperty('--replay-h', `${bar.offsetHeight}px`);
+  });
 
   /** Nothing is missed while the page is hidden. */
   private readonly onVisibility = () => {
