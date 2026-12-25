@@ -251,6 +251,7 @@ builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<SessionCheck>();
 builder.Services.AddHostedService<SessionCleanupService>();
 builder.Services.AddScoped<PermissionService>();
+builder.Services.AddScoped<AirportProceduresService>();
 builder.Services.AddScoped<AdminGuard>();
 builder.Services.Configure<EmailSettings>(builder.Configuration.GetSection(EmailSettings.Section));
 builder.Services.Configure<DataProtectionTokenProviderOptions>(o => o.TokenLifespan = PasswordResetMailer.LinkLifetime);

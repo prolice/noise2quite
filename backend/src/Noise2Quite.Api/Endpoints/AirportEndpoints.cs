@@ -1,6 +1,9 @@
+using System.Security.Claims;
+using System.Text.Json;
 using Noise2Quite.Api.Data.Entities;
 using Noise2Quite.Api.Models;
 using Noise2Quite.Api.Services;
+using Noise2Quite.Api.Services.Identity;
 
 namespace Noise2Quite.Api.Endpoints;
 
@@ -36,7 +39,64 @@ public static class AirportEndpoints
              .Produces<AirportDto>(200)
              .Produces(404);
 
+        // Named points and routes of the airport. Their publisher restricts their redistribution: a login is not enough.
+        group.MapGet("/{icao}/procedures", GetProcedures)
+             .WithName("GetAirportProcedures").RequireRateLimiting(RateLimits.Expensive)
+             .WithSummary("Named points, SID, STAR and approaches of an airport, for accounts with Feature.ViewAirportProcedures.")
+             .Produces(200).Produces(403).Produces(404);
+
+        group.MapPut("/{icao}/procedures", SetProcedures)
+             .WithName("SetAirportProcedures").RequireAuthorization(Policies.AdminPanel)
+             .WithSummary("Load the named points and routes of an airport: { fixes: [...], procedures: [...] }.")
+             .Produces(200).Produces(400);
+
+        group.MapDelete("/{icao}/procedures", DeleteProcedures)
+             .WithName("DeleteAirportProcedures").RequireAuthorization(Policies.AdminPanel)
+             .Produces(204).Produces(404);
+
         return app;
+    }
+
+    /// <summary>The permission is read in the database: taking it away stops the answer at once, whatever the token says.</summary>
+    private static async Task<IResult> GetProcedures(string icao, AirportProceduresService procedures, PermissionService permissions,
+        ClaimsPrincipal user, HttpContext http, CancellationToken ct)
+    {
+        if (!AirportProceduresService.IsIcao(icao)) return Results.NotFound();
+        if (!await permissions.HasPermissionAsync(user.Id()!, PermissionCodes.ViewAirportProcedures)) return Results.Forbid();
+        if (await procedures.ReadAsync(icao, ct) is not { } json) return Results.NotFound();
+        http.Response.Headers.CacheControl = "private, no-store";
+        return Results.Text(json, "application/json");
+    }
+
+    private static async Task<IResult> SetProcedures(string icao, HttpRequest request, AirportProceduresService procedures, AdminGuard guard, CancellationToken ct)
+    {
+        if (!AirportProceduresService.IsIcao(icao)) return Results.BadRequest(new { error = "Give the four characters of the airport." });
+        if (request.ContentLength is > AirportProceduresService.MaxBytes) return Results.BadRequest(new { error = "The file is too large." });
+        JsonElement file;
+        try
+        {
+            using var body = new MemoryStream();
+            var buffer = new byte[16_384];
+            for (int read; (read = await request.Body.ReadAsync(buffer, ct)) > 0;)
+            {
+                if (body.Length + read > AirportProceduresService.MaxBytes) return Results.BadRequest(new { error = "The file is too large." });
+                body.Write(buffer, 0, read);
+            }
+            file = JsonDocument.Parse(body.ToArray(), new JsonDocumentOptions { MaxDepth = 16 }).RootElement;
+        }
+        catch (JsonException) { return Results.BadRequest(new { error = "This is not JSON." }); }
+
+        if (AirportProceduresService.Clean(file, out var error, out var fixes, out var count) is not { } json) return Results.BadRequest(new { error });
+        await procedures.SaveAsync(icao, json, ct);
+        guard.Done("SetAirportProcedures", icao.ToUpperInvariant(), $"{fixes} fixes, {count} procedures");
+        return Results.Ok(new { fixes, procedures = count });
+    }
+
+    private static async Task<IResult> DeleteProcedures(string icao, AirportProceduresService procedures, AdminGuard guard, CancellationToken ct)
+    {
+        if (!AirportProceduresService.IsIcao(icao) || !await procedures.DeleteAsync(icao, ct)) return Results.NotFound();
+        guard.Done("DeleteAirportProcedures", icao.ToUpperInvariant());
+        return Results.NoContent();
     }
 
     // ── Handlers ──────────────────────────────────────────────────────────────

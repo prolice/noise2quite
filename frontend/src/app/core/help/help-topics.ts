@@ -1,7 +1,7 @@
 import { tr } from '../i18n/i18n';
 
 /** The chapters of the documentation, in their order (see features/docs/docs-text.ts). */
-export const CHAPTERS = ['start', 'calculation', 'levels', 'cone', 'lden', 'stations', 'reliability', 'words'] as const;
+export const CHAPTERS = ['start', 'calculation', 'levels', 'cone', 'lden', 'stations', 'airport', 'reliability', 'references', 'words'] as const;
 export type Chapter = typeof CHAPTERS[number];
 
 export interface HelpTopic { title: string; text: string; chapter: Chapter }
@@ -19,6 +19,7 @@ export const HELP = {
   station:  { chapter: 'cone',        title: tr('What a station hears'),  text: tr('Only the aircraft inside its listening cone count. The angle and the length of the cone are written beside.') },
   lden:     { chapter: 'lden',        title: tr('What is the Lden?'),     text: tr('An average over whole days in which the evening counts 5 dB more, and the night 10 dB more.') },
   points:   { chapter: 'stations',    title: tr('Your own points'),       text: tr('Put a point where you live to have its noise calculated. Only you and the administrators see it.') },
+  aero:     { chapter: 'airport',     title: tr('The airport behind the noise'), text: tr('Runways, radio beacons and the routes published for departures and arrivals. Aircraft spread around these lines: they are not a promise.') },
   scene:    { chapter: 'start',       title: tr('The 3D view'),           text: tr('The same flights above the relief. Choose what is drawn here, and the camera in the bar above.') },
 } satisfies Record<string, HelpTopic>;
 export type HelpId = keyof typeof HELP;

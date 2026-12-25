@@ -181,6 +181,8 @@ Policies defined in `Program.cs` map to `Feature` enum values seeded in `AppDbCo
 | `ManagePublicVnp` | Points that everybody sees, and the number of private points per person |
 | `DebugMode` | `/api/debug/*`, `/api/noise/*`, `POST /api/points/noise/debug` |
 
+**Airport layers.** Runways, radio beacons and airspace are a public file of the site (`frontend/public/aero/<icao>.json`). Named points, SID, STAR and approaches come from the national AIP, whose publisher restricts their redistribution: they are **never committed**. An administrator loads them (`PUT /api/airports/{icao}/procedures`, kept in `AppSettings`), and `GET` sends them only to accounts with `Feature.ViewAirportProcedures` (PowerUser and above), checked in the database at each request.
+
 ## Endpoint Reference
 
 Each file in `backend/src/Noise2Quite.Api/Endpoints/` registers routes as extension methods on `IEndpointRouteBuilder`:

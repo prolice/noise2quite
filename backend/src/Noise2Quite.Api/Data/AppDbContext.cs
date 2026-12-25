@@ -195,6 +195,7 @@ public sealed class AppDbContext : IdentityDbContext<AppUser>
             new Permission { Id = 13, Code = PermissionCodes.ManagePermissions,     DisplayName = "Manage Permissions",      Category = "Admin" },
             // Map
             new Permission { Id = 14, Code = PermissionCodes.ViewMap,               DisplayName = "View Map",                Category = "Map" },
+            new Permission { Id = 21, Code = PermissionCodes.ViewAirportProcedures, DisplayName = "View Airport Routes",     Category = "Map" },
             new Permission { Id = 15, Code = PermissionCodes.UploadOverlay,         DisplayName = "Upload Overlay",          Category = "Map" },
             new Permission { Id = 18, Code = PermissionCodes.UseAddressSearch,      DisplayName = "Use Address Search",      Category = "Map" },
             // Developer / Admin-only
@@ -238,7 +239,7 @@ public sealed class AppDbContext : IdentityDbContext<AppUser>
             new { AccessLevelId = 3, PermissionId = 20 }   // KeepVnp
         );
 
-        // PowerUser: premium + upload overlay, manage shared config, address search
+        // PowerUser: premium + upload overlay, manage shared config, address search, routes of the airport
         b.Entity<AccessLevelPermission>().HasData(
             new { AccessLevelId = 4, PermissionId = 1 },
             new { AccessLevelId = 4, PermissionId = 2 },
@@ -252,17 +253,18 @@ public sealed class AppDbContext : IdentityDbContext<AppUser>
             new { AccessLevelId = 4, PermissionId = 14 },
             new { AccessLevelId = 4, PermissionId = 15 },  // UploadOverlay
             new { AccessLevelId = 4, PermissionId = 18 },  // UseAddressSearch
-            new { AccessLevelId = 4, PermissionId = 20 }   // KeepVnp
+            new { AccessLevelId = 4, PermissionId = 20 },  // KeepVnp
+            new { AccessLevelId = 4, PermissionId = 21 }   // ViewAirportProcedures
         );
 
-        // Admin: everything (permissions 1-20)
-        var adminPerms = Enumerable.Range(1, 20)
+        // Admin: everything (permissions 1-21)
+        var adminPerms = Enumerable.Range(1, 21)
             .Select(pid => new { AccessLevelId = 5, PermissionId = pid })
             .ToArray();
         b.Entity<AccessLevelPermission>().HasData(adminPerms);
 
-        // SuperAdmin: everything (permissions 1-20)
-        var superPerms = Enumerable.Range(1, 20)
+        // SuperAdmin: everything (permissions 1-21)
+        var superPerms = Enumerable.Range(1, 21)
             .Select(pid => new { AccessLevelId = 6, PermissionId = pid })
             .ToArray();
         b.Entity<AccessLevelPermission>().HasData(superPerms);
