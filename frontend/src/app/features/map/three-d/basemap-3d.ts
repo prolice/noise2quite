@@ -35,7 +35,7 @@ export function mapStyle(): StyleSpecification {
     version: 8, transition: { duration: 0, delay: 0 }, projection: { type: 'mercator' },
     sources: {
       relief: { type: 'raster-dem', tiles: [BASEMAP_3D.relief], encoding: 'terrarium', tileSize: 512, maxzoom: 14, attribution: CREDITS.relief },
-      photos: { type: 'raster', tiles: [BASEMAP_3D.photos], tileSize: 512, maxzoom: 18, attribution: CREDITS.photos },
+      photos: { type: 'raster', tiles: [BASEMAP_3D.photos], tileSize: 512, maxzoom: 17, attribution: CREDITS.photos },
       lights: { type: 'raster', tiles: [BASEMAP_3D.lights.replace('https', CITY)], tileSize: 256, maxzoom: 8, attribution: CREDITS.lights },
       shapes: { type: 'vector', url: BASEMAP_3D.shapes },   // names its authors itself
     },

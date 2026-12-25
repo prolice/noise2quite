@@ -7,6 +7,10 @@
   <div class="m3__veil" role="status"><p>Loading the landscape…</p></div>
 }
 
+<div class="m3__cameras" role="group" aria-label="Camera">
+  @for (c of cameras; track c.id) { <button type="button" [attr.aria-pressed]="camera() === c.id" [title]="c.title" (click)="go(c.id)">{{ c.label }}</button> }
+</div>
+
 <aside class="m3__side">
   <details class="m3__panel" [open]="roomy">
     <summary>3D view</summary>
@@ -20,7 +24,7 @@
 
   @if (card(); as c) {
     <section class="m3__panel" aria-label="Selected aircraft">
-      <button type="button" class="m3__close" aria-label="Close" (click)="select(null)">✕</button>
+      <button type="button" class="m3__close" aria-label="Close" (click)="closeCard()">✕</button>
       <h2>{{ c.name }}</h2>
       <p>{{ c.about }}</p>
       <dl>
@@ -35,19 +39,39 @@
           <polyline [attr.points]="p.line" [attr.stroke]="p.colour"/><line [attr.x1]="p.x" [attr.x2]="p.x" y1="0" y2="30"/>
         </svg>
       }
+      <div class="m3__do">
+        <button type="button" [attr.aria-pressed]="camera() === 'follow'" (click)="go('follow')">Follow</button>
+        <button type="button" [attr.aria-pressed]="camera() === 'cockpit'" (click)="go('cockpit')">Cockpit</button>
+      </div>
     </section>
   }
   @if (station(); as s) {
     <section class="m3__panel" aria-label="Selected station">
-      <button type="button" class="m3__close" aria-label="Close" (click)="select(null)">✕</button>
+      <button type="button" class="m3__close" aria-label="Close" (click)="camera() === 'ground' ? go('airport') : select(null)">✕</button>
       <h2 class="m3__place">{{ s.name }}</h2>
-      <p>Virtual station{{ s.own ? ', yours only' : '' }}</p>
+      <p>{{ s.about }}</p>
       @if (s.level !== null) {
         <b class="m3__big" [style.background]="s.colour">{{ s.level }}</b>
         <p>dB(A), calculated · {{ s.aircraft }} aircraft heard</p>
       } @else {
         <b class="m3__big">–</b>
-        <p>No level now: no aircraft heard, or no data</p>
+        <p>{{ silent() }}</p>
+      }
+      @if (openedStation(); as id) {
+        <div class="m3__do"><button type="button" (click)="lookUp(id)">Look up from here</button></div>
+      } @else if (camera() === 'ground') {
+        <label class="m3__field">Station
+          <select [value]="home()?.station ?? ''" (change)="listenAt($any($event.target).value)">
+            @if (!home()?.station) { <option value="">An address</option> }
+            @for (p of places(); track p.id) { <option [value]="p.id" [selected]="p.id === home()?.station">{{ p.name }}</option> }
+          </select>
+        </label>
+        <form class="m3__field" (submit)="$event.preventDefault(); find(address.value)">
+          <label for="m3-address">Or an address</label>
+          <span><input #address id="m3-address" type="search" placeholder="Street, number, town" autocomplete="off"><button type="submit">Find</button></span>
+        </form>
+        @if (search(); as text) { <p role="status">{{ text }}</p> }
+        @for (a of found(); track $index) { <button type="button" class="m3__found" (click)="listenTo(a)">{{ a.name }}<small>{{ a.town }}</small></button> }
       }
     </section>
   }

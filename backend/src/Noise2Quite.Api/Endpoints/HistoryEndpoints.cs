@@ -12,6 +12,9 @@ public static class HistoryEndpoints
 {
     private const int MaxHours = 48;
     private const int MaxNoiseMinutes = 10;
+    /// <summary>About 45 km: nothing is recorded further.</summary>
+    private const double MaxPlaceDeg = 0.4;
+    private const string PlaceId = "place";
 
     public static void MapHistoryEndpoints(this WebApplication app)
     {
@@ -86,6 +89,26 @@ public static class HistoryEndpoints
         })
         .WithName("GetHistoryNoise").AllowAnonymous()
         .WithSummary("Noise of every station for each second of a past period, like in GET /api/live. 204 without traffic data.");
+
+        grp.MapGet("noise/at", async (
+            double lat, double lon, long from,
+            PastNoiseService noise, GroundElevationService ground, TrackHistoryService history, AirportSwitchService airports,
+            ClaimsPrincipal user, CancellationToken ct, int minutes = MaxNoiseMinutes) =>
+        {
+            if (minutes is < 1 or > MaxNoiseMinutes || !Past(from, from + minutes * 60L))
+                return Results.Problem($"Ask for {MaxNoiseMinutes} minutes at most, in the past.", statusCode: 400);
+            var airport = airports.Current;
+            if (!(Math.Abs(lat - airport.Lat) <= MaxPlaceDeg && Math.Abs(lon - airport.Lon) * Math.Cos(airport.Lat * Math.PI / 180) <= MaxPlaceDeg))
+                return Results.Problem("This place is too far from the airport.", statusCode: 400);
+            if (from < await history.EarliestUtcAsync(airport, SignedIn(user), ct)) return TooOld(history, user);
+
+            // About 10 m: neighbours share the computation, and no exact address is kept.
+            (lat, lon) = (Math.Round(lat, 4), Math.Round(lon, 4));
+            var place = new VirtualNoisePoint(PlaceId, PlaceId, lat, lon, Enabled: true) { GroundM = await ground.AtAsync(lat, lon, ct) };
+            return await noise.PlaceAsync(airport, place, from, minutes * 60, ct) is { } timeline ? Results.Ok(timeline) : Results.NoContent();
+        })
+        .WithName("GetHistoryPlaceNoise").AllowAnonymous()
+        .WithSummary("Noise of any place near the airport for each second of a past period, like GET /api/history/noise. Computed, not saved.");
 
         grp.MapGet("points/{id}/noise", async (
             string id, long from, long to,

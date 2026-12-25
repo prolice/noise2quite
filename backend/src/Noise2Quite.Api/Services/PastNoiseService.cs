@@ -62,6 +62,17 @@ public sealed class PastNoiseService(
             return (NoiseTimeline.From(Frames(flights, period, fromUtc, seconds, pointIds)), period.Gaps.Count == 0);
         });
 
+    /// <summary>
+    /// Level of a place that is not a station, such as an address, for each second. It is not saved. Null
+    /// when the whole period has no traffic data.
+    /// </summary>
+    public Task<NoiseTimeline?> PlaceAsync(ActiveAirport airport, VirtualNoisePoint place, long fromUtc, int seconds, CancellationToken ct)
+        => CachedAsync((airport.Icao, "place", place.Lat, place.Lon, place.GroundM, fromUtc, seconds), async () =>
+        {
+            var (flights, period) = await ReadAsync(airport, fromUtc, fromUtc + seconds, ct);
+            return (NoiseTimeline.From(Frames(flights, period, fromUtc, seconds, [], place)), period.Gaps.Count == 0);
+        });
+
     /// <summary>One station over a day at most: every second, and what sums it up. Whole days of public stations are already computed.</summary>
     public async Task<StationNoise> StationAsync(ActiveAirport airport, VirtualNoisePoint point, long fromUtc, long toUtc, CancellationToken ct)
         => await CachedAsync((airport.Icao, point.Id, fromUtc, (int)(toUtc - fromUtc), point.Name + '|' + computer.PointsKey([point.Id])), async () =>
@@ -174,14 +185,14 @@ public sealed class PastNoiseService(
         return (wide.Tracks.Where(t => t.EndUtc > fromUtc - around).Select(t => traffic.Of(t, wide.Weather)).ToList(), wide with { Gaps = gaps });
     }
 
-    private IReadOnlyList<NoiseFrame> Frames(List<PastFlight> flights, HistoryPeriod period, long fromUtc, int seconds, IReadOnlyCollection<string> pointIds)
+    private IReadOnlyList<NoiseFrame> Frames(List<PastFlight> flights, HistoryPeriod period, long fromUtc, int seconds, IReadOnlyCollection<string> pointIds, VirtualNoisePoint? place = null)
     {
         var (first, last) = (Time(fromUtc), Time(fromUtc + seconds));
         var aircraft = traffic.EachSecond(
             flights.Where(f => f.Points.Count > 0 && f.Points[0].TimestampUtc < last && f.Points[^1].TimestampUtc >= first), first, seconds);
         return computer.Compute(Enumerable.Range(0, seconds)
             .Where(s => !period.Gaps.Any(g => fromUtc + s >= g.FromUtc && fromUtc + s < g.ToUtc))
-            .Select(s => (first.AddSeconds(s), aircraft[s])).ToList(), Weather(period), pointIds);
+            .Select(s => (first.AddSeconds(s), aircraft[s])).ToList(), Weather(period), pointIds, place);
     }
 
     private static Func<DateTime, Acoustics.Meteo> Weather(HistoryPeriod period)

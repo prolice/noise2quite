@@ -138,6 +138,11 @@ export class ApiService {
     return this.http.get<NoiseTimeline | null>(`${this.base}/api/history/noise`, { params: { from, minutes } });
   }
 
+  /** GET /api/history/noise/at – any place near the airport, second by second. Null without traffic data. */
+  getHistoryNoiseAt(lat: number, lon: number, from: number, minutes: number): Observable<NoiseTimeline | null> {
+    return this.http.get<NoiseTimeline | null>(`${this.base}/api/history/noise/at`, { params: { lat, lon, from, minutes } });
+  }
+
   /** GET /api/history/points/{id}/noise – one station second by second, one day at most. */
   getHistoryPointNoise(id: string, from: number, to: number): Observable<StationNoise> {
     return this.http.get<StationNoise>(
