@@ -3,22 +3,37 @@
 
 @if (problem(); as text) {
   <div class="m3__veil" role="alert"><p>{{ text }}</p><button type="button" class="m3__main" (click)="leave.emit()">Back to the 2D map</button></div>
-} @else if (loading()) {
+} @else if (loading() || veil()) {
   <div class="m3__veil" role="status"><p>Loading the landscape…</p></div>
 }
 
 <div class="m3__cameras" role="group" aria-label="Camera">
-  @for (c of cameras; track c.id) { <button type="button" [attr.aria-pressed]="camera() === c.id" [title]="c.title" (click)="go(c.id)">{{ c.label }}</button> }
+  @for (c of cameras; track c.id) { <button type="button" [attr.aria-pressed]="camera() === c.id" [title]="c.title" [disabled]="wholeDay() && c.id !== 'free' && c.id !== 'airport'" (click)="go(c.id)">{{ c.label }}</button> }
 </div>
 
-<aside class="m3__side">
+<aside class="m3__side" [class.m3__side--left]="wholeDay()">
+  @if (wholeDay()) {
+    <section class="m3__panel" aria-label="Whole day">
+      <h2 class="m3__place" role="status">{{ dayText() }}</h2>
+      <div class="m3__do"><button type="button" (click)="playDay()">{{ dayRuns() ? 'Start again' : 'Play the day' }}</button></div>
+    </section>
+  }
+  @if (flight(); as f) {
+    <section class="m3__panel" aria-label="Selected flight">
+      <button type="button" class="m3__close" aria-label="Close" (click)="history.selectedId.set(null)">✕</button>
+      <h2>{{ f.callsign?.trim() || f.icao24.toUpperCase() }}</h2>
+      <p>{{ about(f) }}</p>
+      <p>{{ times(f) }}</p>
+      <div class="m3__do"><button type="button" (click)="replayFlight.emit(f)">Replay this flight</button></div>
+    </section>
+  }
   <details class="m3__panel" [open]="roomy">
     <summary>3D view</summary>
     <div class="m3__seg" role="group" aria-label="Light">
       @for (l of lights; track l.id) { <button type="button" [attr.aria-pressed]="light() === l.id" (click)="light.set(l.id)">{{ l.label }}</button> }
     </div>
-    @for (c of choices; track c.id) {
-      <label class="m3__choice">{{ c.label }}<input type="checkbox" [checked]="shown()[c.id]" (change)="toggle(c.id)"></label>
+    @for (c of offered(); track c.id) {
+      <label class="m3__choice" [title]="titles[c.id] ?? ''">{{ c.label }}<input type="checkbox" [checked]="shown()[c.id]" (change)="toggle(c.id)"></label>
       @if (c.id === 'noise' && shown().noise) {
         <div class="m3__legend" title="Calculated by the server for each aircraft, over flat ground. Where two of them meet, the louder one is shown.">
           @for (l of legend; track l.level) { <span><i [style.background]="l.colour"></i>{{ l.level }}</span> } dB(A)

@@ -19,6 +19,7 @@ app-map-3d {
   app-map-3d &__main { padding: 9px 18px; font-weight: 600; background: #2563eb; border-radius: 8px; }
 
   &__side { position: absolute; z-index: 2; right: 12px; top: 60px; bottom: 150px; width: 250px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .4) transparent; pointer-events: none; }
+  &__side--left { right: auto; left: 55px; top: 380px; bottom: 30px; }
   &__panel {
     position: relative; flex: none; padding: 12px 14px; pointer-events: auto;
     background: rgba(13, 27, 61, .88); border: 1px solid rgba(255, 255, 255, .14); border-radius: 12px; backdrop-filter: blur(10px); box-shadow: 0 8px 30px rgba(0, 0, 0, .3);
@@ -40,7 +41,7 @@ app-map-3d {
 
   &__cameras { position: absolute; z-index: 2; left: 50%; top: 60px; transform: translateX(-50%); display: flex; padding: 3px; background: rgba(13, 27, 61, .88); border: 1px solid rgba(255, 255, 255, .14); border-radius: 10px;
     button { padding: 6px 12px; border-radius: 7px; white-space: nowrap; }
-    button[aria-pressed='true'] { background: #2563eb; font-weight: 600; } }
+    button[aria-pressed='true'] { background: #2563eb; font-weight: 600; } button:disabled { opacity: .4; cursor: default; } }
   &__do { display: flex; gap: 6px; margin-top: 10px; }
   &__do button, &__field button, app-map-3d &__found { flex: 1; min-height: 32px; padding: 4px 10px; background: rgba(255, 255, 255, .12); border-radius: 7px; &:hover { background: rgba(255, 255, 255, .2); } }
   &__do button[aria-pressed='true'] { background: #2563eb; }
@@ -60,7 +61,7 @@ app-map-3d {
 }
 
 @media (max-width: 1080px) { .m3__cameras { top: 60px; left: 12px; right: 274px; transform: none; overflow-x: auto; } }
-@media (max-width: 640px) { .m3__side { top: 218px; bottom: 270px; } .m3__cameras { top: 172px; right: 12px; } }   // the top bar has more rows, and so does the replay
+@media (max-width: 640px) { .m3__side { top: 218px; bottom: 270px; } .m3__side--left { left: 12px; } .m3__cameras { top: 172px; right: 12px; } }   // the top bar has more rows, and so does the replay
 
 // The few rules that MapLibre needs: its own sheet is 70 kB, mostly for controls that are not used.
 .maplibregl-map { position: relative; width: 100%; height: 100%; overflow: hidden; }

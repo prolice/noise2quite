@@ -35,6 +35,8 @@ export class CameraRig {
   /** `still`: for people who asked their computer for less movement. */
   constructor(private readonly still = false) {}
 
+  /** Around the whole traffic of a day, not only the runway. */
+  wide = false;
   private from: Shot | null = null;
   private since = 0;
   private lasts = CHANGE_S;
@@ -102,6 +104,7 @@ export class CameraRig {
 
   private airport({ now, ground }: View): Shot {
     const a = 1.1 + (this.still ? 0 : (now - this.since) * 0.035), up = ground(0, 0);
+    if (this.wide) return { eye: [Math.sin(a) * 19000, Math.cos(a) * 19000, up + 9500], target: [0, 0, up + 300], fov: FOV };
     return { eye: [Math.sin(a) * 3300, Math.cos(a) * 3300, up + 960], target: [300, 0, up + 230], fov: FOV };
   }
 

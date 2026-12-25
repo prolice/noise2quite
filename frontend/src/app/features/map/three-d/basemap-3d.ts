@@ -75,6 +75,7 @@ export interface Look {
   /** How much the lights of the scene shine. */
   glow: number;
   sun: [number, string]; ambient: number;
+  clouds: string;
 }
 
 const sky = (top: string, horizon: string, fog: string, ground: number, blend: number, high: number): SkySpecification => ({
@@ -82,11 +83,11 @@ const sky = (top: string, horizon: string, fog: string, ground: number, blend: n
 });
 export const LOOKS: Record<Light, Look> = {
   day:   { sky: sky('#3f86d8', '#cfe4f7', '#cfdeea', .75, .6, .8), photos: { brightness: 1, saturation: .05, hue: 0, contrast: 0 }, land: '#5b6a50', buildings: '#e2dbd0',
-           lamps: 0, halo: 0, cities: 0, field: .35, stars: 0, glow: .55, sun: [2.6, '#fff4e0'], ambient: 1.7 },
+           lamps: 0, halo: 0, cities: 0, field: .35, stars: 0, glow: .55, sun: [2.6, '#fff4e0'], ambient: 1.7, clouds: '#ffffff' },
   dusk:  { sky: sky('#1c2f66', '#ff9e6b', '#a8707a', .62, .7, .95), photos: { brightness: .5, saturation: -.15, hue: -12, contrast: .08 }, land: '#3a3440', buildings: '#7d7a86',
-           lamps: .55, halo: .16, cities: .07, field: 1, stars: .25, glow: .85, sun: [1.9, '#ffb27a'], ambient: 1.9 },
+           lamps: .55, halo: .16, cities: .07, field: 1, stars: .25, glow: .85, sun: [1.9, '#ffb27a'], ambient: 1.9, clouds: '#c79a98' },
   night: { sky: sky('#050b1f', '#1d2c55', '#131d3a', .6, .7, .9), photos: { brightness: .2, saturation: -.55, hue: 18, contrast: .12 }, land: '#0e1526', buildings: '#252e4d',
-           lamps: .9, halo: .42, cities: .24, field: 1, stars: 1, glow: 1, sun: [1.3, '#9db8ff'], ambient: 1.5 },
+           lamps: .9, halo: .42, cities: .24, field: 1, stars: 1, glow: 1, sun: [1.3, '#9db8ff'], ambient: 1.5, clouds: '#26335a' },
 };
 
 export function lightMap(map: MapLibre, look: Look): void {

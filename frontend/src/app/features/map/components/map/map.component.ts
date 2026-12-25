@@ -355,10 +355,11 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
   show3d(on: boolean): void {
     if (on === this.in3d()) return;
-    if (on && this.mode() === 'tracks') this.setMode('replay');   // whole days are drawn on the flat map only
     this.map.closePopup();
     this.pins.closeAll();
     this.in3d.set(on);
+    // The flat map draws the tracks once; the 3D one moves.
+    if (this.mode() === 'tracks') { if (on) this.scene.start(); else this.scene.stop(); }
   }
 
   setMode(mode: MapMode): void {
@@ -366,7 +367,6 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     if (mode === before || (mode === 'live' && !this.liveEnabled)) return;
     this.map.closePopup();
     this.pins.closeAll();
-    if (mode === 'tracks') this.in3d.set(false);
     if (before === 'live') {
       this._trafficBefore = this.trafficEnabled();
       this.toggleTraffic(false);
@@ -381,6 +381,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       this.clearAircraftMarkers();
     }
     this.mode.set(mode);
+    if (mode === 'tracks' && this.in3d()) this.scene.start();
     this.footprint.follow(mode === 'replay' ? () => this.replay.now() : null);
     if (mode === 'replay') {
       this.scene.start();

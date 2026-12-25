@@ -1,5 +1,5 @@
 import {
-  AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, OnDestroy, ViewChild, ViewEncapsulation, effect, inject, output, signal, untracked,
+  AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, OnDestroy, ViewChild, ViewEncapsulation, computed, effect, inject, output, signal, untracked,
 } from '@angular/core';
 import * as L from 'leaflet';
 import * as ml from 'maplibre-gl';
@@ -8,6 +8,7 @@ import { NoiseMeasurementFeature, PointNoiseLiveItem } from '../../../core/model
 import { HistoryTrack, PassageKind } from '../../../core/models/history.models';
 import { AirportService } from '../../../core/services/airport.service';
 import { ApiService } from '../../../core/services/api.service';
+import { MetarService } from '../../../core/services/metar.service';
 import { labelLines } from '../components/map/aircraft-label';
 import { TRAFFIC_KINDS, isAircraft } from '../components/map/traffic-icon';
 import { InterpolatedAircraft } from '../services/aircraft-interpolation.service';
@@ -15,18 +16,25 @@ import { MapDataService } from '../services/map-data.service';
 import { MapFrame, MapSceneService } from '../services/map-scene.service';
 import { NOISE_COLOURS, noiseCategory } from '../services/noise-level';
 import { FOOTPRINT_COLOURS } from '../services/noise-footprint-layer.service';
+import { airportClock, airportTime } from '../services/airport-time';
+import { bandColour } from '../services/track-bundle-layer';
 import { NoiseTickService } from '../services/noise-tick.service';
 import { ReplayService } from '../services/replay.service';
 import { TrackHistoryService } from '../services/track-history.service';
 import { CameraId, CameraRig, FOV, Shot } from './camera-rig';
-import { CITY, LOOKS, Light, TRAFFIC_CREDIT, cityLights, lightMap, mapStyle } from './basemap-3d';
+import { CITY, LOOKS, Light, Look, TRAFFIC_CREDIT, cityLights, lightMap, mapStyle } from './basemap-3d';
 import { LevelColumn } from './columns';
 import { FlightPath } from './flight-path';
+import { exactly } from './glow';
 import { GROUND_M, Ground } from './ground';
 import { Footprints, NoiseCarpet, NoiseSource } from './ground-noise';
 import { Address, ListeningPlace, findAddresses } from './listening-place';
 import { LocalFrame } from './local-frame';
+import { MadeUpSound } from './made-up-sound';
 import { Pose, Scene3d, TRAIL_S, Trail } from './scene-3d';
+import { covered, darkness, lookOf, sunAt } from './sun';
+import { CLEAR, WeatherLayer, haze, readWeather } from './weather-3d';
+import { DAY_LASTS_S, WholeDay } from './whole-day';
 
 const FEET = 3.28084, KNOTS = 1.94384;
 /** The figures of a window are read, not watched. */
@@ -35,7 +43,7 @@ const TELL_EVERY_MS = 200;
 export const TRAIL_COLOURS: Record<PassageKind, string> = { Arrival: '#ff8a3d', Departure: '#4c9dff', Overflight: '#c9d4ee', Local: '#e879f9' };
 const LIVE_TRAIL = '#60a5fa', NO_LEVEL = '#4b5563';
 
-type Choice = 'trails' | 'curtains' | 'noise' | 'columns' | 'buildings' | 'labels';
+type Choice = 'weather' | 'sound' | 'trails' | 'curtains' | 'noise' | 'columns' | 'buildings' | 'labels';
 interface Station { feature: NoiseMeasurementFeature; x: number; y: number; z: number; label: HTMLButtonElement; column: LevelColumn; level: number | null; colour: string; }
 interface AircraftCard {
   name: string; about: string; altitude: string; speed: string; climb: string;
@@ -68,20 +76,28 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
   @ViewChild('stage')  private stage!: ElementRef<HTMLElement>;
   @ViewChild('labels') private labelBox!: ElementRef<HTMLElement>;
   readonly leave = output<void>();
+  /** This flight must be played again. */
+  readonly replayFlight = output<HistoryTrack>();
 
   private readonly host    = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly source  = inject(MapSceneService);
   private readonly replay  = inject(ReplayService);
-  private readonly history = inject(TrackHistoryService);
+  readonly history = inject(TrackHistoryService);
   private readonly noise   = inject(NoiseTickService);
   private readonly points  = inject(MapDataService);
   private readonly airport = inject(AirportService);
   private readonly api     = inject(ApiService);
+  private readonly metar   = inject(MetarService);
 
+  /** Until the scene is there. */
   readonly loading = signal(true);
+  /** Hides the landscape until it is complete, but not for long. */
+  readonly veil    = signal(true);
+  private unveil?: ReturnType<typeof setTimeout>;
   readonly problem = signal<string | null>(null);
-  readonly light   = signal<Light>('day');
-  readonly lights: { id: Light; label: string }[] = [{ id: 'day', label: 'Day' }, { id: 'dusk', label: 'Dusk' }, { id: 'night', label: 'Night' }];
+  /** `real`: that of the sun at the moment shown. */
+  readonly light   = signal<Light | 'real'>('real');
+  readonly lights: { id: Light | 'real'; label: string }[] = [{ id: 'real', label: 'Real' }, { id: 'day', label: 'Day' }, { id: 'dusk', label: 'Dusk' }, { id: 'night', label: 'Night' }];
   readonly camera  = signal<CameraId>('airport');
   readonly cameras: { id: CameraId; label: string; title: string }[] = [
     { id: 'free',    label: 'Free',            title: 'Move the map yourself' },
@@ -96,21 +112,43 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
   readonly found    = signal<Address[]>([]);
   /** What to say of the search. */
   readonly search   = signal<string | null>(null);
-  readonly shown   = signal<Record<Choice, boolean>>({ trails: true, curtains: true, noise: true, columns: true, buildings: true, labels: true });
+  readonly shown   = signal<Record<Choice, boolean>>({ weather: true, sound: false, trails: true, curtains: true, noise: true, columns: true, buildings: true, labels: true });
   readonly choices: { id: Choice; label: string }[] =
     [{ id: 'trails', label: 'Light trails' }, { id: 'curtains', label: 'Altitude curtains' }, { id: 'noise', label: 'Noise on the ground' },
-     { id: 'columns', label: 'Station columns' }, { id: 'buildings', label: '3D buildings' }, { id: 'labels', label: 'Labels' }];
+     { id: 'columns', label: 'Station columns' }, { id: 'buildings', label: '3D buildings' }, { id: 'labels', label: 'Labels' }, { id: 'weather', label: 'Recorded weather' },
+     { id: 'sound', label: 'Sound (made up)' }];
+  /** A whole day has no levels and no aircraft at one moment. */
+  readonly offered = computed(() => this.wholeDay() ? this.choices.filter(c => c.id === 'buildings') : this.choices);
   readonly legend = [40, 50, 60, 70].map((level, i) => ({ level, colour: FOOTPRINT_COLOURS[i] }));
+  readonly titles: Partial<Record<Choice, string>> = {
+    weather: 'Clouds, fog and rain of the airport report of that moment: their height and amount are real, not their shape',
+    sound:   'Louder with the calculated level, but made up: it is not a recording, and not the real loudness',
+  };
   readonly card    = signal<AircraftCard | null>(null);
   readonly station = signal<StationCard | null>(null);
   readonly roomy   = window.innerWidth > 900;
 
+  /** Whole flights of a day. */
+  readonly wholeDay = computed(() => this.source.mode() === 'tracks');
+  readonly dayText  = signal('');
+  readonly dayRuns  = signal(false);
+  readonly flight   = computed(() => this.wholeDay() ? this.history.selected() : null);
+
   private map?: ml.Map;
   private readonly scene = new Scene3d();
   private readonly carpet = new NoiseCarpet(this.scene.scene, this.scene.shared);
+  private readonly weather = new WeatherLayer(this.scene.scene, this.scene.shared);
+  private readonly day     = new WholeDay(this.scene.scene, this.scene.shared);
+  private readonly sound   = new MadeUpSound();
+  private look: Look = LOOKS.day;
+  private cloudLight = exactly(LOOKS.day.clouds);
+  private painted = '';
+  private report: unknown = undefined;
+  private dayStart = 0;
   private readonly footprints = new Footprints(({ icao24, altitudeFt }, utc) => this.source.mode() === 'replay'
     ? this.api.getHistoryFootprint(icao24, Math.round(utc)) : this.api.getFootprintProfile(icao24, altitudeFt));
-  private readonly rig   = new CameraRig(matchMedia('(prefers-reduced-motion: reduce)').matches);
+  private readonly still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  private readonly rig   = new CameraRig(this.still);
   private dragged: [number, number] | null = null;
   private frame  = new LocalFrame(0, 0);
   private ground = Ground.flat;
@@ -131,10 +169,13 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
 
   constructor() {
     effect(() => { const a = this.airport.active(); untracked(() => this.goTo(a.icao, a.lat, a.lon)); });
+    effect(() => { this.light(); this.shown(); if (!this.loading()) untracked(() => this.paintSky(this.shownUtc())); });
+    effect(() => { this.wholeDay(); if (!this.loading()) untracked(() => this.changeMode()); });
     effect(() => {
-      const look = LOOKS[this.light()];
-      untracked(() => { this.scene.setLook(look); if (!this.loading() && this.map) lightMap(this.map, look); });
+      this.history.shown(); this.history.colourBy(); this.history.selected();
+      if (this.wholeDay() && !this.loading()) untracked(() => this.drawDay());
     });
+    effect(() => { if (this.shown().sound) this.sound.start(); else this.sound.stop(); });
     effect(() => {
       const visibility = this.shown().buildings ? 'visible' : 'none';
       if (!this.loading()) this.map?.setLayoutProperty('buildings', 'visibility', visibility);
@@ -155,7 +196,10 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
       container: this.stage.nativeElement, style: mapStyle(), ...this.openingView(), maxPitch: MAX_PITCH, fadeDuration: 0,
       attributionControl: { customAttribution: TRAFFIC_CREDIT }, canvasContextAttributes: { antialias: true },
     });
-    this.map.on('load', () => this.start());
+    // A slow picture must not hold everything: the landscape fills in by itself.
+    this.map.once('style.load', () => this.start());
+    this.map.once('load', () => this.veil.set(false));
+    this.unveil = setTimeout(() => this.veil.set(false), VEIL_MS);
     this.map.on('webglcontextlost', () => this.problem.set('The graphics card has stopped the 3D view.'));
     this.map.on('click', e => this.pick(e.point.x, e.point.y));
     this.listenToHand(this.map.getCanvas());
@@ -164,6 +208,7 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.stopFrames?.();
+    clearTimeout(this.unveil);
     this.pointsSub?.unsubscribe();
     this.home()?.place?.stop();
     window.removeEventListener('pointermove', this.onMove);
@@ -171,6 +216,9 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
     this.source.selected.set(null);
     this.stations.forEach(s => s.column.remove());
     this.carpet.dispose();
+    this.weather.dispose();
+    this.day.clear();
+    this.sound.stop();
     this.footprints.clear();
     this.map?.remove();
     ml.removeProtocol(CITY);
@@ -178,7 +226,7 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
 
   private start(): void {
     this.map!.addLayer(this.scene);
-    lightMap(this.map!, LOOKS[this.light()]);
+    this.paintSky(this.shownUtc());
     this.scene.beforeDraw = () => this.draw();
     this.go('airport', ARRIVAL);
     this.stopFrames = this.source.onFrame(this.paint);
@@ -209,6 +257,8 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
   private setGround(ground: Ground): void {
     this.ground    = this.scene.ground = ground;
     this.carpet.setGround(ground);
+    this.report = undefined;
+    if (this.wholeDay() && !this.loading()) this.drawDay();
     this.footprints.clear();
     this.home.update(h => h && { ...h, z: ground.at(h.x, h.y) });
     this.pastPaths = new WeakMap();
@@ -222,7 +272,7 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
     const dt = Math.min(100, nowMs - this.lastMs) / 1000;
     this.scene.shared.clock.value += dt;
     this.lastMs = nowMs;
-    const utc = this.source.moment().utc;
+    const utc = this.shownUtc();
     this.states = new Map(states.map(a => [a.icao24, a]));
     if (replayed !== this.replayed) { this.replayed = replayed; this.footprints.clear(); }
     this.poses  = states.flatMap(a => this.poseOf(a, utc, replayed) ?? []);
@@ -232,6 +282,8 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
     this.aim(dt);
     if (nowMs - this.toldMs >= TELL_EVERY_MS) { this.toldMs = nowMs; this.tell(utc); }
     this.carpet.show(this.shown().noise ? this.footprints.of(this.noisy(), utc, nowMs) : []);
+    if (this.wholeDay()) this.day.show(this.dayRuns() ? utc - this.history.range()!.from : null);
+    this.weather.move(dt, this.scene.shared.eye.value.z, this.cloudLight);
     for (const s of this.stations) s.column.show(s.level, s.colour, this.shown().columns && !this.standsAt(s), dt);
     this.map!.triggerRepaint();
   };
@@ -316,7 +368,7 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
       this.put(label, p.x, p.y, p.z, 14, -34);
     }
     for (const [icao24, label] of this.labels) if (!seen.has(icao24)) { label.remove(); this.labels.delete(icao24); }
-    for (const s of this.stations) this.put(s.label, s.x, s.y, s.z + s.column.height, null, -26);
+    for (const s of this.stations) if (this.wholeDay()) s.label.style.display = 'none'; else this.put(s.label, s.x, s.y, s.z + s.column.height, null, -26);
   }
 
   /** @param left Null: centred on the place. */
@@ -334,6 +386,66 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
     this.labelBox.nativeElement.append(label);
     return label;
   }
+
+  // ── Sky, weather and whole day ──────────────────────────────────────────
+
+  /** The moment shown. While a whole day goes by, the light follows it. */
+  private shownUtc(): number {
+    const range = this.history.range();
+    if (!this.wholeDay() || !range) return this.source.moment().utc;
+    if (!this.dayRuns()) return this.history.selected()?.startUtc ?? range.to - 1;
+    const part = (this.scene.shared.clock.value - this.dayStart) / DAY_LASTS_S;
+    if (part >= 1) this.dayRuns.set(false);
+    return range.from + Math.min(1, part) * (range.to - range.from);
+  }
+
+  /** Paints the landscape again only when its light has changed: it is a lot of work. */
+  private paintSky(utc: number): void {
+    // One day has many weathers: none is shown for all of them.
+    const report  = !this.shown().weather || this.wholeDay() ? null : this.source.mode() === 'live' ? this.metar.current() : this.history.reportAt(utc);
+    const weather = report ? readWeather(report) : CLEAR;
+    if (report !== this.report) {
+      this.report = report;
+      this.weather.show(weather, this.ground.at(0, 0));
+    }
+    const sun  = sunAt(utc, this.frame.lat, this.frame.lon), light = this.light();
+    const dark = light === 'real' ? darkness(sun.altitude) : { day: 0, dusk: 1, night: 2 }[light];
+    if (light === 'real') this.scene.lightFrom(sun.azimuth, sun.altitude); else this.scene.lightFrom(230, dark === 2 ? -20 : dark ? 6 : 35);
+    const cover = Math.max(0, ...weather.clouds.map(c => c.cover)), fog = Math.round(haze(weather.visibility) * 5) / 5;
+    if (this.painted === (this.painted = `${dark} ${cover} ${fog}`)) return;
+    this.look = covered(lookOf(dark), cover > .5 ? cover : 0, fog);
+    this.cloudLight = exactly(this.look.clouds);
+    this.scene.setLook(this.look);
+    lightMap(this.map!, this.look);
+  }
+
+  private changeMode(): void {
+    const whole = this.wholeDay();
+    if (whole === this.rig.wide) return;   // nothing new
+    this.rig.wide = whole;
+    this.select(null);
+    if (whole) this.playDay(); else this.day.clear();
+    if (this.camera() !== 'free' || whole) this.go('airport', this.view() ?? ARRIVAL);
+  }
+
+  playDay(): void {
+    this.history.selectedId.set(null);
+    this.dayStart = this.scene.shared.clock.value;
+    this.dayRuns.set(!this.still);
+  }
+
+  private drawDay(): void {
+    const range = this.history.range(), selected = this.history.selected()?.id, byAltitude = this.history.colourBy() === 'altitude';
+    if (!range) return this.day.clear();
+    if (selected) this.dayRuns.set(false);   // seen at once, not when its hour comes
+    this.day.draw(this.history.shown().map(t => ({
+      path: this.pathOf(t), strong: !selected || t.id === selected,
+      colour: byAltitude ? (z: number) => bandColour(z * FEET) : () => TRAIL_COLOURS[t.kind],
+    })), range.from);
+  }
+
+  about(t: HistoryTrack): string { return [t.aircraftType, t.registration, t.kind].filter(Boolean).join(' · '); }
+  times(t: HistoryTrack): string { return `${airportTime(t.startUtc, this.history.timezone())} to ${airportTime(t.endUtc, this.history.timezone())}`; }
 
   // ── Stations ────────────────────────────────────────────────────────────
 
@@ -508,6 +620,10 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
 
   /** A few times per second: levels, and what the open window says. */
   private tell(utc: number): void {
+    this.paintSky(utc);
+    const flights = this.history.shown().length;
+    this.dayText.set(!this.wholeDay() ? '' : this.history.loading() ? 'Loading the flights…'
+      : `${this.dayRuns() ? airportClock(utc, this.history.timezone()).slice(0, 5) + ' · ' : ''}${flights} flight${flights === 1 ? '' : 's'}`);
     for (const s of this.stations) {
       const { id, name } = s.feature.properties, item = this.noise.getLatest(id), level = item?.hasData ? Math.round(item.lpTotal_dB) : null;
       write(s.label, level === null ? '–' : String(level));
@@ -525,6 +641,10 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
       this.station.set({ name: home.name, about: home.station ? 'Virtual station, from the ground' : [home.place!.address.town, 'from the ground'].filter(Boolean).join(', '),
                          level: item && Math.round(item.lpTotal_dB), colour: item ? NOISE_COLOURS[noiseCategory(item.lpTotal_dB)] : NO_LEVEL, aircraft: item?.aircraftCount ?? 0 });
     } else if (!this.stationId && this.station()) this.station.set(null);
+    // What is heard where the person stands, else at the loudest station.
+    const levels = this.camera() === 'ground' ? [this.station()?.level ?? null] : this.stations.map(s => s.level);
+    const quiet  = this.wholeDay() || this.source.mode() === 'replay' && !this.replay.playing();
+    this.sound.play(quiet ? null : levels.reduce<number | null>((a, l) => l !== null && l > (a ?? 0) ? l : a, null));
     const icao24 = this.source.selected(), state = icao24 ? this.states.get(icao24) : undefined;
     const pose = this.poses.find(p => p.icao24 === icao24);
     if (icao24 && !state) this.select(null);   // it has landed or left
@@ -579,6 +699,7 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
   toggle(id: Choice): void { this.shown.update(s => ({ ...s, [id]: !s[id] })); }
 }
 
+const VEIL_MS = 4000;
 /** Further, the map draws the horizon badly when somebody moves it. */
 const MAX_PITCH = 84;
 /** In the air, near the airport. */
