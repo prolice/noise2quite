@@ -15,6 +15,7 @@ import {
   SetPermissionOverrideRequest,
 } from '../models/admin.models';
 import { Listening, PrivateStation, Station, StationTrial } from '../models/station.models';
+import { MeasureDay, MeasureHour, MeasureOverview } from '../models/measure.models';
 import { AirportReportDay, AirportReportHead, NightAsk, NightOverview, NightRun, NightRuns } from '../models/night.models';
 
 /**
@@ -49,6 +50,15 @@ export class AdminService {
   askNightRun(ask: NightAsk): Observable<void> { return this.http.post<void>(`${this.base}/nights/runs`, ask); }
 
   // ── Stations ────────────────────────────────────────────────────────────────
+
+  // ── Measured levels ───────────────────────────────────────────────────────
+  getMeasures(): Observable<MeasureOverview> { return this.http.get<MeasureOverview>(`${this.base}/measures`); }
+  getMeasureDay(date: string): Observable<MeasureDay> { return this.http.get<MeasureDay>(`${this.base}/measures/days/${date}`); }
+  getMeasureHour(station: number, hour: number): Observable<MeasureHour> { return this.http.get<MeasureHour>(`${this.base}/measures/stations/${station}/hours/${hour}`); }
+  getMeasureCsv(station: number, date: string): Observable<Blob> { return this.http.get(`${this.base}/measures/stations/${station}/days/${date}/csv`, { responseType: 'blob' }); }
+  newMeasureKey(): Observable<{ key: string }> { return this.http.post<{ key: string }>(`${this.base}/measures/key`, {}); }
+  removeMeasureKey(): Observable<void> { return this.http.delete<void>(`${this.base}/measures/key`); }
+  removeMeasureDay(date: string): Observable<void> { return this.http.delete<void>(`${this.base}/measures/days/${date}`); }
 
   getStations(): Observable<Station[]> { return this.http.get<Station[]>(`${this.base}/stations`); }
   setStations(pointIds: string[], listening: Listening): Observable<void> { return this.http.put<void>(`${this.base}/stations`, { pointIds, ...listening }); }

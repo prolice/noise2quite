@@ -183,6 +183,8 @@ Policies defined in `Program.cs` map to `Feature` enum values seeded in `AppDbCo
 
 **Airport layers.** Runways, radio beacons and airspace are a public file of the site (`frontend/public/aero/<icao>.json`). Named points, SID, STAR and approaches come from the national AIP, whose publisher restricts their redistribution: they are **never committed**. An administrator loads them (`PUT /api/airports/{icao}/procedures`, kept in `AppSettings`), and `GET` sends them only to accounts with `Feature.ViewAirportProcedures` (PowerUser and above), checked in the database at each request.
 
+**Measured levels.** The levels of the real sound level meters of the airport are the reference of the validation (`MeasureStore`, table `MeasureHours`: one row per meter and hour, 3 600 values). The server never listens to the feed of the operator: collectors outside it do, and push lines `station,unixSeconds,dB,code` to `POST /api/measures/{icao}` with the header `X-Collector-Key`. An administrator makes that key in Admin → Measures; only its hash is kept. A second already known is left as it is, so collectors may overlap. Nothing of it goes to visitors: `/api/admin/measures/*` is `AdminPanel`. The collectors and the address of the feed are not in this repository.
+
 ## Endpoint Reference
 
 Each file in `backend/src/Noise2Quite.Api/Endpoints/` registers routes as extension methods on `IEndpointRouteBuilder`:

@@ -23,6 +23,7 @@ public sealed class AppDbContext : IdentityDbContext<AppUser>
     public DbSet<ExternalAuthCode>      ExternalAuthCodes      => Set<ExternalAuthCode>();
     public DbSet<NoisePoint>            NoisePoints            => Set<NoisePoint>();
     public DbSet<AppSetting>            AppSettings            => Set<AppSetting>();
+    public DbSet<MeasureHour>           MeasureHours           => Set<MeasureHour>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -146,6 +147,13 @@ public sealed class AppDbContext : IdentityDbContext<AppUser>
         {
             e.HasKey(s => s.Key);
             e.Property(s => s.Key).HasMaxLength(64);
+        });
+
+        // ── MeasureHour ───────────────────────────────────────────────────────
+        b.Entity<MeasureHour>(e =>
+        {
+            e.Property(h => h.Airport).HasMaxLength(4);
+            e.HasIndex(h => new { h.Airport, h.Hour, h.Station }).IsUnique();
         });
 
         // ── Seed data ─────────────────────────────────────────────────────────
