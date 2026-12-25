@@ -121,6 +121,7 @@ resource logAnalytics 'Microsoft.OperationalInsights/workspaces@2022-10-01' = {
       name: 'PerGB2018'
     }
     retentionInDays: 30
+    workspaceCapping: { dailyQuotaGb: json('0.1') }   // same cap as the agent's logs in tracks.bicep
   }
 }
 
