@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
+import { TextPipe } from '../../../../core/i18n/i18n';
 
 /** What the server uses for a station without its own values (appsettings.json). */
 export const DEFAULT_CONE = { halfAngleDeg: 80, lengthKm: 5 };
@@ -24,11 +25,11 @@ export function coneReachM(heightM: number, halfAngleDeg: number, lengthKm: numb
 @Component({
   selector: 'app-listening-cone',
   standalone: true,
-  imports: [DecimalPipe],
+  imports: [DecimalPipe, TextPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <svg viewBox="0 0 200 112" role="img"
-         [attr.aria-label]="'Listening cone, ' + halfAngleDeg + ' degrees each side of the vertical, ' + lengthKm + ' kilometres long'">
+         [attr.aria-label]="'Listening cone, {0} degrees each side of the vertical, {1} kilometres long' | t:halfAngleDeg:lengthKm">
       <path class="cone" [attr.d]="path"/>
       <line class="axis" x1="100" y1="100" x2="100" y2="12"/>
       <line class="ground" x1="4" y1="103" x2="196" y2="103"/>
@@ -37,10 +38,10 @@ export function coneReachM(heightM: number, halfAngleDeg: number, lengthKm: numb
       <text x="100" y="8" text-anchor="middle">{{ lengthKm }} km</text>
     </svg>
     <dl>
-      <dt>Aircraft at</dt><dd>heard within</dd>
+      <dt>{{ 'Aircraft at' | t }}</dt><dd>{{ 'heard within' | t }}</dd>
       @for (r of reaches; track r.height) {
         <dt>{{ r.height | number }} m</dt>
-        <dd>{{ r.reach > 0 ? ((r.reach / 1000 | number:'1.1-1') + ' km') : 'not heard' }}</dd>
+        <dd>{{ r.reach > 0 ? ((r.reach / 1000 | number:'1.1-1') + ' km') : ('not heard' | t) }}</dd>
       }
     </dl>
   `,

@@ -4,6 +4,8 @@ import { HistoryTrack } from '../../../../core/models/history.models';
 import { TrackHistoryService } from '../../services/track-history.service';
 import { NO_AIRLINE, TrackSelectionService, ZoneShape, airlineOf, typeOf } from '../../services/track-selection.service';
 import { ZoneDraw } from '../../services/zone-draw';
+import { HelpComponent } from '../../../../core/help/help.component';
+import { TextPipe, tr } from '../../../../core/i18n/i18n';
 
 /** Only the codes that are sure: the others show as they are. */
 const AIRLINES: Record<string, string> = {
@@ -11,16 +13,17 @@ const AIRLINES: Record<string, string> = {
   AFR: 'Air France', DLH: 'Lufthansa', BAW: 'British Airways', THY: 'Turkish Airlines', QTR: 'Qatar Airways', UAE: 'Emirates',
 };
 const HINTS: Record<ZoneShape, string> = {
-  rectangle: 'Drag on the map, or click two opposite corners. Esc to cancel.',
-  square:    'Drag on the map, or click two opposite corners. Esc to cancel.',
-  circle:    'Drag from the centre of the circle, or click its centre then its edge. Esc to cancel.',
-  polygon:   'Click each corner. Close with the first one, a double click or Enter. Backspace: undo. Esc: cancel.',
+  rectangle: tr('Drag on the map, or click two opposite corners. Esc to cancel.'),
+  square:    tr('Drag on the map, or click two opposite corners. Esc to cancel.'),
+  circle:    tr('Drag from the centre of the circle, or click its centre then its edge. Esc to cancel.'),
+  polygon:   tr('Click each corner. Close with the first one, a double click or Enter. Backspace: undo. Esc: cancel.'),
 };
 
 /** Window that isolates flights: criteria, zones drawn on the map, and flights kept by hand. */
 @Component({
   selector: 'app-track-filter',
   standalone: true,
+  imports: [HelpComponent, TextPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './track-filter.component.html',
   styleUrl: './track-filter.component.scss',
@@ -32,12 +35,12 @@ export class TrackFilterComponent implements OnInit, OnDestroy {
   readonly selection = inject(TrackSelectionService);
 
   readonly shapes: { shape: ZoneShape; label: string; sign: string }[] = [
-    { shape: 'rectangle', label: 'Rectangle', sign: '▭' }, { shape: 'square', label: 'Square', sign: '□' },
-    { shape: 'circle', label: 'Circle', sign: '○' }, { shape: 'polygon', label: 'Free shape', sign: '⬠' },
+    { shape: 'rectangle', label: tr('Rectangle'), sign: '▭' }, { shape: 'square', label: tr('Square'), sign: '□' },
+    { shape: 'circle', label: tr('Circle'), sign: '○' }, { shape: 'polygon', label: tr('Free shape'), sign: '⬠' },
   ];
   readonly hint = computed(() => { const d = this.selection.drawing(); return d && HINTS[d]; });
   readonly airlines = computed(() => this.count(airlineOf, this.selection.criteria().airlines)
-    .map(a => ({ ...a, label: AIRLINES[a.value] ?? (a.value === NO_AIRLINE ? 'No airline callsign' : a.value) })));
+    .map(a => ({ ...a, label: AIRLINES[a.value] ?? (a.value === NO_AIRLINE ? tr('No airline callsign') : a.value) })));
   readonly types = computed(() => this.count(typeOf, this.selection.criteria().types));
   readonly keptFlights = computed(() => this.history.flights().filter(t => this.selection.kept().has(t.id)));
 

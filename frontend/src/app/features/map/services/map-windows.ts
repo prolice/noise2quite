@@ -1,3 +1,4 @@
+import { tr } from '../../../core/i18n/i18n';
 import { Injectable, computed, signal } from '@angular/core';
 
 /** The floating windows of the map that the user can close and call back from the View menu. */
@@ -6,15 +7,15 @@ export type WindowId = 'coordinates' | 'weather' | 'legend' | 'notice' | 'flight
 export interface WindowEntry { id: WindowId; icon: string; label: string }
 
 const ENTRIES: Record<WindowId, Omit<WindowEntry, 'id'>> = {
-  replay:      { icon: '⏯', label: 'Replay controls' },
-  flights:     { icon: '🛫', label: 'List of flights' },
-  cameras:     { icon: '🎥', label: 'Cameras' },
+  replay:      { icon: '⏯', label: tr('Replay controls') },
+  flights:     { icon: '🛫', label: tr('List of flights') },
+  cameras:     { icon: '🎥', label: tr('Cameras') },
   scene:       { icon: '🏔', label: '3D options' },
-  day:         { icon: '🎬', label: 'Whole day in motion' },
-  weather:     { icon: '⛅', label: 'Weather (METAR)' },
-  coordinates: { icon: '📍', label: 'Coordinates' },
-  legend:      { icon: '📊', label: 'Legend' },
-  notice:      { icon: '📡', label: 'About the virtual stations' },
+  day:         { icon: '🎬', label: tr('Whole day in motion') },
+  weather:     { icon: '⛅', label: tr('Weather (METAR)') },
+  coordinates: { icon: '📍', label: tr('Coordinates') },
+  legend:      { icon: '📊', label: tr('Legend') },
+  notice:      { icon: '📡', label: tr('About the virtual stations') },
 };
 
 /** Those that exist in this mode, in the order of the menu. */

@@ -6,6 +6,16 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.8.0-alpha', date: '2026-12-25', title: 'In your language',
+    changes: [
+      { kind: 'new',    text: 'The site speaks French, Dutch, German and English: the language of your browser, or the one you choose in the top bar.' },
+      { kind: 'new',    text: 'How reliable the levels are, told at the first visit. The View menu opens it again.' },
+      { kind: 'new',    text: 'Documentation, from the View menu or the "?" of each window: how the noise is calculated, with drawings to play with.' },
+      { kind: 'new',    text: 'Table of the levels at the stations, from the Stations menu: what the map shows, as a list.' },
+      { kind: 'better', text: 'Easier to read and to use with the keyboard or a screen reader: darker colours of the levels, larger buttons, windows that keep the focus.' },
+    ],
+  },
+  {
     version: '0.7.0-alpha', date: '2026-12-25', title: 'Name that flight',
     changes: [
       { kind: 'new',    text: 'Pass the mouse over a track to read which flight it is: in Tracks, in 3D, and in Replay with "Full tracks".' },

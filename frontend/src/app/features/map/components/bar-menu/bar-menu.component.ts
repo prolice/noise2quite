@@ -13,26 +13,28 @@ const ITEMS = '.bm__panel :is(button, input, a):not(:disabled)';
 
 /**
  * A drop-down menu of the top bar. A click opens it, then the mouse or the arrows go from one to the next;
- * Escape or a click elsewhere closes it. An item with role "menuitem" or "menuitemradio" closes it too, a check box does not.
+ * Escape or a click elsewhere closes it. An item with data-closes closes it too, one that is switched on or off does not.
+ * Buttons in a group and not role="menu": the panels also hold titles, clocks and a search field.
  */
 @Component({
   selector: 'app-bar-menu',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <button type="button" class="bm__button" [class.bm__button--on]="isOpen() || active()" aria-haspopup="true" [attr.aria-expanded]="isOpen()"
-            [attr.aria-label]="hint() || label()" [title]="hint()" (click)="toggle()" (pointerenter)="follow($event)">
+    <button type="button" class="bm__button" [class.bm__button--on]="isOpen() || active()" [attr.aria-expanded]="isOpen()"
+            [attr.aria-label]="spoken()" [title]="hint()" (click)="toggle()" (pointerenter)="follow($event)">
       @if (icon()) { <span class="bm__icon" aria-hidden="true">{{ icon() }}</span> }
+      <ng-content select="[barIcon]"/>
       <span class="bm__label">{{ label() }}</span><span class="bm__caret" aria-hidden="true">▾</span>
     </button>
-    @if (isOpen()) { <div class="bm__panel" [class.bm__panel--end]="end()" role="menu" [attr.aria-label]="hint() || label()" (click)="onItem($event)"><ng-content/></div> }
+    @if (isOpen()) { <div class="bm__panel" [class.bm__panel--end]="end()" role="group" [attr.aria-label]="hint() || label()" (click)="onItem($event)"><ng-content/></div> }
   `,
   styles: [`
     :host { position: relative; display: block; flex-shrink: 0; }
     .bm__button { display: flex; align-items: center; gap: .4em; width: 100%; height: 34px; padding: 0 .75em; border: 0; border-radius: 8px; background: none; color: #e8efff;
       font-family: inherit; font-size: var(--bar-text, .8rem); font-weight: 600; line-height: 1; white-space: nowrap; cursor: pointer; transition: background .15s, color .15s; }
     .bm__button:hover { background: rgba(255, 255, 255, .14); color: #fff; }
-    .bm__button--on { background: rgba(255, 255, 255, .2); color: #fff; }
+    .bm__button--on { background: rgba(8, 20, 60, .32); color: #fff; }
     .bm__button:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
     .bm__label { overflow: hidden; max-width: 15em; line-height: 1.4; text-overflow: ellipsis; }
     .bm__caret { font-size: .85em; opacity: .7; transition: transform .2s; }
@@ -73,6 +75,8 @@ export class BarMenuComponent {
 
   private readonly menus = inject(BarMenus);
   private readonly host  = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  /** Holds what is written on the button: somebody who speaks to the computer says that. */
+  readonly spoken = computed(() => [this.label(), this.hint()].filter(Boolean).join(', '));
   readonly isOpen = computed(() => this.menus.open() === this.name());
 
   constructor() { inject(DestroyRef).onDestroy(() => { if (this.isOpen()) this.menus.close(); }); }
@@ -85,7 +89,7 @@ export class BarMenuComponent {
   }
 
   onItem(e: Event): void {
-    if ((e.target as Element).closest('[role="menuitem"], [role="menuitemradio"]')) this.menus.close();
+    if ((e.target as Element).closest('[data-closes]')) this.menus.close();
   }
 
   onOutside(e: Event): void {

@@ -17,6 +17,8 @@ import { NoiseSeries, Window, endOf, inside, liveSeries, pastSeries, summary } f
 import { NoiseTickService } from '../../services/noise-tick.service';
 import { noiseCategory } from '../../services/noise-level';
 import { ApiService } from '../../../../core/services/api.service';
+import { HelpComponent } from '../../../../core/help/help.component';
+import { tenth, TextPipe, tr } from '../../../../core/i18n/i18n';
 
 /** The server keeps the last 24 hours of Live in steps of 10 seconds. */
 const LIVE_STEP_S = 10;
@@ -33,7 +35,7 @@ function barPct(lp: number): number {
 @Component({
   selector: 'app-noise-point-popup',
   standalone: true,
-  imports: [CommonModule, DecimalPipe, DatePipe, ListeningConeComponent, NoiseChartComponent, NoiseDialComponent, NoiseReportComponent, NoisePeriodComponent],
+  imports: [CommonModule, DecimalPipe, DatePipe, ListeningConeComponent, NoiseChartComponent, NoiseDialComponent, NoiseReportComponent, NoisePeriodComponent, HelpComponent, TextPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="npp" [class.npp--dark]="theme.theme() === 'dark'" [class.npp--compact]="compact()" [class.npp--wide]="!compact() && live && activeTab() === 'history'">
@@ -52,10 +54,10 @@ function barPct(lp: number): number {
           </div>
           @if (pinnable) {
             <button class="npp__compact-expand" (click)="pinRequested.emit()" [attr.aria-pressed]="pinned()"
-                    [title]="pinned() ? 'Unpin' : 'Pin: keep this window here'" [attr.aria-label]="pinned() ? 'Unpin' : 'Pin this window'">📌</button>
+                    [title]="(pinned() ? 'Unpin' : 'Pin: keep this window here') | t" [attr.aria-label]="(pinned() ? 'Unpin' : 'Pin this window') | t">📌</button>
           }
-          <button class="npp__compact-expand" (click)="compact.set(false)" title="Expand popup">⤢</button>
-          <button class="npp__compact-close"  (click)="closeRequested.emit()" title="Close popup">✕</button>
+          <button class="npp__compact-expand" (click)="compact.set(false)" [title]="'Expand popup' | t">⤢</button>
+          <button class="npp__compact-close"  (click)="closeRequested.emit()" [title]="'Close popup' | t">✕</button>
         </div>
       }
 
@@ -68,43 +70,44 @@ function barPct(lp: number): number {
           <span class="npp__icon">📡</span>
           <div class="npp__title-block">
             <span class="npp__name">{{ point.name }}</span>
-            <span class="npp__id">{{ point.isTemporary ? '⏳ Private, until you sign out' : point.isPublic === false ? '🔒 Private point' : point.id }}</span>
+            <span class="npp__id">{{ (point.isTemporary ? '⏳ Private, until you sign out' : point.isPublic === false ? '🔒 Private point' : point.id) | t }}</span>
           </div>
         </div>
         <div class="npp__header-right">
-          <div class="npp__radius-badge" title="Listening cone: angle from the vertical, and length">
-            {{ point.coneHalfAngleDeg }}° · {{ point.influenceRadiusKm.toFixed(1) }} km
+          <app-help topic="station"/>
+          <div class="npp__radius-badge" [title]="'Listening cone: angle from the vertical, and length' | t">
+            {{ point.coneHalfAngleDeg }}° · {{ level(point.influenceRadiusKm) }} km
           </div>
           @if (pinnable) {
             <button class="npp__collapse-btn" (click)="pinRequested.emit()" [attr.aria-pressed]="pinned()"
-                    [title]="pinned() ? 'Unpin' : 'Pin: keep this window here'" [attr.aria-label]="pinned() ? 'Unpin' : 'Pin this window'">📌</button>
+                    [title]="(pinned() ? 'Unpin' : 'Pin: keep this window here') | t" [attr.aria-label]="(pinned() ? 'Unpin' : 'Pin this window') | t">📌</button>
           }
           <!-- Collapse to compact mode -->
-          <button class="npp__collapse-btn" (click)="compact.set(true)" title="Collapse popup" aria-label="Collapse popup">⤡</button>
-          <button class="npp__collapse-btn" (click)="theme.toggle()" [title]="theme.theme() === 'dark' ? 'Light window' : 'Dark window'"
-                  [attr.aria-label]="theme.theme() === 'dark' ? 'Light window' : 'Dark window'">{{ theme.theme() === 'dark' ? '☀' : '☾' }}</button>
-          <button class="npp__collapse-btn" (click)="closeRequested.emit()" title="Close popup" aria-label="Close popup">✕</button>
+          <button class="npp__collapse-btn" (click)="compact.set(true)" [title]="'Collapse popup' | t" [attr.aria-label]="'Collapse popup' | t">⤡</button>
+          <button class="npp__collapse-btn" (click)="theme.toggle()" [title]="(theme.theme() === 'dark' ? 'Light window' : 'Dark window') | t"
+                  [attr.aria-label]="(theme.theme() === 'dark' ? 'Light window' : 'Dark window') | t">{{ theme.theme() === 'dark' ? '☀' : '☾' }}</button>
+          <button class="npp__collapse-btn" (click)="closeRequested.emit()" [title]="'Close popup' | t" [attr.aria-label]="'Close popup' | t">✕</button>
         </div>
       </div>
 
       @if (!live) {
         <div class="npp__body">
-          <div class="npp__empty"><span>Noise levels are shown in Live and in Replay.</span></div>
+          <div class="npp__empty"><span>{{ 'Noise levels are shown in Live and in Replay.' | t }}</span></div>
           <app-listening-cone class="npp__cone" [halfAngleDeg]="point.coneHalfAngleDeg" [lengthKm]="point.influenceRadiusKm"/>
         </div>
       } @else {
       <!-- ── Tab bar ─────────────────────────────────────────────────────── -->
       <div class="npp__tabs">
         <button class="npp__tab" [class.npp__tab--active]="activeTab() === 'noise'"
-                (click)="activeTab.set('noise')">🔊 Noise</button>
+                (click)="activeTab.set('noise')">🔊 {{ 'Noise' | t }}</button>
         <button class="npp__tab" [class.npp__tab--active]="activeTab() === 'contrib'"
-                (click)="onContribTab()">✈ Aircraft</button>
+                (click)="onContribTab()">✈ {{ 'Aircraft' | t }}</button>
         <button class="npp__tab" [class.npp__tab--active]="activeTab() === 'history'"
-                (click)="onHistoryTab()">📈 History</button>
+                (click)="onHistoryTab()">📈 {{ 'History' | t }}</button>
         <button class="npp__tab" [class.npp__tab--active]="activeTab() === 'year'"
                 (click)="onYearTab()">📊 Lden</button>
         <button class="npp__tab" [class.npp__tab--active]="activeTab() === 'report'"
-                (click)="activeTab.set('report')">📄 Report</button>
+                (click)="activeTab.set('report')">📄 {{ 'Report' | t }}</button>
       </div>
 
       <!-- ══ TAB 1: Noise level ═══════════════════════════════════════════ -->
@@ -118,7 +121,7 @@ function barPct(lp: number): number {
               <!-- Live indicator -->
               <div class="npp__live-row">
                 <span class="npp__live-dot npp__live-dot--active"></span>
-                <span class="npp__live-label">{{ past ? 'Replay' : 'Live · 1s' }}</span>
+                <span class="npp__live-label">{{ (past ? 'Replay' : 'Live · 1s') | t }}</span>
               </div>
               <div class="npp__gauge-value"
                    [class]="'npp__gauge-value--' + category(displayLp)">
@@ -140,19 +143,19 @@ function barPct(lp: number): number {
 
             @if (liveItem(); as item) {
               <div class="npp__meta-grid">
-                <span class="npp__meta-key">Aircraft heard</span>
+                <span class="npp__meta-key">{{ 'Aircraft heard' | t }}</span>
                 <span class="npp__meta-val">
                   <strong>{{ item.aircraftCount }}</strong>
-                  @if (item.aircraftCount === 0) { <em class="npp__meta-muted"> (none)</em> }
+                  @if (item.aircraftCount === 0) { <em class="npp__meta-muted"> {{ '(none)' | t }}</em> }
                 </span>
 
-                <span class="npp__meta-key">Last computed</span>
+                <span class="npp__meta-key">{{ 'Last computed' | t }}</span>
                 <span class="npp__meta-val npp__meta-val--mono">
                   {{ item.capturedAtUtc | date:'HH:mm:ss' : 'UTC' }} UTC
                 </span>
 
-                <span class="npp__meta-key">Listening cone</span>
-                <span class="npp__meta-val">{{ point.coneHalfAngleDeg }}° from the vertical, {{ point.influenceRadiusKm.toFixed(1) }} km</span>
+                <span class="npp__meta-key">{{ 'Listening cone' | t }}</span>
+                <span class="npp__meta-val">{{ '{0}° from the vertical, {1} km' | t:point.coneHalfAngleDeg:level(point.influenceRadiusKm) }}</span>
               </div>
             }
 
@@ -163,10 +166,10 @@ function barPct(lp: number): number {
             <div class="npp__empty">
               <span class="npp__empty-icon">🔕</span>
               @if (liveItem()) {
-                <span>No aircraft in the cone</span>
+                <span>{{ 'No aircraft in the cone' | t }}</span>
               } @else {
-                <span>No measurement yet</span>
-                <span class="npp__empty-sub">Waiting for traffic data…</span>
+                <span>{{ 'No measurement yet' | t }}</span>
+                <span class="npp__empty-sub">{{ 'Waiting for traffic data…' | t }}</span>
               }
             </div>
           }
@@ -203,9 +206,9 @@ function barPct(lp: number): number {
               <!-- item exists but no aircraft in range -->
               <div class="npp__empty">
                 <span class="npp__empty-icon">✈</span>
-                <span>No aircraft in the cone</span>
-                <span class="npp__empty-sub">Listening cone: {{ point.coneHalfAngleDeg }}° from the vertical, {{ point.influenceRadiusKm.toFixed(1) }} km</span>
-                <span class="npp__empty-sub">{{ item.aircraftCount === 0 ? 'No airborne aircraft detected' : item.aircraftCount + ' aircraft evaluated — all below noise threshold' }}</span>
+                <span>{{ 'No aircraft in the cone' | t }}</span>
+                <span class="npp__empty-sub">{{ 'Listening cone: {0}° from the vertical, {1} km' | t:point.coneHalfAngleDeg:level(point.influenceRadiusKm) }}</span>
+                <span class="npp__empty-sub">{{ (item.aircraftCount === 0 ? 'No airborne aircraft detected' : '{0} aircraft evaluated — all below noise threshold') | t:item.aircraftCount }}</span>
               </div>
             }
           } @else {
@@ -222,23 +225,23 @@ function barPct(lp: number): number {
             <div class="npp__skeleton"><div class="npp__skeleton-shine"></div></div>
           } @else if (historyFailed()) {
             <div class="npp__empty">
-              <span>The noise could not be loaded.</span>
-              <button class="npp__retry" (click)="onHistoryTab()">Retry</button>
+              <span>{{ 'The noise could not be loaded.' | t }}</span>
+              <button class="npp__retry" (click)="onHistoryTab()">{{ 'Retry' | t }}</button>
             </div>
           } @else if (series(); as s) {
             @let n = shownNoise();
             <div class="npp__hero">
               <app-noise-dial [series]="s" [timezone]="timezone" [view]="view()" [moment]="moment()" (pick)="show($event.from, $event.to)">
                 @if (dayLevels(); as d) { <small>Lden</small><b>{{ level(d.lden_dB) }}</b><small>dB(A)</small> }
-                @else { <small>LAeq</small><b>{{ level(wholeNoise().laeq) }}</b><small>dB(A), 24 h</small> }
+                @else { <small>LAeq</small><b>{{ level(wholeNoise().laeq) }}</b><small>{{ 'dB(A), 24 h' | t }}</small> }
               </app-noise-dial>
               <div class="npp__side">
                 <p class="npp__shown" aria-live="polite">{{ shownPeriod() }}</p>
                 <div class="npp__figures">
-                  <div title="Constant level with the same energy, silence included"><small>LAeq</small><b>{{ level(n.laeq) }}</b></div>
-                  <div title="Loudest second"><small>LAmax</small><b>{{ level(n.lamax) }}</b></div>
-                  <div title="Periods with aircraft heard; two aircraft at the same time count as one"><small>Events</small><b>{{ n.events }}</b></div>
-                  <div title="Events that reach 70 dB(A)"><small>N70</small><b>{{ n.n70 }}</b></div>
+                  <div [title]="'Constant level with the same energy, silence included' | t"><small>LAeq</small><b>{{ level(n.laeq) }}</b></div>
+                  <div [title]="'Loudest second' | t"><small>LAmax</small><b>{{ level(n.lamax) }}</b></div>
+                  <div [title]="'Periods with aircraft heard; two aircraft at the same time count as one' | t"><small>{{ 'Events' | t }}</small><b>{{ n.events }}</b></div>
+                  <div [title]="'Events that reach 70 dB(A)' | t"><small>N70</small><b>{{ n.n70 }}</b></div>
                 </div>
                 @if (dayLevels(); as d) {
                   <dl class="npp__periods">
@@ -255,18 +258,18 @@ function barPct(lp: number): number {
             @if (dayLevels(); as d) {
               @if (d.passes.length > 0) {
                 <div class="npp__passes-bar">
-                  <h4 class="npp__passes-title">{{ d.passes.length }} aircraft passes above 45 dB(A)</h4>
-                  <div role="group" aria-label="Order of the passes">
-                    <button type="button" [attr.aria-pressed]="!loudestFirst()" (click)="loudestFirst.set(false)">By time</button>
-                    <button type="button" [attr.aria-pressed]="loudestFirst()" (click)="loudestFirst.set(true)">Loudest first</button>
+                  <h4 class="npp__passes-title">{{ '{0} aircraft passes above 45 dB(A)' | t:d.passes.length }}</h4>
+                  <div role="group" [attr.aria-label]="'Order of the passes' | t">
+                    <button type="button" [attr.aria-pressed]="!loudestFirst()" (click)="loudestFirst.set(false)">{{ 'By time' | t }}</button>
+                    <button type="button" [attr.aria-pressed]="loudestFirst()" (click)="loudestFirst.set(true)">{{ 'Loudest first' | t }}</button>
                   </div>
                 </div>
                 <div class="npp__passes npp__passes--scroll">
                   <table class="npp__table">
-                    <tr><th>Time</th><th>Flight</th><th class="npp__loud" title="Loudest second">LAmax</th>
-                        <th title="Sound exposure level: the whole pass, as if it lasted one second">SEL</th><th title="Distance to the aircraft at that moment">km</th></tr>
+                    <tr><th>{{ 'Time' | t }}</th><th>{{ 'Flight' | t }}</th><th class="npp__loud" [title]="'Loudest second' | t">LAmax</th>
+                        <th [title]="'Sound exposure level: the whole pass, as if it lasted one second' | t">SEL</th><th [title]="'Distance to the aircraft at that moment' | t">km</th></tr>
                     @for (p of passes(); track p.startUtc + p.icao24) {
-                      <tr (click)="showPass(p)"><td><button type="button" class="npp__pass" title="Show in the graph">{{ clockOf(p.loudestUtc) }}</button></td>
+                      <tr (click)="showPass(p)"><td><button type="button" class="npp__pass" [title]="'Show in the graph' | t">{{ clockOf(p.loudestUtc) }}</button></td>
                           <td>{{ p.callsign || p.icao24.toUpperCase() }}</td>
                           <td class="npp__loud"><i [style.width.%]="(p.lmax_dB - 40) * 2"></i><span>{{ level(p.lmax_dB) }}</span></td>
                           <td>{{ level(p.sel_dB) }}</td><td>{{ p.distance_m / 1000 | number:'1.1-1' }}</td></tr>
@@ -274,12 +277,12 @@ function barPct(lp: number): number {
                   </table>
                 </div>
               }
-              <p class="npp__note">Virtual station: aircraft noise computed, not measured. This Lden is for this period; the official one is for a year.</p>
+              <p class="npp__note">{{ 'Virtual station: aircraft noise computed, not measured. This Lden is for this period; the official one is for a year.' | t }}</p>
             }
           } @else {
             <div class="npp__empty">
               <span class="npp__empty-icon">📈</span>
-              <span>Nothing recorded in the last 24 hours</span>
+              <span>{{ 'Nothing recorded in the last 24 hours' | t }}</span>
             </div>
           }
         </div>
@@ -294,32 +297,31 @@ function barPct(lp: number): number {
             <div class="npp__lden">
               <span class="npp__lden-val">{{ y.lden_dB === null ? '–' : (y.lden_dB | number:'1.1-1') }}</span>
               <span>
-                <strong>Lden, dB(A)</strong>{{ y.partial ? ' · partial' : '' }}<br>
-                {{ recorded(y.daysRecorded) }} recorded out of 365 days
+                <strong>Lden, dB(A)</strong>{{ y.partial ? ' · ' + ('partial' | t) : '' }}<br>
+                {{ '{0} recorded out of 365 days' | t:recorded(y.daysRecorded) }}
               </span>
             </div>
             @if (y.lden_dB === null) {
-              <p class="npp__note">It needs some day, evening and night, and at least one aircraft heard.</p>
+              <p class="npp__note">{{ 'It needs some day, evening and night, and at least one aircraft heard.' | t }}</p>
             } @else if (y.zone !== null) {
-              <p class="npp__note">{{ y.zone ? "In the range of zone " + y.zone : "Below the zones" }} of the Walloon noise
-                exposure plan. For information only: the official zones come from a ten-year forecast.</p>
+              <p class="npp__note">{{ '{0} of the Walloon noise exposure plan. For information only: the official zones come from a ten-year forecast.' | t:(y.zone ? "In the range of zone " + y.zone : "Below the zones") }}</p>
             }
             <table class="npp__table">
-              <tr><th>Mean level</th><th>dB(A)</th><th>Recorded</th></tr>
-              <tr><td>Day, 7–19 h</td>      <td>{{ level(y.day.leq_dB) }}</td>    <td>{{ y.day.hoursRecorded | number:'1.0-0' }} h</td></tr>
-              <tr><td>Evening, 19–23 h</td> <td>{{ level(y.evening.leq_dB) }}</td><td>{{ y.evening.hoursRecorded | number:'1.0-0' }} h</td></tr>
-              <tr><td>Night, 23–7 h</td>    <td>{{ level(y.night.leq_dB) }}</td>  <td>{{ y.night.hoursRecorded | number:'1.0-0' }} h</td></tr>
+              <tr><th>{{ 'Mean level' | t }}</th><th>dB(A)</th><th>{{ 'Recorded' | t }}</th></tr>
+              <tr><td>{{ 'Day, 7–19 h' | t }}</td>      <td>{{ level(y.day.leq_dB) }}</td>    <td>{{ y.day.hoursRecorded | number:'1.0-0' }} h</td></tr>
+              <tr><td>{{ 'Evening, 19–23 h' | t }}</td> <td>{{ level(y.evening.leq_dB) }}</td><td>{{ y.evening.hoursRecorded | number:'1.0-0' }} h</td></tr>
+              <tr><td>{{ 'Night, 23–7 h' | t }}</td>    <td>{{ level(y.night.leq_dB) }}</td>  <td>{{ y.night.hoursRecorded | number:'1.0-0' }} h</td></tr>
             </table>
             @if (!y.durable) {
-              <p class="npp__note">⚠ Kept in memory only: a restart of the server erases it.</p>
+              <p class="npp__note">⚠ {{ 'Kept in memory only: a restart of the server erases it.' | t }}</p>
             }
 
-            <h4 class="npp__passes-title">{{ y.passCount }} aircraft above 45 dB(A) in 24 h</h4>
+            <h4 class="npp__passes-title">{{ '{0} aircraft above 45 dB(A) in 24 h' | t:y.passCount }}</h4>
             @if (y.passes.length > 0) {
               <div class="npp__passes">
                 <table class="npp__table">
-                  <tr><th>UTC</th><th>Flight</th><th title="Loudest second">LAmax</th>
-                      <th title="Sound exposure level: the whole pass, as if it lasted one second">SEL</th><th>km</th></tr>
+                  <tr><th>UTC</th><th>{{ 'Flight' | t }}</th><th [title]="'Loudest second' | t">LAmax</th>
+                      <th [title]="'Sound exposure level: the whole pass, as if it lasted one second' | t">SEL</th><th>km</th></tr>
                   @for (p of y.passes; track p.startUtc + p.icao24) {
                     <tr><td>{{ p.loudestUtc | date:'HH:mm' : 'UTC' }}</td><td>{{ p.callsign || p.icao24.toUpperCase() }}</td>
                         <td>{{ level(p.lmax_dB) }}</td><td>{{ level(p.sel_dB) }}</td><td>{{ p.distance_m / 1000 | number:'1.1-1' }}</td></tr>
@@ -329,8 +331,8 @@ function barPct(lp: number): number {
             }
           } @else if (indicatorsFailed()) {
             <div class="npp__empty">
-              <span>The indicators could not be loaded.</span>
-              <button class="npp__retry" (click)="onYearTab()">Retry</button>
+              <span>{{ 'The indicators could not be loaded.' | t }}</span>
+              <button class="npp__retry" (click)="onYearTab()">{{ 'Retry' | t }}</button>
             </div>
           } @else {
             <div class="npp__skeleton"><div class="npp__skeleton-shine"></div></div>
@@ -490,6 +492,7 @@ function barPct(lp: number): number {
       min-width: 0;
       flex: 1;
     }
+    .npp__header app-help { color: #fff; }
     .npp__header-right {
       display:     flex;
       align-items: center;
@@ -857,8 +860,8 @@ export class NoisePointPopupComponent implements OnInit, OnDestroy {
   });
   readonly shownPeriod    = computed(() => {
     const s = this.series()!, w = this.view();
-    return w.from <= s.from && w.to >= endOf(s) ? 'Whole period. Click the dial or zoom in the graph for a part of it.'
-      : `Part shown: ${this.clock(w.from)} → ${this.clock(w.to)}, airport time`;
+    return w.from <= s.from && w.to >= endOf(s) ? tr('Whole period. Click the dial or zoom in the graph for a part of it.')
+      : tr('Part shown: {0} → {1}, airport time', this.clock(w.from), this.clock(w.to));
   });
   /** Time of the replay, in the graph. */
   readonly moment         = computed(() => {
@@ -943,10 +946,10 @@ export class NoisePointPopupComponent implements OnInit, OnDestroy {
     return { id: this.point.id, name: this.point.name, lat: this.position[0], lon: this.position[1], halfAngleDeg: this.point.coneHalfAngleDeg, lengthKm: this.point.influenceRadiusKm, settings: this.point.settings };
   }
 
-  level(dB: number | null): string { return dB === null ? '–' : dB.toFixed(1); }
+  level(dB: number | null): string { return dB === null ? '–' : tenth(dB); }
 
   recorded(days: number): string {
-    return days < 2 ? `${Math.round(days * 24)} h` : `${Math.floor(days)} days`;
+    return days < 2 ? `${Math.round(days * 24)} h` : tr('{0} days', Math.floor(days));
   }
 
   onContribTab(): void {
@@ -998,7 +1001,7 @@ export class NoisePointPopupComponent implements OnInit, OnDestroy {
 
   periodsOf(d: NoiseIndicators): { name: string; hours: string; leq: number | null }[] {
     return [
-      { name: 'Day', hours: '7–19 h', leq: d.day.leq_dB }, { name: 'Evening', hours: '19–23 h', leq: d.evening.leq_dB }, { name: 'Night', hours: '23–7 h', leq: d.night.leq_dB },
+      { name: tr('Day'), hours: '7–19 h', leq: d.day.leq_dB }, { name: tr('Evening'), hours: '19–23 h', leq: d.evening.leq_dB }, { name: tr('Night'), hours: '23–7 h', leq: d.night.leq_dB },
     ];
   }
 

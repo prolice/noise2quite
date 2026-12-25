@@ -1,3 +1,4 @@
+import { tr } from '../../../core/i18n/i18n';
 import { Injectable } from '@angular/core';
 import * as L from 'leaflet';
 import type { GeoJsonObject } from 'geojson';
@@ -119,10 +120,10 @@ export class OverlayRenderService {
           p['NAME']    ?? p['icao']     ?? p['ICAO']   ?? null;
 
         const extra: string[] = [];
-        if (p['class']   ?? p['Class'])    extra.push(`Class: ${p['class'] ?? p['Class']}`);
+        if (p['class']   ?? p['Class'])    extra.push(tr('Class: {0}', p['class'] ?? p['Class']));
         if (p['floor']   != null)          extra.push(`FL: ${p['floor']}–${p['ceiling'] ?? '?'}`);
-        if (p['freq']    ?? p['frequency']) extra.push(`Freq: ${p['freq'] ?? p['frequency']}`);
-        if (p['type']    ?? p['navType'])   extra.push(`Type: ${p['type'] ?? p['navType']}`);
+        if (p['freq']    ?? p['frequency']) extra.push(tr('Freq: {0}', p['freq'] ?? p['frequency']));
+        if (p['type']    ?? p['navType'])   extra.push(tr('Type: {0}', p['type'] ?? p['navType']));
 
         const tooltip = [
           label ? `<strong>${escapeHtml(String(label))}</strong>` : null,

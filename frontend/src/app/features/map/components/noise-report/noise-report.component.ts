@@ -6,32 +6,34 @@ import { StationNoise } from '../../../../core/models/geo-json.models';
 import { airportUtc, fullTime } from '../../services/airport-time';
 import { MAX_DAYS, ReportStation, buildReport, requests } from '../../report/noise-report';
 import { newPdf, writeReport } from '../../report/noise-report-pdf';
+import { TextPipe, tr } from '../../../../core/i18n/i18n';
 
 /** Asks for a period, yesterday at first, and makes the PDF report of one station. */
 @Component({
   selector: 'app-noise-report',
   standalone: true,
+  imports: [TextPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <h4>Noise report (PDF)</h4>
-    <p>Indicators of Directive 2002/49/EC, graphs, every aircraft pass, formulas of the model, limits and references.</p>
+    <h4>{{ 'Noise report (PDF)' | t }}</h4>
+    <p>{{ 'Indicators of Directive 2002/49/EC, graphs, every aircraft pass, formulas of the model, limits and references.' | t }}</p>
     @if (known(); as k) {
       <div class="nr__pair">
-        <label>From <input type="datetime-local" [value]="from()" [min]="earliest()" [max]="latest()" [disabled]="busy()" (change)="from.set($any($event.target).value)"></label>
-        <label>To <input type="datetime-local" [value]="to()" [min]="earliest()" [max]="latest()" [disabled]="busy()" (change)="to.set($any($event.target).value)"></label>
+        <label>{{ 'From' | t }} <input type="datetime-local" [value]="from()" [min]="earliest()" [max]="latest()" [disabled]="busy()" (change)="from.set($any($event.target).value)"></label>
+        <label>{{ 'To' | t }} <input type="datetime-local" [value]="to()" [min]="earliest()" [max]="latest()" [disabled]="busy()" (change)="to.set($any($event.target).value)"></label>
       </div>
-      <small>{{ k.airport }} airport time. Available since {{ earliest().replace('T', ' ') }}{{ k.daysBack < k.memberDays ? '; sign in to go back ' + k.memberDays + ' days' : '' }}.</small>
+      <small>{{ '{0} airport time. Available since {1}.' | t:k.airport:earliest().replace('T', ' ') }} {{ k.daysBack < k.memberDays ? ('Sign in to go back {0} days.' | t:k.memberDays) : '' }}</small>
       <div class="nr__actions">
-        <button type="button" class="nr__main" [disabled]="busy() || problem() !== null" (click)="make()">{{ busy() ? progress() : 'Download the PDF' }}</button>
-        @if (busy()) { <button type="button" (click)="cancel()">Cancel</button> }
-        @else { <button type="button" (click)="yesterday()">Yesterday</button> }
+        <button type="button" class="nr__main" [disabled]="busy() || problem() !== null" (click)="make()">{{ busy() ? progress() : ('Download the PDF' | t) }}</button>
+        @if (busy()) { <button type="button" (click)="cancel()">{{ 'Cancel' | t }}</button> }
+        @else { <button type="button" (click)="yesterday()">{{ 'Yesterday' | t }}</button> }
       </div>
       @if (problem() ?? failure(); as text) { <p class="nr__problem" role="alert">{{ text }}</p> }
     } @else if (failure(); as text) {
       <p class="nr__problem" role="alert">{{ text }}</p>
-      <button type="button" (click)="load()">Retry</button>
-    } @else { <p role="status">Loading the days available…</p> }
-    <p class="nr__virtual">This is a virtual station: the report says on every page that its levels are computed, not measured.</p>
+      <button type="button" (click)="load()">{{ 'Retry' | t }}</button>
+    } @else { <p role="status">{{ 'Loading the days available…' | t }}</p> }
+    <p class="nr__virtual">{{ 'This is a virtual station: the report says on every page that its levels are computed, not measured.' | t }}</p>
   `,
   styles: [`
     :host { display: flex; flex-direction: column; gap: 0.7rem; font-size: 0.75rem; line-height: 1.45; color: var(--np-ink); }
@@ -68,11 +70,11 @@ export class NoiseReportComponent implements OnInit, OnDestroy {
   readonly latest   = computed(() => this.field(Math.max(0, ...this.recorded().map(d => d.toUtc))));
   readonly problem  = computed(() => {
     const [from, to] = [this.from(), this.to()];
-    if (!from || !to) return 'Give a start and an end.';
-    if (to <= from) return 'The end must be after the start.';
-    if (from < this.earliest()) return 'This start is too far back.';
-    if (to > this.latest()) return `There is no data after ${this.latest().replace('T', ' ')}.`;
-    if (requests(this.utc(from), this.utc(to), this.known()!.timezone).length > MAX_DAYS) return `${MAX_DAYS} days at most.`;
+    if (!from || !to) return tr('Give a start and an end.');
+    if (to <= from) return tr('The end must be after the start.');
+    if (from < this.earliest()) return tr('This start is too far back.');
+    if (to > this.latest()) return tr('There is no data after {0}.', this.latest().replace('T', ' '));
+    if (requests(this.utc(from), this.utc(to), this.known()!.timezone).length > MAX_DAYS) return tr('{0} days at most.', MAX_DAYS);
     return null;
   });
 
@@ -86,7 +88,7 @@ export class NoiseReportComponent implements OnInit, OnDestroy {
     try {
       this.known.set(await firstValueFrom(this.api.getHistoryDays()));
       this.yesterday();
-    } catch { this.failure.set('The past days could not be loaded.'); }
+    } catch { this.failure.set(tr('The past days could not be loaded.')); }
   }
 
   yesterday(): void {
@@ -103,17 +105,17 @@ export class NoiseReportComponent implements OnInit, OnDestroy {
     try {
       // One day after the other: the server computes each one.
       for (const [i, r] of asked.entries()) {
-        this.progress.set(asked.length > 1 ? `Computing day ${i + 1} of ${asked.length}…` : 'Computing…');
+        this.progress.set(asked.length > 1 ? tr('Computing day {0} of {1}…', i + 1, asked.length) : tr('Computing…'));
         parts.push(await firstValueFrom(this.api.getHistoryPointNoise(this.station.id, r.from, r.to)));
         if (run !== this.run) return;
       }
-      this.progress.set('Writing the PDF…');
+      this.progress.set(tr('Writing the PDF…'));
       const pdf = await newPdf();
       await writeReport(pdf, buildReport(this.station, airport, timezone, parts), parts, Date.now() / 1000);
       if (run === this.run) pdf.save(`noise-report_${this.station.id}_${this.from().slice(0, 10)}_${this.to().slice(0, 10)}.pdf`);
     } catch (error) {
       console.error('[NoiseReport]', error);
-      if (run === this.run) this.failure.set('The report could not be made. Try again in a moment.');
+      if (run === this.run) this.failure.set(tr('The report could not be made. Try again in a moment.'));
     } finally {
       if (run === this.run) this.busy.set(false);
     }

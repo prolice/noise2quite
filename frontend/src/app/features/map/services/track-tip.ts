@@ -1,3 +1,4 @@
+import { tr } from '../../../core/i18n/i18n';
 import { HistoryTrack } from '../../../core/models/history.models';
 import { airportTime } from './airport-time';
 import { PASSAGES } from './track-history.service';
@@ -33,6 +34,6 @@ export class TrackTip {
     kind.style.background = passage.colour;
     const about = [passage.label, t.aircraftType, t.callsign?.trim() ? t.registration : null].filter(Boolean).join(' · ');
     this.box.replaceChildren(kind, name, put('time', `${airportTime(t.startUtc, timezone)}–${airportTime(t.endUtc, timezone)}`), put('span', about));
-    if (others) this.box.append(put('small', `+ ${others} other${others > 1 ? 's' : ''} here`));
+    if (others) this.box.append(put('small', tr(others > 1 ? '+ {0} others here' : '+ {0} other here', others)));
   }
 }

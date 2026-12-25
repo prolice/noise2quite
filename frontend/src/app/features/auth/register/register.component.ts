@@ -4,16 +4,17 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../../../core/auth/auth.service';
 import { refusalMessage } from '../../../core/services/refusal-message';
+import { TextPipe, tr } from '../../../core/i18n/i18n';
 
 @Component({
   selector: 'app-register',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, TextPipe],
   template: `
     <div class="auth-page">
       <div class="auth-card">
-        <h1 class="auth-card__title">Create Account</h1>
-        <p class="auth-card__subtitle">Join Noise2Quite</p>
+        <h1 class="auth-card__title">{{ 'Create Account' | t }}</h1>
+        <p class="auth-card__subtitle">{{ 'Join Noise2Quite' | t }}</p>
 
         @if (errorMsg()) {
           <div class="auth-card__error">{{ errorMsg() }}</div>
@@ -21,18 +22,18 @@ import { refusalMessage } from '../../../core/services/refusal-message';
 
         <form (ngSubmit)="onRegister()" class="auth-card__form">
           <label class="auth-card__label">
-            Email
+            {{ 'Email' | t }}
             <input type="email"
                    [(ngModel)]="email"
                    name="email"
                    required
                    autocomplete="email"
                    class="auth-card__input"
-                   placeholder="you@example.com" />
+                   [placeholder]="'you@example.com' | t" />
           </label>
 
           <label class="auth-card__label">
-            Username
+            {{ 'Username' | t }}
             <input type="text"
                    [(ngModel)]="username"
                    name="username"
@@ -40,20 +41,20 @@ import { refusalMessage } from '../../../core/services/refusal-message';
                    minlength="3"
                    autocomplete="username"
                    class="auth-card__input"
-                   placeholder="Choose a username" />
+                   [placeholder]="'Choose a username' | t" />
           </label>
 
           <label class="auth-card__label">
-            Display Name (optional)
+            {{ 'Display Name (optional)' | t }}
             <input type="text"
                    [(ngModel)]="displayName"
                    name="displayName"
                    class="auth-card__input"
-                   placeholder="How should we call you?" />
+                   [placeholder]="'How should we call you?' | t" />
           </label>
 
           <label class="auth-card__label">
-            Password
+            {{ 'Password' | t }}
             <input type="password"
                    [(ngModel)]="password"
                    name="password"
@@ -61,26 +62,26 @@ import { refusalMessage } from '../../../core/services/refusal-message';
                    minlength="8"
                    autocomplete="new-password"
                    class="auth-card__input"
-                   placeholder="Min. 8 characters" />
+                   [placeholder]="'Min. 8 characters' | t" />
           </label>
 
           <label class="auth-card__label">
-            Confirm Password
+            {{ 'Confirm Password' | t }}
             <input type="password"
                    [(ngModel)]="confirmPassword"
                    name="confirmPassword"
                    required
                    autocomplete="new-password"
                    class="auth-card__input"
-                   placeholder="Repeat password" />
+                   [placeholder]="'Repeat password' | t" />
           </label>
 
           <button type="submit" class="auth-card__btn auth-card__btn--primary" [disabled]="loading()">
-            {{ loading() ? 'Creating…' : 'Create Account' }}
+            {{ (loading() ? 'Creating…' : 'Create Account') | t }}
           </button>
         </form>
 
-        <div class="auth-card__divider"><span>or sign up with</span></div>
+        <div class="auth-card__divider"><span>{{ 'or sign up with' | t }}</span></div>
 
         <div class="auth-card__social">
           <button class="auth-card__social-btn" (click)="socialLogin('google')">
@@ -95,11 +96,11 @@ import { refusalMessage } from '../../../core/services/refusal-message';
         </div>
 
         <div class="auth-card__links">
-          <a routerLink="/login" queryParamsHandling="preserve">Already have an account? Sign In</a>
+          <a routerLink="/login" queryParamsHandling="preserve">{{ 'Already have an account? Sign In' | t }}</a>
         </div>
 
         <div class="auth-card__back">
-          <a routerLink="/map">← Back to map</a>
+          <a routerLink="/map">← {{ 'Back to map' | t }}</a>
         </div>
       </div>
     </div>
@@ -123,12 +124,12 @@ export class RegisterComponent {
     this.errorMsg.set(null);
 
     if (this.password !== this.confirmPassword) {
-      this.errorMsg.set('Passwords do not match.');
+      this.errorMsg.set(tr('Passwords do not match.'));
       return;
     }
 
     if (this.password.length < 8) {
-      this.errorMsg.set('Password must be at least 8 characters.');
+      this.errorMsg.set(tr('Password must be at least 8 characters.'));
       return;
     }
 
@@ -141,7 +142,7 @@ export class RegisterComponent {
         this.displayName || undefined,
       );
     } catch (err: any) {
-      this.errorMsg.set(refusalMessage(err, 'Registration failed.'));
+      this.errorMsg.set(refusalMessage(err, tr('Registration failed.')));
       this.loading.set(false);
     }
   }

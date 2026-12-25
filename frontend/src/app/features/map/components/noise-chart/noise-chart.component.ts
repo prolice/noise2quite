@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, AfterViewInit, ElementRef, OnDestro
 import { NoisePass } from '../../../../core/models/geo-json.models';
 import { airportClock, airportTime } from '../../services/airport-time';
 import { NoiseSeries, Window, endOf, inside, stairs, ticks, unknown } from '../../services/noise-series';
+import { tenth, TextPipe, tr } from '../../../../core/i18n/i18n';
 
 const LEFT = 30, RIGHT = 8, TOP = 16, HEIGHT = 128, BOTTOM = 18;
 /** Same scale for every station, wider only when a level needs it. */
@@ -11,22 +12,23 @@ const LOWEST = 30, HIGHEST = 90;
 @Component({
   selector: 'app-noise-chart',
   standalone: true,
+  imports: [TextPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="nc__bar">
       <span class="nc__caption">{{ caption() }}</span>
-      <div class="nc__buttons" role="group" aria-label="Zoom of the graph">
-        <button type="button" (click)="move(-0.5)" [disabled]="whole()" aria-label="Earlier" title="Earlier">‹</button>
-        <button type="button" (click)="move(0.5)" [disabled]="whole()" aria-label="Later" title="Later">›</button>
-        <button type="button" (click)="zoom(2)" [disabled]="whole()" aria-label="Zoom out" title="Zoom out">−</button>
-        <button type="button" (click)="zoom(0.5)" aria-label="Zoom in" title="Zoom in">+</button>
-        <button type="button" (click)="showAll()" [disabled]="whole()" title="Show the whole period">All</button>
+      <div class="nc__buttons" role="group" [attr.aria-label]="'Zoom of the graph' | t">
+        <button type="button" (click)="move(-0.5)" [disabled]="whole()" [attr.aria-label]="'Earlier' | t" [title]="'Earlier' | t">‹</button>
+        <button type="button" (click)="move(0.5)" [disabled]="whole()" [attr.aria-label]="'Later' | t" [title]="'Later' | t">›</button>
+        <button type="button" (click)="zoom(2)" [disabled]="whole()" [attr.aria-label]="'Zoom out' | t" [title]="'Zoom out' | t">−</button>
+        <button type="button" (click)="zoom(0.5)" [attr.aria-label]="'Zoom in' | t" [title]="'Zoom in' | t">+</button>
+        <button type="button" (click)="showAll()" [disabled]="whole()" [title]="'Show the whole period' | t">{{ 'All' | t }}</button>
       </div>
     </div>
 
     <div class="nc__plot">
       <svg [attr.height]="height" width="100%" tabindex="0" role="img"
-           aria-label="Aircraft noise against time, in dB(A). Arrow keys read a value, plus and minus zoom, 0 shows everything."
+           [attr.aria-label]="'Aircraft noise against time, in dB(A). Arrow keys read a value, plus and minus zoom, 0 shows everything.' | t"
            (pointerdown)="onDown($event)" (pointermove)="onMove($event)" (pointerup)="onUp()" (pointercancel)="selection.set(null)"
            (pointerleave)="pointed.set(null)" (dblclick)="showAll()" (keydown)="onKey($event)" (blur)="pointed.set(null)">
         <defs>
@@ -151,13 +153,13 @@ export class NoiseChartComponent implements AfterViewInit, OnDestroy {
   readonly caption = computed(() => {
     const s = this.series(), w = this.view(), perPixel = (w.to - w.from) / this.width();
     const step = Math.max(s.stepS, Math.ceil(perPixel / s.stepS) * s.stepS);
-    return step === 1 ? 'Level of each second' : `Loudest second of every ${step < 60 ? step + ' s' : (step / 60).toFixed(1).replace('.0', '') + ' min'}`;
+    return step === 1 ? tr('Level of each second') : tr('Loudest second of every {0}', step < 60 ? step + ' s' : (step / 60).toFixed(1).replace('.0', '') + ' min');
   });
 
   /** The loudest moment of the part shown, named in the graph. */
   readonly peak = computed(() => {
     const top = this.parts().flat().reduce<{ x: number; dB: number } | null>((a, c) => a && a.dB >= c.dB ? a : c, null);
-    return top && { x: Math.min(this.width() - 24, Math.max(24, top.x)), y: this.y(top.dB) - 5, label: `max ${top.dB.toFixed(1)}` };
+    return top && { x: Math.min(this.width() - 24, Math.max(24, top.x)), y: this.y(top.dB) - 5, label: `max ${tenth(top.dB)}` };
   });
 
   /** Time under the pointer, or chosen with the keys. */
@@ -176,7 +178,7 @@ export class NoiseChartComponent implements AfterViewInit, OnDestroy {
       .map(p => p.callsign?.trim() || p.icao24.toUpperCase());
     return {
       x, y: Number.isNaN(dB) ? null : this.y(dB), time: airportClock(utc, this.timezone()),
-      level: s.seconds[i] === 0 ? 'No data' : Number.isNaN(dB) ? 'No aircraft heard' : `${dB.toFixed(1)} dB(A)`,
+      level: s.seconds[i] === 0 ? tr('No data') : Number.isNaN(dB) ? tr('No aircraft heard') : `${tenth(dB)} dB(A)`,
       heard: heard.join(', '), left: Math.min(this.total() - 75, Math.max(75, LEFT + x)),
     };
   });

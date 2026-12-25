@@ -1,3 +1,4 @@
+import { locale } from '../../../core/i18n/i18n';
 /** "HH:mm:ss" at the airport. */
 export function airportClock(utcSeconds: number, timezone: string): string {
   return new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23', timeZone: timezone || 'UTC' })
@@ -37,8 +38,8 @@ function offsetMs(utcMs: number, timezone: string): number {
   return Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute')) - Math.floor(utcMs / 60_000) * 60_000;
 }
 
-/** "Tue 22 Dec". */
+/** "Tue 22 Dec", in the language of the visitor. */
 export function dayLabel(date: string): string {
-  return new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
+  return new Intl.DateTimeFormat(locale(), { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
     .format(Date.parse(`${date}T00:00Z`)).replace(',', '');
 }

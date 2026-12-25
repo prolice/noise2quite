@@ -3,11 +3,13 @@ import { AuthService } from '../../../../core/auth/auth.service';
 import { HistoryDay } from '../../../../core/models/history.models';
 import { dayLabel } from '../../services/airport-time';
 import { TrackHistoryService, WHOLE_DAY } from '../../services/track-history.service';
+import { TextPipe, tr } from '../../../../core/i18n/i18n';
 
 /** Chooses the past day and hours to load, for the tracks and for the replay. */
 @Component({
   selector: 'app-period-picker',
   standalone: true,
+  imports: [TextPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './period-picker.component.html',
   styleUrl: './period-picker.component.scss',
@@ -46,7 +48,7 @@ export class PeriodPickerComponent implements OnInit {
   }
 
   dayTitle(d: HistoryDay): string {
-    return d.recorded === 0 ? `${dayLabel(d.date)}: no data`
-      : `${dayLabel(d.date)}: ${d.tracks} flights` + (d.recorded < 1 ? `, ${Math.round(d.recorded * 100)}% of the day recorded` : '');
+    return d.recorded === 0 ? tr('{0}: no data', dayLabel(d.date))
+      : tr('{0}: {1} flights', dayLabel(d.date), d.tracks) + (d.recorded < 1 ? ', ' + tr('{0}% of the day recorded', Math.round(d.recorded * 100)) : '');
   }
 }

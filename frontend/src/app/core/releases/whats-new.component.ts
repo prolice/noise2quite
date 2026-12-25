@@ -2,6 +2,7 @@ import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, Injectab
 import { ReleaseListComponent } from './release-list.component';
 import { stageOf } from './release.model';
 import { SITE_RELEASES, SITE_VERSION } from './site-releases';
+import { TextPipe } from '../i18n/i18n';
 
 const KEY = 'n2q.seen-version';
 
@@ -23,16 +24,16 @@ export class WhatsNew {
 @Component({
   selector: 'app-whats-new',
   standalone: true,
-  imports: [ReleaseListComponent],
+  imports: [ReleaseListComponent, TextPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <dialog #box aria-labelledby="whats-new" (close)="news.open.set(false)" (click)="$event.target === box && box.close()">
-      <header><div><h2 id="whats-new">What's new</h2><p>Noise2Quite {{ news.version }}</p></div>
-        <button type="button" (click)="box.close()" aria-label="Close">✕</button></header>
-      <div class="body" tabindex="0" role="region" aria-label="Versions">
-        @if (news.stage) { <p class="stage"><b>{{ news.stage === 'alpha' ? 'Alpha version' : 'Beta version' }}.</b> The site is still being built: things change often, and some may not work yet. The noise levels are calculated, not measured.</p> }
+      <header><div><h2 id="whats-new">{{ 'What’s new' | t }}</h2><p>Noise2Quite {{ news.version }}</p></div>
+        <button type="button" (click)="box.close()" [attr.aria-label]="'Close' | t">✕</button></header>
+      <div class="body" tabindex="0" role="region" [attr.aria-label]="'Versions' | t">
+        @if (news.stage) { <p class="stage"><b>{{ (news.stage === 'alpha' ? 'Alpha version' : 'Beta version') | t }}.</b> {{ 'The site is still being built: things change often, and some may not work yet. The noise levels are calculated, not measured.' | t }}</p> }
         <app-release-list [releases]="releases" [running]="news.version" />
-        <p class="foot">The versions before 0.7.0 were numbered afterwards.</p>
+        <p class="foot">{{ 'The versions before 0.7.0 were numbered afterwards.' | t }}</p>
       </div>
     </dialog>`,
   styles: `

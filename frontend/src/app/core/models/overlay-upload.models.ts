@@ -1,3 +1,5 @@
+import { tr } from '../i18n/i18n';
+
 // ─── Overlay layer types (must match backend OverlayLayerType enum) ──────────
 
 export type OverlayLayerType =
@@ -22,14 +24,14 @@ export const OVERLAY_LAYER_TYPES: OverlayLayerType[] = [
 ];
 
 export const OVERLAY_LAYER_LABELS: Record<OverlayLayerType, string> = {
-  RunwaysOverlay:  'Runways',
-  NavaidsOverlay:  'Navaids (VOR/DME/NDB/ILS)',
-  FixesOverlay:    'Fixes / Waypoints',
-  ProceduresSID:   'SID Procedures',
-  ProceduresSTAR:  'STAR Procedures',
-  AirspaceCTR:     'Airspace CTR',
-  AirspaceOther:   'Airspace (TMA/CTA/ATZ/other)',
-  GenericOverlay:  'Generic Overlay',
+  RunwaysOverlay:  tr('Runways'),
+  NavaidsOverlay:  tr('Navaids (VOR/DME/NDB/ILS)'),
+  FixesOverlay:    tr('Fixes / Waypoints'),
+  ProceduresSID:   tr('SID Procedures'),
+  ProceduresSTAR:  tr('STAR Procedures'),
+  AirspaceCTR:     tr('Airspace CTR'),
+  AirspaceOther:   tr('Airspace (TMA/CTA/ATZ/other)'),
+  GenericOverlay:  tr('Generic Overlay'),
 };
 
 // ─── DTOs ─────────────────────────────────────────────────────────────────────

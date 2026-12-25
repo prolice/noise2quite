@@ -17,6 +17,8 @@ import { countryFlag, getFlagImageUrl } from '../../../../core/utils/country-fla
 import { environment } from '../../../../../environments/environment';
 import { NoiseFootprintLayerService } from '../../services/noise-footprint-layer.service';
 import { FlightNoiseComponent } from './flight-noise.component';
+import { HelpComponent } from '../../../../core/help/help.component';
+import { TextPipe, tr } from '../../../../core/i18n/i18n';
 
 // ── DMS helper ─────────────────────────────────────────────────────────────────
 function toDMS(deg: number, posDir: string, negDir: string): string {
@@ -32,7 +34,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
 @Component({
   selector: 'app-aircraft-popup',
   standalone: true,
-  imports: [CommonModule, DecimalPipe, DatePipe, FlightNoiseComponent],
+  imports: [CommonModule, DecimalPipe, DatePipe, FlightNoiseComponent, HelpComponent, TextPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="acp" [class.acp--replay]="_pastStart() !== null" [class.acp--compact]="compact()">
@@ -52,15 +54,15 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
             @if (passageInfo(); as p) {
               <span class="acp__compact-alt">{{ p.label }} · {{ p.times }}</span>
             } @else {
-            <span class="acp__compact-hdg">{{ away() ? 'no longer on the map' : (_aircraft().heading | number:'1.0-0') + '°' }}</span>
+            <span class="acp__compact-hdg">{{ away() ? ('no longer on the map' | t) : (_aircraft().heading | number:'1.0-0') + '°' }}</span>
             }
           </div>
           @if (pinnable) {
             <button class="acp__compact-expand" (click)="pinRequested.emit()" [attr.aria-pressed]="pinned()"
-                    [title]="pinned() ? 'Unpin' : 'Pin: keep this window here'" [attr.aria-label]="pinned() ? 'Unpin' : 'Pin this window'">📌</button>
+                    [title]="(pinned() ? 'Unpin' : 'Pin: keep this window here') | t" [attr.aria-label]="(pinned() ? 'Unpin' : 'Pin this window') | t">📌</button>
           }
-          <button class="acp__compact-expand" (click)="compact.set(false)" title="Expand popup">⤢</button>
-          <button class="acp__compact-close"  (click)="closeRequested.emit()" title="Close popup">✕</button>
+          <button class="acp__compact-expand" (click)="compact.set(false)" [title]="'Expand popup' | t">⤢</button>
+          <button class="acp__compact-close"  (click)="closeRequested.emit()" [title]="'Close popup' | t">✕</button>
         </div>
       }
 
@@ -82,13 +84,14 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
           </div>
         </div>
         <div class="acp__header-buttons">
+          <app-help topic="aircraft"/>
           @if (pinnable) {
             <button class="acp__header-btn" (click)="pinRequested.emit()" [attr.aria-pressed]="pinned()"
-                    [title]="pinned() ? 'Unpin' : 'Pin: keep this window here'" [attr.aria-label]="pinned() ? 'Unpin' : 'Pin this window'">📌</button>
+                    [title]="(pinned() ? 'Unpin' : 'Pin: keep this window here') | t" [attr.aria-label]="(pinned() ? 'Unpin' : 'Pin this window') | t">📌</button>
           }
           <!-- Collapse to compact mode -->
-          <button class="acp__header-btn" (click)="compact.set(true)" title="Collapse popup" aria-label="Collapse popup">⤡</button>
-          <button class="acp__header-btn" (click)="closeRequested.emit()" title="Close popup" aria-label="Close popup">✕</button>
+          <button class="acp__header-btn" (click)="compact.set(true)" [title]="'Collapse popup' | t" [attr.aria-label]="'Collapse popup' | t">⤡</button>
+          <button class="acp__header-btn" (click)="closeRequested.emit()" [title]="'Close popup' | t" [attr.aria-label]="'Close popup' | t">✕</button>
         </div>
         <div class="acp__badges">
         @if (!isAircraft()) {
@@ -99,10 +102,10 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
           <span class="acp__type-badge">{{ kindLabel() }}</span>
         }
         @if (passageInfo(); as p) {
-          <span class="acp__status">{{ p.label }} · {{ p.rebuilt ? 'estimated' : 'full' }} track</span>
+          <span class="acp__status">{{ p.label }} · {{ (p.rebuilt ? 'estimated track' : 'full track') | t }}</span>
         } @else {
         <span class="acp__status" [class.acp__status--ground]="away() || _aircraft().onGround">
-          {{ away() ? 'No longer on the map' : _aircraft().onGround ? '🅿 Ground' : '▲ Airborne' }}
+          {{ (away() ? 'No longer on the map' : _aircraft().onGround ? '🅿 Ground' : '▲ Airborne') | t }}
         </span>
         }
         </div>
@@ -113,31 +116,31 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
         <button class="acp__tab" role="tab"
                 [class.acp__tab--active]="activeTab() === 'info'"
                 (click)="activeTab.set('info')"
-                aria-label="Aircraft information">
-          {{ kindSign() }} Info
+                [title]="'Aircraft information' | t">
+          {{ '{0} Info' | t:kindSign() }}
         </button>
         @if (isAircraft()) {
         <button class="acp__tab" role="tab"
                 [class.acp__tab--active]="activeTab() === 'aircraft'"
                 (click)="activeTab.set('aircraft')"
-                aria-label="Aircraft record and flight route">
-          🛩 Aircraft
+                [title]="'Aircraft record and flight route' | t">
+          🛩 {{ 'Aircraft' | t }}
         </button>
         }
         @if (!passageInfo()) {
         <button class="acp__tab" role="tab"
                 [class.acp__tab--active]="activeTab() === 'position'"
                 (click)="activeTab.set('position')"
-                aria-label="Position (WGS84)">
-          📍 Position
+                [title]="'Position (WGS84)' | t">
+          📍 {{ 'Position' | t }}
         </button>
         }
         @if (isAircraft()) {
         <button class="acp__tab" role="tab"
                 [class.acp__tab--active]="activeTab() === 'noise'"
                 (click)="onNoiseTabClick()"
-                aria-label="Noise certification data">
-          🔊 Noise
+                [title]="'Noise certification data' | t">
+          🔊 {{ 'Noise' | t }}
         </button>
         }
       </div>
@@ -164,7 +167,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
           } @else {
             <div class="acp__no-photo">
               <span class="acp__no-photo-icon">🖼</span>
-              <span>No photo available</span>
+              <span>{{ 'No photo available' | t }}</span>
             </div>
           }
         </div>
@@ -174,14 +177,14 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
           @if (photo()?.aircraftReg) {
             <div class="acp__row">
               <span class="acp__row-icon">🪪</span>
-              <span class="acp__row-label">Registration</span>
+              <span class="acp__row-label">{{ 'Registration' | t }}</span>
               <span class="acp__row-value acp__row-value--strong">{{ photo()!.aircraftReg }}</span>
             </div>
           }
           @if (_aircraft().originCountry) {
             <div class="acp__row">
               <span class="acp__row-icon">🌍</span>
-              <span class="acp__row-label">Origin</span>
+              <span class="acp__row-label">{{ 'Origin' | t }}</span>
               <span class="acp__row-value acp__row-value--country">
                 @if (flagImgUrl(_aircraft().originCountry); as imgUrl) {
                   <img [src]="imgUrl" [alt]="_aircraft().originCountry"
@@ -197,7 +200,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
           @if (_aircraft().baroAltitude != null) {
             <div class="acp__row">
               <span class="acp__row-icon">📡</span>
-              <span class="acp__row-label">Altitude</span>
+              <span class="acp__row-label">{{ 'Altitude' | t }}</span>
               <span class="acp__row-value">
                 {{ _aircraft().baroAltitude | number:'1.0-0' }}&nbsp;m
                 <em class="acp__row-sub">({{ (_aircraft().baroAltitude! * 3.28084) | number:'1.0-0' }} ft)</em>
@@ -207,7 +210,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
           @if (_aircraft().velocity != null) {
             <div class="acp__row">
               <span class="acp__row-icon">💨</span>
-              <span class="acp__row-label">Speed</span>
+              <span class="acp__row-label">{{ 'Speed' | t }}</span>
               <span class="acp__row-value">
                 {{ (_aircraft().velocity! * 1.94384) | number:'1.0-0' }}&nbsp;kt
                 <em class="acp__row-sub">({{ (_aircraft().velocity! * 3.6) | number:'1.0-0' }} km/h)</em>
@@ -217,31 +220,31 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
           @if (passageInfo(); as p) {
           <div class="acp__row">
             <span class="acp__row-icon">🕑</span>
-            <span class="acp__row-label">In the area</span>
+            <span class="acp__row-label">{{ 'In the area' | t }}</span>
             <span class="acp__row-value">{{ p.times }}</span>
           </div>
           @if (p.lowestFt !== null) {
           <div class="acp__row">
             <span class="acp__row-icon">📡</span>
-            <span class="acp__row-label">Lowest</span>
+            <span class="acp__row-label">{{ 'Lowest' | t }}</span>
             <span class="acp__row-value">
               {{ p.lowestFt * 0.3048 | number:'1.0-0' }}&nbsp;m
               <em class="acp__row-sub">({{ p.lowestFt | number:'1.0-0' }} ft)</em>
             </span>
           </div>
           }
-          <button type="button" class="acp__replay" (click)="replayRequested.emit()">▶ Replay this flight</button>
+          <button type="button" class="acp__replay" (click)="replayRequested.emit()">▶ {{ 'Replay this flight' | t }}</button>
           } @else {
           <div class="acp__row">
             <span class="acp__row-icon">🧭</span>
-            <span class="acp__row-label">Heading</span>
+            <span class="acp__row-label">{{ 'Heading' | t }}</span>
             <span class="acp__row-value">{{ _aircraft().heading | number:'1.0-0' }}°</span>
           </div>
 
           <!-- Track quality badge -->
           <div class="acp__row">
             <span class="acp__row-icon">📡</span>
-            <span class="acp__row-label">Track</span>
+            <span class="acp__row-label">{{ 'Track' | t }}</span>
             <span class="acp__row-value">
               <span class="acp__track-badge"
                     [class.acp__track-badge--smooth]="_aircraft().trackTier === 'smoothInterpolated'"
@@ -307,7 +310,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
         @if (photo()) {
           <div class="acp__footer">
             <a [href]="photo()!.link" target="_blank" rel="noopener" class="acp__footer-link">
-              View full photo on Planespotters →
+              {{ 'View full photo on Planespotters →' | t }}
             </a>
           </div>
         }
@@ -326,44 +329,44 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
             </div>
           } @else if (enrichData()?.metadata; as meta) {
             <div class="acp__aircraft-section">
-              <div class="acp__aircraft-section-header">🛩 Aircraft record</div>
+              <div class="acp__aircraft-section-header">🛩 {{ 'Aircraft record' | t }}</div>
               <div class="acp__meta-grid">
 
                 @if (meta.registration) {
-                  <span class="acp__meta-key">Registration</span>
+                  <span class="acp__meta-key">{{ 'Registration' | t }}</span>
                   <span class="acp__meta-val acp__meta-val--strong">{{ meta.registration }}</span>
                 }
                 @if (meta.typecode) {
-                  <span class="acp__meta-key">Type code</span>
+                  <span class="acp__meta-key">{{ 'Type code' | t }}</span>
                   <span class="acp__meta-val acp__meta-val--mono">{{ meta.typecode }}</span>
                 }
                 @if (meta.model) {
-                  <span class="acp__meta-key">Model</span>
+                  <span class="acp__meta-key">{{ 'Model' | t }}</span>
                   <span class="acp__meta-val">{{ meta.model }}</span>
                 }
                 @if (meta.manufacturerName ?? meta.manufacturerCode; as maker) {
-                  <span class="acp__meta-key">Manufacturer</span>
+                  <span class="acp__meta-key">{{ 'Manufacturer' | t }}</span>
                   <span class="acp__meta-val">{{ maker }}</span>
                 }
                 @if (meta.operatorName) {
-                  <span class="acp__meta-key">Operator</span>
+                  <span class="acp__meta-key">{{ 'Operator' | t }}</span>
                   <span class="acp__meta-val">{{ meta.operatorName }}</span>
                 }
                 @if (meta.operatorIcao) {
-                  <span class="acp__meta-key">Airline code</span>
+                  <span class="acp__meta-key">{{ 'Airline code' | t }}</span>
                   <span class="acp__meta-val">
                     <span class="acp__meta-pill acp__meta-pill--icao">{{ meta.operatorIcao }}</span>
                   </span>
                 }
                 @if (meta.aircraftClass) {
-                  <span class="acp__meta-key">Aircraft class</span>
+                  <span class="acp__meta-key">{{ 'Aircraft class' | t }}</span>
                   <span class="acp__meta-val acp__meta-val--mono">
                     {{ meta.aircraftClass }}
                     <em class="acp__meta-class-label">{{ icaoClassLabel(meta.aircraftClass) }}</em>
                   </span>
                 }
                 @if (meta.country) {
-                  <span class="acp__meta-key">Country</span>
+                  <span class="acp__meta-key">{{ 'Country' | t }}</span>
                   <span class="acp__meta-val">{{ meta.country }}</span>
                 }
 
@@ -372,7 +375,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
           } @else {
             <div class="acp__aircraft-empty">
               <span>🛩</span>
-              <span>This aircraft is not in the registry.</span>
+              <span>{{ 'This aircraft is not in the registry.' | t }}</span>
             </div>
           }
 
@@ -381,7 +384,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
           <!-- ── Flight route ─────────────────────────────────────────────── -->
           @if (enrichData()?.flightRoute; as route) {
             <div class="acp__aircraft-section">
-              <div class="acp__aircraft-section-header">✈ Flight route</div>
+              <div class="acp__aircraft-section-header">✈ {{ 'Flight route' | t }}</div>
 
               <div class="acp__route-row">
                 <!-- Origin -->
@@ -391,7 +394,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
                     <span class="acp__route-iata">{{ route.originAirport!.iata }}</span>
                   }
                   <span class="acp__route-name">
-                    {{ route.originAirport?.name ?? route.originAirport?.city ?? 'Unknown' }}
+                    {{ route.originAirport?.name ?? route.originAirport?.city ?? ('Unknown' | t) }}
                   </span>
                   @if (route.originAirport?.city) {
                     <span class="acp__route-city">{{ route.originAirport!.city }}</span>
@@ -410,7 +413,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
                     <span class="acp__route-iata">{{ route.destinationAirport!.iata }}</span>
                   }
                   <span class="acp__route-name">
-                    {{ route.destinationAirport?.name ?? route.destinationAirport?.city ?? 'Unknown' }}
+                    {{ route.destinationAirport?.name ?? route.destinationAirport?.city ?? ('Unknown' | t) }}
                   </span>
                   @if (route.destinationAirport?.city) {
                     <span class="acp__route-city">{{ route.destinationAirport!.city }}</span>
@@ -422,7 +425,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
               </div>
 
               @if (route.callsign) {
-                <div class="acp__route-callsign">Flight {{ route.callsign }}</div>
+                <div class="acp__route-callsign">{{ 'Flight {0}' | t:route.callsign }}</div>
               }
 
               <!-- Timestamps -->
@@ -441,7 +444,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
                 </div>
               }
 
-              <div class="acp__route-provider" [title]="route.note ?? ''">via {{ route.provider }}</div>
+              <div class="acp__route-provider" [title]="route.note ?? ''">{{ 'via {0}' | t:route.provider }}</div>
             </div>
           } @else if (noiseLoading()) {
             <div class="acp__aircraft-section">
@@ -452,7 +455,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
           } @else {
             <div class="acp__aircraft-empty">
               <span>✈</span>
-              <span>Route unknown.</span>
+              <span>{{ 'Route unknown.' | t }}</span>
             </div>
           }
 
@@ -465,11 +468,11 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
 
           @if (positionTime(); as t) {
           <div class="acp__pos-section">
-            <span class="acp__pos-section-label">Time of this position</span>
+            <span class="acp__pos-section-label">{{ 'Time of this position' | t }}</span>
             <div class="acp__pos-grid">
               <span class="acp__pos-key">UTC</span>
               <span class="acp__pos-val acp__pos-val--mono">{{ t.utc }}</span>
-              <span class="acp__pos-key">Local ({{ t.offset }})</span>
+              <span class="acp__pos-key">{{ 'Local ({0})' | t:t.offset }}</span>
               <span class="acp__pos-val acp__pos-val--mono">{{ t.local }}</span>
             </div>
           </div>
@@ -478,45 +481,45 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
           }
 
           <div class="acp__pos-section">
-            <span class="acp__pos-section-label">Decimal degrees (WGS84)</span>
+            <span class="acp__pos-section-label">{{ 'Decimal degrees (WGS84)' | t }}</span>
             <div class="acp__pos-grid">
-              <span class="acp__pos-key">Latitude</span>
+              <span class="acp__pos-key">{{ 'Latitude' | t }}</span>
               <span class="acp__pos-val acp__pos-val--mono">{{ _aircraft().lat | number:'1.6-6' }}°</span>
-              <span class="acp__pos-key">Longitude</span>
+              <span class="acp__pos-key">{{ 'Longitude' | t }}</span>
               <span class="acp__pos-val acp__pos-val--mono">{{ _aircraft().lon | number:'1.6-6' }}°</span>
             </div>
           </div>
 
-          <button type="button" class="acp__section" [attr.aria-expanded]="positionSection() === 'dms'" (click)="togglePosition('dms')"><b>Degrees Minutes Seconds</b><span></span></button>
+          <button type="button" class="acp__section" [attr.aria-expanded]="positionSection() === 'dms'" (click)="togglePosition('dms')"><b>{{ 'Degrees Minutes Seconds' | t }}</b><span></span></button>
           @if (positionSection() === 'dms') {
             <div class="acp__pos-grid acp__section-body">
-              <span class="acp__pos-key">Latitude</span>
+              <span class="acp__pos-key">{{ 'Latitude' | t }}</span>
               <span class="acp__pos-val acp__pos-val--mono">{{ latDMS() }}</span>
-              <span class="acp__pos-key">Longitude</span>
+              <span class="acp__pos-key">{{ 'Longitude' | t }}</span>
               <span class="acp__pos-val acp__pos-val--mono">{{ lonDMS() }}</span>
             </div>
           }
 
-          <button type="button" class="acp__section" [attr.aria-expanded]="positionSection() === 'vector'" (click)="togglePosition('vector')"><b>Flight vector</b><span>@if (_aircraft().baroAltitude != null) { {{ (_aircraft().baroAltitude! * 3.28084) | number:'1.0-0' }} ft · }@if (_aircraft().velocity != null) { {{ (_aircraft().velocity! * 1.94384) | number:'1.0-0' }} kt · }{{ _aircraft().heading | number:'1.0-0' }}°</span></button>
+          <button type="button" class="acp__section" [attr.aria-expanded]="positionSection() === 'vector'" (click)="togglePosition('vector')"><b>{{ 'Flight vector' | t }}</b><span>@if (_aircraft().baroAltitude != null) { {{ (_aircraft().baroAltitude! * 3.28084) | number:'1.0-0' }} ft · }@if (_aircraft().velocity != null) { {{ (_aircraft().velocity! * 1.94384) | number:'1.0-0' }} kt · }{{ _aircraft().heading | number:'1.0-0' }}°</span></button>
           @if (positionSection() === 'vector') {
             <div class="acp__pos-grid acp__section-body">
               @if (_aircraft().baroAltitude != null) {
-                <span class="acp__pos-key">Alt (baro)</span>
+                <span class="acp__pos-key">{{ 'Alt (baro)' | t }}</span>
                 <span class="acp__pos-val acp__pos-val--mono">
                   {{ _aircraft().baroAltitude | number:'1.0-0' }} m
                   &nbsp;/&nbsp;{{ (_aircraft().baroAltitude! * 3.28084) | number:'1.0-0' }} ft
                 </span>
               }
               @if (_aircraft().velocity != null) {
-                <span class="acp__pos-key">Speed</span>
+                <span class="acp__pos-key">{{ 'Speed' | t }}</span>
                 <span class="acp__pos-val acp__pos-val--mono">
                   {{ (_aircraft().velocity! * 1.94384) | number:'1.0-0' }} kt
                 </span>
               }
-              <span class="acp__pos-key">Heading</span>
+              <span class="acp__pos-key">{{ 'Heading' | t }}</span>
               <span class="acp__pos-val acp__pos-val--mono">{{ _aircraft().heading | number:'1.1-1' }}°</span>
               <!-- Track tier / quality -->
-              <span class="acp__pos-key">Track</span>
+              <span class="acp__pos-key">{{ 'Track' | t }}</span>
               <span class="acp__pos-val">
                 <span class="acp__track-badge"
                       [class.acp__track-badge--smooth]="_aircraft().trackTier === 'smoothInterpolated'"
@@ -540,10 +543,10 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
 
           <div class="acp__pos-copy-row">
             <button class="acp__pos-copy-btn" (click)="copyDecimal()">
-              {{ copyDecimalDone() ? '✓ Copied!' : '⎘ Decimal' }}
+              {{ (copyDecimalDone() ? '✓ Copied!' : '⎘ Decimal') | t }}
             </button>
             <button class="acp__pos-copy-btn" (click)="copyDMS()">
-              {{ copyDMSDone() ? '✓ Copied!' : '⎘ DMS' }}
+              {{ (copyDMSDone() ? '✓ Copied!' : '⎘ DMS') | t }}
             </button>
           </div>
 
@@ -556,11 +559,11 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
 
           <!-- ── Footprint toggle ───────────────────────────────────────────── -->
           @if (!_aircraft().onGround && !passageInfo()) {
-            <div class="acp__fp-toggle-row" title="Noise on the ground, from 40 to 70 dB and more">
+            <div class="acp__fp-toggle-row" [title]="'Noise on the ground, from 40 to 70 dB and more' | t">
               <div class="acp__fp-toggle-label-group">
                 <span class="acp__fp-toggle-icon">🗺</span>
                 <div class="acp__fp-toggle-labels">
-                  <span class="acp__fp-toggle-label">Show footprint</span>
+                  <span class="acp__fp-toggle-label">{{ 'Show footprint' | t }}</span>
                 </div>
               </div>
               <button
@@ -568,7 +571,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
                 [class.acp__fp-toggle-btn--on]="footprintOn()"
                 role="switch"
                 [attr.aria-checked]="footprintOn()"
-                aria-label="Show noise footprint overlay"
+                [attr.aria-label]="'Show noise footprint overlay' | t"
                 (click)="onFootprintToggle()"
                 (keydown.space)="$event.preventDefault(); onFootprintToggle()"
                 (keydown.enter)="onFootprintToggle()"
@@ -577,7 +580,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
                   <span class="acp__fp-toggle-thumb"></span>
                 </span>
                 <span class="acp__fp-toggle-state-label">
-                  {{ footprintOn() ? 'ON' : 'OFF' }}
+                  {{ (footprintOn() ? 'ON' : 'OFF') | t }}
                 </span>
               </button>
             </div>
@@ -594,10 +597,10 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
 
             <!-- ── Certificate: one line, the details on demand ─────────────── -->
             <button type="button" class="acp__section" [attr.aria-expanded]="noiseSection() === 'certificate'" (click)="toggleNoise('certificate')">
-              <b>Certificate</b>
+              <b>{{ 'Certificate' | t }}</b>
               @if (noiseData(); as nd) {
-                <span title="Certified levels at take-off, sideline and approach, in EPNdB">{{ nd.matchedType }} · {{ nd.avgTakeoffEpndb | number:'1.0-0' }} / {{ nd.avgSidelineEpndb | number:'1.0-0' }} / {{ nd.avgApproachEpndb | number:'1.0-0' }}</span>
-              } @else { <span>not found</span> }
+                <span [title]="'Certified levels at take-off, sideline and approach, in EPNdB' | t">{{ nd.matchedType }} · {{ nd.avgTakeoffEpndb | number:'1.0-0' }} / {{ nd.avgSidelineEpndb | number:'1.0-0' }} / {{ nd.avgApproachEpndb | number:'1.0-0' }}</span>
+              } @else { <span>{{ 'not found' | t }}</span> }
             </button>
             @if (noiseSection() === 'certificate') {
             <div class="acp__section-body">
@@ -608,22 +611,22 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
               <div class="acp__noise-match">
                 <span class="acp__noise-type">{{ nd.matchedType }}</span>
                 @if (nd.isExactMatch) {
-                  <span class="acp__noise-badge acp__noise-badge--exact">✓ Exact</span>
+                  <span class="acp__noise-badge acp__noise-badge--exact">✓ {{ 'Exact' | t }}</span>
                 } @else {
                   <span class="acp__noise-badge acp__noise-badge--fuzzy"
-                        [title]="'Nearest match — edit distance ' + nd.matchScore">
-                    ~ Nearest (Δ{{ nd.matchScore }})
+                        [title]="'Nearest match — edit distance {0}' | t:nd.matchScore">
+                    ~ {{ 'Nearest (Δ{0})' | t:nd.matchScore }}
                   </span>
                 }
               </div>
               <div class="acp__noise-sub">{{ nd.manufacturer }} · {{ nd.model }}</div>
 
               <!-- EPNdB gauge rows -->
-              <div class="acp__noise-section-label">Certified noise levels (EPNdB)</div>
+              <div class="acp__noise-section-label">{{ 'Certified noise levels (EPNdB)' | t }}</div>
               <div class="acp__noise-rows">
 
                 <div class="acp__noise-row">
-                  <span class="acp__noise-phase">🛫 Take-off</span>
+                  <span class="acp__noise-phase">🛫 {{ 'Take-off' | t }}</span>
                   <div class="acp__noise-bar-wrap">
                     <div class="acp__noise-bar acp__noise-bar--takeoff"
                          [style.width.%]="barPct(nd.avgTakeoffEpndb)"></div>
@@ -632,7 +635,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
                 </div>
 
                 <div class="acp__noise-row">
-                  <span class="acp__noise-phase">↔ Sideline</span>
+                  <span class="acp__noise-phase">↔ {{ 'Sideline' | t }}</span>
                   <div class="acp__noise-bar-wrap">
                     <div class="acp__noise-bar acp__noise-bar--sideline"
                          [style.width.%]="barPct(nd.avgSidelineEpndb)"></div>
@@ -641,7 +644,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
                 </div>
 
                 <div class="acp__noise-row">
-                  <span class="acp__noise-phase">🛬 Approach</span>
+                  <span class="acp__noise-phase">🛬 {{ 'Approach' | t }}</span>
                   <div class="acp__noise-bar-wrap">
                     <div class="acp__noise-bar acp__noise-bar--approach"
                          [style.width.%]="barPct(nd.avgApproachEpndb)"></div>
@@ -653,8 +656,8 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
 
               <!-- Meta row -->
               <div class="acp__noise-meta">
-                <span>Max MTOW: <strong>{{ nd.maxMtowTonnes | number:'1.0-0' }} t</strong></span>
-                <span>Samples: <strong>{{ nd.sampleCount }}</strong></span>
+                <span>{{ 'Max MTOW:' | t }} <strong>{{ nd.maxMtowTonnes | number:'1.0-0' }} t</strong></span>
+                <span>{{ 'Samples:' | t }} <strong>{{ nd.sampleCount }}</strong></span>
               </div>
               <div class="acp__noise-cert">{{ nd.certSource }}</div>
 
@@ -663,10 +666,10 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
               <!-- ── Block C: unknown aircraft, no noise ───────────────── -->
               <div class="acp__noise-empty">
                 <span class="acp__noise-empty-icon">🔕</span>
-                <span>No noise data found</span>
+                <span>{{ 'No noise data found' | t }}</span>
                 @if (noiseQueried()) {
                   <span class="acp__noise-empty-query">
-                    searched: <em>{{ noiseQueried() }}</em>
+                    {{ 'searched:' | t }} <em>{{ noiseQueried() }}</em>
                   </span>
                 }
               </div>
@@ -677,14 +680,14 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
               <div class="acp__noise-partial">
                 <span class="acp__noise-partial-icon">📋</span>
                 <span>
-                  Aircraft identified
+                  {{ 'Aircraft identified' | t }}
                   @if (enrichData()?.metadata?.typecode) {
-                    as <strong>{{ enrichData()!.metadata!.typecode }}</strong>
+                    {{ 'as' | t }} <strong>{{ enrichData()!.metadata!.typecode }}</strong>
                     @if (enrichData()?.metadata?.model) {
                       ({{ enrichData()!.metadata!.model }})
                     }
                   }
-                  but not found in the noise certification database.
+                  {{ 'but not found in the noise certification database.' | t }}
                 </span>
               </div>
 
@@ -695,8 +698,8 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
               <div class="acp__noise-divider"></div>
               <div class="acp__noise-footer">
                 <div class="acp__noise-source">
-                  <span class="acp__noise-source-label">Resolved via</span>
-                  <span class="acp__noise-source-val">{{ { registry: 'aircraft registry', photo: 'type on the photo', none: 'nothing' }[enrich.typeSource] }}</span>
+                  <span class="acp__noise-source-label">{{ 'Resolved via' | t }}</span>
+                  <span class="acp__noise-source-val">{{ (enrich.typeSource === 'registry' ? 'aircraft registry' : enrich.typeSource === 'photo' ? 'type on the photo' : 'nothing') | t }}</span>
                 </div>
               </div>
             }
@@ -762,7 +765,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
     .acp__compact-hdg {
       font-size:   0.65rem;
       font-weight: 600;
-      color:       #94a3b8;
+      color:       #5b6b82;
       white-space: nowrap;
       &::before { content: '·'; margin-right: 0.2rem; opacity: 0.5; }
     }
@@ -920,7 +923,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
     .acp__no-photo {
       width: 100%; height: 100%;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
-      gap: 0.4rem; color: #94a3b8; font-size: 0.75rem;
+      gap: 0.4rem; color: #5b6b82; font-size: 0.75rem;
     }
     .acp__no-photo-icon { font-size: 1.6rem; opacity: 0.5; }
 
@@ -941,7 +944,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
     }
     .acp__flag-img { width: 20px; height: auto; border-radius: 2px; display: inline-block; flex-shrink: 0; box-shadow: 0 0 0 1px rgba(0,0,0,0.08); vertical-align: middle; }
     .acp__flag-emoji { font-size: 0.95rem; line-height: 1; flex-shrink: 0; }
-    .acp__row-sub { font-style: normal; font-weight: 400; font-size: 0.68rem; color: #9ca3af; margin-left: 0.2rem; }
+    .acp__row-sub { font-style: normal; font-weight: 400; font-size: 0.68rem; color: #5b6b82; margin-left: 0.2rem; }
 
     /* ── Track tier badge ────────────────────────────────────────────────── */
     .acp__track-badge {
@@ -988,7 +991,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.08em;
-      color: #9ca3af;
+      color: #5b6b82;
     }
 
     .acp__pos-grid {
@@ -1083,7 +1086,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
     }
     .acp__meta-teaser-model { font-size: 0.68rem; color: #374151; }
     .acp__meta-teaser-op    { font-size: 0.65rem; color: #6b7280; }
-    .acp__meta-teaser-caret { margin-left: auto; color: #94a3b8; font-size: 0.75rem; }
+    .acp__meta-teaser-caret { margin-left: auto; color: #5b6b82; font-size: 0.75rem; }
 
     .acp__route-teaser {
       display: flex; align-items: center; gap: 0.4rem;
@@ -1113,7 +1116,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
     .acp__aircraft-divider { height: 1px; background: #f1f5f9; margin: 0.3rem 0; }
     .acp__aircraft-empty {
       display: flex; align-items: center; gap: 0.5rem;
-      padding: 0.75rem 0; color: #94a3b8; font-size: 0.72rem;
+      padding: 0.75rem 0; color: #5b6b82; font-size: 0.72rem;
     }
 
     /* Metadata grid — shared by meta-card and aircraft tab */
@@ -1121,14 +1124,14 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
       display: grid; grid-template-columns: auto 1fr;
       gap: 0.2rem 0.65rem; align-items: baseline;
     }
-    .acp__meta-key { font-size: 0.62rem; color: #94a3b8; white-space: nowrap; font-weight: 500; }
+    .acp__meta-key { font-size: 0.62rem; color: #5b6b82; white-space: nowrap; font-weight: 500; }
     .acp__meta-val {
       font-size: 0.7rem; color: #1e293b;
       &--strong { font-weight: 700; }
       &--mono   { font-family: 'Cascadia Code', 'Fira Code', monospace; }
-      &--muted  { color: #9ca3af; font-size: 0.64rem; }
+      &--muted  { color: #5b6b82; font-size: 0.64rem; }
     }
-    .acp__meta-class-label { font-style: normal; font-size: 0.6rem; color: #94a3b8; margin-left: 0.3rem; }
+    .acp__meta-class-label { font-style: normal; font-size: 0.6rem; color: #5b6b82; margin-left: 0.3rem; }
     .acp__meta-pill {
       font-size: 0.58rem; font-weight: 700; border-radius: 4px;
       padding: 0.05rem 0.3rem; margin-right: 0.2rem; display: inline-block;
@@ -1160,7 +1163,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 118px;
     }
     .acp__route-city    { font-size: 0.62rem; color: #6b7280; }
-    .acp__route-country { font-size: 0.58rem; color: #94a3b8; }
+    .acp__route-country { font-size: 0.58rem; color: #5b6b82; }
     .acp__route-arrow   { font-size: 1.2rem; color: #0ea5e9; align-self: center; flex-shrink: 0; }
     .acp__route-callsign {
       text-align: center; font-size: 0.65rem; color: #64748b;
@@ -1172,7 +1175,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
     }
     .acp__route-time { display: flex; align-items: center; gap: 0.25rem; }
     .acp__route-provider {
-      font-size: 0.58rem; color: #94a3b8; text-align: right; margin-top: 0.2rem; font-style: italic;
+      font-size: 0.58rem; color: #5b6b82; text-align: right; margin-top: 0.2rem; font-style: italic;
     }
 
     /* ── Parts that open: closed, one line gives the main figures ───────────── */
@@ -1215,7 +1218,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
     .acp__noise-sub { font-size: 0.67rem; color: #6b7280; margin-top: -0.25rem; }
     .acp__noise-section-label {
       font-size: 0.6rem; font-weight: 700; text-transform: uppercase;
-      letter-spacing: 0.08em; color: #9ca3af;
+      letter-spacing: 0.08em; color: #5b6b82;
     }
     .acp__noise-rows { display: flex; flex-direction: column; gap: 0.45rem; }
     .acp__noise-row {
@@ -1238,18 +1241,18 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
       border-top: 1px solid #f1f5f9; padding-top: 0.35rem;
       strong { color: #374151; }
     }
-    .acp__noise-cert { font-size: 0.6rem; color: #9ca3af; font-style: italic; }
+    .acp__noise-cert { font-size: 0.6rem; color: #5b6b82; font-style: italic; }
 
     /* Block C – total empty */
     .acp__noise-empty {
       display: flex; flex-direction: column; align-items: center;
       justify-content: center; gap: 0.4rem; padding: 1.2rem 0;
-      color: #9ca3af; font-size: 0.75rem; text-align: center;
+      color: #5b6b82; font-size: 0.75rem; text-align: center;
     }
     .acp__noise-empty-icon { font-size: 1.6rem; opacity: 0.5; }
     .acp__noise-empty-query {
       font-size: 0.65rem; color: #cbd5e1;
-      em { font-style: normal; font-family: 'Cascadia Code', monospace; color: #94a3b8; }
+      em { font-style: normal; font-family: 'Cascadia Code', monospace; color: #5b6b82; }
     }
 
     /* Block D – type known but no noise record */
@@ -1263,7 +1266,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
     /* Footer – who gave the type */
     .acp__noise-footer { display: flex; flex-direction: column; gap: 0.3rem; }
     .acp__noise-source {
-      display: flex; align-items: center; gap: 0.35rem; font-size: 0.6rem; color: #94a3b8;
+      display: flex; align-items: center; gap: 0.35rem; font-size: 0.6rem; color: #5b6b82;
     }
     .acp__noise-source-label { opacity: 0.7; }
     .acp__noise-source-val {
@@ -1351,7 +1354,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
       font-size: 0.6rem;
       font-weight: 700;
       font-family: 'Cascadia Code', 'Fira Code', monospace;
-      color: #94a3b8;
+      color: #5b6b82;
       min-width: 1.8rem;
       text-align: left;
     }
@@ -1508,11 +1511,11 @@ export class AircraftPopupComponent implements OnInit {
 
   // ── Track tier helpers ─────────────────────────────────────────────────────
   trackTierLabel(): string {
-    if (this._pastStart() !== null) return this._aircraft().estimated ? 'Estimated' : this._aircraft().rebuilt ? 'Estimated track' : this._aircraft().trackTier === 'smoothInterpolated' ? 'Smoothed' : 'Recorded';
+    if (this._pastStart() !== null) return this._aircraft().estimated ? tr('Estimated') : this._aircraft().rebuilt ? tr('Estimated track') : this._aircraft().trackTier === 'smoothInterpolated' ? tr('Smoothed') : tr('Recorded');
     switch (this._aircraft().trackTier) {
-      case 'smoothInterpolated': return 'Smooth 4 s';
-      case 'interpolated':       return 'Interp 4 s';
-      default:                   return 'Dead-reckoned';
+      case 'smoothInterpolated': return tr('Smooth 4 s');
+      case 'interpolated':       return tr('Interp 4 s');
+      default:                   return tr('Dead-reckoned');
     }
   }
   trackTierIcon(): string {

@@ -78,3 +78,6 @@ app-map-3d {
   &.maplibregl-compact { summary { display: block; order: 2; width: 22px; height: 22px; list-style: none; cursor: pointer; &::before { content: 'ⓘ'; font-size: 16px; } }
     &:not(.maplibregl-compact-show) .maplibregl-ctrl-attrib-inner { display: none; } }
 }
+
+// Beside the button that closes the panel.
+.m3__help { position: absolute; top: 10px; right: 42px; }

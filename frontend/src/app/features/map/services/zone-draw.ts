@@ -1,3 +1,4 @@
+import { tenth, tr } from '../../../core/i18n/i18n';
 import * as L from 'leaflet';
 import { LatLon, Zone, ZoneShape } from './track-selection.service';
 
@@ -49,7 +50,7 @@ export class ZoneDraw {
   show(zones: readonly Zone[]): void {
     this.shown.clearLayers();
     zones.forEach((z, i) => this.shown.addLayer(L.polygon(z.corners, this.style(z.avoid ? '#b91c1c' : COLOUR, z.avoid ? '6 5' : undefined))
-      .bindTooltip(`${z.avoid ? 'Not ' : ''}${i + 1}`, { permanent: true, direction: 'center', className: 'zone-label' })));
+      .bindTooltip(z.avoid ? tr('Not {0}', i + 1) : String(i + 1), { permanent: true, direction: 'center', className: 'zone-label' })));
   }
 
   start(shape: ZoneShape): void {
@@ -137,7 +138,7 @@ export class ZoneDraw {
     this.sketch.addLayer(L.polygon(line, this.style(COLOUR, '5 4')));
     if (this.shape === 'circle')
       this.sketch.addLayer(L.circleMarker(this.corners[0], { ...this.style(COLOUR), radius: 3, fillOpacity: 1 })
-        .bindTooltip(`${(this.map.distance(this.corners[0], this.pointer) / 1000).toFixed(1)} km`, { permanent: true, direction: 'top', className: 'zone-label' }));
+        .bindTooltip(`${tenth(this.map.distance(this.corners[0], this.pointer) / 1000)} km`, { permanent: true, direction: 'top', className: 'zone-label' }));
     if (this.shape === 'polygon')
       this.corners.forEach((c, i) => this.sketch.addLayer(L.circleMarker(c, { ...this.style(COLOUR), radius: i ? 4 : 6, fillColor: '#fff', fillOpacity: 1 })));
   }

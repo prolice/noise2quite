@@ -1,14 +1,15 @@
-<section class="tf" aria-label="Select flights">
+<section class="tf" [attr.aria-label]="'Select flights' | t">
   <div class="tf__head">
-    <span class="drag-grip" title="Drag to move">⠿</span>
-    <h2>Select flights</h2>
+    <span class="drag-grip" [title]="'Drag to move' | t">⠿</span>
+    <h2>{{ 'Select flights' | t }}</h2>
     <b class="tf__count" aria-live="polite">{{ history.shown().length }} / {{ history.flights().length }}</b>
-    <button type="button" (click)="selection.open.set(false)" aria-label="Close the window" title="Close: the filters stay">✕</button>
+    <app-help topic="filter"/>
+    <button type="button" (click)="selection.open.set(false)" [attr.aria-label]="'Close the window' | t" [title]="'Close: the filters stay' | t">✕</button>
   </div>
 
   <div class="tf__body">
-    <h3>Zones on the map</h3>
-    <div class="tf__tools tf__tools--shapes" role="group" aria-label="Draw a zone">
+    <h3>{{ 'Zones on the map' | t }}</h3>
+    <div class="tf__tools tf__tools--shapes" role="group" [attr.aria-label]="'Draw a zone' | t">
       @for (s of shapes; track s.shape) {
         <button type="button" [attr.aria-pressed]="selection.drawing() === s.shape" (click)="start(s.shape)"><i aria-hidden="true">{{ s.sign }}</i>{{ s.label }}</button>
       }
@@ -17,56 +18,56 @@
     @for (z of selection.zones(); track z.id) {
       <div class="tf__zone" [class.tf__zone--avoid]="z.avoid">
         <b>{{ $index + 1 }}</b>
-        <select [value]="z.avoid ? 'avoid' : 'cross'" (change)="selection.setAvoid(z.id, $any($event.target).value === 'avoid')" [attr.aria-label]="'Zone ' + ($index + 1)">
-          <option value="cross" [selected]="!z.avoid">Flights that cross it</option><option value="avoid" [selected]="z.avoid">Flights that avoid it</option>
+        <select [value]="z.avoid ? 'avoid' : 'cross'" (change)="selection.setAvoid(z.id, $any($event.target).value === 'avoid')" [attr.aria-label]="'Zone {0}' | t:$index + 1">
+          <option value="cross" [selected]="!z.avoid">{{ 'Flights that cross it' | t }}</option><option value="avoid" [selected]="z.avoid">{{ 'Flights that avoid it' | t }}</option>
         </select>
-        <button type="button" (click)="selection.removeZone(z.id)" [attr.aria-label]="'Delete zone ' + ($index + 1)">✕</button>
+        <button type="button" (click)="selection.removeZone(z.id)" [attr.aria-label]="'Delete zone {0}' | t:$index + 1">✕</button>
       </div>
     }
 
-    <h3>Altitude above sea level{{ selection.zones().length ? ', in the zones crossed' : '' }}</h3>
+    <h3>{{ (selection.zones().length ? 'Altitude above sea level, in the zones crossed' : 'Altitude above sea level') | t }}</h3>
     <div class="tf__pair">
-      <label>From <input type="number" min="0" step="500" placeholder="0" [value]="selection.criteria().minFt" (change)="height('minFt', $any($event.target).value)"> ft</label>
-      <label>to <input type="number" min="0" step="500" placeholder="any" [value]="selection.criteria().maxFt" (change)="height('maxFt', $any($event.target).value)"> ft</label>
+      <label>{{ 'From' | t }} <input type="number" min="0" step="500" placeholder="0" [value]="selection.criteria().minFt" (change)="height('minFt', $any($event.target).value)"> ft</label>
+      <label>{{ 'to' | t }} <input type="number" min="0" step="500" [placeholder]="'any' | t" [value]="selection.criteria().maxFt" (change)="height('maxFt', $any($event.target).value)"> ft</label>
     </div>
 
-    <h3>In flight, airport time</h3>
+    <h3>{{ 'In flight, airport time' | t }}</h3>
     <div class="tf__pair">
-      <label>From <input type="time" [value]="selection.criteria().after" (change)="selection.set('after', $any($event.target).value)"></label>
-      <label>to <input type="time" [value]="selection.criteria().before" (change)="selection.set('before', $any($event.target).value)"></label>
+      <label>{{ 'From' | t }} <input type="time" [value]="selection.criteria().after" (change)="selection.set('after', $any($event.target).value)"></label>
+      <label>{{ 'to' | t }} <input type="time" [value]="selection.criteria().before" (change)="selection.set('before', $any($event.target).value)"></label>
     </div>
 
-    <h3>Airline</h3>
+    <h3>{{ 'Airline' | t }}</h3>
     <div class="tf__chips">
       @for (a of airlines(); track a.value) {
         <button type="button" [attr.aria-pressed]="selection.criteria().airlines.has(a.value)" (click)="selection.toggle('airlines', a.value)">{{ a.label }} <small>{{ a.count }}</small></button>
       }
     </div>
 
-    <h3>Aircraft type</h3>
+    <h3>{{ 'Aircraft type' | t }}</h3>
     <div class="tf__chips">
       @for (t of types(); track t.value) {
         <button type="button" [attr.aria-pressed]="selection.criteria().types.has(t.value)" (click)="selection.toggle('types', t.value)">{{ t.value }} <small>{{ t.count }}</small></button>
       }
     </div>
 
-    @if (selection.active() || history.query()) { <button type="button" class="tf__link" (click)="clearAll()">Clear all the criteria</button> }
+    @if (selection.active() || history.query()) { <button type="button" class="tf__link" (click)="clearAll()">{{ 'Clear all the criteria' | t }}</button> }
   </div>
 
   <div class="tf__kept">
-    <h3>Kept by hand <b>{{ selection.kept().size }}</b></h3>
+    <h3>{{ 'Kept by hand' | t }} <b>{{ selection.kept().size }}</b></h3>
     <div class="tf__tools">
-      <button type="button" [attr.aria-pressed]="selection.picking()" (click)="pick()" title="Without this: Ctrl + click">Click to keep</button>
-      <button type="button" (click)="keepShown()" [disabled]="!history.shown().length || selection.onlyKept()">Keep the {{ history.shown().length }} shown</button>
+      <button type="button" [attr.aria-pressed]="selection.picking()" (click)="pick()" [title]="'Without this: Ctrl + click' | t">{{ 'Click to keep' | t }}</button>
+      <button type="button" (click)="keepShown()" [disabled]="!history.shown().length || selection.onlyKept()">{{ 'Keep the {0} shown' | t:history.shown().length }}</button>
     </div>
-    @if (selection.picking()) { <p class="tf__hint tf__hint--on" role="status">Click flights on the map to keep them; click again to release.</p> }
+    @if (selection.picking()) { <p class="tf__hint tf__hint--on" role="status">{{ 'Click flights on the map to keep them; click again to release.' | t }}</p> }
     @if (selection.kept().size) {
       <div class="tf__chips tf__chips--kept">
-        @for (t of keptFlights(); track t.id) { <button type="button" aria-pressed="true" (click)="selection.toggleKept(t.id)" [title]="'Release ' + name(t)">{{ name(t) }} ✕</button> }
+        @for (t of keptFlights(); track t.id) { <button type="button" aria-pressed="true" (click)="selection.toggleKept(t.id)" [title]="'Release {0}' | t:name(t)">{{ name(t) }} ✕</button> }
       </div>
       <div class="tf__tools">
-        <button type="button" class="tf__main" [attr.aria-pressed]="selection.onlyKept()" (click)="selection.onlyKept.set(!selection.onlyKept())">{{ selection.onlyKept() ? 'Show the others again' : 'Show only these' }}</button>
-        <button type="button" (click)="selection.release()">Release all</button>
+        <button type="button" class="tf__main" [attr.aria-pressed]="selection.onlyKept()" (click)="selection.onlyKept.set(!selection.onlyKept())">{{ (selection.onlyKept() ? 'Show the others again' : 'Show only these') | t }}</button>
+        <button type="button" (click)="selection.release()">{{ 'Release all' | t }}</button>
       </div>
     }
   </div>

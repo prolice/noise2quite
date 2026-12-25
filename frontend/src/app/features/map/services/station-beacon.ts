@@ -1,3 +1,4 @@
+import { tr } from '../../../core/i18n/i18n';
 import * as L from 'leaflet';
 import { StationPlace, stationSign } from './station-locator';
 
@@ -84,7 +85,7 @@ export class StationBeacon {
     const text = document.createElement('span');
     if (id) { const b = document.createElement('b'); b.textContent = id; text.append(b); }
     text.append(name);
-    tag.append(text, this.button('↩ Back', 'Back to where the map was', () => this.hide(true)), this.button('✕', 'Close', () => this.hide()));
+    tag.append(text, this.button(tr('↩ Back'), tr('Back to where the map was'), () => this.hide(true)), this.button('✕', tr('Close'), () => this.hide()));
     L.DomEvent.disableClickPropagation(tag);
     box.append(tag);
     return box;

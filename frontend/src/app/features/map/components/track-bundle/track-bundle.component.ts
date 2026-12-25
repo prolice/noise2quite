@@ -14,6 +14,8 @@ import { TrackSelectionService } from '../../services/track-selection.service';
 import { TrackTip } from '../../services/track-tip';
 import { AircraftPopupComponent } from '../aircraft-popup/aircraft-popup.component';
 import { PeriodPickerComponent } from '../period-picker/period-picker.component';
+import { HelpComponent } from '../../../../core/help/help.component';
+import { TextPipe, tr } from '../../../../core/i18n/i18n';
 
 /** Most flights listed when several pass at the same place. */
 const MAX_CHOICES = 8;
@@ -22,7 +24,7 @@ const MAX_CHOICES = 8;
 @Component({
   selector: 'app-track-bundle',
   standalone: true,
-  imports: [PeriodPickerComponent],
+  imports: [PeriodPickerComponent, HelpComponent, TextPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './track-bundle.component.html',
   styleUrl: './track-bundle.component.scss',
@@ -169,11 +171,11 @@ export class TrackBundleComponent implements OnInit, OnDestroy {
     const box = document.createElement('div');
     box.className = 'track-chooser';
     const head = box.appendChild(document.createElement('header'));
-    head.appendChild(document.createElement('strong')).textContent = `${ids.length} flights here`;
+    head.appendChild(document.createElement('strong')).textContent = tr('{0} flights here', ids.length);
     const close = head.appendChild(document.createElement('button'));
     close.type = 'button';
     close.textContent = '✕';
-    close.setAttribute('aria-label', 'Close');
+    close.setAttribute('aria-label', tr('Close'));
     close.addEventListener('click', () => this.chooser?.remove());
     const list = box.appendChild(document.createElement('div'));
     for (const id of ids.slice(0, MAX_CHOICES)) {
@@ -191,7 +193,7 @@ export class TrackBundleComponent implements OnInit, OnDestroy {
       button.addEventListener('focus', () => this.hovered.set(id));
     }
     if (ids.length > MAX_CHOICES)
-      box.appendChild(document.createElement('small')).textContent = 'Zoom in to see the others.';
+      box.appendChild(document.createElement('small')).textContent = tr('Zoom in to see the others.');
     this.chooser = L.popup({ className: 'aircraft-leaflet-popup', ...this.room(), closeButton: false })
       .setLatLng(at).setContent(box).openOn(this.map());
   }

@@ -4,16 +4,17 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../../core/auth/auth.service';
 import { refusalMessage } from '../../../core/services/refusal-message';
+import { TextPipe, tr } from '../../../core/i18n/i18n';
 
 @Component({
   selector: 'app-reset-password',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, TextPipe],
   template: `
     <div class="auth-page">
       <div class="auth-card">
-        <h1 class="auth-card__title">Reset Password</h1>
-        <p class="auth-card__subtitle">Enter your new password</p>
+        <h1 class="auth-card__title">{{ 'Reset Password' | t }}</h1>
+        <p class="auth-card__subtitle">{{ 'Enter your new password' | t }}</p>
 
         @if (errorMsg()) {
           <div class="auth-card__error">{{ errorMsg() }}</div>
@@ -21,12 +22,12 @@ import { refusalMessage } from '../../../core/services/refusal-message';
         @if (successMsg()) {
           <div class="auth-card__success">{{ successMsg() }}</div>
           <div class="auth-card__links">
-            <a routerLink="/login">Go to Sign In</a>
+            <a routerLink="/login">{{ 'Go to Sign In' | t }}</a>
           </div>
         } @else {
           <form (ngSubmit)="onSubmit()" class="auth-card__form">
             <label class="auth-card__label">
-              Email
+              {{ 'Email' | t }}
               <input type="email"
                      [(ngModel)]="email"
                      name="email"
@@ -36,7 +37,7 @@ import { refusalMessage } from '../../../core/services/refusal-message';
             </label>
 
             <label class="auth-card__label">
-              New Password
+              {{ 'New Password' | t }}
               <input type="password"
                      [(ngModel)]="newPassword"
                      name="newPassword"
@@ -44,11 +45,11 @@ import { refusalMessage } from '../../../core/services/refusal-message';
                      minlength="8"
                      autocomplete="new-password"
                      class="auth-card__input"
-                     placeholder="Min. 8 characters" />
+                     [placeholder]="'Min. 8 characters' | t" />
             </label>
 
             <label class="auth-card__label">
-              Confirm New Password
+              {{ 'Confirm New Password' | t }}
               <input type="password"
                      [(ngModel)]="confirmPassword"
                      name="confirmPassword"
@@ -58,7 +59,7 @@ import { refusalMessage } from '../../../core/services/refusal-message';
             </label>
 
             <button type="submit" class="auth-card__btn auth-card__btn--primary" [disabled]="loading()">
-              {{ loading() ? 'Resetting…' : 'Reset Password' }}
+              {{ (loading() ? 'Resetting…' : 'Reset Password') | t }}
             </button>
           </form>
         }
@@ -91,16 +92,16 @@ export class ResetPasswordComponent {
     this.errorMsg.set(null);
 
     if (this.newPassword !== this.confirmPassword) {
-      this.errorMsg.set('Passwords do not match.');
+      this.errorMsg.set(tr('Passwords do not match.'));
       return;
     }
 
     this.loading.set(true);
     try {
       await this.auth.resetPassword(this.email, this.token, this.newPassword);
-      this.successMsg.set('Your password has been reset successfully.');
+      this.successMsg.set(tr('Your password has been reset successfully.'));
     } catch (err: any) {
-      this.errorMsg.set(refusalMessage(err, 'Failed to reset password.'));
+      this.errorMsg.set(refusalMessage(err, tr('Failed to reset password.')));
     } finally {
       this.loading.set(false);
     }

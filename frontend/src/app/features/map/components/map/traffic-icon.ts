@@ -1,26 +1,27 @@
+import { tr } from '../../../../core/i18n/i18n';
 import * as L from 'leaflet';
 import { TrafficKind } from '../../../../core/models/traffic.models';
 
 /** How each kind is called, its sign in lists and titles, and its size on the map (px). */
 export const TRAFFIC_KINDS: Record<TrafficKind, { label: string; sign: string; size: number }> = {
-  Jet:            { label: 'Aircraft',              sign: '✈',  size: 42 },
-  QuadJet:        { label: 'Four-engine jet',       sign: '✈',  size: 60 },
-  WideBody:       { label: 'Wide-body jet',         sign: '✈',  size: 54 },
-  NarrowBody:     { label: 'Narrow-body jet',       sign: '✈',  size: 42 },
-  RegionalJet:    { label: 'Regional jet',          sign: '✈',  size: 36 },
-  BusinessJet:    { label: 'Business jet',          sign: '✈',  size: 32 },
-  Fighter:        { label: 'Fighter or jet trainer', sign: '✈', size: 30 },
-  QuadPropeller:  { label: 'Four-engine propeller', sign: '🛩', size: 48 },
-  LargePropeller: { label: 'Large propeller',       sign: '🛩', size: 40 },
-  TwinPropeller:  { label: 'Twin propeller',        sign: '🛩', size: 34 },
-  LightPropeller: { label: 'Light propeller',       sign: '🛩', size: 30 },
-  Helicopter:     { label: 'Helicopter',            sign: '🚁', size: 38 },
-  Glider:         { label: 'Glider',                sign: '🪂', size: 38 },
-  Balloon:        { label: 'Balloon',               sign: '🎈', size: 38 },
-  FireVehicle:    { label: 'Fire vehicle',          sign: '🚒', size: 44 },
-  BirdControl:    { label: 'Bird control',          sign: '🐦', size: 44 },
-  ServiceVehicle: { label: 'Airport vehicle',       sign: '🚙', size: 44 },
-  Beacon:         { label: 'Fixed beacon',          sign: '📡', size: 44 },
+  Jet:            { label: tr('Aircraft'),              sign: '✈',  size: 42 },
+  QuadJet:        { label: tr('Four-engine jet'),       sign: '✈',  size: 60 },
+  WideBody:       { label: tr('Wide-body jet'),         sign: '✈',  size: 54 },
+  NarrowBody:     { label: tr('Narrow-body jet'),       sign: '✈',  size: 42 },
+  RegionalJet:    { label: tr('Regional jet'),          sign: '✈',  size: 36 },
+  BusinessJet:    { label: tr('Business jet'),          sign: '✈',  size: 32 },
+  Fighter:        { label: tr('Fighter or jet trainer'), sign: '✈', size: 30 },
+  QuadPropeller:  { label: tr('Four-engine propeller'), sign: '🛩', size: 48 },
+  LargePropeller: { label: tr('Large propeller'),       sign: '🛩', size: 40 },
+  TwinPropeller:  { label: tr('Twin propeller'),        sign: '🛩', size: 34 },
+  LightPropeller: { label: tr('Light propeller'),       sign: '🛩', size: 30 },
+  Helicopter:     { label: tr('Helicopter'),            sign: '🚁', size: 38 },
+  Glider:         { label: tr('Glider'),                sign: '🪂', size: 38 },
+  Balloon:        { label: tr('Balloon'),               sign: '🎈', size: 38 },
+  FireVehicle:    { label: tr('Fire vehicle'),          sign: '🚒', size: 44 },
+  BirdControl:    { label: tr('Bird control'),          sign: '🐦', size: 44 },
+  ServiceVehicle: { label: tr('Airport vehicle'),       sign: '🚙', size: 44 },
+  Beacon:         { label: tr('Fixed beacon'),          sign: '📡', size: 44 },
 };
 
 /** False for airport vehicles and beacons: no photo, no route, no noise. */

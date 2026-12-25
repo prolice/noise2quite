@@ -1,3 +1,4 @@
+import { tr } from '../../../core/i18n/i18n';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Subscription } from 'rxjs';
@@ -10,10 +11,10 @@ import { smoothTrack } from './smooth-track';
 import { TrackSelectionService, matches } from './track-selection.service';
 
 export const PASSAGES: Record<PassageKind, { label: string; plural: string; colour: string; sign: string }> = {
-  Arrival:    { label: 'Arrival',      plural: 'Arrivals',      colour: '#c2410c', sign: '↘' },
-  Departure:  { label: 'Departure',    plural: 'Departures',    colour: '#1d4ed8', sign: '↗' },
-  Overflight: { label: 'Overflight',   plural: 'Overflights',   colour: '#4b5563', sign: '→' },
-  Local:      { label: 'Local flight', plural: 'Local flights', colour: '#a21caf', sign: '↻' },
+  Arrival:    { label: tr('Arrival'),      plural: tr('Arrivals'),      colour: '#c2410c', sign: '↘' },
+  Departure:  { label: tr('Departure'),    plural: tr('Departures'),    colour: '#1d4ed8', sign: '↗' },
+  Overflight: { label: tr('Overflight'),   plural: tr('Overflights'),   colour: '#4b5563', sign: '→' },
+  Local:      { label: tr('Local flight'), plural: tr('Local flights'), colour: '#a21caf', sign: '↻' },
 };
 export const PASSAGE_KINDS = Object.keys(PASSAGES) as PassageKind[];
 
@@ -44,7 +45,7 @@ export class TrackHistoryService {
   readonly loading  = signal(false);
   /** The server starts: the flights are asked again until it answers. */
   readonly waiting  = signal(false);
-  readonly progress = computed(() => this.waiting() ? 'The server is starting. The flights will show up by themselves…' : 'Loading flights…');
+  readonly progress = computed(() => this.waiting() ? tr('The server is starting. The flights will show up by themselves…') : tr('Loading flights…'));
   readonly error    = signal<string | null>(null);
 
   readonly kinds    = signal<ReadonlySet<PassageKind>>(new Set(PASSAGE_KINDS));
@@ -54,7 +55,7 @@ export class TrackHistoryService {
 
   readonly label    = computed(() => {
     const p = this.period();
-    if (!p) return 'Choose a day';
+    if (!p) return tr('Choose a day');
     const whole = p.from === WHOLE_DAY.from && p.to === WHOLE_DAY.to;
     return dayLabel(p.date) + (whole ? '' : ` · ${p.from}–${p.to}`);
   });
@@ -91,10 +92,10 @@ export class TrackHistoryService {
           this.load({ date: day.date, ...WHOLE_DAY });
           // A link to another day must not show this one without a word.
           if (date && day.date !== date)
-            this.error.set(`${days.daysBack < days.memberDays && !days.days.some(d => d.date === date) ? 'Sign in to see' : 'There is no data for'} ${dayLabel(date)}. This is ${dayLabel(day.date)}.`);
+            this.error.set(tr(days.daysBack < days.memberDays && !days.days.some(d => d.date === date) ? 'Sign in to see {0}. This is {1}.' : 'There is no data for {0}. This is {1}.', dayLabel(date), dayLabel(day.date)));
         } else {
           this.loading.set(false);
-          this.error.set('Yesterday\'s flights are not there yet. They usually arrive at about 05:30.');
+          this.error.set(tr('Yesterday\'s flights are not there yet. They usually arrive at about 05:30.'));
         }
       },
       error: err => this.fail(err),
@@ -105,7 +106,7 @@ export class TrackHistoryService {
     const from = airportUtc(period.date, period.from, this.timezone());
     const to   = airportUtc(period.date, period.to, this.timezone()) + 60;   // the last minute is included
     if (!(to > from)) {
-      this.error.set('The end must come after the start.');
+      this.error.set(tr('The end must come after the start.'));
       return;
     }
     this.request?.unsubscribe();
@@ -171,10 +172,10 @@ export class TrackHistoryService {
     this.waiting.set(false);
     const status = err instanceof HttpErrorResponse ? err.status : 0;
     this.error.set(
-      status === 401 ? 'Sign in to see older days.'
-      : status === 403 ? 'This day is too old.'
-      : status === 429 ? 'Too many requests. Try again in a minute.'
-      : status === 503 ? 'Past flights are not available on this server.'
-      : 'The flights could not be loaded.');
+      status === 401 ? tr('Sign in to see older days.')
+      : status === 403 ? tr('This day is too old.')
+      : status === 429 ? tr('Too many requests. Try again in a minute.')
+      : status === 503 ? tr('Past flights are not available on this server.')
+      : tr('The flights could not be loaded.'));
   }
 }

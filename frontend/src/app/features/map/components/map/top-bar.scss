@@ -30,6 +30,8 @@ $narrow: 900px;   // also in bar-menu.component.ts
       &[aria-pressed='true'] { background: #fff; color: #1e3a8a; }
       &:focus-visible { outline: 2px solid #fff; outline-offset: 1px; } } }
 
+  &__signin i { display: none; font-style: normal; }
+  @media (max-width: 460px) { &__signin i { display: inline; } &__signin span { display: none; } }
   &__signin { min-height: 34px; padding: 0 1em; border: 0; border-radius: 8px; background: #fff; color: #1d4ed8; font: 700 var(--bar-text)/1 inherit; font-family: inherit; white-space: nowrap; cursor: pointer;
     &:hover { background: #eff6ff; } &:focus-visible { outline: 2px solid #fff; outline-offset: 2px; } }
 
@@ -41,18 +43,18 @@ $narrow: 900px;   // also in bar-menu.component.ts
 // ── Inside the menus ──────────────────────────────────────────────────────────
 .bar-item {
   display: flex; align-items: center; gap: .6rem; width: 100%; min-height: 38px; padding: .3rem .7rem; border: 0; border-radius: 8px; background: none; color: #e2e8f0;
-  font: 500 .84rem/1.3 inherit; font-family: inherit; text-align: left; cursor: pointer;
+  font: 500 .84rem/1.3 inherit; font-family: inherit; text-align: left; text-decoration: none; cursor: pointer;
   i { flex: none; width: 1.3em; font-style: normal; text-align: center; }
   span { flex: 1; min-width: 0; }
   small { display: block; color: #a3b3cc; font-size: .72rem; font-weight: 400; }
   &:hover, &:focus-visible { background: rgba(96, 165, 250, .2); color: #fff; }
   &:focus-visible { outline: 2px solid #93c5fd; outline-offset: -2px; }
   &:disabled { opacity: .45; cursor: default; }
-  &[aria-checked]::after { content: ''; flex: none; }
-  &[role='menuitemradio'][aria-checked='true'] { background: rgba(96, 165, 250, .16); &::after { content: '✓'; color: #7dd3fc; font-weight: 700; } }
-  &[role='menuitemcheckbox']::after {   // a switch
+  &[aria-pressed]::after { content: ''; flex: none; }
+  &[data-closes][aria-pressed='true'] { background: rgba(96, 165, 250, .16); &::after { content: '✓'; color: #7dd3fc; font-weight: 700; } }
+  &[aria-pressed]:not([data-closes])::after {   // a switch
     width: 30px; height: 16px; border-radius: 8px; background: radial-gradient(circle at 8px 50%, #fff 0 5px, transparent 5.6px) rgba(255, 255, 255, .22); transition: background-color .15s; }
-  &[role='menuitemcheckbox'][aria-checked='true']::after { background: radial-gradient(circle at 22px 50%, #fff 0 5px, transparent 5.6px) #3b82f6; }
+  &[aria-pressed]:not([data-closes])[aria-pressed='true']::after { background: radial-gradient(circle at 22px 50%, #fff 0 5px, transparent 5.6px) #3b82f6; }
   &--admin { color: #fbbf24; } &--danger { color: #fca5a5; }
 }
 .bar-title { padding: .55rem .7rem .3rem; color: #a3b3cc; font-size: .72rem; font-weight: 600; }
@@ -73,7 +75,7 @@ $narrow: 900px;   // also in bar-menu.component.ts
 // ── Clocks and badges ─────────────────────────────────────────────────────────
 .tb-clock-group { display: flex; gap: 6px; }
 .tb-clock { display: flex; align-items: baseline; gap: .4em; padding: .3em .65em; border-radius: 7px; background: rgba(255, 255, 255, .1); font-size: var(--bar-text); white-space: nowrap;
-  &__label { color: #c3d3f5; font-size: .72em; font-weight: 700; &--local { color: #fcd34d; } }
+  &__label { color: #fff; font-size: .8em; font-weight: 700; &--local { color: #fff3c4; } }
   &__time { font: 600 1em/1 'Cascadia Code', 'Fira Code', Consolas, monospace; font-variant-numeric: tabular-nums; } }
 .tb-badge { padding: .25em .75em; border-radius: 99px; background: #bfdbfe; color: #1e3a8a; font-size: .74rem; font-weight: 700; white-space: nowrap;
   &--delay { background: #1e3a8a; color: #fbbf24; box-shadow: inset 0 0 0 1.5px #fbbf24; font-variant-numeric: tabular-nums; } }
@@ -105,7 +107,7 @@ $narrow: 900px;   // also in bar-menu.component.ts
 
 // ── Closing a floating window ─────────────────────────────────────────────────
 .is-closed { display: none !important; }
-.win-close { flex: none; padding: .18rem .38rem; line-height: 1; font: inherit; font-size: .65rem; cursor: pointer; color: #e2e8f0; background: rgba(255, 255, 255, .15); border: 1px solid rgba(255, 255, 255, .25); border-radius: 5px;
+.win-close { flex: none; min-width: 24px; min-height: 24px; padding: .18rem .38rem; line-height: 1; font: inherit; font-size: .65rem; cursor: pointer; color: #e2e8f0; background: rgba(255, 255, 255, .15); border: 1px solid rgba(255, 255, 255, .25); border-radius: 5px;
   &:hover { color: #fff; background: rgba(255, 255, 255, .3); }
   &--light { color: #1d4ed8; background: #eff6ff; border-color: #bfdbfe; &:hover { color: #1d4ed8; background: #dbeafe; } } }
 

@@ -26,7 +26,7 @@ describe('NoisePeriodComponent', () => {
     expect(asked.request.params.get('days')).toBe('30');
     asked.flush(answer([day('2026-12-18', 56), day('2026-12-19', 58), day('2026-12-21', 57), day('2026-12-22', null)]));
 
-    expect(text()).toContain('57.3Lden, dB(A)4 days computed out of 30');
+    expect(text()).toContain('57.3Lden, dB(A)4 of 30');
     expect(text()).toContain('Night, 23–7 h–32 h');
     expect(text()).toMatch(/Tue,? 22 Dec–40100 %/);
     expect(period.componentInstance.plot().path.match(/M/g)).toHaveLength(2);
