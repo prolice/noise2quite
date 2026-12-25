@@ -20,4 +20,11 @@ export const environment = {
 
   /** Address geocoder on the map. */
   enableAddressSearch: true,
+
+  /**
+   * Key of the CARTO base maps (light, dark, Voyager). Without one, CARTO only sends pictures that
+   * say "API KEY REQUIRED": these maps are then not offered. Free: https://carto.com/basemaps/apikey.
+   * Visitors can read it: restrict it to the hosts of the site.
+   */
+  cartoKey: '' as string,
 } as const;

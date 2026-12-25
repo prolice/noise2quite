@@ -3,7 +3,9 @@ import * as L from 'leaflet';
 import {
   BasemapDef,
   BasemapId,
+  BasemapLook,
   MapSettings,
+  BASEMAP_LOOKS,
   BASEMAP_REGISTRY,
   DEFAULT_BASEMAP_ID,
   DEFAULT_MAP_SETTINGS,
@@ -36,6 +38,7 @@ export class BasemapService {
 
   /** Full registry for the settings dropdown. */
   readonly registry: BasemapDef[] = BASEMAP_REGISTRY;
+  readonly looks = BASEMAP_LOOKS;
 
   /** Currently applied basemap id. */
   readonly currentBasemapId = signal<BasemapId>(this._settings().currentBasemapId);
@@ -45,6 +48,9 @@ export class BasemapService {
 
   /** Current tile opacity (0.20–1.00). */
   readonly basemapOpacity = signal<number>(this._settings().basemapOpacity);
+
+  /** Normal, light, gray, dark… */
+  readonly basemapLook = signal<BasemapLook>(this._settings().basemapLook);
 
   // ── Private Leaflet state ──────────────────────────────────────────────────
   private _map:       L.Map | null        = null;
@@ -64,6 +70,7 @@ export class BasemapService {
     // Startup rule: use currentBasemapId if set, else defaultBasemapId
     const id = s.currentBasemapId ?? s.defaultBasemapId ?? DEFAULT_BASEMAP_ID;
     this._applyBasemap(id, s.basemapOpacity);
+    this._applyLook();
   }
 
   // ── Settings API ───────────────────────────────────────────────────────────
@@ -106,19 +113,33 @@ export class BasemapService {
     this._baseLayer?.setOpacity(opacity);
   }
 
+  /** Change how the map pictures look, for every basemap; persists the choice. */
+  setBasemapLook(look: BasemapLook): void {
+    this.basemapLook.set(look);
+    this._persist({ basemapLook: look });
+    this._applyLook();
+  }
+
   /** Reset all basemap settings to factory defaults. */
   resetSettings(): void {
     console.log('[Basemap] reset settings');
     this.currentBasemapId.set(DEFAULT_MAP_SETTINGS.currentBasemapId);
     this.defaultBasemapId.set(DEFAULT_MAP_SETTINGS.defaultBasemapId);
     this.basemapOpacity.set(DEFAULT_MAP_SETTINGS.basemapOpacity);
+    this.basemapLook.set(DEFAULT_MAP_SETTINGS.basemapLook);
     this._saveAll(DEFAULT_MAP_SETTINGS);
+    this._applyLook();
     this._applyBasemap(DEFAULT_MAP_SETTINGS.currentBasemapId, DEFAULT_MAP_SETTINGS.basemapOpacity);
   }
 
   /** Returns a display label for a given id (safe fallback). */
   labelFor(id: string): string {
     return getBasemapById(id)?.uiLabel ?? id;
+  }
+
+  /** The filters are in styles.scss: they change the pictures only, not what is drawn over them. */
+  private _applyLook(): void {
+    if (this._map) this._map.getContainer().dataset['basemap'] = this.basemapLook();
   }
 
   // ── Private helpers ────────────────────────────────────────────────────────
@@ -140,7 +161,7 @@ export class BasemapService {
       ? def.urlTemplate.replace('{scale}', L.Browser.retina ? '@2x' : '')
       : def.urlTemplate;
 
-    console.log(`[Basemap] applying "${def.id}" → ${url}`);
+    console.log(`[Basemap] applying "${def.id}"`);
 
     // Build Leaflet TileLayer options
     const opts: L.TileLayerOptions = {
@@ -171,6 +192,7 @@ export class BasemapService {
           currentBasemapId: this._validId(parsed.currentBasemapId) ?? DEFAULT_MAP_SETTINGS.currentBasemapId,
           defaultBasemapId: this._validId(parsed.defaultBasemapId) ?? DEFAULT_MAP_SETTINGS.defaultBasemapId,
           basemapOpacity:   this._clampOpacity(parsed.basemapOpacity),
+          basemapLook:      BASEMAP_LOOKS.find(l => l.id === parsed.basemapLook)?.id ?? DEFAULT_MAP_SETTINGS.basemapLook,
         };
       }
     } catch {

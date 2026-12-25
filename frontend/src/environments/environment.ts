@@ -31,4 +31,11 @@ export const environment = {
    * Set to false to hide the geocoder control completely.
    */
   enableAddressSearch: true,
+
+  /**
+   * Key of the CARTO base maps (light, dark, Voyager). Without one, CARTO only sends pictures that
+   * say "API KEY REQUIRED": these maps are then not offered. Free: https://carto.com/basemaps/apikey.
+   * Visitors can read it: restrict it to the hosts of the site (here `localhost`, with a key of its own).
+   */
+  cartoKey: '' as string,
 } as const;

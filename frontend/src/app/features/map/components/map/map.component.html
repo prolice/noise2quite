@@ -2931,6 +2931,22 @@
           </div>
         </div>
 
+        <!-- Look: filters of the browser, for any basemap -->
+        <div class="cfg-row cfg-row--select">
+          <div class="cfg-row__info">
+            <span class="cfg-row__title">Appearance</span>
+            <span class="cfg-row__desc">Lighter, gray or darker, for any basemap — aircraft and stations unaffected</span>
+          </div>
+          <select class="cfg-select"
+                  [value]="basemapSvc.basemapLook()"
+                  (change)="setBasemapLook($any($event.target).value)"
+                  title="Choose how the basemap looks">
+            @for (look of basemapSvc.looks; track look.id) {
+              <option [value]="look.id" [selected]="look.id === basemapSvc.basemapLook()">{{ look.uiLabel }}</option>
+            }
+          </select>
+        </div>
+
         <!-- Opacity slider -->
         <div class="cfg-row cfg-row--opacity">
           <div class="cfg-row__info">
@@ -2952,7 +2968,7 @@
         <div class="cfg-row cfg-row--action">
           <div class="cfg-row__info">
             <span class="cfg-row__title">Reset basemap settings</span>
-            <span class="cfg-row__desc">Restore Standard (OpenStreetMap) + opacity 100%</span>
+            <span class="cfg-row__desc">Restore Standard (OpenStreetMap), normal appearance, opacity 100%</span>
           </div>
           <button class="cfg-btn cfg-btn--sm cfg-btn--ghost"
                   (click)="resetBasemapSettings()"

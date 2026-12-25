@@ -1,3 +1,5 @@
+import { environment } from '../../../environments/environment';
+
 // ── Basemap definition ────────────────────────────────────────────────────────
 
 /** A single basemap tile layer definition. */
@@ -42,6 +44,18 @@ export type BasemapId =
   | 'openmaps_openhikingmap';
 
 // ── Map settings persisted in localStorage ───────────────────────────────────
+/** How the pictures of the map are shown. All but the first are filters of the browser, for any map. */
+export type BasemapLook = 'normal' | 'light' | 'light-gray' | 'gray' | 'dark' | 'dark-gray';
+
+export const BASEMAP_LOOKS: { id: BasemapLook; uiLabel: string }[] = [
+  { id: 'normal',     uiLabel: 'Normal' },
+  { id: 'light',      uiLabel: 'Light' },
+  { id: 'light-gray', uiLabel: 'Light, in gray' },
+  { id: 'gray',       uiLabel: 'Gray' },
+  { id: 'dark',       uiLabel: 'Dark' },
+  { id: 'dark-gray',  uiLabel: 'Dark, in gray' },
+];
+
 export interface MapSettings {
   /** Basemap actively displayed (applied on startup if present). */
   currentBasemapId:  BasemapId;
@@ -49,12 +63,14 @@ export interface MapSettings {
   defaultBasemapId:  BasemapId;
   /** Tile layer opacity 0.20–1.00, default 1.0. */
   basemapOpacity:    number;
+  basemapLook:       BasemapLook;
 }
 
 export const DEFAULT_MAP_SETTINGS: MapSettings = {
   currentBasemapId: 'osm_standard',
   defaultBasemapId: 'osm_standard',
   basemapOpacity:   1.0,
+  basemapLook:      'normal',
 };
 
 // ── Attribution fragments ─────────────────────────────────────────────────────
@@ -66,8 +82,8 @@ const CARTO_ATTR =
 
 const CARTO_SUBS: string[] = ['a', 'b', 'c', 'd'];
 
-// ── Registry (19 entries, exact spec) ────────────────────────────────────────
-export const BASEMAP_REGISTRY: BasemapDef[] = [
+// ── All the maps known ───────────────────────────────────────────────────────
+const ALL_BASEMAPS: BasemapDef[] = [
   // ── OSM family ────────────────────────────────────────────────────────────
   {
     id:              'osm_standard',
@@ -249,6 +265,21 @@ export const BASEMAP_REGISTRY: BasemapDef[] = [
       '<a href="http://www.openstreetmap.org/copyright">&copy; OpenStreetMap</a>',
   },
 ];
+
+// ── Maps offered ─────────────────────────────────────────────────────────────
+
+/**
+ * The maps that can be shown. CARTO answers a request without key with a normal status and a
+ * picture that says "API KEY REQUIRED": nothing tells the browser, so its maps need a key here.
+ */
+export function availableBasemaps(cartoKey: string): BasemapDef[] {
+  return ALL_BASEMAPS.flatMap(b =>
+    b.attributionHtml !== CARTO_ATTR ? [b]
+    : cartoKey ? [{ ...b, urlTemplate: `${b.urlTemplate}?key=${encodeURIComponent(cartoKey)}` }]
+    : []);
+}
+
+export const BASEMAP_REGISTRY: BasemapDef[] = availableBasemaps(environment.cartoKey);
 
 // ── Lookup helpers ────────────────────────────────────────────────────────────
 
