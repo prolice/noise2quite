@@ -63,7 +63,7 @@ import { Params, Router } from '@angular/router';
 import { TrafficStatsService } from '../../services/traffic-stats.service';
 import { TrackDiagnosticsService } from '../../../../core/services/track-diagnostics.service';
 import { BasemapService } from '../../../../core/services/basemap.service';
-import { BasemapId } from '../../../../core/models/basemap.models';
+import { BasemapId, BasemapLook } from '../../../../core/models/basemap.models';
 import { ImageUrlService } from '../../../../core/services/image-url.service';
 import { environment } from '../../../../../environments/environment';
 import { OverlayUploadApiService } from '../../../../core/services/overlay-upload.service';
@@ -1334,6 +1334,11 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   /** Live-adjust tile opacity (clamped 0.20–1.00). */
   setBasemapOpacity(raw: number): void {
     this.basemapSvc.setBasemapOpacity(raw);
+  }
+
+  /** Normal, dark, or dark in gray: for any basemap. */
+  setBasemapLook(look: string): void {
+    this.basemapSvc.setBasemapLook(look as BasemapLook);
   }
 
   /** Reset basemap settings to factory defaults. */
