@@ -772,6 +772,44 @@ namespace Noise2Quite.Api.Data.Migrations
                     b.ToTable("ExternalAuthCodes");
                 });
 
+            modelBuilder.Entity("Noise2Quite.Api.Data.Entities.MeasureHour", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Airport")
+                        .IsRequired()
+                        .HasMaxLength(4)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Coded")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Count")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("Hour")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<byte[]>("Levels")
+                        .IsRequired()
+                        .HasColumnType("BLOB");
+
+                    b.Property<int>("Station")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<byte[]>("Weather")
+                        .HasColumnType("BLOB");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Airport", "Hour", "Station")
+                        .IsUnique();
+
+                    b.ToTable("MeasureHours");
+                });
+
             modelBuilder.Entity("Noise2Quite.Api.Data.Entities.NoisePoint", b =>
                 {
                     b.Property<int>("Id")

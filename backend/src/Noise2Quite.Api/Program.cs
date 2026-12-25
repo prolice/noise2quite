@@ -252,6 +252,7 @@ builder.Services.AddSingleton<SessionCheck>();
 builder.Services.AddHostedService<SessionCleanupService>();
 builder.Services.AddScoped<PermissionService>();
 builder.Services.AddScoped<AirportProceduresService>();
+builder.Services.AddScoped<MeasureStore>();
 builder.Services.AddScoped<AdminGuard>();
 builder.Services.Configure<EmailSettings>(builder.Configuration.GetSection(EmailSettings.Section));
 builder.Services.Configure<DataProtectionTokenProviderOptions>(o => o.TokenLifespan = PasswordResetMailer.LinkLifetime);
@@ -582,6 +583,7 @@ app.MapAircraftEndpoints();
 app.MapAirportEndpoints();
 app.MapUserEndpoints();       // /api/user/...
 app.MapAdminEndpoints();
+app.MapMeasureEndpoints();    // /api/measures (collectors), /api/admin/measures
 app.MapStationEndpoints();    // /api/admin/stations
 app.MapNightEndpoints();      // /api/admin/...
 app.MapAcousticEndpoints();

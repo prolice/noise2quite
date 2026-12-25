@@ -1,0 +1,399 @@
+<div class="admin-page measures">
+  <nav class="admin-topbar" role="navigation" aria-label="Admin navigation">
+    <a class="admin-topbar__brand" routerLink="/map" title="Noise2Quite — back to map">🎧 Noise2Quite</a>
+    <span class="admin-topbar__sep"></span>
+    <span class="admin-topbar__section">Admin</span>
+    <div class="admin-topbar__nav">
+      <a class="admin-topbar__nav-link" routerLink="/admin">Users</a>
+      <a class="admin-topbar__nav-link" routerLink="/admin/access-levels">Roles</a>
+      <a class="admin-topbar__nav-link" routerLink="/admin/nights">Night runs</a>
+      <a class="admin-topbar__nav-link" routerLink="/admin/stations">Stations</a>
+      <a class="admin-topbar__nav-link admin-topbar__nav-link--active" routerLink="/admin/measures" aria-current="page">Measures</a>
+    </div>
+    <span class="admin-topbar__spacer"></span>
+    <button type="button" class="admin-topbar__back look" (click)="theme.toggle()"
+            [attr.aria-label]="theme.theme() === 'dark' ? 'Light theme' : 'Dark theme'">{{ theme.theme() === 'dark' ? '☀' : '☾' }}</button>
+    <a class="admin-topbar__back" routerLink="/map">← Map</a>
+  </nav>
+
+  <main class="admin-content">
+    @if (error()) { <div class="note note--bad" role="alert">⚠ {{ error() }} <button type="button" class="b" (click)="load()">Try again</button></div> }
+    @if (answer(); as a) { <div class="note" [class.note--bad]="a.bad" [class.note--good]="!a.bad" role="status">{{ a.bad ? '⚠' : '✓' }} {{ a.text }}</div> }
+
+    <header class="head">
+      <div>
+        <h1>Measures</h1>
+        <p>Levels of the official sound level meters{{ overview() ? ' of ' + overview()!.airport : '' }}, second by second: the reference the virtual stations are compared with.</p>
+      </div>
+    </header>
+
+    @if (overview(); as o) {
+      <!-- ── State of the collection ─────────────────────────────────────────── -->
+      <section class="hero" [attr.data-state]="state()" aria-label="State of the collection">
+        <div class="hero__glow" aria-hidden="true"></div>
+        <div class="hero__status" role="status">
+          <div class="orb" aria-hidden="true">
+            <i></i><i></i><i></i>
+            <svg viewBox="0 0 48 48"><rect x="18" y="6" width="12" height="22" rx="6" /><path d="M11 23a13 13 0 0 0 26 0M24 36v7M17 43h14" /></svg>
+          </div>
+          <div>
+            <p class="hero__state">{{ state() === 'live' ? '● ' : state() === 'late' ? '▲ ' : state() === 'stopped' ? '■ ' : '' }}{{ stateText() }}</p>
+            @if (age() !== null) { <p class="hero__age">Last measure <b>{{ lasting(age()!) }}</b> ago</p> }
+            @else { <p class="hero__age">{{ o.keyCreatedUtc ? 'The key exists: start a collector.' : 'Make a key below, then start a collector.' }}</p> }
+            @if (o.store.firstAt; as first) { <p class="hero__since">Recording since {{ dayName(o.store.days[0].date) }}, {{ clock(first) }}</p> }
+          </div>
+        </div>
+
+        <ol class="flow" aria-label="Path of a measure">
+          <li><span class="flow__icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M6 12a6 6 0 0 0 12 0M12 18v3" /></svg></span>
+            <b>{{ o.store.stations.length || '–' }} meters</b><small>one level a second each</small></li>
+          <li><span class="flow__icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 8-8M4 12a8 8 0 0 0 8 8M8 12a4 4 0 0 1 4-4M8 12a4 4 0 0 0 4 4" /><circle cx="14" cy="12" r="1.6" /><path d="M17 12h4" /></svg></span>
+            <b>Feed of the operator</b><small>live, nothing is kept there for us</small></li>
+          <li><span class="flow__icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.6-7.95A5.5 5.5 0 0 1 17 9.5a4.2 4.2 0 0 1 .5 8.5z" /></svg></span>
+            <b>{{ alive() }} of {{ collectors().length }} collectors</b>
+            <small class="flow__chips">@for (c of collectors(); track c.name) { <span [attr.data-state]="c.state" [title]="'Last push ' + lasting(c.age) + ' ago'">{{ c.name }}</span> } @empty { none yet }</small></li>
+          <li><span class="flow__icon" aria-hidden="true"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="7" ry="3" /><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6" /></svg></span>
+            <b [title]="(o.store.count | number) + ' seconds'">{{ short(o.store.count) }} seconds</b><small>each kept once, {{ bytes(o.store.bytes) }}</small></li>
+          <li class="flow__next"><span class="flow__icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 18l5-6 4 3 7-9" /><path d="M4 12l5 2 4-5 7 4" stroke-dasharray="2 3" /></svg></span>
+            <b>Validation</b><small>measured against virtual</small></li>
+        </ol>
+
+        <ul class="tiles">
+          <li><span class="tiles__name">Meters heard now</span><b class="tiles__value">{{ heard() }}<small> / {{ o.store.stations.length }}</small></b>
+            <div class="meter" aria-hidden="true"><i [style.width.%]="o.store.stations.length ? heard() / o.store.stations.length * 100 : 0"></i></div></li>
+          <li><span class="tiles__name">{{ today()?.complete === false ? 'Received today' : 'Last day received' }}</span><b class="tiles__value">{{ today() ? (today()!.coverage * 100 | number:'1.1-1') : '–' }}<small> %</small></b>
+            <div class="meter" aria-hidden="true"><i [style.width.%]="(today()?.coverage ?? 0) * 100"></i></div></li>
+          <li><span class="tiles__name">Seconds stored</span><b class="tiles__value" [title]="o.store.count | number">{{ short(o.store.count) }}</b><small>{{ o.store.days.length }} {{ o.store.days.length === 1 ? 'day' : 'days' }}</small></li>
+          <li><span class="tiles__name">Room used</span><b class="tiles__value">{{ full() * 100 | number:'1.0-1' }}<small> %</small></b>
+            <div class="meter" [class.meter--warn]="full() > 0.8" aria-hidden="true"><i [style.width.%]="full() * 100"></i></div><small>{{ bytes(o.store.bytes) }} of {{ bytes(o.store.maxBytes) }}</small></li>
+        </ul>
+      </section>
+
+      @if (o.store.stations.length > 0) {
+      <div class="pair pair--wide">
+        <!-- ── Where the meters stand ────────────────────────────────────────── -->
+        <section class="card" aria-label="Latest level at each meter">
+          <header class="card__head"><h2>Now at each meter</h2><span>latest level, dB(A) · all sounds, not only aircraft</span></header>
+          @if (field(); as f) {
+            <div class="field-wrap"><svg class="field" [attr.viewBox]="'0 0 ' + f.w + ' ' + f.h" role="group" aria-label="Map of the meters, north up">
+              <defs><pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" /></pattern></defs>
+              <rect class="field__grid" [attr.width]="f.w" [attr.height]="f.h" fill="url(#grid)" />
+              @if (f.runway; as r) {
+                <line class="field__axis" [attr.x1]="r[0] - (r[2] - r[0]) * 4" [attr.y1]="r[1] - (r[3] - r[1]) * 4" [attr.x2]="r[2] + (r[2] - r[0]) * 4" [attr.y2]="r[3] + (r[3] - r[1]) * 4" />
+                <line class="field__runway" [attr.x1]="r[0]" [attr.y1]="r[1]" [attr.x2]="r[2]" [attr.y2]="r[3]" />
+              }
+              <g class="field__north" [attr.transform]="'translate(' + (f.w - 26) + ' 28) rotate(' + f.north + ')'" aria-hidden="true"><path d="M0 -13L5 5L0 1L-5 5Z" /><text y="17">N</text></g>
+              @for (p of f.places; track p.id) {
+                <g class="spot" [class.spot--on]="p.id === picked()" [class.spot--fresh]="p.fresh" [attr.data-step]="p.step" (click)="pick(p.id)">
+                  <title>{{ p.id }} · {{ p.name }}</title>
+                  @if (p.x !== p.ax || p.y !== p.ay) { <line class="spot__lead" [attr.x1]="p.ax" [attr.y1]="p.ay" [attr.x2]="p.x" [attr.y2]="p.y" /><circle class="spot__pin" [attr.cx]="p.ax" [attr.cy]="p.ay" r="2.5" /> }
+                  @if (p.fresh) { <circle class="spot__wave" [attr.cx]="p.x" [attr.cy]="p.y" [attr.r]="p.r" [style.animation-delay.ms]="p.id % 7 * 260" /> }
+                  <circle class="spot__dot" [attr.cx]="p.x" [attr.cy]="p.y" [attr.r]="p.r" role="button" tabindex="0" [attr.aria-pressed]="p.id === picked()"
+                          [attr.aria-label]="'Meter ' + p.id + ', ' + p.name + (p.level === null ? '' : ': ' + (p.level | number:'1.0-0') + ' dB(A)')"
+                          (keydown.enter)="pick(p.id)" (keydown.space)="pick(p.id); $event.preventDefault()" />
+                  <text class="spot__id" aria-hidden="true" [class.spot__id--dark]="p.dark" [attr.x]="p.x" [attr.y]="p.y - 4">{{ p.id }}</text>
+                  <text class="spot__level" aria-hidden="true" [class.spot__level--dark]="p.dark" [attr.x]="p.x" [attr.y]="p.y + 9">{{ p.level === null ? '–' : (p.level | number:'1.0-0') }}</text>
+                </g>
+              }
+            </svg></div>
+            <div class="legend">
+              <span class="legend__ramp" aria-hidden="true"><i data-step="0"></i><i data-step="1"></i><i data-step="2"></i><i data-step="3"></i><i data-step="4"></i><i data-step="5"></i></span>
+              <span>below 40</span><span class="legend__to">72 dB(A) and more · meter number above its level</span><span class="swipe">↔ swipe the map sideways</span>
+              <span class="legend__key"><i class="key key--runway"></i>runway and its axis</span>
+              @for (a of f.apart; track a.id) { <button type="button" class="chip" [attr.aria-pressed]="a.id === picked()" (click)="pick(a.id)">Meter {{ a.id }} (not on this map){{ a.level === null ? '' : ': ' + (a.level | number:'1.0-0') + ' dB(A)' }}</button> }
+            </div>
+          }
+        </section>
+
+        <!-- ── Days ──────────────────────────────────────────────────────────── -->
+        <section class="card" aria-label="Days recorded">
+          <header class="card__head"><h2>Days recorded</h2><span>local time, {{ o.timezone }}</span></header>
+          <ol class="days">
+            @for (d of o.store.days; track d.date) {
+              <li><button type="button" [attr.aria-pressed]="d.date === date()" (click)="showDay(d.date)">
+                <svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15" /><circle class="days__arc" cx="18" cy="18" r="15" pathLength="100" [attr.stroke-dasharray]="d.coverage * 100 + ' 100'" /></svg>
+                <span><b>{{ dayName(d.date) }}</b><small>{{ d.coverage * 100 | number:'1.0-1' }} % · {{ short(d.count) }} s · {{ d.stations }} meters{{ d.complete ? '' : ' · in progress' }}</small></span>
+              </button></li>
+            }
+          </ol>
+          @if (canManage && date()) { <button type="button" class="b b--quiet" (click)="removeDay()">Remove the day shown…</button> }
+        </section>
+      </div>
+      }
+
+      @if (day(); as d) {
+        <!-- ── Completeness ────────────────────────────────────────────────────── -->
+        <section class="card" aria-label="Completeness of the day">
+          <header class="card__head"><h2>What was received · {{ dayName(d.date) }}</h2><span>share of the seconds of each meter, by five minutes</span></header>
+          <div class="heat" (pointerleave)="hoverCell.set(null)">
+            @for (row of heat(); track row.station) {
+              <button type="button" class="heat__name" [attr.aria-pressed]="row.station === picked()" (click)="pick(row.station)">{{ row.station }}</button>
+              <svg class="heat__row" [attr.viewBox]="'0 0 ' + buckets() + ' 1'" preserveAspectRatio="none" (pointermove)="moveHeat($event, row.station)" (pointerdown)="moveHeat($event, row.station)" (click)="pick(row.station)" aria-hidden="true">
+                @for (r of row.runs; track r.x) { <rect [attr.x]="r.x" y="0" [attr.width]="r.w" height="1" [attr.data-step]="r.step" /> }
+              </svg>
+              <span class="heat__share">{{ row.coverage * 100 | number:'1.0-0' }} %</span>
+            }
+            <span></span>
+            <div class="axis" aria-hidden="true">@for (h of hours(); track h.at) { <span [style.left.%]="h.at" [class.axis__minor]="h.minor">{{ h.text }}</span> }</div>
+            <span></span>
+            @if (cellTip(); as t) {
+              <div class="tip" [style.left.%]="t.x" [style.top.px]="t.y" [class.tip--left]="t.x > 60">
+                <b>Meter {{ t.station }} · {{ t.time }}</b>
+                @if (t.outside) { <span>{{ t.outside }}</span> }
+                @else { <span>{{ t.seconds }} of {{ t.span }} seconds received</span> @if (t.leq !== null) { <span>Leq {{ t.leq | number:'1.1-1' }} dB(A)</span> } }
+              </div>
+            }
+          </div>
+          <div class="legend">
+            <span class="legend__key"><i class="cell" data-step="4"></i>everything</span><span class="legend__key"><i class="cell" data-step="3"></i>90 % and more</span>
+            <span class="legend__key"><i class="cell" data-step="2"></i>half and more</span><span class="legend__key"><i class="cell" data-step="1"></i>less than half</span>
+            <span class="legend__key"><i class="cell" data-step="0"></i>✕ nothing</span>
+          </div>
+        </section>
+
+        <!-- ── One meter over the day ──────────────────────────────────────────── -->
+        @if (chosen(); as s) {
+          <section class="card" aria-label="Levels of one meter">
+            <header class="card__head card__head--tools">
+              <h2>Meter
+                <select class="pick" aria-label="Meter shown" [value]="s.station" (change)="pick(+$any($event.target).value)">
+                  @for (x of d.stations; track x.station) { <option [value]="x.station" [selected]="x.station === s.station">{{ x.station }} · {{ nameOf(x.station) }}</option> }
+                </select>
+              </h2>
+              <button type="button" class="b" (click)="download(s.station)">⬇ CSV of the day</button>
+            </header>
+            <dl class="stats">
+              <div><dt>Leq</dt><dd>{{ s.leq | number:'1.1-1' }}<small> dB(A)</small></dd></div>
+              <div><dt>Loudest second</dt><dd>{{ s.max | number:'1.1-1' }}<small> dB(A){{ s.maxAt ? ' at ' + clockS(s.maxAt) : '' }}</small></dd></div>
+              <div><dt>Background, L90</dt><dd>{{ s.l90 | number:'1.1-1' }}<small> dB(A)</small></dd></div>
+              <div><dt>Day · evening · night</dt><dd class="stats__three">{{ s.lday === null ? '–' : (s.lday | number:'1.0-0') }} · {{ s.levening === null ? '–' : (s.levening | number:'1.0-0') }} · {{ s.lnight === null ? '–' : (s.lnight | number:'1.0-0') }}</dd></div>
+              <div><dt>Lden</dt><dd>{{ s.lden === null ? '–' : (s.lden | number:'1.1-1') }}@if (s.lden === null) { <small> needs the three periods</small> }</dd></div>
+              <div><dt>Sound events</dt><dd>{{ s.events }}<small> ≥ 10 s, 10 dB above L90</small></dd></div>
+              <div><dt>Received</dt><dd>{{ s.coverage * 100 | number:'1.1-1' }}<small> % · {{ s.gapCount }} {{ s.gapCount === 1 ? 'hole' : 'holes' }}</small></dd></div>
+            </dl>
+
+            @if (chart(); as c) {
+              <div class="legend">
+                <span class="legend__key"><i class="key key--leq"></i>Leq by five minutes</span>
+                <span class="legend__key"><i class="key key--max"></i>loudest second</span>
+                <span class="legend__key"><i class="key key--band"></i>quietest to loudest</span>
+                <span class="legend__key"><i class="key key--evening"></i>evening</span><span class="legend__key"><i class="key key--night"></i>night</span>
+              </div>
+              <div class="plot">
+                <div class="plot__y" aria-hidden="true">@for (t of c.ticks; track t.v) { <span [style.bottom.%]="t.at">{{ t.v }}</span> }</div>
+                <div class="plot__area" (pointermove)="move($event)" (pointerdown)="move($event)" (pointerleave)="hover.set(null)" (click)="openHover()"
+                     role="img" [attr.aria-label]="'Levels of meter ' + s.station + ' over the day, Leq ' + s.leq + ' dB(A)'">
+                  @for (p of periods(); track $index) { <i class="plot__period" [attr.data-kind]="p.kind" [style.left.%]="p.from" [style.width.%]="p.to - p.from"></i> }
+                  @for (t of c.ticks; track t.v) { <i class="plot__grid" [style.bottom.%]="t.at"></i> }
+                  <svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">
+                    <path class="plot__band" [attr.d]="c.band" /><path class="plot__max" [attr.d]="c.max" /><path class="plot__leq" [attr.d]="c.leq" />
+                  </svg>
+                  @if (d.from > d.start) { <i class="plot__before" [style.width.%]="fromShare()"><span>before the recording</span></i> }
+                  @if (d.until < d.end) { <i class="plot__later" [style.left.%]="untilShare()"><span>not yet</span></i> }
+                  @if (tip(); as t) {
+                    <i class="plot__cross" [style.left.%]="t.at"></i>
+                    @if (t.y !== null) { <i class="plot__dot" [style.left.%]="t.at" [style.top.%]="t.y"></i> }
+                    <div class="tip tip--chart" [style.left.%]="t.at" [class.tip--left]="t.at > 60">
+                      <b>{{ t.time }}</b>
+                      @if (t.leq === null) { <span>Nothing received</span> }
+                      @else {
+                        <span><i class="key key--leq"></i>Leq {{ t.leq | number:'1.1-1' }} dB(A)</span>
+                        <span><i class="key key--max"></i>loudest {{ t.max | number:'1.1-1' }}</span>
+                        <span>quietest {{ t.min | number:'1.1-1' }} · {{ t.seconds }} s</span>
+                        @if (t.wind !== null) { <span>wind {{ t.wind | number:'1.1-1' }} m/s</span> }
+                      }
+                      <em>Click: this hour, second by second</em>
+                    </div>
+                  }
+                </div>
+                <span></span>
+                <div class="axis" aria-hidden="true">@for (h of hours(); track h.at) { <span [style.left.%]="h.at" [class.axis__minor]="h.minor">{{ h.text }}</span> }</div>
+              </div>
+            }
+
+            <!-- One hour, second by second -->
+            @if (trace(); as t) {
+              <div class="zoom">
+                <header>
+                  <h3>Second by second · {{ t.title }}</h3>
+                  <span>{{ t.got | number }} of 3 600 seconds</span>
+                  <div class="seg"><button type="button" aria-label="Hour before" (click)="stepHour(-1)">◀</button><button type="button" aria-label="Hour after" (click)="stepHour(1)">▶</button><button type="button" aria-label="Close" (click)="hour.set(null)">✕</button></div>
+                </header>
+                @if (t.got === 0) { <p class="empty">Nothing was received from meter {{ t.station }} during this hour.</p> }
+                @else {
+                  <div class="plot plot--zoom">
+                    <div class="plot__y" aria-hidden="true">@for (k of t.ticks; track k.v) { <span [style.bottom.%]="k.at">{{ k.v }}</span> }</div>
+                    <div class="plot__area" (pointermove)="moveSecond($event)" (pointerdown)="moveSecond($event)" (pointerleave)="hoverSecond.set(null)" role="img" [attr.aria-label]="'Levels of meter ' + t.station + ', ' + t.title + ', one value a second'">
+                      @for (k of t.ticks; track k.v) { <i class="plot__grid" [style.bottom.%]="k.at"></i> }
+                      <svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true"><path class="plot__second" [attr.d]="t.path" /></svg>
+                      @if (secondTip(); as x) {
+                        <i class="plot__cross" [style.left.%]="x.at"></i>
+                        @if (x.y !== null) { <i class="plot__dot" [style.left.%]="x.at" [style.top.%]="x.y"></i> }
+                        <div class="tip tip--chart" [style.left.%]="x.at" [class.tip--left]="x.at > 60"><b>{{ x.time }}</b><span>{{ x.level === null ? 'Nothing received' : (x.level | number:'1.1-1') + ' dB(A)' }}</span></div>
+                      }
+                    </div>
+                    <span></span>
+                    <div class="axis" aria-hidden="true">@for (m of t.marks; track m.at) { <span [style.left.%]="m.at" [class.axis__minor]="m.minor">{{ m.text }}</span> }</div>
+                  </div>
+                }
+              </div>
+            } @else {
+              <p class="hint">Click the chart to open an hour second by second, or <button type="button" class="link" (click)="openLoudest()">open the hour of the loudest second</button>.</p>
+            }
+
+            @if (s.gapCount > 0) {
+              <details class="holes">
+                <summary>{{ s.gapCount }} {{ s.gapCount === 1 ? 'hole' : 'holes' }} of ten seconds or more · the longest {{ lasting(s.longestGap) }}</summary>
+                <ol>@for (g of s.gaps; track g.from) { <li><time>{{ clockS(g.from) }}</time><span>{{ lasting(g.seconds) }}</span></li> }</ol>
+                @if (s.gapCount > s.gaps.length) { <p class="hint">The first {{ s.gaps.length }} are listed.</p> }
+              </details>
+            }
+          </section>
+        }
+
+        <!-- ── Every meter ─────────────────────────────────────────────────────── -->
+        <section aria-label="Every meter">
+          <header class="card__head card__head--tools card__head--bare">
+            <h2>Every meter · {{ dayName(d.date) }}</h2>
+            <div class="seg" role="group" aria-label="Order">
+              <button type="button" [attr.aria-pressed]="sort() === 'station'" (click)="sort.set('station')">By number</button>
+              <button type="button" [attr.aria-pressed]="sort() === 'leq'" (click)="sort.set('leq')">Loudest first</button>
+              <button type="button" [attr.aria-pressed]="sort() === 'coverage'" (click)="sort.set('coverage')">Least received first</button>
+            </div>
+          </header>
+          <ul class="cards">
+            @for (c of cards(); track c.station) {
+              <li><button type="button" class="meter-card" [attr.aria-pressed]="c.station === picked()" (click)="pick(c.station)">
+                <span class="meter-card__top"><b>{{ c.station }}</b><span>{{ c.name }}</span>@if (c.fresh) { <i class="live" title="Heard in the last five minutes"></i> }</span>
+                <span class="meter-card__level"><span class="swatch" [attr.data-step]="c.step" aria-hidden="true"></span>{{ c.leq === null ? '–' : (c.leq | number:'1.1-1') }}<small> dB(A) Leq</small></span>
+                <svg viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"><path [attr.d]="c.spark" /></svg>
+                <span class="meter-card__row"><span>max <b>{{ c.max | number:'1.0-0' }}</b></span><span>L90 <b>{{ c.l90 | number:'1.0-0' }}</b></span><span>{{ c.events }} events</span>@if (c.last !== null) { <span>now <b>{{ c.last | number:'1.0-0' }}</b></span> }</span>
+                <span class="meter-card__bar" [class.meter-card__bar--low]="c.coverage < 0.9"><i [style.width.%]="c.coverage * 100"></i></span>
+                <span class="meter-card__row"><span>{{ c.coverage * 100 | number:'1.0-1' }} % received</span><span>{{ c.gapCount }} {{ c.gapCount === 1 ? 'hole' : 'holes' }}</span></span>
+              </button></li>
+            }
+          </ul>
+        </section>
+
+        <div class="pair">
+          <!-- ── Background to loud moments ───────────────────────────────────── -->
+          @if (ranges(); as r) {
+            <section class="card" aria-label="Range of levels at each meter">
+              <header class="card__head"><h2>From background to loud moments</h2><span>dB(A)</span></header>
+              <div class="legend">
+                <span class="legend__key"><i class="key key--range"></i>L90 to L10</span><span class="legend__key"><i class="key key--mean"></i>Leq</span><span class="legend__key"><i class="key key--top"></i>loudest second</span>
+              </div>
+              <div class="ranges">
+                @for (row of r.rows; track row.station) {
+                  <button type="button" class="ranges__name" [attr.aria-pressed]="row.station === picked()" (click)="pick(row.station)">{{ row.station }}</button>
+                  <div class="ranges__track" [title]="'Meter ' + row.station + ': L90 ' + row.l90 + ', Leq ' + row.leq + ', L10 ' + row.l10 + ', loudest ' + row.max + ' dB(A)'">
+                    <i class="ranges__bar" [style.left.%]="row.from" [style.width.%]="row.to - row.from"></i>
+                    <i class="ranges__top" [style.left.%]="row.top"></i><i class="ranges__mean" [style.left.%]="row.mean"></i>
+                  </div>
+                  <span class="ranges__value">{{ row.leq | number:'1.1-1' }}</span>
+                }
+                <span></span>
+                <div class="axis" aria-hidden="true">@for (t of r.ticks; track t.v) { <span [style.left.%]="t.at">{{ t.v }}</span> }</div>
+                <span></span>
+              </div>
+            </section>
+          }
+
+          <!-- ── Distribution ─────────────────────────────────────────────────── -->
+          @if (histogram(); as h) {
+            <section class="card" aria-label="Distribution of the levels">
+              <header class="card__head"><h2>How often each level</h2><span>every meter together, {{ short(h.total) }} seconds</span></header>
+              <div class="histogram" role="img" [attr.aria-label]="'Share of the seconds at each level from ' + h.lo + ' to ' + h.hi + ' dB(A)'">
+                @for (b of h.bars; track b.db) { <i [style.height.%]="b.height" [title]="b.db + ' dB(A): ' + (b.share * 100 | number:'1.1-1') + ' % of the seconds'"></i> }
+              </div>
+              <div class="axis axis--plain" aria-hidden="true">@for (m of h.marks; track m.at) { <span [style.left.%]="m.at">{{ m.text }}</span> }</div>
+              <p class="hint">dB(A). Most seconds are background; aircraft and other loud events are the thin tail on the right.</p>
+            </section>
+          }
+        </div>
+
+        <!-- ── Weather ─────────────────────────────────────────────────────────── -->
+        @if (weather(); as w) {
+          <section class="card" aria-label="Weather at the mast">
+            <header class="card__head"><h2>Weather at meter {{ w.station }}</h2><span>a measure in wind above {{ windLimit }} m/s or in rain is not a fair reference</span></header>
+            <dl class="stats">
+              <div><dt>Usable for the validation</dt><dd>{{ w.usable * 100 | number:'1.0-0' }}<small> % of the time</small></dd></div>
+              <div><dt>Wind</dt><dd>@if (w.now.direction !== null) { <svg class="vane" viewBox="0 0 24 24" [style.transform]="'rotate(' + (w.now.direction + 180) + 'deg)'" aria-hidden="true"><path d="M12 3l5 16-5-4-5 4z" /></svg> }{{ w.now.wind === null ? '–' : (w.now.wind | number:'1.1-1') }}<small> m/s{{ w.now.direction === null ? '' : ' from ' + compass(w.now.direction) }}</small></dd></div>
+              <div><dt>Temperature</dt><dd>{{ w.now.temperature === null ? '–' : (w.now.temperature | number:'1.0-1') }}<small> °C</small></dd></div>
+              <div><dt>Humidity</dt><dd>{{ w.now.humidity === null ? '–' : (w.now.humidity | number:'1.0-0') }}<small> %</small></dd></div>
+              <div><dt>Pressure</dt><dd>{{ w.now.pressure === null ? '–' : (w.now.pressure | number:'1.0-0') }}<small> hPa</small></dd></div>
+              <div><dt>Rain</dt><dd>{{ w.wet * 100 | number:'1.0-0' }}<small> % of the time</small></dd></div>
+            </dl>
+            <div class="plot plot--low">
+              <div class="plot__y" aria-hidden="true">@for (t of w.ticks; track t.v) { <span [style.bottom.%]="t.at">{{ t.v }}</span> }</div>
+              <div class="plot__area" role="img" aria-label="Wind speed over the day, in metres per second">
+                @for (t of w.ticks; track t.v) { <i class="plot__grid" [style.bottom.%]="t.at"></i> }
+                <i class="plot__limit" [style.bottom.%]="w.limit"><span>▲ limit {{ windLimit }} m/s</span></i>
+                <svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true"><path class="plot__leq" [attr.d]="w.wind" /></svg>
+              </div>
+              <span></span>
+              <div class="axis" aria-hidden="true">@for (h of hours(); track h.at) { <span [style.left.%]="h.at" [class.axis__minor]="h.minor">{{ h.text }}</span> }</div>
+            </div>
+          </section>
+        }
+      } @else if (date()) {
+        <p class="empty card">Reading {{ dayName(date()!) }}…</p>
+      }
+
+      <!-- ── Collectors, key, journal ───────────────────────────────────────────── -->
+      <div class="pair">
+        <section class="card" aria-label="Collectors">
+          <header class="card__head"><h2>Collectors</h2><span>programs outside the server that listen and push</span></header>
+          @for (c of collectors(); track c.name) {
+            <article class="collector" [attr.data-state]="c.state">
+              <header><i class="led" aria-hidden="true"></i><h3>{{ c.name }}</h3><span>{{ c.state === 'live' ? 'pushing' : c.state === 'late' ? 'late' : 'silent' }} · last push {{ lasting(c.age) }} ago</span></header>
+              <div class="split" [title]="(c.accepted | number) + ' new, ' + (c.duplicates | number) + ' already known, ' + (c.rejected | number) + ' refused'"><i [style.width.%]="c.kept * 100"></i></div>
+              <p>{{ c.kept * 100 | number:'1.0-0' }} % of its {{ short(c.lines) }} lines were new; the rest was already known from another collector. {{ c.pushes | number }} pushes in {{ agoOf(c.firstUtc) }}.{{ c.rejected ? ' ' + (c.rejected | number) + ' lines refused.' : '' }}</p>
+              @if (c.note) { <p class="collector__note">“{{ c.note }}”</p> }
+            </article>
+          } @empty { <p class="empty">No collector has pushed yet.</p> }
+          <p class="hint">Two collectors that overlap lose nothing when one restarts: a second received twice is kept once.</p>
+        </section>
+
+        <section class="card" aria-label="Key of the collectors">
+          <header class="card__head"><h2>Key of the collectors</h2><span>{{ o.keyCreatedUtc ? 'made ' + agoOf(o.keyCreatedUtc) + ' ago' : 'none yet' }}</span></header>
+          @if (key(); as k) {
+            <div class="secret" role="status">
+              <p><b>Copy it now.</b> It is shown this once: only its print is kept.</p>
+              <code>{{ k }}</code>
+              <button type="button" class="b b--main" (click)="copyKey()">{{ copied() ? '✓ Copied' : 'Copy' }}</button>
+            </div>
+          }
+          <p class="hint">A collector sends its lines <code>station,unixSeconds,dB,code</code> to</p>
+          <pre class="how">POST /api/measures/{{ o.airport }}?collector=NAME
+X-Collector-Key: the key</pre>
+          @if (canManage) {
+            <div class="row">
+              <button type="button" class="b b--main" [disabled]="busy()" (click)="newKey()">{{ o.keyCreatedUtc ? 'Make a new key…' : 'Make the key' }}</button>
+              @if (o.keyCreatedUtc) { <button type="button" class="b" (click)="removeKey()">Remove the key…</button> }
+            </div>
+          } @else { <p class="hint">Making the key needs the right to manage the public stations.</p> }
+        </section>
+      </div>
+
+      @if (o.log.length > 0) {
+        <section class="card" aria-label="Latest pushes">
+          <header class="card__head"><h2>Latest pushes</h2><span>the last {{ o.log.length }}</span></header>
+          <div class="journal" tabindex="0">
+            <table>
+              <thead><tr><th>At</th><th>Collector</th><th class="num">Lines</th><th class="num">New</th><th class="num wide">Known</th><th class="num wide">Refused</th><th class="wide">Seconds covered</th></tr></thead>
+              <tbody>
+                @for (p of o.log; track p.utc) {
+                  <tr><td>{{ agoOf(p.utc) }} ago</td><td>{{ p.collector }}</td><td class="num">{{ p.lines | number }}</td><td class="num">{{ p.accepted | number }}</td><td class="num wide">{{ p.duplicates | number }}</td><td class="num wide">{{ p.rejected | number }}</td>
+                    <td class="wide">{{ p.from && p.to ? clockS(p.from) + ' – ' + clockS(p.to) : '' }}</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+      }
+    } @else if (!error()) {
+      <p class="empty">Reading the measures…</p>
+    }
+  </main>
+</div>

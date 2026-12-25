@@ -31,4 +31,9 @@ export const ADMIN_ROUTES: Routes = [
     path: 'stations',
     loadComponent: () => import('./stations/stations.component').then(m => m.AdminStationsComponent),
   },
+  {
+    // Seen by every administrator; the key of the collectors needs Feature.ManagePublicVnp, checked by the API.
+    path: 'measures',
+    loadComponent: () => import('./measures/measures.component').then(m => m.AdminMeasuresComponent),
+  },
 ];

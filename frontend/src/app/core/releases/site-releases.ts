@@ -6,6 +6,13 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.10.0-alpha', date: '2026-12-25', title: 'Following the real sound level meters',
+    changes: [
+      { kind: 'new',    text: 'Administration: a Measures tab follows the levels recorded from the official sound level meters of the airport, second by second: whether they still arrive, what was received from each meter, its day and each of its hours, the weather at the mast, and the programs that collect them.' },
+      { kind: 'new',    text: 'These measured levels are kept by meter and by day, as the reference the virtual stations will be compared with. Only administrators see them.' },
+    ],
+  },
+  {
     version: '0.9.0-alpha', date: '2026-12-25', title: 'The airport on the map, and the legal references',
     changes: [
       { kind: 'new',    text: 'Airport layers, in 2D and in 3D: runway and its axis, radio beacons with the signs of aeronautical charts, and controlled airspace. Advanced accounts also see the named points, the departure routes (SID), the arrival routes (STAR) and the approaches.' },
