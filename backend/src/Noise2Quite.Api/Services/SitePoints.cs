@@ -32,7 +32,11 @@ public static class SitePoints
             var (at, p) = (f.GetProperty("geometry").GetProperty("coordinates"), f.GetProperty("properties"));
             return new VirtualNoisePoint(p.GetProperty("id").GetString()!, p.GetProperty("name").GetString()!, at[1].GetDouble(), at[0].GetDouble(),
                 p.GetProperty("enabled").GetBoolean(), p.GetProperty("influenceRadiusKm").GetDouble(), p.GetProperty("coneHalfAngleDeg").GetDouble())
-                { GroundM = p.TryGetProperty("groundM", out var ground) && ground.ValueKind == JsonValueKind.Number ? ground.GetDouble() : null };
+                {
+                    GroundM  = p.TryGetProperty("groundM", out var ground) && ground.ValueKind == JsonValueKind.Number ? ground.GetDouble() : null,
+                    Settings = p.TryGetProperty("settings", out var settings) && settings.ValueKind == JsonValueKind.Object
+                        ? settings.Deserialize<StationSettings>(JsonSerializerOptions.Web)! : StationSettings.Default,
+                };
         }).Where(p => Geo.HaversineKm(lat, lon, p.Lat, p.Lon) <= radiusKm).ToList();
     }
 }

@@ -9,7 +9,7 @@ import { ThemeService } from '../../../core/theme.service';
 import { signal, ɵresolveComponentResources as resolveResources } from '@angular/core';
 import { readFile } from 'node:fs/promises';
 import { AdminNightsComponent } from './nights.component';
-import { barsOf, dotsOf, extend, fitOf, lasting, metarOf, stepOf, LDEN_STEPS } from './night-figures';
+import { barsOf, dotsOf, dayStateOf, extend, fitOf, lasting, metarOf, sector, stepOf, LDEN_STEPS } from './night-figures';
 
 const share = (name: string, flights: number, energy: number) => ({ name, flights, passes: flights, energy, lmax_dB: 70 });
 const overview = (missing = true): NightOverview => ({
@@ -49,6 +49,17 @@ describe('figures of the nights', () => {
     expect(metarOf({ fromUtc: Date.UTC(2026, 9, 24, 22) / 1000, metar: '2'.repeat(50) }, 'Europe/Brussels').slots.at(-1)).toEqual({ state: '2', from: '23:30', to: '00:00' });
   });
 
+  it('tells what a run may bring back from what is lost for good', () => {
+    const day = overview().days[0], whole = { expected: 48, whole: 48 };
+    const state = (over: object, metar = whole) => { const d = dayStateOf({ ...day, ...over }, 2, metar); return [d.ok, d.fix, d.says[0].state]; };
+    expect(state({})).toEqual([true, null, 'ok']);
+    expect(state({ missing: 3, rebuilt: null })).toEqual([false, 'read', 'bad']);
+    expect(state({ missing: 3, rebuilt: 5 })).toEqual([false, null, 'part']);
+    expect(state({ stations: 1 })).toEqual([false, 'catch', 'ok']);
+    expect(state({}, { expected: 48, whole: 47 })).toEqual([false, 'read', 'ok']);
+    expect(sector(10, 20, 0, 0.25)).toBe('M200.00 190.00L200.00 180.00A20 20 0 0 1 220.00 200.00L210.00 200.00A10 10 0 0 0 200.00 190.00Z');
+  });
+
   it('puts the small shares together', () => {
     const bars = barsOf([share('a', 1, 5), share('b', 1, 3), share('c', 1, 1), share('d', 1, 1)], 3);
     expect(bars.map(b => b.name)).toEqual(['a', 'b', '2 others']);
@@ -59,7 +70,9 @@ describe('figures of the nights', () => {
 describe('AdminNightsComponent', () => {
   let api: Record<'getNights' | 'getNightRuns' | 'getNightRun' | 'askNightRun', ReturnType<typeof vi.fn>>;
   let allowed = true;
-  const make = () => { const f = TestBed.createComponent(AdminNightsComponent); f.detectChanges(); return f; };
+  const make = (tab: Parameters<AdminNightsComponent['go']>[0] = 'overview') => {
+    const f = TestBed.createComponent(AdminNightsComponent); f.componentInstance.go(tab); f.detectChanges(); return f;
+  };
   const button = (f: ReturnType<typeof make>, text: string) =>
     [...(f.nativeElement as HTMLElement).querySelectorAll('button')].find(b => b.textContent!.includes(text))!;
 
@@ -82,23 +95,26 @@ describe('AdminNightsComponent', () => {
     const f = make();
     expect(text(f)).toContain('Tracks missing on 2 days: 23 aircraft, the most on 21 Dec (21). “Read flights again” rebuilds most of them.');
     expect(text(f)).toContain('13 rebuilt');
-    const cells = [...(f.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>('.tracks .cell')];
-    expect(cells.map(c => c.textContent)).toEqual(['✓', '21', '✓', '2', '✓']);
-    cells[1].click(); f.detectChanges();
+    f.componentInstance.go('tracks'); f.detectChanges();
+    const states = [...(f.nativeElement as HTMLElement).querySelectorAll('.col__state')];
+    expect(states.map(c => c.textContent)).toEqual(['✓', '21', '✓', '2', '✓']);
+    expect(f.nativeElement.querySelector('.detail').textContent).toContain('Reading the flights again rebuilds most of them');
+    button(f, 'Read this day again').click(); f.detectChanges();
     expect(f.componentInstance.chosen()).toMatchObject({ from: '2026-12-21', station: null, days: 1 });
     expect(text(f)).toContain('21 aircraft without a track');
   });
 
   it('shows the gaps and catches up over the period', () => {
-    const f = make();
+    const f = make('noise');
     expect(f.nativeElement.querySelectorAll('td .cell--none')).toHaveLength(1);
+    f.componentInstance.go('overview'); f.detectChanges();
     expect(f.nativeElement.textContent).toContain('1 station-day missing');
-    button(f, 'Catch up').click();
+    button(f, 'Catch up what is missing').click();
     expect(api.askNightRun).toHaveBeenCalledWith({ from: '2026-12-20', to: '2026-12-24', onlyMissing: true });
   });
 
   it('recomputes the Lden of the cell that is clicked', () => {
-    const f = make();
+    const f = make('noise');
     (f.nativeElement.querySelector('[data-cell="0-1"]') as HTMLElement).click(); f.detectChanges();
     button(f, 'Recompute Lden').click();
     expect(api.askNightRun).toHaveBeenCalledWith({ from: '2026-12-21', to: '2026-12-21', pointId: 'A' });
@@ -131,11 +147,11 @@ describe('AdminNightsComponent', () => {
     const o = overview();
     o.days[2].metar = '00' + '2'.repeat(28) + '1' + '2'.repeat(17);        // from midnight in Brussels, 23:00 UTC the day before
     api.getNights.mockReturnValue(of(o));
-    const f = make(), card = f.nativeElement.querySelector('.metar') as HTMLElement;
+    const f = make('weather'), card = f.nativeElement.querySelector('.metar') as HTMLElement;
     expect(card.textContent).toContain('2 half hour(s) without a report and 1 with one that lacks a figure, over 1 day(s)');
     expect(card.querySelector('[aria-pressed="true"]')!.getAttribute('aria-label')).toBe('2026-12-22: 45 whole reports of 48');
     expect(card.querySelector('.metar__gaps')!.textContent).toContain('No report 00:00–01:00');
-    expect(f.nativeElement.querySelector('.tiles').textContent).toContain('237 of 240 half hours');
+    expect(card.querySelector('h3 a')!.getAttribute('href')).toBe('/map?mode=replay&t=2026-12-22T00:00&speed=10');
     button(f, 'Choose the days').click();
     expect(f.componentInstance.choice()).toEqual({ station: null, from: 1, to: 2 });
   });
@@ -143,7 +159,7 @@ describe('AdminNightsComponent', () => {
   it('replays a run that was cut', () => {
     const request: RunRequest = { id: 'r', askedUtc: '', askedBy: 'admin', from: '2026-12-21', to: '2026-12-22', flights: false, pointId: 'A', onlyMissing: false };
     api.getNightRuns.mockReturnValue(of(runs([{ run: run('3', { request, endUtc: null, state: 'Running' }), cut: true }])));
-    const f = make();
+    const f = make('journal');
     button(f, 'Replay').click();
     expect(api.askNightRun).toHaveBeenCalledWith({ from: '2026-12-21', to: '2026-12-22', flights: false, pointId: 'A', onlyMissing: false });
   });
@@ -154,6 +170,26 @@ describe('AdminNightsComponent', () => {
     const f = make();
     expect(button(f, 'Catch up')).toBeUndefined();
     expect(f.nativeElement.textContent).toContain('not yet');
+    f.componentInstance.go('noise'); f.detectChanges();
     expect(f.nativeElement.querySelectorAll('td .cell[data-cell]')).toHaveLength(10);
+  });
+
+  it('gives in the overview the state of each source, and for a day its replay and its repair', () => {
+    const o = overview();
+    o.days[1].metar = '0' + '2'.repeat(47);
+    api.getNights.mockReturnValue(of(o));
+    const f = make(), el = f.nativeElement as HTMLElement;
+    expect([...el.querySelectorAll('[role=tab]')].map(b => b.textContent!.replace(/\s+/g, ' ').trim())).toEqual(['Overview⚠ 90 %', 'Tracks✓ complete', 'Weather⚠ 1 day', 'Noise⚠ 1 day', 'Journal✓ last run']);
+    expect(el.querySelectorAll('.ray')).toHaveLength(5);
+    expect(el.querySelector('.day h2')!.textContent).toContain('24 December');
+    expect(el.querySelectorAll('.look-at > li')).toHaveLength(2);
+    button(f, 'Catch up this day').click();
+    expect(api.askNightRun).toHaveBeenCalledWith({ from: '2026-12-24', to: '2026-12-24', onlyMissing: true });
+    el.querySelectorAll<SVGElement>('.ray')[1].dispatchEvent(new MouseEvent('click', { bubbles: true })); f.detectChanges();
+    expect(el.querySelector('.day a')!.getAttribute('href')).toBe('/map?mode=replay&t=2026-12-21T07:00&speed=10');
+    button(f, 'Repair this day').click();
+    expect(f.componentInstance.choice()).toEqual({ station: null, from: 0, to: 0 });      // 23:00 UTC the day before
+    el.querySelector<HTMLElement>('.sources [data-source=weather]')!.click(); f.detectChanges();
+    expect(el.querySelector('.metar__day h3')!.textContent).toContain('21 December');
   });
 });

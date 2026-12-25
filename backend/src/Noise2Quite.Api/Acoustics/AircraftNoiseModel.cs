@@ -149,7 +149,8 @@ public static class AircraftNoiseModel
         Vec3   aircraftVel,
         Vec3   receiverPos,
         AircraftAcousticParameters source,
-        AirAbsorption air)
+        AirAbsorption air,
+        double softGround = 1.0)
     {
         var delay   = SoundDelay_s(Vec3.Sub(receiverPos, aircraftPos), aircraftVel);
         var emitted = Vec3.Sub(aircraftPos, Vec3.Scale(aircraftVel, delay));
@@ -182,7 +183,7 @@ public static class AircraftNoiseModel
         if (source.Curve is { } curve)
             aAtm = source.Lw_dB - curve.Level_dB(distance) - aDiv + air.Loss_dB(distance) - AirAbsorption.Standard.Loss_dB(distance);
         var horizontal = Math.Sqrt(propagation.X * propagation.X + propagation.Y * propagation.Y);
-        var aGround = LateralAttenuation_dB(horizontal, -propagation.Z);
+        var aGround = softGround * LateralAttenuation_dB(horizontal, -propagation.Z);
         var att     = aDiv + aAtm + aGround;
 
         return new PropagationDetail(
@@ -230,7 +231,7 @@ public static class AircraftNoiseModel
         var aircraftVel = new Vec3(vx, vy, vz);
 
         var detail = ComputeAircraftNoiseWithDetail(
-            aircraftPos, aircraftVel, receiverPos, aircraft, meteo?.Air ?? AirAbsorption.Standard);
+            aircraftPos, aircraftVel, receiverPos, aircraft, meteo?.Air ?? AirAbsorption.Standard, receiver.SoftGround);
 
         return new NoiseAtReceiverResult
         {

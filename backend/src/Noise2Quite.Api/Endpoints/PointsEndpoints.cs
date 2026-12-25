@@ -195,6 +195,7 @@ public static class PointsEndpoints
 
         var point = Point(asked, current.Id, asked.IsPublic ? null : current.OwnerId) with
         {
+            Settings = asked.Settings ?? current.Settings,
             GroundM = (asked.Lat, asked.Lon) == (current.Lat, current.Lon) && current.GroundM is { } known ? known : await ground.AtAsync(asked.Lat, asked.Lon, ct),
         };
         // Somebody who has received the permission since keeps the point by saving it.
@@ -220,16 +221,16 @@ public static class PointsEndpoints
     private static bool ManagesPublic(ClaimsPrincipal user) => user.HasClaim("permission", PermissionCodes.ManagePublicVnp);
 
     private static VirtualNoisePoint Point(PointRequest p, string id, string? owner)
-        => new(id, p.Name!.Trim(), p.Lat, p.Lon, p.Enabled, p.InfluenceRadiusKm, p.ConeHalfAngleDeg) { OwnerId = owner };
+        => new(id, p.Name!.Trim(), p.Lat, p.Lon, p.Enabled, p.InfluenceRadiusKm, p.ConeHalfAngleDeg) { OwnerId = owner, Settings = p.Settings ?? StationSettings.Default };
 
-    private static bool ValidId(string? id)
+    public static bool ValidId(string? id)
         => id?.Trim() is { Length: > 0 and <= 32 } text && text.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
 
     /// <summary>Why a point is refused, null when it is fine.</summary>
     private static string? Error(PointRequest p)
         => p.Name?.Trim() is not { Length: > 0 and <= 100 } ? "Give a name of 100 characters at most."
          : p.Lat is not (>= -90 and <= 90) || p.Lon is not (>= -180 and <= 180) ? "The coordinates are not on the Earth."
-         : ConeError(p.ConeHalfAngleDeg, p.InfluenceRadiusKm);
+         : ConeError(p.ConeHalfAngleDeg, p.InfluenceRadiusKm) ?? p.Settings?.Error();
 
     /// <summary>Why a listening cone is refused, null when it is fine. 0 asks for the default.</summary>
     public static string? ConeError(double halfAngleDeg, double lengthKm)

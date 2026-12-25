@@ -92,6 +92,14 @@ describe('the PDF', () => {
     expect(written).toContain('Without traffic data: 2026-12-23 00:00 to 2026-12-24 00:00.');
   });
 
+  it('gives the settings of a station that is not like the others', async () => {
+    const parts = [noise(START, END)], own = { ...station, settings: { micHeightM: 1.5, softGroundPercent: 40, correctionDb: 0, passLevelDb: 60, passSeconds: 1 } };
+    const { written } = await make(buildReport(own, 'EBCI', ZONE, parts), parts);
+    expect(written).toContain('1.5 m above the ground');
+    expect(written).toContain('of 60 dB(A) or more');
+    expect(written.replace(/\s+/g, ' ')).toContain('receiver at 1.5 m, 40 % soft ground, passes from 60 dB(A) and 1 s');
+  });
+
   it('is made without any aircraft and without any data', async () => {
     const parts = [noise(START, END, { gaps: [{ fromUtc: at(START), toUtc: at(END) }] })];
     const { written } = await make(buildReport(station, 'EBCI', ZONE, parts), parts);

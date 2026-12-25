@@ -1,6 +1,8 @@
 // GeoJSON RFC 7946 TypeScript models.
 // Mirror the backend C# records – extend both in sync as the domain grows.
 
+import type { StationSettings } from './station.models';
+
 export type GeometryType = 'Point' | 'LineString' | 'Polygon';
 export type GeoJsonObjectType = 'Feature' | 'FeatureCollection';
 
@@ -37,6 +39,8 @@ export interface PointProperties {
   influenceRadiusKm: number;
   /** Half-angle of the listening cone, from the vertical (degrees) */
   coneHalfAngleDeg: number;
+  /** Height of the microphone and the rest. */
+  settings?: StationSettings;
   /** False: only this user sees it. */
   isPublic?: boolean;
   /** It disappears when this user signs out. */

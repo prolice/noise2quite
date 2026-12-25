@@ -120,9 +120,18 @@ public sealed class PastNoiseService(
         });
     }
 
+    /// <summary>One station with settings that are not its own. Only kept in memory.</summary>
+    public Task<StationNoise> TrialAsync(ActiveAirport airport, VirtualNoisePoint point, long fromUtc, long toUtc, CancellationToken ct)
+        => CachedAsync((airport.Icao, "trial", points.SeriesOf(airport.Icao, point), fromUtc, toUtc), async () =>
+        {
+            var noise = (await ComputeStationAsync(airport, point, fromUtc, toUtc, ct, trial: true)).Noise;
+            return (noise, noise.Gaps.Count == 0);
+        });
+
     /// <summary>Never from the cache nor from the store.</summary>
+    /// <param name="trial">With the settings given, not those of the station that has this name.</param>
     public async Task<(StationNoise Noise, IReadOnlyCollection<NoiseHourTotal> Hours)> ComputeStationAsync(
-        ActiveAirport airport, VirtualNoisePoint point, long fromUtc, long toUtc, CancellationToken ct)
+        ActiveAirport airport, VirtualNoisePoint point, long fromUtc, long toUtc, CancellationToken ct, bool trial = false)
     {
         var (flights, period) = await ReadAsync(airport, fromUtc, toUtc, ct);
         var (runs, hours, passes) = (new List<NoiseRun>(), new Dictionary<DateTime, NoiseHourTotal>(), new NoisePassTracker());
@@ -130,7 +139,7 @@ public sealed class PastNoiseService(
         for (var from = fromUtc; from < toUtc; from += Slice)
         {
             ct.ThrowIfCancellationRequested();
-            foreach (var frame in Frames(flights, period, from, (int)Math.Min(Slice, toUtc - from), [point.Id]))
+            foreach (var frame in Frames(flights, period, from, (int)Math.Min(Slice, toUtc - from), trial ? [] : [point.Id], trial ? point : null))
             {
                 var utc    = frame.CapturedAtUtc;
                 var second = (int)((utc - DateTime.UnixEpoch).TotalSeconds - fromUtc);
@@ -144,7 +153,7 @@ public sealed class PastNoiseService(
                 runs[^1].Lp_dB.Add(Math.Round(item.LpTotal_dB, 1));
                 // Before the next one: an aircraft that comes back later makes another pass.
                 heard.AddRange(passes.Ended(utc).Select(p => p.Pass));
-                passes.Add(point.Id, point.Id, utc, item.Contributions ?? []);
+                passes.Add(point.Id, point.Id, utc, item.Contributions ?? [], point.Settings);
             }
         }
         heard.AddRange(passes.Ended(DateTime.MaxValue).Select(p => p.Pass));
@@ -172,7 +181,7 @@ public sealed class PastNoiseService(
     }
 
     /// <summary>
-    /// The stations that one flight made react (<see cref="NoisePassTracker.MinLmax_dB"/> or more), in the
+    /// The stations that one flight made react (a pass for each of them: 45 dB(A) by default), in the
     /// order it reached them.
     /// </summary>
     public async Task<IReadOnlyList<FlightNoise>> FlightAsync(ActiveAirport airport, FlightTrack track, string? viewer, CancellationToken ct)
@@ -193,7 +202,7 @@ public sealed class PastNoiseService(
                     foreach (var frame in Frames([flight], period, from, (int)Math.Min(Slice, last - from), seen.Keys))
                     {
                         ended.AddRange(heard.Ended(frame.CapturedAtUtc));
-                        foreach (var item in frame.Items.Where(i => i.HasData)) heard.Add(item.PointId, item.PointId, frame.CapturedAtUtc, item.Contributions ?? []);
+                        foreach (var item in frame.Items.Where(i => i.HasData)) heard.Add(item.PointId, item.PointId, frame.CapturedAtUtc, item.Contributions ?? [], item.Settings);
                     }
                 }
                 ended.AddRange(heard.Ended(DateTime.MaxValue));

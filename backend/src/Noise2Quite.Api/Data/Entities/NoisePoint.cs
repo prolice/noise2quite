@@ -19,6 +19,9 @@ public sealed class NoisePoint
     /// <summary>Height of the ground (m above sea level). Null: not read yet.</summary>
     public double? GroundM { get; set; }
 
+    /// <summary>How it measures, as JSON (<c>StationSettings</c>). Null: the default settings.</summary>
+    public string? Settings { get; set; }
+
     /// <summary>The only person who sees it. Null: public.</summary>
     public string?  OwnerId { get; set; }
     public AppUser? Owner   { get; set; }

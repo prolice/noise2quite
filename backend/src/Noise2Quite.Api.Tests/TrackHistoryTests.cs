@@ -367,6 +367,44 @@ public class TrackHistoryTests
         points.SeriesOf("EBCI", station with { Lat = station.Lat + 0.001 }).Should().NotBe(series);
     }
 
+    [Fact]
+    public async Task Trial_GivesTheDayWithOtherSettings_AndChangesNothing()
+    {
+        var noon = Midnight(1) + 43200;
+        using var history = new History([Fly(noon, -27, 26.1, 2500, 2500)], callsign: "TST1");
+        var admin   = await history.Api.SignInAsync("admin", "Admin123!");
+        var points  = history.Api.Services.GetRequiredService<PointsDataService>();
+        var station = points.VisibleTo(null).Where(p => p.Enabled).MinBy(p => Math.Abs(p.Lat - Lat))!;
+        var cone    = points.ConeOf(station);
+        async Task<HttpResponseMessage> Ask(double angle, double correction, int ago = 1) => await admin.PostAsJsonAsync("/api/admin/stations/trial", new
+            { pointId = station.Id, date = Today.AddDays(-ago), coneHalfAngleDeg = angle, influenceRadiusKm = cone.Length_km, settings = new { correctionDb = correction } });
+        async Task<(JsonElement Now, JsonElement Tried)> Try(double angle, double correction)
+        {
+            var found = await (await Ask(angle, correction)).Content.ReadFromJsonAsync<JsonElement>();
+            return (found.GetProperty("now"), found.GetProperty("tried"));
+        }
+
+        var (now, same) = await Try(cone.HalfAngle_deg, 0);
+        now.GetProperty("passCount").GetInt32().Should().Be(1);
+        same.GetRawText().Should().Be(now.GetRawText(), "the same settings give the same day");
+        var (_, louder) = await Try(cone.HalfAngle_deg, 3);
+        louder.GetProperty("passes")[0].GetProperty("lmax_dB").GetDouble().Should().BeApproximately(now.GetProperty("passes")[0].GetProperty("lmax_dB").GetDouble() + 3, 0.11);
+        var (still, narrow) = await Try(5, 0);
+        narrow.GetProperty("passCount").GetInt32().Should().BeLessThanOrEqualTo(1);
+        still.GetRawText().Should().Be(now.GetRawText());
+        points.Find(station.Id, null).Should().Be(station);
+
+        // A private station too, for an administrator.
+        var added = await (await admin.PostAsJsonAsync("/api/points/admin", new { name = "Home", lat = Lat, lon = Lon })).Content.ReadFromJsonAsync<JsonElement>();
+        var home  = await (await admin.PostAsJsonAsync("/api/admin/stations/trial", new
+            { pointId = added.GetProperty("id").GetString(), date = Today.AddDays(-1), coneHalfAngleDeg = 80, influenceRadiusKm = 5, settings = new { correctionDb = 2 } })).Content.ReadFromJsonAsync<JsonElement>();
+        home.GetProperty("now").GetProperty("passCount").GetInt32().Should().Be(1);
+        home.GetProperty("tried").GetProperty("lden_dB").GetDouble().Should().BeGreaterThan(home.GetProperty("now").GetProperty("lden_dB").GetDouble() + 1.5);
+
+        (await Ask(80, 0, ago: 0)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await Ask(99, 0)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
     /// <summary>The runner of the agent on the folder of this history. The archives are never reached.</summary>
     private static Task<bool> Run(History history, RunRequest? request, Func<CancellationToken, Task>? stations = null)
     {

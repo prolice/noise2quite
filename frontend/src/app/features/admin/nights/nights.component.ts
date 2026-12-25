@@ -1,18 +1,23 @@
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../../core/auth/auth.service';
 import { NightAsk, NightCell, NightDay, NightOverview, NightRun, NightRuns, NoiseShare, RunRequest } from '../../../core/models/night.models';
 import { AdminService } from '../../../core/services/admin.service';
 import { ThemeService } from '../../../core/theme.service';
 import { AirportReportComponent } from '../report/airport-report.component';
-import { Choice, Dot, LDEN_STEPS, PASS_STEPS, barsOf, dotsOf, extend, fitOf, lasting, metarOf, progressOf, stepOf, strength } from './night-figures';
+import { Choice, DayState, Dot, LDEN_STEPS, PASS_STEPS, Source, barsOf, dayStateOf, dotsOf, extend, fitOf, lasting, metarOf, progressOf, sector, stepOf, strength } from './night-figures';
 
 const FAST = 2_000, SLOW = 30_000;
 /** Measured on Azure: 510 days of a station in 11 minutes. */
 const STATION_DAY_S = 1.3, FLIGHT_DAY_S = 300;
 /** Same as NightConsoleService.MaxFlightDays. */
 const MAX_FLIGHT_DAYS = 3;
+/** Rings of the dial, from the centre. That of the tracks grows with the flights of the day. */
+const RINGS: Record<Source, [number, number]> = { noise: [88, 112], weather: [116, 140], tracks: [144, 194] };
+type Tab = 'overview' | Source | 'journal';
+const TABS: { id: Tab; name: string }[] = [{ id: 'overview', name: 'Overview' }, { id: 'tracks', name: 'Tracks' }, { id: 'weather', name: 'Weather' }, { id: 'noise', name: 'Noise' }, { id: 'journal', name: 'Journal' }];
 const PLOT = { w: 520, h: 350, left: 42, right: 14, top: 14, bottom: 34 };
 
 /** Console of the work done every night by the agent on Azure: what is there, what made the noise, and what to run again. */
@@ -28,6 +33,8 @@ const PLOT = { w: 520, h: 350, left: 42, right: 14, top: 14, bottom: 34 };
 export class AdminNightsComponent {
   private readonly api  = inject(AdminService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly router = inject(Router);
+  private readonly route  = inject(ActivatedRoute);
   readonly theme  = inject(ThemeService);
   readonly canAsk = inject(AuthService).hasPermission('Feature.ManagePublicVnp');
 
@@ -47,7 +54,8 @@ export class AdminNightsComponent {
   readonly daysWithoutFlights = computed(() => this.overview()?.days.filter(d => !d.saved).length ?? 0);
   readonly percent = computed(() => {
     const c = this.overview()?.completion ?? 0;
-    return c < 1 ? Math.min(99.9, Math.floor(c * 1000) / 10) : 100;       // never 100 % when something is missing
+    // That of the least complete source, and never 100 % when something is missing.
+    return Math.min(c < 1 ? Math.min(99.9, Math.floor(c * 1000) / 10) : 100, ...this.sources().map(s => s.percent));
   });
   readonly flights = computed(() => this.overview()?.days.reduce((s, d) => s + d.flights, 0) ?? 0);
 
@@ -66,6 +74,89 @@ export class AdminNightsComponent {
     if (d.missing) all.push(`${d.missing} aircraft without a track${d.rebuilt == null ? ': read the flights again to rebuild them' : ', too few positions to rebuild them'}`);
     if (d.rebuilt) all.push(`${d.rebuilt} rebuilt`);
     return all.join(' · ');
+  }
+
+  // ── Tabs ──────────────────────────────────────────────────────────────────
+  readonly tab  = signal<Tab>('overview');
+  readonly tabs = computed(() => {
+    const o = this.overview(), sources = this.sources();
+    const of = (id: Tab): { state: 'ok' | 'bad' | 'run' | 'none'; say: string } => {
+      if (id === 'journal') {
+        const last = this.last();
+        return this.busy() ? { state: 'run', say: 'running' } : last ? { state: last.run.state === 'Failed' ? 'bad' : 'ok', say: last.run.state === 'Failed' ? 'errors' : 'last run' } : { state: 'none', say: '–' };
+      }
+      if (!o) return { state: 'none', say: '…' };
+      if (id === 'overview') return { state: this.toLook().length ? 'bad' : 'ok', say: `${this.percent()} %` };
+      const s = sources.find(x => x.id === id)!;
+      return { state: s.days ? 'bad' : 'ok', say: s.days ? `${s.days} day${s.days > 1 ? 's' : ''}` : 'complete' };
+    };
+    return TABS.map(t => ({ ...t, ...of(t.id) }));
+  });
+  /** In the address too: a link, a refresh or the back button finds the tab again. */
+  go(tab: Tab): void {
+    if (tab !== this.tab()) this.clear();
+    this.tab.set(tab);
+    void this.router.navigate([], { relativeTo: this.route, queryParams: tab === 'overview' ? {} : { tab } });
+  }
+  moveTab(event: KeyboardEvent): void {
+    const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+    if (!step) return;
+    event.preventDefault();
+    const next = TABS[(TABS.findIndex(t => t.id === this.tab()) + step + TABS.length) % TABS.length].id;
+    this.go(next);
+    this.host.nativeElement.querySelector<HTMLElement>(`#tab-${next}`)?.focus();
+  }
+
+  // ── One day, in every tab ─────────────────────────────────────────────────
+  readonly states   = computed<DayState[]>(() => { const o = this.overview(); return o ? o.days.map((d, i) => dayStateOf(d, o.stations.length, this.metars()[i])) : []; });
+  readonly toLook   = computed(() => this.states().filter(d => !d.ok).reverse());
+  private readonly picked = signal<string | null>(null);
+  /** The day clicked, else the last one that lacks something, else the last one. */
+  readonly day      = computed(() => this.states().find(d => d.date === this.picked()) ?? this.toLook()[0] ?? this.states().at(-1) ?? null);
+  readonly trackDay = computed(() => { const days = this.overview()?.days ?? []; return days.find(d => d.date === this.picked()) ?? this.tracks().worst ?? days.at(-1) ?? null; });
+  readonly mostFlights = computed(() => Math.max(1, ...(this.overview()?.days ?? []).map(d => d.flights + d.missing)));
+  showDay(date: string): void { this.picked.set(date); }
+  moveDay(event: KeyboardEvent, i: number): void {
+    const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0;
+    if (!step && event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    const days = this.states(), next = (i + step + days.length) % days.length;
+    this.showDay(days[next].date);
+    this.host.nativeElement.querySelector<SVGElement>(`[data-ray="${next}"]`)?.focus();
+  }
+  readonly sources = computed(() => {
+    const states = this.states(), o = this.overview(), n = states.length || 1;
+    const of = (id: Source) => states.filter(d => d.says.find(s => s.source === id)!.state !== 'ok').length;
+    const flights = this.flights(), lost = this.tracks().aircraft, cells = n * (o?.stations.length || 1);
+    const share = (have: number, all: number) => have < all ? Math.min(99.9, Math.floor(have / all * 1000) / 10) : 100;
+    return [
+      { id: 'tracks' as const,  name: 'Tracks',  days: of('tracks'),  percent: Math.min(share(flights, flights + lost), share(n - this.daysWithoutFlights(), n)), say: `${flights.toLocaleString('en')} flights` },
+      { id: 'weather' as const, name: 'Weather', days: of('weather'), percent: this.metar().percent, say: `${this.metar().whole.toLocaleString('en')} of ${this.metar().expected.toLocaleString('en')} half hours` },
+      { id: 'noise' as const,   name: 'Noise',   days: of('noise'),   percent: share(cells - this.missing(), cells), say: `${(cells - this.missing()).toLocaleString('en')} of ${cells.toLocaleString('en')} station-days` },
+    ];
+  });
+  readonly dial = computed(() => {
+    const days = this.overview()?.days ?? [], states = this.states(), n = days.length, most = Math.max(1, ...days.map(d => d.flights));
+    return states.map((s, i) => {
+      const from = (i + 0.08) / n, to = (i + 0.92) / n, middle = (i + 0.5) / n * 2 * Math.PI;
+      return {
+        date: s.date, label: `${s.date}. ` + s.says.map(x => `${x.name}: ${x.say}`).join('. '), hit: sector(84, 199, i / n, (i + 1) / n),
+        parts: s.says.map(x => {
+          const [inner, outer] = RINGS[x.source], end = x.source === 'tracks' ? inner + 16 + (outer - inner - 16) * days[i].flights / most : outer, r = x.source === 'tracks' ? inner + 9 : (inner + outer) / 2;
+          return { source: x.source, state: x.state, d: sector(inner, end, from, to), x: 200 + r * Math.sin(middle), y: 200 - r * Math.cos(middle) };
+        }),
+      };
+    });
+  });
+  /** The map plays the day from this time at the airport. */
+  replayOf(date: string, time = '07:00'): { mode: string; t: string; speed: number } { return { mode: 'replay', t: `${date}T${time}`, speed: 10 }; }
+  choose(date: string): void { const i = this.overview()!.days.findIndex(d => d.date === date); this.answer.set(null); this.sure.set(false); this.choice.set({ station: null, from: i, to: i }); }
+  fix(d: DayState): void {
+    this.showDay(d.date);
+    if (d.fix === 'catch') this.ask({ from: d.date, to: d.date, onlyMissing: true });
+    // The archives are saved by UTC day: missing reports may be in the one before.
+    else if (d.says.some(s => s.source === 'weather' && s.state !== 'ok')) this.repairMetar(d.says.some(s => s.source === 'tracks' && s.state === 'bad'));
+    else this.choose(d.date);
   }
 
   // ── Runs ──────────────────────────────────────────────────────────────────
@@ -112,20 +203,19 @@ export class AdminNightsComponent {
     const expected = sum(d => d.expected), whole = sum(d => d.whole), received = sum(d => d.received);
     return { expected, received, whole, percent: whole < expected ? Math.min(99.9, Math.floor(whole / expected * 1000) / 10) : 100, days: this.metars().filter(d => d.whole < d.expected).length };
   });
-  private readonly metarPick = signal<string | null>(null);
   /** The day clicked, else the one that lacks the most, else the last one. */
   readonly metarDay = computed(() => {
     const all = this.metars();
-    return all.find(d => d.date === this.metarPick()) ?? all.reduce<(typeof all)[number] | null>((worst, d) => !worst || d.whole / d.expected <= worst.whole / worst.expected ? d : worst, null);
+    return all.find(d => d.date === this.picked()) ?? all.reduce<(typeof all)[number] | null>((worst, d) => !worst || d.whole / d.expected <= worst.whole / worst.expected ? d : worst, null);
   });
-  showMetar(date: string): void { this.metarPick.set(date); }
   /** The archives are saved by UTC day: the first hours of a day at the airport belong to the one before. */
-  repairMetar(): void {
+  repairMetar(wholeDay = false): void {
     const o = this.overview(), day = this.metarDay();
     if (!o || !day?.gaps.length) return;
     const index = (utc: number) => clamp(o.days.findIndex(d => d.date === new Date(utc * 1000).toISOString().slice(0, 10)), o.days.length);
     this.answer.set(null); this.sure.set(false);
-    this.choice.set({ station: null, from: index(day.gaps[0].fromUtc), to: index(day.gaps[day.gaps.length - 1].toUtc - 1) });
+    const own = o.days.findIndex(d => d.date === day.date), from = index(day.gaps[0].fromUtc), to = index(day.gaps[day.gaps.length - 1].toUtc - 1);
+    this.choice.set({ station: null, from: wholeDay ? Math.min(from, own) : from, to: wholeDay ? Math.max(to, own) : to });
   }
 
   // ── What makes the noise ──────────────────────────────────────────────────
@@ -170,6 +260,7 @@ export class AdminNightsComponent {
   constructor() {
     const clock = setInterval(() => this.now.set(Date.now()), 1000);
     inject(DestroyRef).onDestroy(() => { this.gone = true; clearInterval(clock); clearTimeout(this.timer); });
+    this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe(p => this.tab.set(TABS.find(t => t.id === p.get('tab'))?.id ?? 'overview'));
     this.follow();
     this.load();
   }
@@ -206,7 +297,7 @@ export class AdminNightsComponent {
     this.live.set(null);
     this.load();
     const bad = run.state === 'Failed';
-    this.answer.set({ bad, text: bad ? 'The run ended with errors: open it in the journal below.' : `Done in ${this.lengthOf(run)}. The figures are up to date.` });
+    this.answer.set({ bad, text: bad ? 'The run ended with errors: open it in the Journal tab.' : `Done in ${this.lengthOf(run)}. The figures are up to date.` });
   }
 
   // ── Choosing ──────────────────────────────────────────────────────────────

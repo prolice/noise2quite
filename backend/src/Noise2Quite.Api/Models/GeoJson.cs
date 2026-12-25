@@ -50,7 +50,11 @@ public sealed record PointProperties(
     bool            IsTemporary = false,
     /// <summary>Height of the ground (m above sea level). Null: not known, that of the airport is used.</summary>
     double?         GroundM = null
-);
+)
+{
+    /// <summary>How it measures. Null: the default settings.</summary>
+    public StationSettings? Settings { get; init; }
+}
 
 // ─── Raw resource models ──────────────────────────────────────────────────────
 
@@ -73,6 +77,9 @@ public sealed record VirtualNoisePoint(
     /// <summary>Height of the ground (m above sea level). Null: not known, that of the airport is used.</summary>
     public double? GroundM { get; init; }
 
+    /// <summary>How it measures, beside its cone.</summary>
+    public StationSettings Settings { get; init; } = StationSettings.Default;
+
     /// <summary>The only person who sees it, null when it is public. Never sent, never received.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public string? OwnerId { get; init; }
 
@@ -88,7 +95,11 @@ public sealed record VirtualNoisePoint(
 /// <param name="IsPublic">Seen by everybody. Private when it is not given.</param>
 public sealed record PointRequest(
     string? Id, string? Name, double Lat, double Lon, bool Enabled = true,
-    double InfluenceRadiusKm = 0, double ConeHalfAngleDeg = 0, bool IsPublic = false);
+    double InfluenceRadiusKm = 0, double ConeHalfAngleDeg = 0, bool IsPublic = false)
+{
+    /// <summary>How it measures. Null: as before, or the default for a new point.</summary>
+    public StationSettings? Settings { get; init; }
+}
 
 /// <summary>The points that a person may see, and how many private ones they have and may have.</summary>
 public sealed record PointList(IReadOnlyList<VirtualNoisePoint> Points, int PrivateCount, int MaxPrivate);
@@ -172,6 +183,10 @@ public sealed record PointNoiseLiveItem(
     /// <summary>What the level describes, see <see cref="NoiseSeries"/>. The point itself when null.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public string? Series { get; init; }
+
+    /// <summary>What counts as a pass there.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public StationSettings Settings { get; init; } = StationSettings.Default;
 }
 
 /// <summary>One aircraft as shown on the map, sent for the step-by-step trace.</summary>

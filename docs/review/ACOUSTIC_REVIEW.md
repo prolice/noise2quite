@@ -119,11 +119,15 @@ Le texte de la norme ISO 20906, payant, n'a pas été lu : ces valeurs viennent 
 
 Depuis le 23 décembre 2026, chaque station du logiciel a un cône (`ListeningCone`) au lieu d'un rayon :
 
-- demi-angle de 70° et longueur de 5 km par défaut (`TrafficPoller:AirportReference`), modifiables station par station ; 90° redonne l'ancien comportement ;
+- demi-angle de 80° (70° jusqu'au 25 décembre 2026) et longueur de 5 km par défaut (`TrafficPoller:AirportReference`), modifiables station par station dans l'administration, onglet « Stations » ; 90° redonne l'ancien comportement ;
 - l'angle est celui d'où le son arrive, donc de l'endroit où l'avion était quand il l'a émis ;
 - un avion hors du cône n'est pas compté ; le niveau d'un avion dans le cône ne change pas.
 
-Exception : la station F119 (Ransart) a un cône de 90°. Elle est à 360 m de l'axe de la piste ; avec le trafic simulé, les avions y passent à moins de 7° au-dessus de l'horizon, jusqu'à 69 dB(A). Avec 70°, elle n'entendrait plus rien.
+Exception : la station F119 (Ransart) a un cône de 90°. Elle est à 360 m de l'axe de la piste ; avec le trafic simulé, les avions y passent à moins de 7° au-dessus de l'horizon, jusqu'à 69 dB(A). Avec 70°, elle n'entendrait plus rien ; avec 80°, elle passerait de 4 458 à 270 passages sur 30 jours.
+
+Pourquoi 80° : les 70° de la norme valent pour un vrai microphone, gêné par les bâtiments et les autres bruits. Une station calculée n'a pas ces gênes. Essai sur 30 jours (25 novembre au 24 décembre 2026) : avec 70°, F102 n'entendait aucun des 83 passages du 6 décembre (Lden 8 dB au lieu de 49,6). Le Lden moyen des 16 stations change de 0 à +0,5 dB avec 80° ; 85° n'ajoute que 0,1 dB environ.
+
+Réglages avancés d'une station (`StationSettings`) : hauteur du microphone, part de sol absorbant, correction en dB, niveau et durée à partir desquels un avion compte comme un passage. Avec les valeurs par défaut, les niveaux ne changent pas.
 
 ## 5. Changements proposés
 

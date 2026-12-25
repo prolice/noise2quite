@@ -76,7 +76,7 @@ public sealed class NoiseHistoryService
                 }
                 Add(ring, second, item.LpTotal_dB, item.AircraftCount);
                 if (_archived) ring.ChangedHours.Add(second / 3600);
-                if (item.Contributions is { Count: > 0 } heard) _tracker.Add(item.PointId, series, frame.CapturedAtUtc, heard);
+                if (item.Contributions is { Count: > 0 } heard) _tracker.Add(item.PointId, series, frame.CapturedAtUtc, heard, item.Settings);
             }
         }
     }

@@ -2344,10 +2344,10 @@
               <label class="vnp-modal__check-row">
                 <input type="checkbox" [checked]="f.isPublic" [disabled]="!f.isNew && isPublicVnp(f.id)"
                        (change)="vnpFormPatch('isPublic', $any($event.target).checked)"/>
-                <span>Everybody{{ f.isPublic ? ' — this cannot be undone' : ' (now: only you)' }}</span>
+                <span>Everybody{{ f.isPublic ? ' — this cannot be undone' : ' (now: you and the administrators)' }}</span>
               </label>
             } @else {
-              <span class="vnp-modal__check-row">{{ canKeepVnp() ? '🔒 Only you' : '⏳ Only you, until you sign out' }}</span>
+              <span class="vnp-modal__check-row">{{ canKeepVnp() ? '🔒 Only you and the administrators' : '⏳ Only you and the administrators, until you sign out' }}</span>
             }
 
             @if (f.isPublic) {
@@ -2434,7 +2434,7 @@
               <span class="vnp-modal__row-icon">📡</span>
               <div class="vnp-modal__row-info">
                 <span class="vnp-modal__row-name">{{ p.name }}</span>
-                <span class="vnp-modal__row-id">{{ p.isPublic ? p.id : p.isTemporary ? '⏳ Only you, until you sign out' : '🔒 Only you' }}</span>
+                <span class="vnp-modal__row-id">{{ p.isPublic ? p.id : p.isTemporary ? '⏳ Private, until you sign out' : '🔒 Private' }}</span>
                 <span class="vnp-modal__row-coords">
                   {{ p.lat | number:'1.4-4' }}°, {{ p.lon | number:'1.4-4' }}°
                   &nbsp;·&nbsp; cone {{ p.coneHalfAngleDeg || defaultCone.halfAngleDeg }}°, {{ p.influenceRadiusKm || defaultCone.lengthKm | number:'1.1-1' }} km

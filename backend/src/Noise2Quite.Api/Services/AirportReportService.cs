@@ -8,7 +8,7 @@ namespace Noise2Quite.Api.Services;
 public sealed record AirportReportHead(
     string Airport, string Name, string Timezone, double Lat, double Lon, IReadOnlyList<double[]> Runways,
     IReadOnlyList<DateOnly> Days, IReadOnlyList<ReportStation> Stations);
-public sealed record ReportStation(string Id, string Name, double Lat, double Lon, double HalfAngleDeg, double LengthKm);
+public sealed record ReportStation(string Id, string Name, double Lat, double Lon, double HalfAngleDeg, double LengthKm, StationSettings Settings);
 
 /// <param name="Stations">Only those whose noise of this day is computed.</param>
 /// <param name="Events">Flights heard at 45 dB(A) or more at one station at least.</param>
@@ -50,7 +50,7 @@ public sealed class AirportReportService(
             Stations().Select(p =>
             {
                 var cone = points.ConeOf(p);
-                return new ReportStation(p.Id, p.Name, p.Lat, p.Lon, cone.HalfAngle_deg, cone.Length_km);
+                return new ReportStation(p.Id, p.Name, p.Lat, p.Lon, cone.HalfAngle_deg, cone.Length_km, p.Settings);
             }).ToList());
     }
 

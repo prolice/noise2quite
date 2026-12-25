@@ -1,5 +1,5 @@
 import { DecimalPipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, Input, computed, effect, inject, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output, computed, effect, inject, signal, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { Subscription } from 'rxjs';
 import { PointNoiseLiveItem } from '../../../../core/models/geo-json.models';
@@ -27,6 +27,21 @@ export function liveRows(noise: Map<string, PointNoiseLiveItem>, icao24: string)
     .sort((a, b) => b.dB - a.dB);
 }
 
+/** With more rows than this, only the SHORT most useful ones are shown at first. */
+const MANY = 4, SHORT = 3;
+
+/** Those heard now, then the loudest already heard, in the order of the list. */
+export function shortList(rows: HeardRow[]): HeardRow[] {
+  if (rows.length <= MANY) return rows;
+  const rank = { now: 0, done: 1, next: 2 };
+  const kept = new Set([...rows].sort((a, b) => rank[a.state] - rank[b.state] || b.dB - a.dB).slice(0, SHORT));
+  return rows.filter(r => kept.has(r));
+}
+
+/** The id of a private station says nothing: its name does. */
+export const stationSign = (r: Pick<HeardRow, 'id' | 'name'>): { id: string; name: string } =>
+  /^P-[0-9A-F]{10}$/i.test(r.id) ? { id: '', name: r.name || 'Private station' } : r;
+
 /** Noise tab of the popup of an aircraft: the stations it made react. */
 @Component({
   selector: 'app-flight-noise',
@@ -34,21 +49,28 @@ export function liveRows(noise: Map<string, PointNoiseLiveItem>, icao24: string)
   imports: [DecimalPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <h3>Stations triggered @if (rows().length) { <b>{{ reached() }}@if (reached() < rows().length) { of {{ rows().length }}}</b> }</h3>
-    @if (failed()) {
+    <h3><button type="button" class="head" [attr.aria-expanded]="open()" (click)="toggled.emit()">
+      Stations <b>{{ rows().length ? reached() + (reached() < rows().length ? ' of ' + rows().length : '') : '' }}</b>
+      @if (loudest(); as l) { <span>{{ sign(l).id || sign(l).name }}</span><strong [style.background]="colour(l.dB)">{{ l.dB | number:'1.0-0' }}<small> dB</small></strong> }
+    </button></h3>
+    @if (!open()) {
+    } @else if (failed()) {
       <p role="alert">The list could not be loaded. <button type="button" (click)="load()">Try again</button></p>
     } @else if (loading()) {
       <p role="status">Computing the noise of this flight…</p>
     } @else {
       <ul>
-        @for (r of rows(); track r.id) {
+        @for (r of shown(); track r.id) {
           <li [class.next]="r.state === 'next'" [title]="r.title">
             <strong [style.background]="r.state === 'next' ? null : colour(r.dB)">{{ r.dB | number:'1.0-0' }}<small> dB</small></strong>
-            <span><b>{{ r.id }}</b> {{ r.name }}</span>
+            <span><b>{{ sign(r).id }}</b> {{ sign(r).name }}</span>
             <em>@if (r.state === 'now' && start() !== null) { <i>now</i> } {{ r.at === null ? '' : time(r.at) }}</em>
           </li>
         } @empty { <li class="none">{{ start() === null ? 'No station hears this aircraft now.' : 'No station reached 45 dB(A) with this flight.' }}</li> }
       </ul>
+      @if (short().length < rows().length) {
+        <button type="button" class="all" (click)="all.set(!all())">{{ all() ? 'Show less' : 'Show all ' + rows().length + ' stations' }}</button>
+      }
       @if (rows().length) {
         <p>{{ start() === null ? 'Level now, this aircraft alone.' : 'Highest level of this flight alone, and when. Below 45 dB(A) is left out.' }}</p>
       }
@@ -56,8 +78,16 @@ export function liveRows(noise: Map<string, PointNoiseLiveItem>, icao24: string)
   `,
   styles: [`
     :host { display: block; }
-    h3 { display: flex; justify-content: space-between; margin: 0 0 0.35rem; font-size: 0.6rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #64748b; }
-    ul { max-height: 190px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+    button { border: 0; background: none; color: #1d4ed8; font: inherit; text-decoration: underline; cursor: pointer; }
+    h3 { margin: 0; }
+    .head { display: flex; align-items: center; gap: 0.4rem; width: 100%; padding: 0.4rem 0; color: #334155; font-size: 0.74rem; font-weight: 700; text-align: left; text-decoration: none; }
+    .head::before { content: '▸'; width: 0.6rem; color: #64748b; transition: transform 0.15s; }
+    .head[aria-expanded='true']::before { transform: rotate(90deg); }
+    .head b { flex: 1; color: #64748b; font-weight: 600; }
+    .head span { overflow: hidden; max-width: 8rem; color: #64748b; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+    .head strong { width: 3.2rem; flex-shrink: 0; }
+    .all { padding: 0.3rem 0; font-size: 0.7rem; font-weight: 600; text-decoration: none; }
+    ul { max-height: 190px; scrollbar-width: thin; scrollbar-color: #cbd5e1 transparent; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
     li { display: grid; grid-template-columns: 3.4rem minmax(0, 1fr) auto; align-items: center; gap: 0.5rem; padding: 0.22rem 0; border-bottom: 1px solid #f1f5f9; font-size: 0.72rem; color: #334155; }
     li:last-child { border-bottom: 0; }
     li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -68,7 +98,8 @@ export function liveRows(noise: Map<string, PointNoiseLiveItem>, icao24: string)
     .next, .next strong { color: #64748b; }
     .none { display: block; color: #64748b; }
     p { margin: 0.35rem 0 0; font-size: 0.64rem; color: #64748b; }
-    button { border: 0; background: none; color: #1d4ed8; font: inherit; text-decoration: underline; cursor: pointer; }
+    button:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 1px; border-radius: 4px; }
+    @media (prefers-reduced-motion: reduce) { .head::before { transition: none; } }
   `],
 })
 export class FlightNoiseComponent {
@@ -84,11 +115,20 @@ export class FlightNoiseComponent {
   @Input() set utc(v: number | null) { this._utc.set(v); }
   private readonly _utc = signal<number | null>(null);
   @Input() timezone = 'UTC';
+  /** Closed, one line gives the number of stations and the loudest. */
+  @Input({ alias: 'open' }) set opened(v: boolean) { this.open.set(v); }
+  readonly open = signal(true);
+  @Output() toggled = new EventEmitter<void>();
 
   private readonly heard = signal<FlightNoise[]>([]);
   readonly loading = signal(false);
   readonly failed  = signal(false);
   readonly rows    = computed(() => this.start() === null ? liveRows(this.tick() ?? new Map(), this._icao24()) : pastRows(this.heard(), this._utc()));
+  readonly short   = computed(() => shortList(this.rows()));
+  readonly all     = signal(false);
+  readonly shown   = computed(() => this.all() ? this.rows() : this.short());
+  readonly loudest = computed(() => this.rows().filter(r => r.state !== 'next').reduce<HeardRow | null>((a, b) => a && a.dB >= b.dB ? a : b, null));
+  readonly sign    = stationSign;
   readonly reached = computed(() => this.rows().filter(r => r.state !== 'next').length);
 
   constructor() {

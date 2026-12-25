@@ -14,6 +14,7 @@ import {
   SetAccountStatusRequest,
   SetPermissionOverrideRequest,
 } from '../models/admin.models';
+import { Listening, PrivateStation, Station, StationTrial } from '../models/station.models';
 import { AirportReportDay, AirportReportHead, NightAsk, NightOverview, NightRun, NightRuns } from '../models/night.models';
 
 /**
@@ -46,6 +47,14 @@ export class AdminService {
   getAirportReport(): Observable<AirportReportHead> { return this.http.get<AirportReportHead>(`${this.base}/nights/report`); }
   getAirportReportDay(date: string): Observable<AirportReportDay> { return this.http.get<AirportReportDay>(`${this.base}/nights/report/${date}`); }
   askNightRun(ask: NightAsk): Observable<void> { return this.http.post<void>(`${this.base}/nights/runs`, ask); }
+
+  // ── Stations ────────────────────────────────────────────────────────────────
+
+  getStations(): Observable<Station[]> { return this.http.get<Station[]>(`${this.base}/stations`); }
+  setStations(pointIds: string[], listening: Listening): Observable<void> { return this.http.put<void>(`${this.base}/stations`, { pointIds, ...listening }); }
+  tryStation(pointId: string, date: string, listening: Listening): Observable<StationTrial> { return this.http.post<StationTrial>(`${this.base}/stations/trial`, { pointId, date, ...listening }); }
+  getPrivateStations(): Observable<PrivateStation[]> { return this.http.get<PrivateStation[]>(`${this.base}/stations/private`); }
+  publishStation(id: string, as: { id: string; name: string }): Observable<void> { return this.http.post<void>(`${this.base}/stations/private/${encodeURIComponent(id)}/publish`, as); }
 
   // ── Users ───────────────────────────────────────────────────────────────────
 
