@@ -233,11 +233,14 @@ export class AdminUserDetailComponent implements OnInit {
 
   loadUser(): void {
     this.loading.set(true);
-    this.admin.getUser(this.userId).subscribe(u => {
-      this.user.set(u);
-      this.selectedLevelId = u.accessLevelId;
-      this.overrides.set(u.permissionOverrides);
-      this.loading.set(false);
+    this.admin.getUser(this.userId).subscribe({
+      next: u => {
+        this.user.set(u);
+        this.selectedLevelId = u.accessLevelId;
+        this.overrides.set(u.permissionOverrides);
+        this.loading.set(false);
+      },
+      error: err => { this.loading.set(false); this.showRefusal(err); },
     });
   }
 

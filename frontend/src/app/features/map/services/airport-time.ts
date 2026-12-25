@@ -40,6 +40,7 @@ function offsetMs(utcMs: number, timezone: string): number {
 
 /** "Tue 22 Dec", in the language of the visitor. */
 export function dayLabel(date: string): string {
+  if (Number.isNaN(Date.parse(`${date}T00:00Z`))) return date;   // a date typed in a link: 2026-13-45
   return new Intl.DateTimeFormat(locale(), { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
     .format(Date.parse(`${date}T00:00Z`)).replace(',', '');
 }

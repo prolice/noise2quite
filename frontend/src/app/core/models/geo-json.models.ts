@@ -40,7 +40,7 @@ export interface PointProperties {
   /** Half-angle of the listening cone, from the vertical (degrees) */
   coneHalfAngleDeg: number;
   /** Height of the microphone and the rest. */
-  settings?: StationSettings;
+  settings?: StationSettings | null;
   /** False: only this user sees it. */
   isPublic?: boolean;
   /** It disappears when this user signs out. */

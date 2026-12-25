@@ -13,6 +13,7 @@ import { NoiseReportComponent } from '../noise-report/noise-report.component';
 import { NoisePeriodComponent } from '../noise-period/noise-period.component';
 import { ReportStation } from '../../report/noise-report';
 import { airportClock } from '../../services/airport-time';
+import { DEFAULT_SETTINGS } from '../../../../core/models/station.models';
 import { NoiseSeries, Window, endOf, inside, liveSeries, pastSeries, summary } from '../../services/noise-series';
 import { NoiseTickService } from '../../services/noise-tick.service';
 import { noiseCategory } from '../../services/noise-level';
@@ -258,7 +259,7 @@ function barPct(lp: number): number {
             @if (dayLevels(); as d) {
               @if (d.passes.length > 0) {
                 <div class="npp__passes-bar">
-                  <h4 class="npp__passes-title">{{ '{0} aircraft passes above 45 dB(A)' | t:d.passes.length }}</h4>
+                  <h4 class="npp__passes-title">{{ '{0} aircraft passes above {1} dB(A)' | t:d.passes.length:passLevel }}</h4>
                   <div role="group" [attr.aria-label]="'Order of the passes' | t">
                     <button type="button" [attr.aria-pressed]="!loudestFirst()" (click)="loudestFirst.set(false)">{{ 'By time' | t }}</button>
                     <button type="button" [attr.aria-pressed]="loudestFirst()" (click)="loudestFirst.set(true)">{{ 'Loudest first' | t }}</button>
@@ -290,7 +291,7 @@ function barPct(lp: number): number {
 
       <!-- ══ TAB 4: yearly indicators and latest aircraft ═════════════════ -->
       @if (activeTab() === 'year' && past) {
-        <div class="npp__body"><app-noise-period [pointId]="point.id" [isPublic]="point.isPublic !== false"/></div>
+        <div class="npp__body"><app-noise-period [pointId]="point.id" [isPublic]="point.isPublic !== false" [passLevel]="passLevel"/></div>
       } @else if (activeTab() === 'year') {
         <div class="npp__body">
           @if (indicators(); as y) {
@@ -316,7 +317,7 @@ function barPct(lp: number): number {
               <p class="npp__note">⚠ {{ 'Kept in memory only: a restart of the server erases it.' | t }}</p>
             }
 
-            <h4 class="npp__passes-title">{{ '{0} aircraft above 45 dB(A) in 24 h' | t:y.passCount }}</h4>
+            <h4 class="npp__passes-title">{{ '{0} aircraft above {1} dB(A) in 24 h' | t:y.passCount:passLevel }}</h4>
             @if (y.passes.length > 0) {
               <div class="npp__passes">
                 <table class="npp__table">
@@ -821,6 +822,8 @@ export class NoisePointPopupComponent implements OnInit, OnDestroy {
   @Input() live = true;
   /** Period of the replay (Unix seconds): the history is that of this period. Set before the first display. */
   @Input() past: { from: number; to: number } | null = null;
+  /** From which level this station counts a pass: its own setting, 45 dB(A) for most. */
+  get passLevel(): number { return (this.point.settings ?? DEFAULT_SETTINGS).passLevelDb; }
 
   /** Latitude and longitude, for the report. */
   @Input() position: [number, number] = [0, 0];

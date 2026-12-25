@@ -150,6 +150,18 @@ public class AdminHierarchyTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NoContent, await LevelAsync(_super, _adminId, Member));
         Assert.Equal(HttpStatusCode.Unauthorized, (await _admin.DeleteAsync($"/api/admin/users/{_memberId}")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await _admin.GetAsync("/api/admin/access-levels")).StatusCode);
+        // Outside the admin routes too: the token of before said "administrator" for 15 more minutes.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _admin.GetAsync("/api/user/profile")).StatusCode);
+    }
+
+    [Fact]
+    public async Task ARaise_DoesNotSignThePersonOut()
+    {
+        var member = await _api.SignInAsync("member", Password);
+        Assert.Equal(HttpStatusCode.NoContent, await LevelAsync(_super, _memberId, Admin));
+        Assert.Equal(HttpStatusCode.OK, (await member.GetAsync("/api/user/profile")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, await OverrideAsync(_super, _memberId, 1, "Deny"));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await member.GetAsync("/api/user/profile")).StatusCode);
     }
 
     [Fact]

@@ -17,6 +17,7 @@ describe('airport time', () => {
   });
 
   it('names the day', () => expect(dayLabel('2026-12-22')).toBe('Tue 22 Dec'));
+  it('gives back a date that does not exist, typed in a link', () => expect(dayLabel('2026-13-45')).toBe('2026-13-45'));
 });
 
 describe('the full time', () => {

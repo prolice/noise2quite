@@ -57,13 +57,13 @@ const DAY_MS = 86_400_000;
         </svg>
         <details><summary>{{ 'Table of the days' | t }}</summary>
           <div class="per__days"><table class="per__table">
-            <tr><th>{{ 'Day' | t }}</th><th>Lden</th><th [title]="'Above 45 dB(A)' | t">{{ 'Passes' | t }}</th><th [title]="'Share of the day with traffic data' | t">{{ 'Data' | t }}</th></tr>
+            <tr><th>{{ 'Day' | t }}</th><th>Lden</th><th [title]="'Above {0} dB(A)' | t:passLevel">{{ 'Passes' | t }}</th><th [title]="'Share of the day with traffic data' | t">{{ 'Data' | t }}</th></tr>
             @for (d of latestFirst(); track d.date) {
               <tr><td>{{ short(d.date) }}</td><td>{{ level(d.lden_dB) }}</td><td>{{ d.passCount }}</td><td>{{ d.recorded * 100 | number:'1.0-0' }} %</td></tr>
             }
           </table></div>
         </details>
-        <p class="per__note">{{ '{0} aircraft passes above 45 dB(A). Virtual station: aircraft noise computed, not measured.' | t:(f.levels.passCount | number) }} {{ f.levels.partial ? ('The official Lden is that of a whole year.' | t) : '' }}</p>
+        <p class="per__note">{{ '{0} aircraft passes above {1} dB(A). Virtual station: aircraft noise computed, not measured.' | t:(f.levels.passCount | number):passLevel }} {{ f.levels.partial ? ('The official Lden is that of a whole year.' | t) : '' }}</p>
       }
     } @else {
       <p class="per__note" aria-live="polite">{{ 'Loading…' | t }}</p>
@@ -96,6 +96,8 @@ export class NoisePeriodComponent implements OnInit, OnDestroy {
   @Input({ required: true }) pointId!: string;
   /** The private points are not computed in advance. */
   @Input() isPublic = true;
+  /** From which level this station counts a pass. */
+  @Input() passLevel = 45;
 
   private readonly api = inject(ApiService);
   private asked?: Subscription;

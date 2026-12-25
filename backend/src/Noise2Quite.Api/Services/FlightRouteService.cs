@@ -11,10 +11,14 @@ public sealed class FlightRouteService(
     RouteTableService        table,
     AirportsDatService       airports,
     TrajectoryStoreService   tracks,
-    OpenSkyFlightInfoService openSky)
+    OpenSkyFlightInfoService openSky,
+    IConfiguration           settings)
 {
+    /// <summary>Live:Enabled = false: nothing is asked to the live traffic sources, and "the flight of now" means nothing.</summary>
+    private readonly bool _live = settings.GetValue("Live:Enabled", true);
+
     public async Task<FlightRouteInfo?> GetAsync(string icao24, string? callsign, CancellationToken ct = default)
-        => Usual(icao24, callsign) ?? await openSky.GetFlightRouteAsync(icao24, callsign, ct);
+        => Usual(icao24, callsign) ?? (_live ? await openSky.GetFlightRouteAsync(icao24, callsign, ct) : null);
 
     /// <summary>Route of a past flight. OpenSky is not asked: it would tell the flight of today.</summary>
     public FlightRouteInfo? OfPast(FlightTrack flight)

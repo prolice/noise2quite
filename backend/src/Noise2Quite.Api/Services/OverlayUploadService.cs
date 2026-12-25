@@ -77,7 +77,8 @@ public sealed class OverlayUploadService
     private readonly SemaphoreSlim _lock = new(1, 1);
 
     // In-memory metadata cache (uploadId → record)
-    private List<OverlayUploadRecord> _records;
+    /// <summary>Replaced, never changed in place: requests read it while an upload or a removal is going on.</summary>
+    private volatile List<OverlayUploadRecord> _records;
 
     // Parsed GeoJSON cache (uploadId → raw JSON string).
     // LinkedList preserves LRU ordering: most-recently-used at the tail,
@@ -170,8 +171,8 @@ public sealed class OverlayUploadService
             return (null, $"Invalid JSON: {SanitizeError(ex.Message)}");
         }
 
-        if (root is null)
-            return (null, "Null or empty JSON document.");
+        if (root is not JsonObject)
+            return (null, "The document is not a GeoJSON object.");
 
         // ── Validate GeoJSON structure ──────────────────────────────────────
         var validation = ValidateGeoJson(root, layerType);
@@ -203,7 +204,7 @@ public sealed class OverlayUploadService
         await _lock.WaitAsync(ct);
         try
         {
-            _records.Add(record);
+            _records = [.. _records, record];
             await PersistRecordsAsync(ct);
         }
         finally
@@ -301,7 +302,7 @@ public sealed class OverlayUploadService
             var record = _records.FirstOrDefault(r => r.Id == id);
             if (record is null) return false;
 
-            _records.Remove(record);
+            _records = _records.Where(r => r != record).ToList();
 
             var path = Path.Combine(_dataDir, record.StoredFileName);
             if (File.Exists(path))
@@ -334,9 +335,12 @@ public sealed class OverlayUploadService
 
     // ── GeoJSON Validation ────────────────────────────────────────────────────
 
+    /// <summary>Null when it is not a text: a file can hold anything.</summary>
+    private static string? Text(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+
     private GeoJsonValidationResult ValidateGeoJson(JsonNode root, OverlayLayerType layerType)
     {
-        var typeProp = root["type"]?.GetValue<string>();
+        var typeProp = Text(root["type"]);
         if (typeProp is null)
             return Fail("Missing 'type' property at root level.");
 
@@ -393,7 +397,7 @@ public sealed class OverlayUploadService
         var geom     = feature["geometry"];
         if (geom is null) return null;   // null geometry is valid per RFC 7946
 
-        var geomType = geom["type"]?.GetValue<string>();
+        var geomType = geom is JsonObject ? Text(geom["type"]) : null;
         if (geomType is null) return "Geometry object is missing 'type'.";
 
         geometryTypes.Add(geomType.ToLowerInvariant());

@@ -1,4 +1,5 @@
 import { Injectable, inject, signal, computed, OnDestroy } from '@angular/core';
+import { storage } from '../utils/safe-storage';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -125,7 +126,7 @@ export class AuthService implements OnDestroy {
 
   /** Log out – clear local state, then revoke the refresh token. */
   async logout(): Promise<void> {
-    const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
+    const refreshToken = storage.getItem(REFRESH_TOKEN_KEY);
     this.clearSession();
     this.router.navigate(['/login']);
     if (refreshToken) await this.revoke(refreshToken);
@@ -146,7 +147,7 @@ export class AuthService implements OnDestroy {
 
   /** Get the stored access token (used by the HTTP interceptor). */
   getAccessToken(): string | null {
-    return localStorage.getItem(ACCESS_TOKEN_KEY);
+    return storage.getItem(ACCESS_TOKEN_KEY);
   }
 
   /** Attempt to refresh the access token. Returns true on success. Demands at the same time share one request. */
@@ -156,17 +157,17 @@ export class AuthService implements OnDestroy {
 
   /** The tabs share one session: the first renews it, the others take what it got. */
   private async renewInTurn(): Promise<boolean> {
-    const before = localStorage.getItem(REFRESH_TOKEN_KEY);
+    const before = storage.getItem(REFRESH_TOKEN_KEY);
     const renew  = async () =>
-      localStorage.getItem(REFRESH_TOKEN_KEY) !== before && this.takeStoredSession() || await this.askNewTokens();
+      storage.getItem(REFRESH_TOKEN_KEY) !== before && this.takeStoredSession() || await this.askNewTokens();
     return navigator.locks ? await navigator.locks.request(REFRESH_LOCK, renew) : await renew();
   }
 
   private async askNewTokens(): Promise<boolean> {
-    const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
+    const refreshToken = storage.getItem(REFRESH_TOKEN_KEY);
     if (!refreshToken) return false;
     // While the answer was on its way: signed out, signed in again or renewed, here or in another tab.
-    const replaced = () => localStorage.getItem(REFRESH_TOKEN_KEY) !== refreshToken;
+    const replaced = () => storage.getItem(REFRESH_TOKEN_KEY) !== refreshToken;
 
     try {
       const tokens = await firstValueFrom(
@@ -196,9 +197,9 @@ export class AuthService implements OnDestroy {
   // ── Private helpers ─────────────────────────────────────────────────────────
 
   private handleTokens(tokens: TokenResponse): void {
-    localStorage.setItem(ACCESS_TOKEN_KEY, tokens.accessToken);
-    localStorage.setItem(TOKEN_EXPIRY_KEY, tokens.expiresAt);
-    localStorage.setItem(REFRESH_TOKEN_KEY, tokens.refreshToken);   // last: the other tabs read all three when it changes
+    storage.setItem(ACCESS_TOKEN_KEY, tokens.accessToken);
+    storage.setItem(TOKEN_EXPIRY_KEY, tokens.expiresAt);
+    storage.setItem(REFRESH_TOKEN_KEY, tokens.refreshToken);   // last: the other tabs read all three when it changes
 
     const payload = this.decodeToken(tokens.accessToken);
     if (payload) {
@@ -211,7 +212,7 @@ export class AuthService implements OnDestroy {
   /** Another tab signed in, renewed the session or signed out. */
   private readonly onOtherTab = (e: StorageEvent): void => {
     if (e.key !== REFRESH_TOKEN_KEY && e.key !== null) return;
-    if (localStorage.getItem(REFRESH_TOKEN_KEY)) this.takeStoredSession();
+    if (storage.getItem(REFRESH_TOKEN_KEY)) this.takeStoredSession();
     else if (this.isLoggedIn()) {
       this.clearSession();
       this.router.navigate(['/login']);
@@ -223,12 +224,12 @@ export class AuthService implements OnDestroy {
     const payload = this.decodeToken(this.getAccessToken() ?? '');
     if (!payload || Date.now() >= payload.exp * 1000) return false;
     this._user.set(this.toUser(payload));
-    this.scheduleRefresh(localStorage.getItem(TOKEN_EXPIRY_KEY) ?? new Date(payload.exp * 1000).toISOString());
+    this.scheduleRefresh(storage.getItem(TOKEN_EXPIRY_KEY) ?? new Date(payload.exp * 1000).toISOString());
     return true;
   }
 
   private async restoreSession(): Promise<void> {
-    const token = localStorage.getItem(ACCESS_TOKEN_KEY);
+    const token = storage.getItem(ACCESS_TOKEN_KEY);
     if (!token) return;
 
     const payload = this.decodeToken(token);
@@ -247,14 +248,14 @@ export class AuthService implements OnDestroy {
 
     this._user.set(this.toUser(payload));
 
-    const expiresAt = localStorage.getItem(TOKEN_EXPIRY_KEY);
+    const expiresAt = storage.getItem(TOKEN_EXPIRY_KEY);
     if (expiresAt) this.scheduleRefresh(expiresAt);
   }
 
   private clearSession(): void {
-    localStorage.removeItem(ACCESS_TOKEN_KEY);
-    localStorage.removeItem(REFRESH_TOKEN_KEY);
-    localStorage.removeItem(TOKEN_EXPIRY_KEY);
+    storage.removeItem(ACCESS_TOKEN_KEY);
+    storage.removeItem(REFRESH_TOKEN_KEY);
+    storage.removeItem(TOKEN_EXPIRY_KEY);
     this._user.set(null);
     if (this.refreshTimer) {
       clearTimeout(this.refreshTimer);

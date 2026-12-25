@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using System.Text;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -92,10 +93,16 @@ public class FlightRouteTests(ApiFactory api) : IClassFixture<ApiFactory>
     {
         var web     = new FakeWeb(_ => FakeWeb.Json("""[{"icao24":"4ca24e","callsign":"RYR1055 ","estDepartureAirport":"LIRP","estArrivalAirport":"EBCI"}]"""));
         var openSky = ActivatorUtilities.CreateInstance<OpenSkyService>(api.Services, web);
-        var service = new FlightRouteService(
+        FlightRouteService With(bool live) => new(
             api.Services.GetRequiredService<RouteTableService>(), Airports,
             api.Services.GetRequiredService<TrajectoryStoreService>(),
-            ActivatorUtilities.CreateInstance<OpenSkyFlightInfoService>(api.Services, openSky));
+            ActivatorUtilities.CreateInstance<OpenSkyFlightInfoService>(api.Services, openSky),
+            new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Live:Enabled"] = live.ToString() }).Build());
+        var service = With(live: true);
+
+        // Live is off: nothing is asked to the live traffic sources, whoever calls the route.
+        Assert.Null(await With(live: false).GetAsync("4ca999", "RYR1055"));
+        Assert.Empty(web.Calls);
 
         void Fly(string icao24, double climb) => api.Services.GetRequiredService<TrajectoryStoreService>().Ingest(
             [new AircraftState(icao24, "RYR1055", null, 4.40, 50.45, 700, 90, 245, OnGround: false, VerticalRate: climb)], DateTime.UtcNow);

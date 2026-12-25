@@ -3,7 +3,7 @@ import { Injectable, effect, inject, signal, untracked } from '@angular/core';
 import { environment } from '../../environments/environment';
 import { AuthService } from './auth/auth.service';
 import { UserProfile } from './auth/auth.models';
-import { chooseLanguage, hasChosen, readLanguage } from './i18n/i18n';
+import { chooseLanguage, hasChosen, language, readLanguage } from './i18n/i18n';
 
 export type Theme = 'light' | 'dark';
 const KEY = 'n2q.theme';
@@ -62,6 +62,8 @@ export class ProfileThemeService {
         // On a new device. A choice made in this browser stays.
         const spoken = readLanguage(profile.preferredLanguage);
         if (spoken && !hasChosen()) chooseLanguage(spoken);
+        // Chosen here with the flags since: the profile follows, for the next new device.
+        else if (hasChosen() && spoken !== language()) this.http.put(this.url, { preferredLanguage: language() }).subscribe({ error: () => { /* next visit */ } });
       },
       error: () => { /* the choice of this browser stays */ },
     });

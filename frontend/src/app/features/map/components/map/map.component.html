@@ -160,7 +160,7 @@
 
         @if (isLoggedIn()) {
           <app-bar-menu class="bar-user" name="user" icon="👤" [end]="true" [hint]="'Your account' | t" [label]="(currentUser()?.displayName ?? currentUser()?.username ?? 'Account') | t">
-            <div class="bar-head"><b>{{ currentUser()?.displayName ?? currentUser()?.username }}</b><small>{{ currentUser()?.accessLevel }}</small></div>
+            <div class="bar-head"><b>{{ currentUser()?.displayName ?? currentUser()?.username }}</b><small>{{ accessLevel(currentUser()?.accessLevel) }}</small></div>
             <button type="button" class="bar-item" data-closes (click)="goToAccount()"><i>👤</i><span>{{ 'My Account' | t }}</span></button>
             @if (authSvc.hasPermission('Feature.ViewAdminPanel')) {
               <button type="button" class="bar-item bar-item--admin" data-closes (click)="goToAdmin()"><i>🔧</i><span>{{ 'Admin Panel' | t }}</span></button>

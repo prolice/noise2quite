@@ -91,7 +91,9 @@ public sealed class TrackHistoryService(ITrackReader reader, IOptions<TrackHisto
     /// <summary>Every passage with a part in the period, whole.</summary>
     public async Task<HistoryPeriod> ReadAsync(ActiveAirport airport, long fromUtc, long toUtc, CancellationToken ct)
     {
-        var days   = (await Task.WhenAll(UtcDays(fromUtc, toUtc).Select(d => DayAsync(airport.Icao, d, ct)))).OfType<TrackDay>().ToList();
+        // A flight in the air at midnight UTC is saved in two halves: the other one may be just outside the period.
+        const long join = (long)PassageFinder.MaxGapSeconds + 1;
+        var days   = (await Task.WhenAll(UtcDays(fromUtc - join, toUtc + join).Select(d => DayAsync(airport.Icao, d, ct)))).OfType<TrackDay>().ToList();
         var tracks = new List<FlightTrack>();
         foreach (var day in days)
         {
@@ -175,13 +177,18 @@ public sealed class TrackHistoryService(ITrackReader reader, IOptions<TrackHisto
             yield return DateOnly.FromDateTime(DateTimeOffset.FromUnixTimeSeconds(day).UtcDateTime);
     }
 
-    private static TimeZoneInfo Zone(ActiveAirport airport)
+    /// <summary>UTC when the name of the zone is unknown here.</summary>
+    public static TimeZoneInfo Zone(ActiveAirport airport)
         => airport.Timezone.Length > 0 && TimeZoneInfo.TryFindSystemTimeZoneById(airport.Timezone, out var zone) ? zone : TimeZoneInfo.Utc;
 
     private DateOnly Today(ActiveAirport airport) => DateAt(airport, Now);
 
     private static long Midnight(ActiveAirport airport, DateOnly day)
-        => Unix(TimeZoneInfo.ConvertTimeToUtc(day.ToDateTime(TimeOnly.MinValue), Zone(airport)));
+    {
+        var (zone, local) = (Zone(airport), day.ToDateTime(TimeOnly.MinValue));
+        // Where the clocks go forward at midnight (Cairo, Beirut, Santiago), the day starts at 01:00.
+        return Unix(TimeZoneInfo.ConvertTimeToUtc(zone.IsInvalidTime(local) ? local.AddHours(1) : local, zone));
+    }
 
     private static long Unix(DateOnly day) => Unix(day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
     private static long Unix(DateTime utc) => new DateTimeOffset(utc, TimeSpan.Zero).ToUnixTimeSeconds();

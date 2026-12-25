@@ -67,6 +67,7 @@ export class OverlayRenderService {
   /** Attach the Leaflet map instance (called once from MapComponent.initMap) */
   attach(map: L.Map): void {
     this.map = map;
+    this.layers.clear();   // those of the map of before went with it
     // Create all panes upfront
     for (const [paneName, zIndex] of Object.entries(PANE_Z)) {
       if (!map.getPane(paneName)) {

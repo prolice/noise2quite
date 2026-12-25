@@ -1,4 +1,5 @@
 import { Component, inject, OnInit, signal } from '@angular/core';
+import { Subscription } from 'rxjs';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
@@ -218,10 +219,14 @@ export class AdminUserListComponent implements OnInit {
     this.loadUsers();
   }
 
+  /** One answer at a time: a slow one for an older search must not come after. */
+  private asked?: Subscription;
+
   loadUsers(): void {
     this.loading.set(true);
     this.error.set(null);
-    this.admin.getUsers({
+    this.asked?.unsubscribe();
+    this.asked = this.admin.getUsers({
       search:        this.search || undefined,
       accessLevelId: this.filterLevel,
       status:        this.filterStatus || undefined,

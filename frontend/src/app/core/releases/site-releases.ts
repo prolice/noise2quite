@@ -6,6 +6,20 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.8.1-alpha', date: '2026-12-25', title: 'The report is back, and a full review',
+    changes: [
+      { kind: 'fixed',  text: 'The PDF report of a station without settings of its own could not be made.' },
+      { kind: 'fixed',  text: 'The window of a station follows the day chosen: its History tab no longer stays on the day it was opened on.' },
+      { kind: 'fixed',  text: 'The 3D view no longer freezes when the day is not loaded yet.' },
+      { kind: 'fixed',  text: 'Escape on a help bubble closes the bubble, not the window behind it.' },
+      { kind: 'fixed',  text: 'Account: a refused change now says why, and saving the profile no longer brings back an older language.' },
+      { kind: 'fixed',  text: 'The number of passes is given with the level from which the station counts them, and flight times marked UTC are in UTC.' },
+      { kind: 'fixed',  text: 'The site works in a browser that blocks all cookies, and the help marks in browsers without bubbles.' },
+      { kind: 'better', text: 'A lower access level or a right taken away signs the person out at once, everywhere.' },
+      { kind: 'better', text: 'A whole review of the code: twenty-five smaller corrections on the server and the site.' },
+    ],
+  },
+  {
     version: '0.8.0-alpha', date: '2026-12-25', title: 'In your language',
     changes: [
       { kind: 'new',    text: 'The site speaks French, Dutch, German and English: the language of your browser, or the one you choose in the top bar.' },

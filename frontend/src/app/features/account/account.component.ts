@@ -9,7 +9,7 @@ import { UserProfile, ChangePasswordRequest, TokenResponse, UpdateProfileRequest
 import { HasPermissionDirective } from '../../shared/directives/has-permission.directive';
 import { environment } from '../../../environments/environment';
 import { refusalMessage } from '../../core/services/refusal-message';
-import { LANGUAGES, TextPipe, chooseLanguage, language, readLanguage, tr } from '../../core/i18n/i18n';
+import { ACCESS_LEVEL_WORDS, LANGUAGES, TextPipe, chooseLanguage, language, readLanguage, tr } from '../../core/i18n/i18n';
 
 @Component({
   selector: 'app-account',
@@ -29,7 +29,7 @@ import { LANGUAGES, TextPipe, chooseLanguage, language, readLanguage, tr } from 
           </span>
           <div>
             <h1 class="account-card__title">{{ 'My Account' | t }}</h1>
-            <p class="account-card__sub">{{ (profile()?.accessLevel ?? 'Loading…') | t }}</p>
+            <p class="account-card__sub">{{ profile() ? levelName(profile()!.accessLevel) : ('Loading…' | t) }}</p>
           </div>
         </div>
 
@@ -72,6 +72,7 @@ import { LANGUAGES, TextPipe, chooseLanguage, language, readLanguage, tr } from 
           <!-- Edit profile -->
           @if (editMode()) {
             <h2 class="account-card__section">{{ 'Edit Profile' | t }}</h2>
+            @if (profileError()) { <p class="account-card__error" role="alert">⚠ {{ profileError() }}</p> }
             <form (ngSubmit)="onSaveProfile()" class="account-card__edit-form">
               <label>{{ 'Display Name' | t }}
                 <input [(ngModel)]="editProfile.displayName" name="displayName" />
@@ -172,7 +173,7 @@ import { LANGUAGES, TextPipe, chooseLanguage, language, readLanguage, tr } from 
               <input type="checkbox" name="showPasswords" [ngModel]="showPasswords()" (ngModelChange)="showPasswords.set($event)" />
               {{ 'Show passwords' | t }}
             </label>
-            <button type="submit" class="account-card__btn account-card__btn--save">{{ 'Change Password' | t }}</button>
+            <button type="submit" class="account-card__btn account-card__btn--save" [disabled]="saving()">{{ 'Change Password' | t }}</button>
           </form>
         } @else if (profileError()) {
           <p class="account-card__error">⚠ {{ profileError() }}</p>
@@ -262,6 +263,9 @@ export class AccountComponent implements OnInit {
   readonly editMode       = signal(false);
   readonly pwMsg          = signal<string | null>(null);
   readonly pwDone         = signal(false);
+  /** A request is on its way: a second click does nothing. */
+  readonly saving         = signal(false);
+  readonly levelName      = (name: string) => tr(ACCESS_LEVEL_WORDS[name] ?? name);   // one line: see i18n.spec
   readonly languages      = LANGUAGES;
 
   editProfile: UpdateProfileRequest = {};
@@ -288,24 +292,29 @@ export class AccountComponent implements OnInit {
       firstName:         p?.firstName ?? undefined,
       lastName:          p?.lastName ?? undefined,
       phone:             p?.phone ?? undefined,
-      preferredLanguage: readLanguage(p?.preferredLanguage) ?? language(),
+      preferredLanguage: language(),   // the one of this browser: the flag menu may have changed it since the profile was saved
       timeZone:          p?.timeZone ?? undefined,
       theme:             readTheme(p?.theme) ?? this.theme.theme(),
     };
+    this.profileError.set(null);
     this.editMode.set(true);
   }
 
   onSaveProfile(): void {
+    if (this.saving()) return;
+    this.saving.set(true);
+    this.profileError.set(null);
     this.http.put(`${environment.apiBaseUrl}/api/user/profile`, this.editProfile)
       .subscribe({
         next: () => {
+          this.saving.set(false);
           this.editMode.set(false);
           this.theme.choose(readTheme(this.editProfile.theme) ?? 'light');
           const chosen = readLanguage(this.editProfile.preferredLanguage);
           if (chosen && chosen !== language()) { chooseLanguage(chosen); return; }   // the page starts again
           this.ngOnInit(); // Reload profile
         },
-        error: err => this.profileError.set(refusalMessage(err, tr('Failed to update profile.'))),
+        error: err => { this.saving.set(false); this.profileError.set(refusalMessage(err, tr('Failed to update profile.'))); },
       });
   }
 
@@ -325,6 +334,8 @@ export class AccountComponent implements OnInit {
       this.pwMsg.set(tr('The two new passwords are not the same.'));
       return;
     }
+    if (this.saving()) return;
+    this.saving.set(true);
     const body: ChangePasswordRequest = {
       currentPassword: this.currentPassword,
       newPassword: this.newPassword,
@@ -332,6 +343,7 @@ export class AccountComponent implements OnInit {
     this.http.put<TokenResponse>(`${environment.apiBaseUrl}/api/user/password`, body)
       .subscribe({
         next: (tokens) => {
+          this.saving.set(false);
           // The old session is over everywhere; the new one also brings the permissions withheld until now.
           this.auth.replaceSession(tokens);
           this.pwDone.set(true);
@@ -342,6 +354,7 @@ export class AccountComponent implements OnInit {
           this.showPasswords.set(false);
         },
         error: (err) => {
+          this.saving.set(false);
           this.pwMsg.set(refusalMessage(err, tr('Failed to change password.')));
         },
       });
