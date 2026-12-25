@@ -69,6 +69,7 @@ import { TrackDiagnosticsService } from '../../../../core/services/track-diagnos
 import { BasemapService } from '../../../../core/services/basemap.service';
 import { BasemapId, BasemapLook } from '../../../../core/models/basemap.models';
 import { ImageUrlService } from '../../../../core/services/image-url.service';
+import { WhatsNew, WhatsNewComponent } from '../../../../core/releases/whats-new.component';
 import { environment } from '../../../../../environments/environment';
 import { OverlayUploadApiService } from '../../../../core/services/overlay-upload.service';
 import { addAddressSearch } from '../../services/address-search';
@@ -195,7 +196,7 @@ const POPUP_HANDLES = '.acp__header, .acp__compact, .npp__header, .npp__compact,
   selector: 'app-map',
   standalone: true,
   providers: [MapSceneService],
-  imports: [CommonModule, FormsModule, DatePipe, ListeningConeComponent, TrackBundleComponent, TrackFilterComponent, ReplayBarComponent, DraggableDirective, Map3dComponent, BarMenuComponent],
+  imports: [CommonModule, FormsModule, DatePipe, ListeningConeComponent, TrackBundleComponent, TrackFilterComponent, ReplayBarComponent, DraggableDirective, Map3dComponent, BarMenuComponent, WhatsNewComponent],
   templateUrl: './map.component.html',
   styleUrls: ['./map.component.scss', './top-bar.scss'],
 })
@@ -437,7 +438,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   }
 
   // ── Template signals ───────────────────────────────────────────────────────
-  readonly version        = environment.version;
+  readonly news           = inject(WhatsNew);
   readonly isLoading      = signal(true);
   readonly error          = signal<string | null>(null);
   /** The noise points could not be read; they are asked again by themselves. */

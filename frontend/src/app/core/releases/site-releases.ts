@@ -1,0 +1,69 @@
+import { Release } from './release.model';
+
+/**
+ * The versions of the site, the latest first: the first one is the version shown. Everybody reads them.
+ * package.json has the same version (see releases.spec.ts).
+ */
+export const SITE_RELEASES: Release[] = [
+  {
+    version: '0.7.0-alpha', date: '2026-12-25', title: 'Name that flight',
+    changes: [
+      { kind: 'new',    text: 'Pass the mouse over a track to read which flight it is: in Tracks, in 3D, and in Replay with "Full tracks".' },
+      { kind: 'new',    text: 'Select flights: draw a circle on the map, beside the rectangle, the square and the free shape.' },
+      { kind: 'new',    text: 'Version of the site and what changed in it, from the View menu.' },
+      { kind: 'better', text: 'Whole day in 3D: click a track to choose its flight.' },
+    ],
+  },
+  {
+    version: '0.6.0-alpha', date: '2026-12-25', title: 'Find a station',
+    changes: [
+      { kind: 'new',    text: 'Find a noise station on the map, from the Stations menu or the noise of an aircraft: the map flies to it and lights it, in 2D and 3D.' },
+      { kind: 'new',    text: 'Drop-down menus over the whole top bar, also on small screens.' },
+      { kind: 'new',    text: 'Every floating window closes, and the View menu opens it again.' },
+      { kind: 'new',    text: 'The window of an aircraft lists the stations that it triggered.' },
+      { kind: 'new',    text: 'Dark, light and gray looks for any base map.' },
+      { kind: 'better', text: 'Stations listen in a cone of 80° instead of 70°.' },
+      { kind: 'fixed',  text: 'Flights missing from the daily archive are rebuilt from the positions received, when there are enough of them.' },
+      { kind: 'fixed',  text: 'The setting that hides the stations had no effect.' },
+    ],
+  },
+  {
+    version: '0.5.0-alpha', date: '2026-12-25', title: 'The map in 3D',
+    changes: [
+      { kind: 'new',    text: 'The map in 3D, with relief, aerial photos and buildings.' },
+      { kind: 'new',    text: 'Five cameras, among them the cockpit and the view from the ground at any address.' },
+      { kind: 'new',    text: 'Noise laid on the relief, altitude curtains and station columns.' },
+      { kind: 'new',    text: 'Real light, recorded weather, and a whole day in motion.' },
+      { kind: 'new',    text: 'Real shapes and airline colours for the Boeing 737 and Airbus A320 families.' },
+      { kind: 'better', text: 'The calculation uses the height of the ground at each station.' },
+    ],
+  },
+  {
+    version: '0.4.0-alpha', date: '2026-12-24', title: 'Labels, pins and faster maps',
+    changes: [
+      { kind: 'new',    text: 'A label beside every aircraft: callsign, flight level and heading.' },
+      { kind: 'new',    text: 'Windows of aircraft and stations can be pinned to the screen.' },
+      { kind: 'better', text: 'Pieces of map already seen stay in the browser.' },
+      { kind: 'better', text: 'Sessions are shared between tabs, and end when the password changes.' },
+    ],
+  },
+  {
+    version: '0.3.0-alpha', date: '2026-12-24', title: 'Noise, in detail',
+    changes: [
+      { kind: 'new',    text: 'Select flights by airline, type, time, altitude and zones of the map.' },
+      { kind: 'new',    text: 'Noise of a station second by second, with Lden, passes and statistics, and its PDF report.' },
+      { kind: 'new',    text: 'Lden of the past days, computed every morning.' },
+      { kind: 'new',    text: 'Your own noise points, private; temporary with a free account.' },
+      { kind: 'new',    text: 'Address search.' },
+    ],
+  },
+  {
+    version: '0.2.0-alpha', date: '2026-12-24', title: 'The past flights of Charleroi',
+    changes: [
+      { kind: 'new',    text: 'Tracks: every flight of a past day, with filters.' },
+      { kind: 'new',    text: 'Replay: the flights again, with the noise at each station and the weather of that moment.' },
+    ],
+  },
+];
+
+export const SITE_VERSION = SITE_RELEASES[0].version;

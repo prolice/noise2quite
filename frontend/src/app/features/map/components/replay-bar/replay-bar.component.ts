@@ -7,7 +7,9 @@ import { DraggableDirective } from '../../services/draggable';
 import { MapWindowsService } from '../../services/map-windows';
 import { ReplayNoiseService } from '../../services/replay-noise.service';
 import { ReplayService, SPEEDS, flown } from '../../services/replay.service';
+import { HistoryTrack } from '../../../../core/models/history.models';
 import { TrackBundleLayer } from '../../services/track-bundle-layer';
+import { TrackTip } from '../../services/track-tip';
 import { TrackHistoryService } from '../../services/track-history.service';
 import { PeriodPickerComponent } from '../period-picker/period-picker.component';
 
@@ -81,6 +83,9 @@ export class ReplayBarComponent implements OnInit, OnDestroy {
   });
 
   private layer?: TrackBundleLayer;
+  private tip?: TrackTip;
+  private full: readonly HistoryTrack[] = [];
+  private frame = 0;
   private drawn = '';
   private pausedByPage = false;
 
@@ -111,6 +116,8 @@ export class ReplayBarComponent implements OnInit, OnDestroy {
     L.DomEvent.disableClickPropagation(this.host.nativeElement);
     L.DomEvent.disableScrollPropagation(this.host.nativeElement);
     this.layer = new TrackBundleLayer(this.map());
+    this.tip   = new TrackTip(this.map().getContainer());
+    this.map().on('mousemove', this.onMouseMove).on('mouseout', this.onMouseOut);
     document.addEventListener('visibilitychange', this.onVisibility);
     this.sized.observe(this.host.nativeElement);
     this.history.open(this.date());
@@ -119,6 +126,9 @@ export class ReplayBarComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     document.removeEventListener('visibilitychange', this.onVisibility);
     this.sized.disconnect();
+    this.map().off('mousemove', this.onMouseMove).off('mouseout', this.onMouseOut);
+    this.onMouseOut();
+    this.tip?.remove();
     this.layer?.remove();
     this.fullTracks.set(false);
   }
@@ -178,6 +188,20 @@ export class ReplayBarComponent implements OnInit, OnDestroy {
       return t.startUtc + points[0][0] <= now && t.startUtc + points[points.length - 1][0] >= now;
     }) : [];
     if (this.drawn === (this.drawn = [this.history.smooth(), ...tracks.map(t => t.id)].join())) return;
+    this.full = tracks;
+    this.onMouseOut();
     this.layer?.draw(tracks, 'kind', false);
   }
+
+  /** With "Full tracks": which flight is this line? */
+  private readonly onMouseMove = (e: L.LeafletMouseEvent) => {
+    if (!this.full.length) return;
+    cancelAnimationFrame(this.frame);
+    this.frame = requestAnimationFrame(() => {
+      const ids = this.layer!.at(e.latlng), track = this.full.find(t => t.id === ids[0]) ?? null;
+      this.layer!.highlight(track, 'kind');
+      if (track) this.tip!.show(track, ids.length - 1, this.history.timezone(), e.containerPoint.x, e.containerPoint.y); else this.tip!.hide();
+    });
+  };
+  private readonly onMouseOut = () => { cancelAnimationFrame(this.frame); this.layer?.highlight(null, 'kind'); this.tip?.hide(); };
 }

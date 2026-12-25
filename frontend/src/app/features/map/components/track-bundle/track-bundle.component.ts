@@ -11,6 +11,7 @@ import { keepPopupFitted } from '../../services/popup-fit';
 import { ALTITUDE_BANDS, TrackBundleLayer } from '../../services/track-bundle-layer';
 import { PASSAGES, PASSAGE_KINDS, TrackHistoryService } from '../../services/track-history.service';
 import { TrackSelectionService } from '../../services/track-selection.service';
+import { TrackTip } from '../../services/track-tip';
 import { AircraftPopupComponent } from '../aircraft-popup/aircraft-popup.component';
 import { PeriodPickerComponent } from '../period-picker/period-picker.component';
 
@@ -58,6 +59,7 @@ export class TrackBundleComponent implements OnInit, OnDestroy {
     .map(g => `${this.time(g.fromUtc)}–${this.time(g.toUtc)}`).join(', '));
 
   private layer?: TrackBundleLayer;
+  private tip?: TrackTip;
   private readonly hovered = signal<string | null>(null);
   private popup?: L.Popup;
   private popupRef?: ComponentRef<AircraftPopupComponent>;
@@ -94,6 +96,7 @@ export class TrackBundleComponent implements OnInit, OnDestroy {
     this.collapsed.set(this.map().getSize().x <= 640);
 
     this.layer = new TrackBundleLayer(this.map());
+    this.tip   = new TrackTip(this.map().getContainer());
     this.map().on('click', this.onMapClick).on('mousemove', this.onMouseMove).on('mouseout', this.onMouseOut).on('contextmenu', this.onMenu);
     this.history.open(this.date());
   }
@@ -104,6 +107,7 @@ export class TrackBundleComponent implements OnInit, OnDestroy {
     this.map().getContainer().style.cursor = '';
     this.chooser?.remove();
     this.closePopup();
+    this.tip?.remove();
     this.layer?.remove();
     this.history.selectedId.set(null);
   }
@@ -149,14 +153,16 @@ export class TrackBundleComponent implements OnInit, OnDestroy {
   private readonly onMouseMove = (e: L.LeafletMouseEvent) => {
     cancelAnimationFrame(this.frame);
     this.frame = requestAnimationFrame(() => {
-      if (this.selection.drawing()) { this.hovered.set(null); this.map().getContainer().style.cursor = ''; return; }
-      const id = this.layer!.at(e.latlng)[0] ?? null;
+      if (this.selection.drawing()) { this.leave(); this.map().getContainer().style.cursor = ''; return; }
+      const ids = this.layer!.at(e.latlng), id = ids[0] ?? null, track = this.history.shown().find(t => t.id === id);
+      if (track) this.tip!.show(track, ids.length - 1, this.history.timezone(), e.containerPoint.x, e.containerPoint.y); else this.tip!.hide();
       this.hovered.set(id);
       this.map().getContainer().style.cursor = id ? 'pointer' : '';
     });
   };
 
-  private readonly onMouseOut = () => { cancelAnimationFrame(this.frame); this.hovered.set(null); };
+  private readonly onMouseOut = () => { cancelAnimationFrame(this.frame); this.leave(); };
+  private leave(): void { this.hovered.set(null); this.tip?.hide(); }
 
   /** Several flights at the same place: asks which one. */
   private choose(ids: string[], at: L.LatLng): void {

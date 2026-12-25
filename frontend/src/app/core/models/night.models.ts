@@ -24,6 +24,8 @@ export interface RunLine { utc: string; level: string; text: string }
 export interface NightRun {
   id: string; request: RunRequest | null; startUtc: string; endUtc: string | null; seenUtc: string; state: RunState;
   current: string | null; planned: number; steps: RunStep[]; lines: RunLine[] | null;
+  /** Version of the agent, and its commit after a "+". Missing before 0.6.1. */
+  agent?: string | null;
 }
 export interface NightRuns {
   nowUtc: string; nextUtc: string; runs: { run: NightRun; cut: boolean }[]; waiting: RunRequest[]; gbSeconds: number; freeGbSeconds: number;

@@ -8,7 +8,7 @@
 
   <div class="tf__body">
     <h3>Zones on the map</h3>
-    <div class="tf__tools" role="group" aria-label="Draw a zone">
+    <div class="tf__tools tf__tools--shapes" role="group" aria-label="Draw a zone">
       @for (s of shapes; track s.shape) {
         <button type="button" [attr.aria-pressed]="selection.drawing() === s.shape" (click)="start(s.shape)"><i aria-hidden="true">{{ s.sign }}</i>{{ s.label }}</button>
       }

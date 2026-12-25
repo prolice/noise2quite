@@ -696,32 +696,6 @@ $attrib-h:    26px;   // Leaflet attribution bar
   to { transform: rotate(360deg); }
 }
 
-// ── Version badge ───────────────────────────────────────────────────────────────
-// Anchored top-left, just below the 50px title bar and to the right of the 50px left controls.
-
-.version-badge {
-  position:      absolute;
-
-  // New anchor (top-left)
-  left:          calc(50px + 8px);   // 50px zoom column + margin
-  top:           calc(50px + 8px);   // 50px title bar + margin
-
-  // Remove previous anchor
-  right:         auto;
-  bottom:        auto;
-
-  z-index:       999;
-  font-size:     0.65rem;
-  font-family:   -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace;
-  color:         rgba(255, 255, 255, 0.55);
-  background:    rgba(0, 0, 0, 0.28);
-  padding:       1px 5px;
-  border-radius: 4px;
-  pointer-events: none;
-  user-select:   none;
-  letter-spacing: 0.02em;
-}
-
 // ── Legend ─────────────────────────────────────────────────────────────────────
 // Positioned relative to the map-container bottom.
 // --panel-h transitions between 0px (no debug) and 220px (debug open).
@@ -2898,7 +2872,7 @@ $cfg-cyan:   #06b6d4;
 
 // ── Smaller screens ───────────────────────────────────────────────────────────
 .map-container--3d {   // what belongs to the flat map
-  .coord-hud, .map-legend, .disclaimer, .version-badge, ::ng-deep > .leaflet-control-container { display: none; }
+  .coord-hud, .map-legend, .disclaimer, ::ng-deep > .leaflet-control-container { display: none; }
 }
 .map-3d-wait { position: absolute; inset: 0; z-index: 900; display: grid; place-content: center; justify-items: center; gap: 12px; color: #eaf1ff; background: #0b1530; font-size: 17px; }
 

@@ -25,9 +25,10 @@ public sealed record RunLine(DateTime Utc, string Level, string Text);
 /// <param name="SeenUtc">Last sign of life: a run that is silent for too long was cut.</param>
 /// <param name="Planned">Steps known so far, those done included.</param>
 /// <param name="Lines">Null in a list of runs.</param>
+/// <param name="Agent">Version of the agent, and its commit after a "+". Null: before 0.6.1.</param>
 public sealed record NightRun(
     string Id, RunRequest? Request, DateTime StartUtc, DateTime? EndUtc, DateTime SeenUtc, RunState State, string? Current, int Planned,
-    IReadOnlyList<RunStep> Steps, IReadOnlyList<RunLine>? Lines)
+    IReadOnlyList<RunStep> Steps, IReadOnlyList<RunLine>? Lines, string? Agent = null)
 {
     public static readonly TimeSpan Silence = TimeSpan.FromMinutes(5);
     public bool IsCut(DateTime now) => State == RunState.Running && now - SeenUtc > Silence;
@@ -68,7 +69,7 @@ public sealed class CosmosRunStore(Container tracks, Container requests, string 
 
     public async Task<IReadOnlyList<NightRun>> ListAsync(DateTime fromUtc, CancellationToken ct)
     {
-        const string fields = "id, request, startUtc, endUtc, seenUtc, state, current, planned, steps";
+        const string fields = "id, request, startUtc, endUtc, seenUtc, state, current, planned, steps, agent";
         var query = new QueryDefinition("SELECT " + string.Join(", ", fields.Split(", ").Select(f => $"c.run[\"{f}\"]")) + " FROM c WHERE c.id >= @from")
             .WithParameter("@from", IdOf(fromUtc));
         return (await Read<NightRun>(tracks, query, Partition, ct)).OrderByDescending(r => r.Id, StringComparer.Ordinal).ToList();

@@ -9,7 +9,7 @@ import { ThemeService } from '../../../core/theme.service';
 import { signal, ɵresolveComponentResources as resolveResources } from '@angular/core';
 import { readFile } from 'node:fs/promises';
 import { AdminNightsComponent } from './nights.component';
-import { barsOf, dotsOf, dayStateOf, extend, fitOf, lasting, metarOf, sector, stepOf, LDEN_STEPS } from './night-figures';
+import { barsOf, dotsOf, dayStateOf, extend, fitOf, lasting, metarOf, sector, stepOf, LDEN_STEPS, agentOf } from './night-figures';
 
 const share = (name: string, flights: number, energy: number) => ({ name, flights, passes: flights, energy, lmax_dB: 70 });
 const overview = (missing = true): NightOverview => ({
@@ -179,7 +179,7 @@ describe('AdminNightsComponent', () => {
     o.days[1].metar = '0' + '2'.repeat(47);
     api.getNights.mockReturnValue(of(o));
     const f = make(), el = f.nativeElement as HTMLElement;
-    expect([...el.querySelectorAll('[role=tab]')].map(b => b.textContent!.replace(/\s+/g, ' ').trim())).toEqual(['Overview⚠ 90 %', 'Tracks✓ complete', 'Weather⚠ 1 day', 'Noise⚠ 1 day', 'Journal✓ last run']);
+    expect([...el.querySelectorAll('[role=tab]')].map(b => b.textContent!.replace(/\s+/g, ' ').trim())).toEqual(['Overview⚠ 90 %', 'Tracks✓ complete', 'Weather⚠ 1 day', 'Noise⚠ 1 day', 'Journal✓ last run', 'Agentversion not known']);
     expect(el.querySelectorAll('.ray')).toHaveLength(5);
     expect(el.querySelector('.day h2')!.textContent).toContain('24 December');
     expect(el.querySelectorAll('.look-at > li')).toHaveLength(2);
@@ -191,5 +191,23 @@ describe('AdminNightsComponent', () => {
     expect(f.componentInstance.choice()).toEqual({ station: null, from: 0, to: 0 });      // 23:00 UTC the day before
     el.querySelector<HTMLElement>('.sources [data-source=weather]')!.click(); f.detectChanges();
     expect(el.querySelector('.metar__day h3')!.textContent).toContain('21 December');
+  });
+});
+
+describe('The version of the agent', () => {
+  const run = (id: number, agent?: string, state = 'Done') => ({ cut: false, run: { id: `${id}`, state, agent, request: null, startUtc: `2026-12-0${id}T04:30:00Z`, steps: [
+    { kind: 'Noise', state: 'Done', seconds: id * 10 }, { kind: 'Flights', state: 'Failed', seconds: 5 }] } as never });
+
+  it('is that of its last run', () => {
+    const a = agentOf([run(5, '0.6.1-alpha+abcdef0123'), run(4, '0.6.1-alpha+abcdef0123', 'Failed'), run(3)], '0.6.1-alpha');
+    expect(a).toMatchObject({ version: '0.6.1-alpha', commit: 'abcdef0', late: false, sinceUtc: '2026-12-04T04:30:00Z', runs: 3, good: 2 });
+    expect(a.steps.find(s => s.kind === 'Noise')).toEqual({ kind: 'Noise', count: 3, seconds: 40 });
+    expect(a.steps[0].count).toBe(0);
+  });
+
+  it('is late when a newer one is written, and not known before 0.6.1', () => {
+    expect(agentOf([run(5, '0.6.1-alpha')], '0.7.0-alpha').late).toBe(true);
+    expect(agentOf([run(5), run(4, '0.6.1-alpha')])).toMatchObject({ version: null, late: false, sinceUtc: null });
+    expect(agentOf([]).version).toBeNull();
   });
 });

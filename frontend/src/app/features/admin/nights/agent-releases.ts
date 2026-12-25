@@ -1,0 +1,46 @@
+import { Release } from '../../../core/releases/release.model';
+
+/**
+ * The versions of the night agent (backend/src/Noise2Quite.TrackAgent), the latest first. Its project file has
+ * the same version (see releases.spec.ts). The date is that of the program; it only runs once deployed on Azure.
+ */
+export const AGENT_RELEASES: Release[] = [
+  {
+    version: '0.6.1-alpha', date: '2026-12-25', title: 'It says its version',
+    changes: [{ kind: 'new', text: 'Each run writes the version and the commit of the agent in its journal. This page shows them.' }],
+  },
+  {
+    version: '0.6.0-alpha', date: '2026-12-25', title: 'Settings of each station',
+    changes: [
+      { kind: 'new',    text: 'Uses the advanced settings of each station: microphone height, soft ground, correction, level and duration of a pass.' },
+      { kind: 'better', text: 'Default listening cone of 80° instead of 70°. The past days are computed again with it, at the next run.' },
+    ],
+  },
+  {
+    version: '0.5.0-alpha', date: '2026-12-25', title: 'Missing flights rebuilt',
+    changes: [
+      { kind: 'new',    text: 'Rebuilds, from the snapshots of the sky, the flights whose trace is not in the daily archive. Days saved before need "Read flights again".' },
+      { kind: 'new',    text: 'Counts the aircraft that stay without a track, day by day.' },
+    ],
+  },
+  {
+    version: '0.4.0-alpha', date: '2026-12-24', title: 'Relief',
+    changes: [{ kind: 'better', text: 'The noise uses the height of the ground at each station, instead of that of the airport everywhere.' }],
+  },
+  {
+    version: '0.3.0-alpha', date: '2026-12-24', title: 'Runs on request',
+    changes: [
+      { kind: 'new',    text: 'Runs when an administrator asks: a day, a station, or only what is missing.' },
+      { kind: 'new',    text: 'Writes a journal of each run, kept 90 days.' },
+      { kind: 'new',    text: 'Links the noise of each day to its aircraft types, airlines, movements and hours.' },
+    ],
+  },
+  {
+    version: '0.2.0-alpha', date: '2026-12-24', title: 'Noise of the past days',
+    changes: [{ kind: 'new', text: 'After the flights, computes the noise of each past day at every public station, with the code of the site.' }],
+  },
+  {
+    version: '0.1.0-alpha', date: '2026-12-24', title: 'First flights',
+    changes: [{ kind: 'new', text: 'Saves every day the flights around Charleroi and the weather reports (METAR).' }],
+  },
+];

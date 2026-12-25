@@ -384,6 +384,7 @@
                 <span class="runs__what"><b>{{ titleOf(r.run.request) }}</b> {{ daysOf(r.run.request) }}{{ r.run.request?.askedBy ? ' · by ' + r.run.request?.askedBy : '' }}</span>
                 <span class="runs__got">{{ resultOf(r.run) }}</span><span class="runs__long">{{ lengthOf(r.run) }}</span>
               </button>
+              @if (r.run.agent; as v) { <span class="runs__agent" title="Version of the agent">{{ v.split('+')[0] }}</span> }
               @if (canAsk && (r.cut || r.run.state === 'Failed')) { <button type="button" class="b" (click)="replay(r.run)" [disabled]="busy() || sending() || !overview()">↻ Replay</button> }
             </div>
             @if (opened()?.id === r.run.id && opened(); as full) {
@@ -401,6 +402,50 @@
           </li>
         } @empty { <li class="empty">{{ onlyBad() ? '✓ No error.' : 'The journal starts with the next run.' }}</li> }
       </ol>
+    </section>
+    }
+
+    @if (tab() === 'agent') {
+    <!-- ── Agent ─────────────────────────────────────────────────────────── -->
+    @let a = agent();
+    <section class="hero agent" aria-label="The night agent">
+      <div class="agent__id">
+        <span class="agent__orb" [class.agent__orb--on]="!!active()" aria-hidden="true">☾</span>
+        <div><h2>Night agent <em>alpha</em></h2>
+          <p class="agent__version">{{ a.version ?? 'Version not known yet' }}</p>
+          <p>@if (active()) { ● At work now } @else { Asleep until {{ runs()?.nextUtc | date:'EEEE HH:mm' }} ({{ nextIn() }}) }</p></div>
+      </div>
+      <p class="hero__say">
+        @if (!runs()) { Reading its journal… }
+        @else if (!a.version) { ~ Its last run did not say its version: this starts with {{ releases[0].version }}, once it is deployed on Azure and has run. }
+        @else if (a.late) { ⚠ Version {{ releases[0].version }} is written, but its last run was still with {{ a.version }}. It has to be deployed on Azure, then to run once. }
+        @else { ✓ Its last run was with the latest version, seen since {{ a.sinceUtc | date:'d MMM HH:mm' }}. }
+      </p>
+      <dl class="tiles">
+        <div><dt>Commit</dt><dd>{{ a.commit ?? '–' }}</dd><dd class="sub">of the source code on GitHub</dd></div>
+        <div><dt>Runs without error</dt><dd [class.bad]="a.good < a.runs">{{ a.runs ? a.good + ' of ' + a.runs : '–' }}</dd><dd class="sub">of the journal, {{ a.asked }} asked here</dd></div>
+        <div><dt>Free Azure quota</dt><dd>{{ quota() * 100 | number:'1.0-1' }} %</dd><dd class="sub">used this month, estimated</dd></div>
+        <div><dt>Version of the site</dt><dd>{{ siteVersion }}</dd><dd class="sub">its notes: View menu of the map</dd></div>
+      </dl>
+    </section>
+
+    <section class="card">
+      <header class="card__head"><div><h2>What it does at each run</h2><p>Every day at 04:30 UTC, again at 10:30 UTC for late archives, and when an administrator asks. Only what is missing is done.</p></div></header>
+      <ol class="agent__steps">
+        <li><b>Flights and weather</b><p>Reads the daily archive of adsb.lol, keeps the aircraft around the airport and rebuilds those without a trace. Adds the weather reports (METAR) of the Iowa Environmental Mesonet.</p>
+          <small>{{ a.steps[0].count ? 'About ' + lasting(a.steps[0].seconds) + ' per day, over ' + a.steps[0].count + ' days read' : 'No day read in this journal' }}</small></li>
+        <li><b>Noise</b><p>Asks the site for its public stations and their settings, then computes the level of every second at each one, with the same code as the site.</p>
+          <small>{{ a.steps[1].count ? 'About ' + lasting(a.steps[1].seconds) + ' per day, over ' + a.steps[1].count + ' days computed' : 'No day computed in this journal' }}</small></li>
+        <li><b>Links</b><p>Shares the noise of the day between aircraft types, airlines, movements and hours: the figures of the Noise tab and of the airport report.</p>
+          <small>{{ a.steps[2].count ? 'About ' + lasting(a.steps[2].seconds) + ' per day, over ' + a.steps[2].count + ' days' : 'Nothing in this journal' }}</small></li>
+      </ol>
+      <p class="agent__more">It runs on Azure Functions, in .NET, and is deployed apart from the site: merging a pull request does not update it.
+        <button type="button" class="b" (click)="go('journal')">Open the journal</button></p>
+    </section>
+
+    <section class="card">
+      <header class="card__head"><div><h2>Release notes of the agent</h2><p>The date is that of the program. The versions before 0.6.1 were numbered afterwards: the agent did not say them.</p></div></header>
+      <app-release-list [releases]="releases" [running]="a.version" runningSays="Running on Azure" />
     </section>
     }
   </main>

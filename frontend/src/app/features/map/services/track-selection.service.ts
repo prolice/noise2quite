@@ -3,7 +3,7 @@ import { HistoryTrack, altitudeFt } from '../../../core/models/history.models';
 import { airportTime } from './airport-time';
 
 export type LatLon = [number, number];
-export type ZoneShape = 'rectangle' | 'square' | 'polygon';
+export type ZoneShape = 'rectangle' | 'square' | 'circle' | 'polygon';
 
 /** An area of the map. The flights must go through it, or stay out of it. */
 export interface Zone { id: number; shape: ZoneShape; corners: LatLon[]; avoid: boolean; }

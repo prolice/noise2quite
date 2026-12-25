@@ -1,3 +1,4 @@
+using System.Reflection;
 using Noise2Quite.Tracks;
 
 namespace Noise2Quite.Api.Services;
@@ -24,6 +25,8 @@ public sealed class RunLogProvider : ILoggerProvider
 /// <summary>What a run is doing, saved every few seconds so that it can be followed from the site.</summary>
 public sealed class RunLog : IRunProgress, IAsyncDisposable
 {
+    /// <summary>Of the program that runs: the agent. "0.6.1-alpha+" then the commit.</summary>
+    public static readonly string? Version = Assembly.GetEntryAssembly()?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
     private const int MaxLines = 400;
     private static readonly TimeSpan Every = TimeSpan.FromSeconds(3), Alive = TimeSpan.FromSeconds(60);
 
@@ -70,7 +73,7 @@ public sealed class RunLog : IRunProgress, IAsyncDisposable
         {
             _changed = false;
             return new NightRun(Id, _request, _start, state == RunState.Running ? null : DateTime.UtcNow, DateTime.UtcNow, state,
-                _now is var (kind, date, _) ? $"{kind} {date:yyyy-MM-dd}" : null, Math.Max(_planned, _steps.Count), [.. _steps], [.. _lines]);
+                _now is var (kind, date, _) ? $"{kind} {date:yyyy-MM-dd}" : null, Math.Max(_planned, _steps.Count), [.. _steps], [.. _lines], Version);
         }
     }
 
