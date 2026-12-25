@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { TrafficKind } from '../../../core/models/traffic.models';
+import { exactly } from './glow';
+import { Livery } from './liveries';
 
 /** What the model of each kind looks like. The base is a jet of 38 m, nose towards +y, wheels at z = 0. */
 interface Shape {
@@ -21,11 +23,12 @@ const HIGH_M = 4;
 
 type Point = [number, number];
 
-/** A model at its real size. */
-export function aircraftModel(kind: TrafficKind): THREE.Group {
+/** A model at its real size, in the colours of its airline when they are known. */
+export function aircraftModel(kind: TrafficKind, livery?: Livery | null): THREE.Group {
   const model = new THREE.Group(), body = new THREE.Group();
-  const white = new THREE.MeshStandardMaterial({ color: '#f4f7fb', roughness: .35, metalness: .15, side: THREE.DoubleSide });
-  const blue  = new THREE.MeshStandardMaterial({ color: '#1d4ed8', roughness: .4, side: THREE.DoubleSide });
+  const paint = (color: string) => new THREE.MeshStandardMaterial({ color: livery ? exactly(color) : color, roughness: .35, metalness: .15, side: THREE.DoubleSide });
+  const white = paint(livery?.body ?? '#f4f7fb'), blue = paint(livery?.finTop ?? livery?.fin ?? '#1d4ed8');
+  const wings = livery?.wings ? paint(livery.wings) : white, cowls = livery ? paint(livery.engines) : blue;
   const dark  = new THREE.MeshStandardMaterial({ color: '#1a2233', roughness: .3, side: THREE.DoubleSide });
   const disc  = new THREE.MeshStandardMaterial({ color: '#cbd5e1', transparent: true, opacity: .35, side: THREE.DoubleSide, depthWrite: false });
   const add = (geometry: THREE.BufferGeometry, material: THREE.Material, x = 0, y = 0, z = 0) => {
@@ -45,19 +48,19 @@ export function aircraftModel(kind: TrafficKind): THREE.Group {
     turned([[0, 19.5], [.7, 19], [1.35, 17.6], [1.85, 15.5], [2, 13], [2, -7], [1.7, -11], [1, -16], [.3, -19], [0, -19.2]], white);
     add(new THREE.SphereGeometry(1.5, 16, 8, 0, Math.PI * 2, 0, 1.1), dark, 0, 16.4, .75).scale.set(.95, 1.3, .7);
     const engine = (x: number, y: number, z: number) => {
-      add(new THREE.CylinderGeometry(1.15, .8, 4.6, 20), blue, x, y, z);
+      add(new THREE.CylinderGeometry(1.15, .8, 4.6, 20), cowls, x, y, z);
       add(new THREE.CircleGeometry(1, 20), dark, x, y + 2.32, z).rotation.x = -Math.PI / 2;
     };
     const propeller = (x: number, y: number, z: number) => { add(new THREE.CircleGeometry(3.1, 28), disc, x, y, z).rotation.x = -Math.PI / 2; };
     for (const s of [-1, 1]) {
-      slab(straight ? [[s, 4.4], [s * 20, 3.2], [s * 20, .6], [s, .2]] : [[s * 1.5, 5.5], [s * 17, -4.5], [s * 17, -6.2], [s * 6, -2.6], [s * 1.5, -2.4]], .45, white, 0, 0, wingZ);
+      slab(straight ? [[s, 4.4], [s * 20, 3.2], [s * 20, .6], [s, .2]] : [[s * 1.5, 5.5], [s * 17, -4.5], [s * 17, -6.2], [s * 6, -2.6], [s * 1.5, -2.4]], .45, wings, 0, 0, wingZ);
       slab(straight ? [[s * .3, -15.4], [s * 7, -16], [s * 7, -18.2], [s * .3, -18.6]] : [[s * .6, -14], [s * 6.6, -17.6], [s * 6.6, -18.8], [s * .6, -17.6]], .25, white, 0, 0, straight ? 5.6 : .5);
       if (!straight) slab([[0, 0], [2.4, -1.4], [2.4, -2.4], [0, -1.9]], .2, blue, s * 17, -4.4, -.7).rotation.y = -Math.PI / 2;
       if (!straight && (shape.engines ?? 'wing') === 'wing') engine(s * 5.6, 3.6, -2.2);
       if (shape.engines === 'four') { engine(s * 5.6, 3.6, -2.2); engine(s * 11, .2, -2); }
       if (shape.engines === 'tail') engine(s * 2.9, -9.5, 1);
       if ((shape.propellers ?? 0) >= 2) for (const x of shape.propellers === 4 ? [6, 12] : [6]) {
-        add(new THREE.CylinderGeometry(.75, .5, 5, 16), blue, s * x, 4, wingZ - .3);
+        add(new THREE.CylinderGeometry(.75, .5, 5, 16), cowls, s * x, 4, wingZ - .3);
         propeller(s * x, 6.7, wingZ - .3);
       }
     }

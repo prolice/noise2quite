@@ -32,6 +32,9 @@ public sealed partial class TrafficKindService(
             presence.GetCategory(icao24), presence.GetCallsign(icao24), onGround);
     }
 
+    /// <summary>ICAO type designator from the registry, null when unknown.</summary>
+    public string? TypeOf(string icao24) => registry.Lookup(icao24)?.Typecode is { Length: > 0 } type ? type.ToUpperInvariant() : null;
+
     public bool IsAircraft(string icao24, bool onGround) => IsAircraft(Of(icao24, onGround));
 
     public static bool IsAircraft(TrafficKind kind) => kind < TrafficKind.FireVehicle;

@@ -9,6 +9,8 @@ public sealed record LiveAircraft(
     string?            Callsign,
     /// <summary>Aircraft or airport vehicle, for its picture on the map.</summary>
     TrafficKind        Kind,
+    /// <summary>ICAO type designator, such as B738, for its shape in 3D. Null when the registry does not know it.</summary>
+    string?            Type,
     double             Lat,
     double             Lon,
     double?            Altitude,

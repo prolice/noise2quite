@@ -22,6 +22,7 @@
     ".json": "application/json",
     ".mjs":  "text/javascript",
     ".png":  "image/png",
+    ".glb":  "model/gltf-binary",
     ".webp": "image/webp"
   }
 }

@@ -161,6 +161,7 @@ export function starField(shared: SharedUniforms): THREE.Points {
 export function free(object: THREE.Object3D): void {
   object.traverse(o => {
     const mesh = o as THREE.Mesh;
+    if (mesh.userData['shared']) return;   // others still show it
     mesh.geometry?.dispose();
     for (const m of [mesh.material ?? []].flat()) m.dispose();
   });

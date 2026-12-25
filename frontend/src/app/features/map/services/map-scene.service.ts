@@ -106,6 +106,11 @@ export class MapSceneService implements OnDestroy {
     return this.mode() === 'replay' ? this.replay.flightOf(icao24)?.traffic ?? 'Jet' : this.orchestration.kindOf(icao24);
   }
 
+  /** Its ICAO type, such as B738. */
+  typeOf(icao24: string): string | null {
+    return this.mode() === 'replay' ? this.replay.flightOf(icao24)?.aircraftType ?? null : this.orchestration.typeOf(icao24);
+  }
+
   /** When its flight of the replay started; null in Live. */
   flightStart(icao24: string): number | null {
     return this.mode() === 'replay' ? this.replay.flightOf(icao24)?.startUtc ?? null : null;
