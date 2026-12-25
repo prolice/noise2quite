@@ -44,13 +44,16 @@ export type BasemapId =
   | 'openmaps_openhikingmap';
 
 // ── Map settings persisted in localStorage ───────────────────────────────────
-/** How the pictures of the map are shown. The dark looks are filters of the browser, for any map. */
-export type BasemapLook = 'normal' | 'dark' | 'dark-gray';
+/** How the pictures of the map are shown. All but the first are filters of the browser, for any map. */
+export type BasemapLook = 'normal' | 'light' | 'light-gray' | 'gray' | 'dark' | 'dark-gray';
 
 export const BASEMAP_LOOKS: { id: BasemapLook; uiLabel: string }[] = [
-  { id: 'normal',    uiLabel: 'Normal' },
-  { id: 'dark',      uiLabel: 'Dark' },
-  { id: 'dark-gray', uiLabel: 'Dark, in gray' },
+  { id: 'normal',     uiLabel: 'Normal' },
+  { id: 'light',      uiLabel: 'Light' },
+  { id: 'light-gray', uiLabel: 'Light, in gray' },
+  { id: 'gray',       uiLabel: 'Gray' },
+  { id: 'dark',       uiLabel: 'Dark' },
+  { id: 'dark-gray',  uiLabel: 'Dark, in gray' },
 ];
 
 export interface MapSettings {
