@@ -3,6 +3,9 @@ import * as THREE from 'three';
 /** What shines adds its light to the picture behind it. */
 export const GLOW = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide } as const;
 
+/** A colour that comes out exactly as it is written, to match a legend: Three.js would convert it. */
+export const exactly = (colour: string): THREE.Color => new THREE.Color().setStyle(colour, THREE.LinearSRGBColorSpace);
+
 /** Read by every shader of the scene. */
 export interface SharedUniforms {
   /** Seconds since the start: for what moves by itself. */
@@ -31,8 +34,8 @@ export interface RibbonOptions {
 }
 
 /** A line of light, as wide near as far, that knows when each of its points was passed. */
-export function ribbon(x: number[], y: number[], z: number[], t: number[], shared: SharedUniforms, o: RibbonOptions): THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> {
-  const mesh = new THREE.Mesh(ribbonGeometry(x, y, z, t), new THREE.ShaderMaterial({
+export function ribbon(shared: SharedUniforms, o: RibbonOptions): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
     ...GLOW,
     uniforms: { now: o.now ?? { value: 0 }, view: shared.view, glow: shared.glow, colour: { value: o.colour }, wide: { value: o.width }, life: { value: o.life } },
     vertexShader: `
@@ -52,12 +55,13 @@ export function ribbon(x: number[], y: number[], z: number[], t: number[], share
         float core = exp(-s * s * 22.), halo = exp(-s * s * 3.5) - .03;
         gl_FragColor = vec4(mix(colour, vec3(1), core * .6 * f) * (core + halo * .45) * f * mix(.75, 1., glow), 1.);
       }`,
-  }));
-  mesh.frustumCulled = false;
-  return mesh;
+  });
 }
 
-export function ribbonGeometry(x: number[], y: number[], z: number[], t: number[]): THREE.BufferGeometry {
+/** Metres, and seconds. */
+export interface Path { x: number[]; y: number[]; z: number[]; t: number[]; }
+
+export function ribbonGeometry({ x, y, z, t }: Path): THREE.BufferGeometry {
   const place: number[] = [], ahead: number[] = [], side: number[] = [], passed: number[] = [], faces: number[] = [], last = t.length - 1;
   for (let i = 0; i <= last; i++) {
     const a = Math.max(0, i - 1), b = Math.min(last, i + 1);
@@ -72,6 +76,34 @@ export function ribbonGeometry(x: number[], y: number[], z: number[], t: number[
 }
 /** No line where nobody knows the way. */
 const HOLE_S = 5;
+
+/** A curtain of light from the path to the ground, with a line every 1,000 ft: the altitude can be read. */
+export function curtain(colour: THREE.Color, life: number, shared: SharedUniforms): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    ...GLOW, uniforms: { now: { value: 0 }, glow: shared.glow, colour: { value: colour }, life: { value: life } },
+    vertexShader: `
+      attribute float passed, top, high; varying float t, v, m;
+      void main() { t = passed; v = top; m = top * high; gl_Position = projectionMatrix * vec4(position, 1.); }`,
+    fragmentShader: `
+      uniform float now, glow, life; uniform vec3 colour; varying float t, v, m;
+      void main() {
+        float age = now - t; if (age < 0. || age > life) discard;
+        float line = smoothstep(.93, 1., abs(fract(m / 304.8) * 2. - 1.));
+        gl_FragColor = vec4(colour * (.07 + .3 * v * v * v + line * .16) * (1. - age / life) * mix(.8, .75, glow), 1.);
+      }`,
+  });
+}
+
+export function curtainGeometry({ x, y, z, t }: Path, ground: (x: number, y: number) => number): THREE.BufferGeometry {
+  const place: number[] = [], passed: number[] = [], top: number[] = [], high: number[] = [], faces: number[] = [], step = 2;
+  for (let i = 0; i < t.length; i += step) {
+    const g = ground(x[i], y[i]), q = passed.length;
+    place.push(x[i], y[i], z[i], x[i], y[i], g);
+    passed.push(t[i], t[i]); top.push(1, 0); high.push(z[i] - g, z[i] - g);
+    if (i + step < t.length && t[i + step] - t[i] <= HOLE_S + step) faces.push(q, q + 1, q + 2, q + 1, q + 3, q + 2);
+  }
+  return geometry(place, faces, { passed: [passed, 1], top: [top, 1], high: [high, 1] });
+}
 
 export function geometry(place: number[], faces: number[] | null, more: Record<string, [number[], number]>): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();

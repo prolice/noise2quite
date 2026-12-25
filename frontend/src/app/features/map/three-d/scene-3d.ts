@@ -5,7 +5,8 @@ import { TRAFFIC_KINDS } from '../components/map/traffic-icon';
 import { aircraftModel, lengthOf } from './aircraft-model';
 import type { Look } from './basemap-3d';
 import { FlightPath } from './flight-path';
-import { RibbonOptions, SharedUniforms, free, lamp, ribbon, ribbonGeometry, sharedUniforms, starField } from './glow';
+import { SharedUniforms, curtain, curtainGeometry, free, lamp, ribbon, ribbonGeometry, sharedUniforms, starField } from './glow';
+import { Ground } from './ground';
 import { LocalFrame } from './local-frame';
 
 /** One aircraft where the scene must draw it. Metres around the airport, angles in radians. */
@@ -39,7 +40,12 @@ export class Scene3d implements CustomLayerInterface {
   private readonly ambient = new THREE.HemisphereLight('#dfe9ff', '#6a5a50', 1);
   private readonly sun     = new THREE.DirectionalLight('#ffffff', 2);
   private readonly planes  = new Map<string, Plane>();
-  private readonly trails  = new Map<string, { mesh: ReturnType<typeof ribbon>; path: FlightPath; points: number }>();
+  private readonly trails   = new PathLayer(this.scene, ribbonGeometry, ({ colour, whole }) =>
+    ribbon(this.shared, { colour: new THREE.Color(colour).multiplyScalar(whole ? .45 : 1), life: whole ? 1e9 : TRAIL_S, width: 7 }));
+  private readonly curtains = new PathLayer(this.scene, path => curtainGeometry(path, (x, y) => this.ground.at(x, y)), ({ colour }) =>
+    curtain(new THREE.Color(colour), TRAIL_S, this.shared));
+  /** Where the relief is. */
+  ground = Ground.flat;
   private renderer?: THREE.WebGLRenderer;
   private map?: MapLibre;
   private toMap = new THREE.Matrix4();
@@ -102,9 +108,9 @@ export class Scene3d implements CustomLayerInterface {
 
   private clear(): void {
     for (const p of this.planes.values()) free(p.model);
-    for (const t of this.trails.values()) free(t.mesh);
     this.planes.clear();
-    this.trails.clear();
+    this.trails.show([]);
+    this.curtains.show([]);
   }
 
   // ── What it shows ───────────────────────────────────────────────────────
@@ -156,25 +162,36 @@ export class Scene3d implements CustomLayerInterface {
     return { model, kind: p.kind, strobe, landing, phase: parseInt(p.icao24.slice(-2), 16) / 256 || 0 };
   }
 
-  showTrails(trails: readonly Trail[], options: Pick<RibbonOptions, 'width'> = { width: 7 }): void {
+  showTrails(trails: readonly Trail[]): void { this.trails.show(trails); }
+  showCurtains(trails: readonly Trail[]): void { this.curtains.show(trails); }
+}
+
+/** One drawing for each path, kept from one picture to the next. */
+class PathLayer {
+  private readonly drawn = new Map<string, { mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; path: FlightPath; size: number; first: number }>();
+
+  constructor(private readonly scene: THREE.Scene, private readonly shape: (path: FlightPath) => THREE.BufferGeometry,
+              private readonly material: (trail: Trail) => THREE.ShaderMaterial) {}
+
+  show(trails: readonly Trail[]): void {
     const seen = new Set<string>();
-    for (const { id, path, colour, utc, whole } of trails) {
+    for (const trail of trails) {
+      const { id, path } = trail, [size, first] = [path.t.length, path.t[0]];
       seen.add(id);
-      let trail = this.trails.get(id);
-      if (trail && trail.path !== path) { free(trail.mesh); trail = undefined; }
-      if (!trail) {
-        const mesh = ribbon(path.x, path.y, path.z, path.t, this.shared, { colour: new THREE.Color(colour).multiplyScalar(whole ? .45 : 1), life: whole ? 1e9 : TRAIL_S, ...options });
+      let d = this.drawn.get(id);
+      if (d && d.path !== path) { free(d.mesh); d = undefined; }
+      if (!d) {
+        const mesh = new THREE.Mesh(this.shape(path), this.material(trail));
+        mesh.frustumCulled = false;
         this.scene.add(mesh);
-        this.trails.set(id, trail = { mesh, path, points: path.t.length });
-      } else if (trail.points !== path.t.length || path.t[0] !== trail.mesh.userData['first']) {
-        // In Live, the path grows.
-        trail.mesh.geometry.dispose();
-        trail.mesh.geometry = ribbonGeometry(path.x, path.y, path.z, path.t);
-        trail.points = path.t.length;
+        this.drawn.set(id, d = { mesh, path, size, first });
+      } else if (d.size !== size || d.first !== first) {   // in Live, the path grows
+        d.mesh.geometry.dispose();
+        d.mesh.geometry = this.shape(path);
+        [d.size, d.first] = [size, first];
       }
-      trail.mesh.userData['first'] = path.t[0];
-      trail.mesh.material.uniforms['now'].value = whole ? 1e8 : utc - path.start;
+      d.mesh.material.uniforms['now'].value = trail.whole ? 1e8 : trail.utc - path.start;
     }
-    for (const [id, trail] of this.trails) if (!seen.has(id)) { free(trail.mesh); this.trails.delete(id); }
+    for (const [id, d] of this.drawn) if (!seen.has(id)) { free(d.mesh); this.drawn.delete(id); }
   }
 }

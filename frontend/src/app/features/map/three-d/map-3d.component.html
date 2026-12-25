@@ -19,6 +19,11 @@
     </div>
     @for (c of choices; track c.id) {
       <label class="m3__choice">{{ c.label }}<input type="checkbox" [checked]="shown()[c.id]" (change)="toggle(c.id)"></label>
+      @if (c.id === 'noise' && shown().noise) {
+        <div class="m3__legend" title="Calculated by the server for each aircraft, over flat ground. Where two of them meet, the louder one is shown.">
+          @for (l of legend; track l.level) { <span><i [style.background]="l.colour"></i>{{ l.level }}</span> } dB(A)
+        </div>
+      }
     }
   </details>
 

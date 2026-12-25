@@ -14,13 +14,16 @@ import { InterpolatedAircraft } from '../services/aircraft-interpolation.service
 import { MapDataService } from '../services/map-data.service';
 import { MapFrame, MapSceneService } from '../services/map-scene.service';
 import { NOISE_COLOURS, noiseCategory } from '../services/noise-level';
+import { FOOTPRINT_COLOURS } from '../services/noise-footprint-layer.service';
 import { NoiseTickService } from '../services/noise-tick.service';
 import { ReplayService } from '../services/replay.service';
 import { TrackHistoryService } from '../services/track-history.service';
 import { CameraId, CameraRig, FOV, Shot } from './camera-rig';
 import { CITY, LOOKS, Light, TRAFFIC_CREDIT, cityLights, lightMap, mapStyle } from './basemap-3d';
+import { LevelColumn } from './columns';
 import { FlightPath } from './flight-path';
-import { Ground } from './ground';
+import { GROUND_M, Ground } from './ground';
+import { Footprints, NoiseCarpet, NoiseSource } from './ground-noise';
 import { Address, ListeningPlace, findAddresses } from './listening-place';
 import { LocalFrame } from './local-frame';
 import { Pose, Scene3d, TRAIL_S, Trail } from './scene-3d';
@@ -32,8 +35,8 @@ const TELL_EVERY_MS = 200;
 export const TRAIL_COLOURS: Record<PassageKind, string> = { Arrival: '#ff8a3d', Departure: '#4c9dff', Overflight: '#c9d4ee', Local: '#e879f9' };
 const LIVE_TRAIL = '#60a5fa', NO_LEVEL = '#4b5563';
 
-type Choice = 'trails' | 'buildings' | 'labels';
-interface Station { feature: NoiseMeasurementFeature; x: number; y: number; z: number; label: HTMLButtonElement; }
+type Choice = 'trails' | 'curtains' | 'noise' | 'columns' | 'buildings' | 'labels';
+interface Station { feature: NoiseMeasurementFeature; x: number; y: number; z: number; label: HTMLButtonElement; column: LevelColumn; level: number | null; colour: string; }
 interface AircraftCard {
   name: string; about: string; altitude: string; speed: string; climb: string;
   /** The station where it is the loudest now. */
@@ -93,15 +96,20 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
   readonly found    = signal<Address[]>([]);
   /** What to say of the search. */
   readonly search   = signal<string | null>(null);
-  readonly shown   = signal<Record<Choice, boolean>>({ trails: true, buildings: true, labels: true });
+  readonly shown   = signal<Record<Choice, boolean>>({ trails: true, curtains: true, noise: true, columns: true, buildings: true, labels: true });
   readonly choices: { id: Choice; label: string }[] =
-    [{ id: 'trails', label: 'Light trails' }, { id: 'buildings', label: '3D buildings' }, { id: 'labels', label: 'Labels' }];
+    [{ id: 'trails', label: 'Light trails' }, { id: 'curtains', label: 'Altitude curtains' }, { id: 'noise', label: 'Noise on the ground' },
+     { id: 'columns', label: 'Station columns' }, { id: 'buildings', label: '3D buildings' }, { id: 'labels', label: 'Labels' }];
+  readonly legend = [40, 50, 60, 70].map((level, i) => ({ level, colour: FOOTPRINT_COLOURS[i] }));
   readonly card    = signal<AircraftCard | null>(null);
   readonly station = signal<StationCard | null>(null);
   readonly roomy   = window.innerWidth > 900;
 
   private map?: ml.Map;
   private readonly scene = new Scene3d();
+  private readonly carpet = new NoiseCarpet(this.scene.scene, this.scene.shared);
+  private readonly footprints = new Footprints(({ icao24, altitudeFt }, utc) => this.source.mode() === 'replay'
+    ? this.api.getHistoryFootprint(icao24, Math.round(utc)) : this.api.getFootprintProfile(icao24, altitudeFt));
   private readonly rig   = new CameraRig(matchMedia('(prefers-reduced-motion: reduce)').matches);
   private dragged: [number, number] | null = null;
   private frame  = new LocalFrame(0, 0);
@@ -161,6 +169,9 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
     window.removeEventListener('pointermove', this.onMove);
     window.removeEventListener('pointerup', this.onUp);
     this.source.selected.set(null);
+    this.stations.forEach(s => s.column.remove());
+    this.carpet.dispose();
+    this.footprints.clear();
     this.map?.remove();
     ml.removeProtocol(CITY);
   }
@@ -196,7 +207,9 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
   }
 
   private setGround(ground: Ground): void {
-    this.ground    = ground;
+    this.ground    = this.scene.ground = ground;
+    this.carpet.setGround(ground);
+    this.footprints.clear();
     this.home.update(h => h && { ...h, z: ground.at(h.x, h.y) });
     this.pastPaths = new WeakMap();
     this.livePaths.clear();
@@ -211,14 +224,31 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
     this.lastMs = nowMs;
     const utc = this.source.moment().utc;
     this.states = new Map(states.map(a => [a.icao24, a]));
+    if (replayed !== this.replayed) { this.replayed = replayed; this.footprints.clear(); }
     this.poses  = states.flatMap(a => this.poseOf(a, utc, replayed) ?? []);
     for (const icao24 of this.livePaths.keys()) if (replayed || !this.states.has(icao24)) this.livePaths.delete(icao24);
     const chosen = replayed ? states.find(a => this.replay.takeSelection(a.icao24)) : undefined;   // in the list of flights
     if (chosen) this.select(chosen.icao24);
     this.aim(dt);
     if (nowMs - this.toldMs >= TELL_EVERY_MS) { this.toldMs = nowMs; this.tell(utc); }
+    this.carpet.show(this.shown().noise ? this.footprints.of(this.noisy(), utc, nowMs) : []);
+    for (const s of this.stations) s.column.show(s.level, s.colour, this.shown().columns && !this.standsAt(s), dt);
     this.map!.triggerRepaint();
   };
+  private replayed = false;
+
+  /** Aircraft whose noise may reach the ground here: the one selected, then the closest ones. */
+  private noisy(): NoiseSource[] {
+    const far = (p: Pose) => p.icao24 === this.source.selected() ? -1 : Math.hypot(p.x, p.y);
+    return this.poses.filter(p => !p.onGround && isAircraft(p.kind) && p.height < NOISY_BELOW_M && far(p) < GROUND_M / 2).sort((a, b) => far(a) - far(b))
+      .map(p => ({ icao24: p.icao24, x: p.x, y: p.y, heading: p.heading, altitudeFt: (this.states.get(p.icao24)?.baroAltitude ?? p.z) * FEET }));
+  }
+
+  /** A column around the eye would hide everything. */
+  private standsAt(s: Station): boolean {
+    const home = this.camera() === 'ground' ? this.home() : null;
+    return home !== null && Math.hypot(home.x - s.x, home.y - s.y) < 900;
+  }
 
   /** Null without an altitude: its place in the air would be invented. */
   private poseOf(a: InterpolatedAircraft, utc: number, replayed: boolean): Pose | null {
@@ -254,7 +284,6 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
 
   /** The trail of an aircraft that has landed goes out slowly. */
   private trails(): Trail[] {
-    if (!this.shown().trails) return [];
     const utc = this.source.moment().utc;
     if (this.source.mode() !== 'replay')
       return [...this.livePaths].map(([id, path]) => ({ id, path, utc, colour: LIVE_TRAIL }));
@@ -266,7 +295,9 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
 
   private draw(): void {
     this.scene.showAircraft(this.poses);
-    this.scene.showTrails(this.trails());
+    const trails = this.trails();
+    this.scene.showTrails(this.shown().trails ? trails : []);
+    this.scene.showCurtains(this.shown().curtains ? trails.filter(t => !t.whole) : []);
     this.placeLabels();
   }
 
@@ -285,7 +316,7 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
       this.put(label, p.x, p.y, p.z, 14, -34);
     }
     for (const [icao24, label] of this.labels) if (!seen.has(icao24)) { label.remove(); this.labels.delete(icao24); }
-    for (const s of this.stations) this.put(s.label, s.x, s.y, s.z, null, -26);
+    for (const s of this.stations) this.put(s.label, s.x, s.y, s.z + s.column.height, null, -26);
   }
 
   /** @param left Null: centred on the place. */
@@ -312,7 +343,7 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
   go(id: CameraId, from: Shot | null = this.view()): void {
     if (!this.map || this.loading() && id !== 'airport') return;
     if (id === 'ground' && !this.home()) this.listenAt(this.closestStation());
-    if (id === 'ground') this.stationId = null;   // its window says the same
+    if (id === 'ground' && this.camera() !== 'ground') this.select(null);   // room for the window of the place
     this.camera.set(id);
     this.rig.use(id, from, this.scene.shared.clock.value, from === ARRIVAL);
     const free = id === 'free';
@@ -439,13 +470,13 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
   };
 
   private setStations(): void {
-    this.stations.forEach(s => s.label.remove());
+    this.stations.forEach(s => { s.label.remove(); s.column.remove(); });
     if (!this.labelBox) return;
     this.stations = this.features.map(feature => {
       const [lon, lat] = feature.geometry.coordinates, [x, y] = this.frame.toLocal(lat, lon);
       const label = this.label('m3__level');
       label.onclick = () => { this.select(null); this.stationId = feature.properties.id; this.tell(this.source.moment().utc); };
-      return { feature, x, y, z: this.ground.at(x, y), label };
+      return { feature, x, y, z: this.ground.at(x, y), label, level: null, colour: NO_LEVEL, column: new LevelColumn(this.scene.scene, this.scene.shared, x, y, this.ground.at(x, y)) };
     });
     if (!this.stations.some(s => s.feature.properties.id === this.stationId)) this.stationId = null;
     this.places.set(this.stations.map(s => ({ id: s.feature.properties.id, name: s.feature.properties.name })).sort((a, b) => a.name.localeCompare(b.name)));
@@ -480,7 +511,8 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
     for (const s of this.stations) {
       const { id, name } = s.feature.properties, item = this.noise.getLatest(id), level = item?.hasData ? Math.round(item.lpTotal_dB) : null;
       write(s.label, level === null ? '–' : String(level));
-      s.label.style.background = level === null ? NO_LEVEL : NOISE_COLOURS[noiseCategory(item!.lpTotal_dB)];
+      s.level  = level;
+      s.label.style.background = s.colour = level === null ? NO_LEVEL : NOISE_COLOURS[noiseCategory(item!.lpTotal_dB)];
       const title = level === null ? `${name}: no level now` : `${name}: ${level} dB(A), calculated`;
       if (s.label.title !== title) s.label.title = title;
       if (id === this.stationId)
@@ -551,6 +583,9 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
 const MAX_PITCH = 84;
 /** In the air, near the airport. */
 const interest = (p: Pose): number => (p.onGround ? 0 : 3) - Math.hypot(p.x, p.y) / 8000;
+
+/** Higher ones are left out: each one is a request to the server. */
+const NOISY_BELOW_M = 6000;
 
 /** The estimated ends of a flight are outside its recorded time. */
 const BEFORE_S = 1800;

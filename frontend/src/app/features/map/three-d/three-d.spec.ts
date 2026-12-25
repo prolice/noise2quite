@@ -81,7 +81,7 @@ describe('path of a flight', () => {
     expect(path.at(1090)).toBeNull();
     expect(path.at(1020)).not.toBeNull();
     expect(path.at(1150)).not.toBeNull();
-    expect(ribbonGeometry(path.x, path.y, path.z, path.t).index!.count).toBe((path.t.length - 2) * 6);
+    expect(ribbonGeometry(path).index!.count).toBe((path.t.length - 2) * 6);
   });
 
   it('leans in a turn, on the side of the turn, and stays level on a straight line', () => {
