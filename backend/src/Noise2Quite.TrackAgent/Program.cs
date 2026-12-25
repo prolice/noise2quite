@@ -16,7 +16,8 @@ using Noise2Quite.Tracks;
 if (args is ["record", var date, var folder])
 {
     using var logs = LoggerFactory.Create(b => b.AddSimpleConsole(o => { o.SingleLine = true; o.TimestampFormat = "HH:mm:ss "; }));
-    var recorder = Recorder(new HttpClient(), logs.CreateLogger("agent"), new TrackAgentOptions());
+    using var registry = new AircraftRegistryService(new ResourcePathResolver(Host.CreateApplicationBuilder().Environment), logs.CreateLogger<AircraftRegistryService>());
+    var recorder = Recorder(new HttpClient(), logs.CreateLogger("agent"), new TrackAgentOptions(), registry);
     if (await recorder.ReadAsync(DateOnly.ParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture), default) is not { } day) return 1;
     await new FolderTrackStore(folder).SaveAsync(day, default);
     return 0;
@@ -32,7 +33,7 @@ var options = builder.Configuration.GetSection(TrackAgentOptions.Section).Get<Tr
 builder.Services.AddSingleton(options);
 builder.Services.AddHttpClient(TrackAgentOptions.Section);
 builder.Services.AddSingleton(sp => Recorder(
-    sp.GetRequiredService<IHttpClientFactory>().CreateClient(TrackAgentOptions.Section), sp.GetRequiredService<ILogger<TrackRecorder>>(), options));
+    sp.GetRequiredService<IHttpClientFactory>().CreateClient(TrackAgentOptions.Section), sp.GetRequiredService<ILogger<TrackRecorder>>(), options, sp.GetRequiredService<AircraftRegistryService>()));
 builder.Services.AddSingleton(_ => new CosmosClient(options.CosmosEndpoint, new DefaultAzureCredential(), CosmosTrackStore.ClientOptions)
     .GetContainer(options.Database, options.Container));
 builder.Services.AddSingleton(sp => new CosmosTrackStore(sp.GetRequiredService<Container>(), options.KeepDays));
@@ -90,10 +91,13 @@ if (noiseFolder is not null)
 await app.RunAsync();
 return 0;
 
-static TrackRecorder Recorder(HttpClient http, ILogger log, TrackAgentOptions o)
+static TrackRecorder Recorder(HttpClient http, ILogger log, TrackAgentOptions o, AircraftRegistryService registry)
 {
     http.DefaultRequestHeaders.UserAgent.ParseAdd("track-recorder/1.0");
-    return new TrackRecorder(http, log, new TrackedAirport(o.Airport, o.Lat, o.Lon, o.ElevationM), new TrackArea(o.RadiusKm, o.MaxAltitudeFt, o.TrackRadiusKm));
+    return new TrackRecorder(http, log, new TrackedAirport(o.Airport, o.Lat, o.Lon, o.ElevationM), new TrackArea(o.RadiusKm, o.MaxAltitudeFt, o.TrackRadiusKm))
+    {
+        Registry = icao24 => registry.Lookup(icao24) is { } known ? (known.Typecode, known.Registration) : default,
+    };
 }
 
 /// <summary>On a PC: the days of the database count as saved, but nothing is ever written there.</summary>

@@ -32,8 +32,9 @@ public sealed class TrackHistoryOptions
 /// <param name="Date">Day at the airport, not UTC.</param>
 /// <param name="Tracks">Passages that started that day.</param>
 /// <param name="Recorded">Share of the day with traffic data, 0 to 1.</param>
-/// <param name="Missing">Aircraft whose track is not in the source, in the UTC day of the same date.</param>
-public sealed record HistoryDay(DateOnly Date, long FromUtc, long ToUtc, int Tracks, double Recorded, IReadOnlyList<HistoryGap> Gaps, int Missing);
+/// <param name="Missing">Aircraft without a track, in the UTC day of the same date.</param>
+/// <param name="Rebuilt">Passages rebuilt in that UTC day. Null: saved before the agent did it.</param>
+public sealed record HistoryDay(DateOnly Date, long FromUtc, long ToUtc, int Tracks, double Recorded, IReadOnlyList<HistoryGap> Gaps, int Missing, int? Rebuilt);
 
 /// <summary>A period without data, which is not a period without aircraft.</summary>
 public sealed record HistoryGap(long FromUtc, long ToUtc);
@@ -83,7 +84,7 @@ public sealed class TrackHistoryService(ITrackReader reader, IOptions<TrackHisto
             return new HistoryDay(d.Date, d.From, d.To,
                 UtcDays(d.From, d.To).Sum(u => known.TryGetValue(u, out var s) ? s.Starts.Count(t => t >= d.From && t < d.To) : 0),
                 Math.Round(1 - gaps.Sum(g => g.ToUtc - g.FromUtc) / (double)(d.To - d.From), 3), gaps,
-                known.GetValueOrDefault(d.Date)?.Missing ?? 0);
+                known.GetValueOrDefault(d.Date)?.Missing ?? 0, known.GetValueOrDefault(d.Date)?.Rebuilt);
         }).ToList();
     }
 

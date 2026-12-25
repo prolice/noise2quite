@@ -143,7 +143,7 @@ export const LIMITS: readonly string[] = [
   'ISO 20906 [10] covers permanently installed sound monitoring systems. A virtual station is not one, and this report does not claim conformity with it.',
   'Buildings, reflections, wind and other sources of noise are not modelled. The height of each station is known; the ground between it and the aircraft is taken as flat and soft.',
   'The engine variant, the weight and the thrust are assumed. Reverse thrust, taxiing and engine tests are not included.',
-  'Tracks have a position every few seconds to minutes. Between them the path is interpolated, and near the runway the missing ends are estimated. Aircraft without ADS-B are absent.',
+  'Tracks have a position every few seconds to minutes. Between them the path is interpolated, and near the runway the missing ends are estimated. When the source has no track of a flight, it is rebuilt from positions 10 to 30 s apart: on the day tried, Lden changed by 0.5 dB at most. Aircraft without ADS-B are absent.',
 ];
 
 /** The formulas and the model: two sections, the same in every report. */

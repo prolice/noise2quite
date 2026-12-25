@@ -168,6 +168,61 @@ public class TrackRecorderTests
         else (await read())!.Missing.Should().Be(6);
     }
 
+    /// <summary>An aircraft without a trace, in one snapshot after the other on its way to the airport.</summary>
+    private static byte[] Approach(uint address, int stepS, int count, double kmAway = 0, int laterS = 0)
+    {
+        var data = new List<byte>();
+        for (var i = 0; i < count; i++)
+        {
+            var ms = (long)((Midnight + 36000 + laterS + i * stepS) * 1000);
+            var at = i * stepS / 400.0;                           // 0.5° in 400 s: 170 kt
+            var e  = Entry(address, (int)Math.Round((Lat + kmAway / 111.32) * 1e6), (int)Math.Round((Lon - 0.5 * (1 - at)) * 1e6), (short)((6000 - 5000 * at) / 25));
+            BinaryPrimitives.WriteInt16LittleEndian(e.AsSpan(14), 1700);
+            var name = Entry(address, 1 << 30, 0, 0);
+            Encoding.ASCII.GetBytes("RYR9V   ").CopyTo(name, 8);
+            data.AddRange([.. Entry(0x0e7f7c9d, (int)(ms >> 32), unchecked((int)(ms & 0xffffffff)), 0), .. e, .. name]);
+        }
+        return Zip([.. data]);
+    }
+
+    /// <summary>As the 7 airliners of Charleroi on 24 December 2026.</summary>
+    [Fact]
+    public async Task AircraftWithoutATrace_IsRebuiltFromTheSnapshots()
+    {
+        var recorder = new TrackRecorder(Web(Tar([.. Traces, .. Heatmaps, ("heatmap/22.bin.ttf", Approach(0x4cadc4, 10, 40))])).CreateClient(""),
+            NullLogger.Instance, new TrackedAirport("EBCI", Lat, Lon, 187), new TrackArea())
+            { HeatmapBytes = 1_000_000, RetryDelay = TimeSpan.Zero, Registry = id => id == "4cadc4" ? ("B38M", "EI-IGG") : default };
+        var day = (await recorder.ReadAsync(Day, default))!;
+
+        day.Missing.Should().Be(0);
+        day.Tracks.Single(t => t.Icao24 == "4ca24e").Rebuilt.Should().BeFalse();
+        var track = day.Tracks.Single(t => t.Icao24 == "4cadc4");
+        (track.Rebuilt, track.Callsign, track.AircraftType, track.Registration, track.Kind).Should().Be((true, "RYR9V", "B38M", "EI-IGG", TrackKind.Arrival));
+        var points = TrackPoints.Read(track.Points, track.StartUtc);
+        points.Should().HaveCount(40).And.OnlyContain(p => p.SpeedKt == 170 && Math.Abs(p.TrackDeg!.Value - 90) < 0.5);
+        points[20].VerticalRateFtMin.Should().BeInRange(-900, -600);
+    }
+
+    [Theory]
+    [InlineData(10, 0, 0, 1)]
+    [InlineData(40, 0, 1, 0)]                                    // too far apart to be trusted
+    [InlineData(10, 33, 0, 0)]                                   // looked at, but outside the area: not missing
+    public async Task AircraftWithoutATrace_IsMissing_OnlyWhenItCannotBeRebuilt(int stepS, double kmAway, int missing, int rebuilt)
+    {
+        var day = (await Recorder(Web(Tar([.. Traces, .. Heatmaps, ("heatmap/22.bin.ttf", Approach(0x4cadc4, stepS, 400 / stepS, kmAway))]))).ReadAsync(Day, default))!;
+        (day.Missing, day.Rebuilt, day.Tracks.Count(t => t.Rebuilt)).Should().Be((missing, rebuilt, rebuilt));
+    }
+
+    /// <summary>As 4d21ec on 24 December 2026: its trace is there, without two of its flights.</summary>
+    [Fact]
+    public async Task FlightThatTheTraceLacks_IsRebuilt_AndTheOthersAreNotDoubled()
+    {
+        // The trace covers 10:00:00 to 10:09:55. The snapshots show this flight, and another one an hour later.
+        var day = (await Recorder(Web(Tar([("traces/c4/trace_full_4cadc4.json", Trace("4cadc4", 9000, 900)), .. Traces, .. Heatmaps,
+            ("heatmap/22.bin.ttf", Approach(0x4cadc4, 10, 40)), ("heatmap/24.bin.ttf", Approach(0x4cadc4, 10, 40, laterS: 3600))]))).ReadAsync(Day, default))!;
+        day.Tracks.Where(t => t.Icao24 == "4cadc4").Select(t => t.Rebuilt).Should().Equal(false, true);
+    }
+
     private sealed class Store : ITrackStore
     {
         public List<TrackDay> Saved { get; } = [];

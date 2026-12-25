@@ -596,6 +596,30 @@ public class TrackHistoryTests
         (await client.GetAsync($"/api/history/footprint?icao24=4ca24e&at={noon + 900}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
+    /// <summary>The list of the popup says the same as the passes of each station.</summary>
+    [Fact]
+    public async Task FlightNoise_IsTheSameAsAtEachStation()
+    {
+        var noon = Midnight(1) + 43200;
+        // Another flight of the same aircraft an hour later must stay out of it.
+        using var history = new History([Fly(noon, -20, 20, 2500, 2500), Fly(noon + 3600, -20, 20, 2500, 2500), Fly(Midnight(2) + 43200, -20, 20, 2500, 2500)]);
+        var client = history.Api.CreateClient();
+        string Flight(long start) => $"/api/history/flight/noise?icao24=4CA24E&start={start}";
+
+        var heard = (await client.GetFromJsonAsync<JsonElement>(Flight(noon))).EnumerateArray().ToList();
+        heard.Should().NotBeEmpty();
+        heard.Select(h => h.GetProperty("startUtc").GetInt64()).Should().BeInAscendingOrder().And.OnlyContain(t => t >= noon - 300 && t < noon + 1800);
+        foreach (var h in heard.Take(3))
+        {
+            var station = await client.GetFromJsonAsync<JsonElement>($"/api/history/points/{h.GetProperty("pointId").GetString()}/noise?from={noon - 300}&to={noon + 1800}");
+            var pass = station.GetProperty("levels").GetProperty("passes").EnumerateArray().Should().ContainSingle().Subject;
+            h.GetProperty("lmax_dB").GetDouble().Should().Be(pass.GetProperty("lmax_dB").GetDouble());
+            h.GetProperty("sel_dB").GetDouble().Should().Be(pass.GetProperty("sel_dB").GetDouble());
+        }
+        (await client.GetAsync(Flight(noon + 1))).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await client.GetAsync(Flight(Midnight(2) + 43200))).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
     /// <summary>The noise has the takeoff roll, and nothing for an aircraft that taxies.</summary>
     [Fact]
     public async Task Departure_ComesFromAStand_AndOnlyItsRollIsHeard()

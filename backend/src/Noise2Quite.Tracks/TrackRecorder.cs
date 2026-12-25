@@ -10,12 +10,14 @@ namespace Noise2Quite.Tracks;
 /// <summary>Takes the traffic of past days near an airport from the archives of adsb.lol.</summary>
 public sealed partial class TrackRecorder(HttpClient http, ILogger log, TrackedAirport airport, TrackArea area)
 {
-    /// <summary>Positions are 20 to 30 s apart in the heatmap: look a little further than what is kept.</summary>
+    /// <summary>Positions are 10 to 30 s apart in the heatmap: look a little further than what is kept.</summary>
     private const double MarginKm = 5, MarginFt = 1500;
 
     /// <summary>The heatmap files at the end of the archive took 0.84 GB in December 2026.</summary>
     public long HeatmapBytes { get; init; } = 1_000_000_000;
     public TimeSpan? RetryDelay { get; init; }
+    /// <summary>Type and registration of an aircraft: the snapshots do not have them.</summary>
+    public Func<string, (string? Type, string? Registration)> Registry { get; init; } = _ => default;
 
     /// <summary>
     /// Saves those of these days that are not in the store, or all of them <paramref name="again"/>.
@@ -37,7 +39,13 @@ public sealed partial class TrackRecorder(HttpClient http, ILogger log, TrackedA
                 if (await ReadAsync(day, ct) is { } read)
                 {
                     await store.SaveAsync(read, ct);
-                    progress?.End(RunState.Done, read.Tracks.Count);
+                    progress?.End(RunState.Done, read.Tracks.Count, (read.Rebuilt, read.Missing) switch
+                    {
+                        (> 0, > 0) => $"{read.Rebuilt} rebuilt, {read.Missing} aircraft without a track",
+                        (> 0, _)   => $"{read.Rebuilt} rebuilt",
+                        (_, > 0)   => $"{read.Missing} aircraft without a track",
+                        _          => null,
+                    });
                     continue;
                 }
                 log.LogWarning("[Tracks] The archive of {Day:yyyy-MM-dd} is not published.", day);
@@ -58,7 +66,7 @@ public sealed partial class TrackRecorder(HttpClient http, ILogger log, TrackedA
     {
         if (await ReadsbArchive.FindAsync(http, log, day, ct, RetryDelay) is not { } archive) return null;
         var weather = await ReadWeatherAsync(day, ct);           // first: it fails sooner than 3 GB
-        if (await FindAircraftAsync(archive, ct) is not var (aircraft, snapshots)) return null;
+        if (await FindAircraftAsync(archive, ct) is not var (aircraft, seen, snapshots)) return null;
 
         var tracks = new List<FlightTrack>();
         var left   = new HashSet<string>(aircraft);
@@ -75,13 +83,29 @@ public sealed partial class TrackRecorder(HttpClient http, ILogger log, TrackedA
                 airport.Icao, airport.Lat, airport.Lon, airport.ElevationM, area));
             if (left.Count == 0) break;
         }
-        log.LogInformation("[Tracks] {Day:yyyy-MM-dd}: {Tracks} passages of {Kept} aircraft; {Seen} aircraft looked at, {Missing} without a trace.",
-            day, tracks.Count, tracks.Select(t => t.Icao24).Distinct().Count(), aircraft.Count, left.Count);
         // One or two is usual; the archive of 18 December 2026 lacks 21 of 191. More than a quarter means
         // that the archive was not understood: better no day than a false one.
         if (left.Count > 5 && left.Count > aircraft.Count / 4)
             throw new InvalidDataException($"{archive.Name}: {left.Count} of {aircraft.Count} aircraft have no trace.");
-        return new TrackDay(airport.Icao, day, archive.Name, snapshots, weather, tracks.OrderBy(t => t.StartUtc).ToList(), left.Count);
+
+        // A trace can also be there without some of the flights: every aircraft is compared with the snapshots.
+        var (rebuilt, missing) = (0, 0);
+        var recorded = tracks.ToLookup(t => t.Icao24);
+        foreach (var icao24 in aircraft)
+        {
+            var (type, registration) = Registry(icao24);
+            if (seen.Of(icao24, type, registration) is not { } trace) { if (left.Contains(icao24)) missing++; continue; }
+            foreach (var passage in PassageFinder.Find(trace, airport.Icao, airport.Lat, airport.Lon, airport.ElevationM, area))
+            {
+                if (recorded[icao24].Any(t => t.StartUtc <= passage.EndUtc && t.EndUtc >= passage.StartUtc)) continue;
+                passage.Rebuilt = true;
+                tracks.Add(passage);
+                rebuilt++;
+            }
+        }
+        log.LogInformation("[Tracks] {Day:yyyy-MM-dd}: {Tracks} passages of {Kept} aircraft; {Seen} aircraft looked at, {NoTrace} without a trace: {Rebuilt} passages rebuilt, {Missing} aircraft missing.",
+            day, tracks.Count, tracks.Select(t => t.Icao24).Distinct().Count(), aircraft.Count, left.Count, rebuilt, missing);
+        return new TrackDay(airport.Icao, day, archive.Name, snapshots, weather, tracks.OrderBy(t => t.StartUtc).ToList(), missing, rebuilt);
     }
 
     [GeneratedRegex(@"traces/../trace_full_([0-9a-f]{6})\.json$")] private static partial Regex TraceName();
@@ -90,11 +114,11 @@ public sealed partial class TrackRecorder(HttpClient http, ILogger log, TrackedA
     /// Aircraft that came near the airport, and the snapshots received in each hour. The heatmap is
     /// at the end of the archive or, some days, at its start: look there before reading everything.
     /// </summary>
-    private async Task<(HashSet<string> Aircraft, int[] Snapshots)?> FindAircraftAsync(ReadsbArchive archive, CancellationToken ct)
+    private async Task<(HashSet<string> Aircraft, SnapshotTraces Seen, int[] Snapshots)?> FindAircraftAsync(ReadsbArchive archive, CancellationToken ct)
     {
         foreach (var (from, onlyIfFirst) in new[] { (0, true), (Math.Max(0, archive.Length - HeatmapBytes), false), (0L, false) })
         {
-            var (aircraft, snapshots, first, files) = (new HashSet<string>(), new int[24], true, 0);
+            var (aircraft, seen, snapshots, first, files) = (new HashSet<string>(), new SnapshotTraces(), new int[24], true, 0);
             await foreach (var file in archive.ReadAsync(from, ct))
             {
                 var heatmap = file.Name.Contains("heatmap/");
@@ -105,14 +129,18 @@ public sealed partial class TrackRecorder(HttpClient http, ILogger log, TrackedA
                 if (!heatmap && files > 0) break;
                 if (!heatmap || file.Size == 0) continue;
                 files++;
-                foreach (var time in await Heatmap.ReadAsync(file.Content, Look, ct)) snapshots[time.Hour]++;
+                foreach (var time in await Heatmap.ReadAsync(file.Content, Look, (address, utc, callsign) => seen.Name(address.ToString("x6"), utc, callsign), ct)) snapshots[time.Hour]++;
             }
-            if (files > 0) return (aircraft, snapshots);
+            if (files > 0) return (aircraft, seen, snapshots);
 
-            void Look(uint address, double lat, double lon, int altitudeFt)
+            void Look(uint address, TracePoint p)
             {
-                if (altitudeFt <= area.MaxAltitudeFt + MarginFt && Math.Abs(lat - airport.Lat) < 1
-                    && Geo.HaversineKm(airport.Lat, airport.Lon, lat, lon) <= area.RadiusKm + MarginKm) aircraft.Add(address.ToString("x6"));
+                if (Math.Abs(p.Lat - airport.Lat) >= 1) return;
+                var km = Geo.HaversineKm(airport.Lat, airport.Lon, p.Lat, p.Lon);
+                if (km > area.TrackRadiusKm + MarginKm) return;
+                var icao24 = address.ToString("x6");
+                seen.Add(icao24, p);
+                if (p.PressureFt <= area.MaxAltitudeFt + MarginFt && km <= area.RadiusKm + MarginKm) aircraft.Add(icao24);
             }
         }
         log.LogWarning("[Tracks] {Archive} has no heatmap: probably still being published.", archive.Name);

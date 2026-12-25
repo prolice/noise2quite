@@ -18,6 +18,8 @@ public sealed class FlightTrack
     public int     PointCount   { get; set; }
     /// <summary>Written and read by <see cref="TrackPoints"/>.</summary>
     public byte[]  Points       { get; set; } = [];
+    /// <summary>Not in the traces of the archive: made from <see cref="SnapshotTraces"/>.</summary>
+    public bool    Rebuilt      { get; set; }
 
     /// <summary>The same passage, cut in two because the archives stop at midnight UTC.</summary>
     public FlightTrack JoinedWith(FlightTrack next)
@@ -37,7 +39,7 @@ public sealed class FlightTrack
                 _             => TrackKind.Overflight,
             },
             StartUtc = StartUtc, EndUtc = Math.Max(EndUtc, next.EndUtc), MinHeightM = Math.Min(MinHeightM, next.MinHeightM),
-            PointCount = points.Count, Points = TrackPoints.Write(points),
+            PointCount = points.Count, Points = TrackPoints.Write(points), Rebuilt = Rebuilt || next.Rebuilt,
         };
     }
 }

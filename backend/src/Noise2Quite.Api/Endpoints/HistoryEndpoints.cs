@@ -61,7 +61,7 @@ public static class HistoryEndpoints
                     var flight = traffic.Of(t, period.Weather);
                     return new
                     {
-                        Id = $"{t.StartUtc}_{t.Icao24}", t.Icao24, t.Callsign, t.AircraftType, t.Registration, Traffic = pictures[t.Icao24], t.Kind, t.StartUtc, t.EndUtc, t.MinHeightM,
+                        Id = $"{t.StartUtc}_{t.Icao24}", t.Icao24, t.Callsign, t.AircraftType, t.Registration, Traffic = pictures[t.Icao24], t.Kind, t.StartUtc, t.EndUtc, t.MinHeightM, t.Rebuilt,
                         Points = TrackPoints.Read(t.Points, t.StartUtc).Select((p, i) => new double?[]
                             { Math.Round(p.Utc - t.StartUtc, 1), p.Lat, p.Lon, p.PressureFt, p.SatelliteFt, p.SpeedKt, p.TrackDeg, p.VerticalRateFtMin, Metres(flight.Points[flight.Before + i].AltM) }),
                         // Not recorded: from the stand to the first point, and from the last one to the stand
@@ -75,7 +75,7 @@ public static class HistoryEndpoints
             });
         })
         .WithName("GetHistoryTracks").AllowAnonymous()
-        .WithSummary("Every passage of a period with all its points. seaLevelM is corrected like the live traffic, the other altitudes are as received. before and after are estimated, from and to a stand.");
+        .WithSummary("Every passage of a period with all its points. seaLevelM is corrected like the live traffic, the other altitudes are as received. before and after are estimated, from and to a stand. rebuilt: the source has no track of this flight, it is made from positions 10 to 30 s apart.");
 
         grp.MapGet("noise", async (
             long from,
@@ -154,23 +154,40 @@ public static class HistoryEndpoints
         .WithName("GetHistoryFootprint").AllowAnonymous()
         .WithSummary("Noise footprint of an aircraft at a past moment, like GET /api/traffic/{icao24}/footprint-profile.");
 
+        grp.MapGet("flight/noise", async (
+            string icao24, long start,
+            PastNoiseService noise, TrackHistoryService history, AirportSwitchService airports, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            var (flight, refused) = await FlightAsync(history, airports.Current, user, icao24, start, ct);
+            return flight is null ? refused! : Results.Ok(await noise.FlightAsync(airports.Current, flight, user.Id(), ct));
+        })
+        .WithName("GetHistoryFlightNoise").AllowAnonymous()
+        .WithSummary("The stations that a past flight made react, with the level of this flight alone, in the order it reached them.");
+
         grp.MapGet("route", async (
             string icao24, long start,
             TrackHistoryService history, AirportSwitchService airports, FlightRouteService routes, ClaimsPrincipal user, CancellationToken ct) =>
         {
-            // A flight shown to this person can have started a little before their first day.
-            var earliest = await history.EarliestUtcAsync(airports.Current, SignedIn(user), ct);
-            if (start < earliest - 6 * 3600) return TooOld(history, user);
-            if (start > DateTimeOffset.UtcNow.ToUnixTimeSeconds()) return Results.NotFound();
-
-            var flight = (await history.ReadAsync(airports.Current, start, start + 1, ct)).Tracks
-                .FirstOrDefault(t => t.StartUtc == start && t.Icao24.Equals(icao24, StringComparison.OrdinalIgnoreCase));
-            if (flight is null) return Results.NotFound();
-            if (flight.EndUtc <= earliest) return TooOld(history, user);
-            return routes.OfPast(flight) is { } route ? Results.Ok(route) : Results.NoContent();
+            var (flight, refused) = await FlightAsync(history, airports.Current, user, icao24, start, ct);
+            return flight is null ? refused! : routes.OfPast(flight) is { } route ? Results.Ok(route) : Results.NoContent();
         })
         .WithName("GetHistoryRoute").AllowAnonymous()
         .WithSummary("Origin and destination of a past flight: usual route of its callsign, when its track agrees. 204 when unknown.");
+    }
+
+    /// <summary>The flight of this aircraft that starts at this second, or why this person cannot have it.</summary>
+    private static async Task<(FlightTrack? Flight, IResult? Refused)> FlightAsync(
+        TrackHistoryService history, ActiveAirport airport, ClaimsPrincipal user, string icao24, long start, CancellationToken ct)
+    {
+        // A flight shown to this person can have started a little before their first day.
+        var earliest = await history.EarliestUtcAsync(airport, SignedIn(user), ct);
+        if (start < earliest - 6 * 3600) return (null, TooOld(history, user));
+        if (start > DateTimeOffset.UtcNow.ToUnixTimeSeconds()) return (null, Results.NotFound());
+
+        // Far enough to have the end of a flight that is cut at midnight UTC.
+        var flight = (await history.ReadAsync(airport, start, start + 3 * 3600, ct)).Tracks
+            .FirstOrDefault(t => t.StartUtc == start && t.Icao24.Equals(icao24, StringComparison.OrdinalIgnoreCase));
+        return flight is null ? (null, Results.NotFound()) : flight.EndUtc <= earliest ? (null, TooOld(history, user)) : (flight, null);
     }
 
     private static double? Metres(double? altitude) => altitude is { } m ? Math.Round(m) : null;

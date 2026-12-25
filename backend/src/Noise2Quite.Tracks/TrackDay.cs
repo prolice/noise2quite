@@ -8,15 +8,16 @@ public sealed record WeatherReport(DateTime Utc, string Metar);
 
 /// <summary>Everything kept of one UTC day near one airport.</summary>
 /// <param name="Snapshots">Snapshots received in each hour. None is a gap, not an empty sky.</param>
-/// <param name="Missing">Aircraft that came near, but whose trace is not in the archive.</param>
+/// <param name="Missing">Aircraft that came near, but without a trace in the archive nor enough positions to rebuild one.</param>
+/// <param name="Rebuilt">Passages made from the snapshots. Null for the days saved before the agent did it: their <paramref name="Missing"/> also counts aircraft that stayed outside the area.</param>
 public sealed record TrackDay(
     string Airport, DateOnly Day, string Source, IReadOnlyList<int> Snapshots,
-    IReadOnlyList<WeatherReport> Weather, IReadOnlyList<FlightTrack> Tracks, int Missing = 0);
+    IReadOnlyList<WeatherReport> Weather, IReadOnlyList<FlightTrack> Tracks, int Missing = 0, int? Rebuilt = null);
 
 /// <summary>What is known of a UTC day without reading its tracks.</summary>
 /// <param name="Starts">When each passage starts (Unix seconds).</param>
 public sealed record TrackDaySummary(
-    DateOnly Day, IReadOnlyList<long> Starts, IReadOnlyList<int> Snapshots, IReadOnlyList<WeatherReport> Weather, int Missing = 0);
+    DateOnly Day, IReadOnlyList<long> Starts, IReadOnlyList<int> Snapshots, IReadOnlyList<WeatherReport> Weather, int Missing = 0, int? Rebuilt = null);
 
 public interface ITrackReader
 {
