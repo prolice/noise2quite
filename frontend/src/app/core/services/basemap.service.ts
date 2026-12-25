@@ -49,7 +49,7 @@ export class BasemapService {
   /** Current tile opacity (0.20–1.00). */
   readonly basemapOpacity = signal<number>(this._settings().basemapOpacity);
 
-  /** Normal, dark, or dark in gray. */
+  /** Normal, light, gray, dark… */
   readonly basemapLook = signal<BasemapLook>(this._settings().basemapLook);
 
   // ── Private Leaflet state ──────────────────────────────────────────────────
@@ -139,9 +139,7 @@ export class BasemapService {
 
   /** The filters are in styles.scss: they change the pictures only, not what is drawn over them. */
   private _applyLook(): void {
-    const classes = this._map?.getContainer().classList;
-    classes?.toggle('basemap-dark', this.basemapLook() !== 'normal');
-    classes?.toggle('basemap-gray', this.basemapLook() === 'dark-gray');
+    if (this._map) this._map.getContainer().dataset['basemap'] = this.basemapLook();
   }
 
   // ── Private helpers ────────────────────────────────────────────────────────

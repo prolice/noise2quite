@@ -1336,7 +1336,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     this.basemapSvc.setBasemapOpacity(raw);
   }
 
-  /** Normal, dark, or dark in gray: for any basemap. */
+  /** Normal, light, gray or dark: for any basemap. */
   setBasemapLook(look: string): void {
     this.basemapSvc.setBasemapLook(look as BasemapLook);
   }

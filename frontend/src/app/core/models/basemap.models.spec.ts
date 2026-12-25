@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import * as L from 'leaflet';
 import { BasemapService } from '../services/basemap.service';
-import { availableBasemaps, DEFAULT_BASEMAP_ID, getBasemapById } from './basemap.models';
+import { availableBasemaps, BASEMAP_LOOKS, DEFAULT_BASEMAP_ID, getBasemapById } from './basemap.models';
 
 const isCarto = (b: { urlTemplate: string }) => b.urlTemplate.includes('cartocdn.com');
 
@@ -29,24 +30,30 @@ describe('Base maps', () => {
     expect(service.basemapOpacity()).toBe(.6);
   });
 
-  it('darkens any map, remembers it, and goes back to normal', () => {
-    const map = L.map(document.createElement('div')), classes = map.getContainer().classList;
+  it('changes the look of any map, remembers it, and goes back to normal', () => {
+    const map = L.map(document.createElement('div'));
+    const shown = () => map.getContainer().dataset['basemap'];
     const service = new BasemapService();
     service.attach(map);
-    expect(classes.contains('basemap-dark')).toBe(false);
+    expect(shown()).toBe('normal');
 
-    service.setBasemapLook('dark-gray');
+    for (const { id } of BASEMAP_LOOKS) {
+      service.setBasemapLook(id);
+      expect(shown()).toBe(id);
+      expect(new BasemapService().basemapLook()).toBe(id);
+    }
     service.setCurrentBasemap('osmfr');
-    expect(classes.contains('basemap-dark') && classes.contains('basemap-gray')).toBe(true);
-    expect(new BasemapService().basemapLook()).toBe('dark-gray');
-
-    service.setBasemapLook('dark');
-    expect(classes.contains('basemap-dark')).toBe(true);
-    expect(classes.contains('basemap-gray')).toBe(false);
+    expect(shown()).toBe('dark-gray');
 
     service.resetSettings();
-    expect(classes.contains('basemap-dark')).toBe(false);
+    expect(shown()).toBe('normal');
     expect(new BasemapService().basemapLook()).toBe('normal');
+  });
+
+  it('has a filter in the styles for every look but the normal one', () => {
+    const styles = readFileSync('src/styles.scss', 'utf8');
+    for (const { id } of BASEMAP_LOOKS.filter(l => l.id !== 'normal'))
+      expect(styles.includes(`[data-basemap='${id}']`) || (id === 'dark' && styles.includes("[data-basemap^='dark']")), id).toBe(true);
   });
 
   it('shows the normal map when the saved look is unknown', () => {
