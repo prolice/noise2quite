@@ -1,6 +1,7 @@
 import type { jsPDF } from 'jspdf';
 import { PERIODS, THRESHOLDS } from '../../map/report/noise-report';
 import { INK, LEFT, LIMITS, NAVY, NIGHT, Page, REFERENCES, RIGHT, RULE, SOFT, BLUE, WIDTH, dB, percent, writeFooter, writeMethod, writeNotice, writeReferences } from '../../map/report/noise-report-pdf';
+import { ownSettings } from '../../../core/models/station.models';
 import { fullTime } from '../../map/services/airport-time';
 import { LDEN_STEPS, barsOf, stepOf, strength } from '../nights/night-figures';
 import { AirportReport, shareOf } from './airport-report';
@@ -219,11 +220,13 @@ export async function writeAirportReport(pdf: jsPDF, r: AirportReport, generated
   p.heading('9. Uncertainty and limits');
   const cones = new Map<number, string[]>();
   for (const s of r.stations) cones.set(s.station.halfAngleDeg, [...(cones.get(s.station.halfAngleDeg) ?? []), s.station.id]);
+  const special = r.stations.flatMap(s => { const own = ownSettings(s.station.settings); return own ? [`${s.station.id} (${own})`] : []; });
   const usual = [...cones].sort((a, b) => b[1].length - a[1].length);
   p.bullets([
     'The stations are points chosen by the administrators. They are neither a regular grid nor a sample of the population: no noise contour can be drawn from them.',
     'ISO 1996-2 [13] deals with levels found by measurement or by calculation, and with their uncertainty. That uncertainty is not established here, so this report does not claim conformity with that standard. An overview of the kinds of aircraft noise models and of their limits is given in [16].',
     ...(usual.length > 1 ? [`The stations do not listen with the same cone: ${usual[0][0]}° from the vertical for ${usual[0][1].length} of ${r.stations.length}, ${usual.slice(1).map(([angle, ids]) => `${angle}° for ${ids.sort().join(', ')}`).join('; ')}. A wider cone counts more aircraft, so these stations are not strictly comparable.`] : []),
+    ...(special.length ? [`These stations have settings of their own, which replace the usual ones given in this report: ${special.join('; ')}. They are not strictly comparable with the others.`] : []),
     'The days of a station that are missing are left out. Stations with a different share of data are not strictly comparable.',
     ...LIMITS,
   ]);
@@ -235,7 +238,7 @@ export async function writeAirportReport(pdf: jsPDF, r: AirportReport, generated
   p.table(['Station', 'Name', 'Latitude', 'Longitude', 'Listening cone', 'Days computed'],
     [...r.stations].sort((a, b) => a.station.id.localeCompare(b.station.id)).map(({ station: s, days: d }) => [s.id, cut(p, s.name, 55), `${s.lat.toFixed(5)}°`, `${s.lon.toFixed(5)}°`, `${s.halfAngleDeg}°, ${s.lengthKm.toFixed(1)} km`, `${d} of ${n}`]),
     [16, 58, 24, 24, 26, 26], ['left', 'left', 'right', 'right', 'right', 'right']);
-  p.text(`WGS 84. Receivers 4 m above the ground, free field. Listening cone: angle from the vertical and length; aircraft outside are not counted. Report made on ${new Date(generatedUtc * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC by Noise2Quite.`);
+  p.text(`WGS 84. Receivers 4 m above the ground${special.length ? ', except those of the stations listed in chapter 9' : ''}, free field. Listening cone: angle from the vertical and length; aircraft outside are not counted. Report made on ${new Date(generatedUtc * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC by Noise2Quite.`);
 
   writeFooter(p, WARNING, `${head.airport}, ${when}`);
 }

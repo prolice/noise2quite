@@ -581,6 +581,7 @@ app.MapAircraftEndpoints();
 app.MapAirportEndpoints();
 app.MapUserEndpoints();       // /api/user/...
 app.MapAdminEndpoints();
+app.MapStationEndpoints();    // /api/admin/stations
 app.MapNightEndpoints();      // /api/admin/...
 app.MapAcousticEndpoints();
 app.MapMetarEndpoints();

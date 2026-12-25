@@ -68,7 +68,7 @@ function barPct(lp: number): number {
           <span class="npp__icon">📡</span>
           <div class="npp__title-block">
             <span class="npp__name">{{ point.name }}</span>
-            <span class="npp__id">{{ point.isTemporary ? '⏳ Only you, until you sign out' : point.isPublic === false ? '🔒 Only you see this point' : point.id }}</span>
+            <span class="npp__id">{{ point.isTemporary ? '⏳ Private, until you sign out' : point.isPublic === false ? '🔒 Private point' : point.id }}</span>
           </div>
         </div>
         <div class="npp__header-right">
@@ -940,7 +940,7 @@ export class NoisePointPopupComponent implements OnInit, OnDestroy {
   }
 
   get station(): ReportStation {
-    return { id: this.point.id, name: this.point.name, lat: this.position[0], lon: this.position[1], halfAngleDeg: this.point.coneHalfAngleDeg, lengthKm: this.point.influenceRadiusKm };
+    return { id: this.point.id, name: this.point.name, lat: this.position[0], lon: this.position[1], halfAngleDeg: this.point.coneHalfAngleDeg, lengthKm: this.point.influenceRadiusKm, settings: this.point.settings };
   }
 
   level(dB: number | null): string { return dB === null ? '–' : dB.toFixed(1); }

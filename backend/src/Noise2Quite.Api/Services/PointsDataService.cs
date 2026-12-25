@@ -167,6 +167,21 @@ public sealed class PointsDataService
         }
     }
 
+    /// <summary>Replaces several points, all of them or none.</summary>
+    public void Update(IReadOnlyList<VirtualNoisePoint> changed)
+    {
+        lock (_gate)
+        {
+            NeedsDatabase();
+            InDb(db =>
+            {
+                foreach (var point in changed) Write(db, point, deleted: false);
+                return db.SaveChanges();
+            });
+            Reload();
+        }
+    }
+
     /// <summary>Replaces a point, its owner included.</summary>
     public PointChange Update(VirtualNoisePoint point)
     {
@@ -184,6 +199,37 @@ public sealed class PointsDataService
         {
             if (_raw.FirstOrDefault(p => p.Id == id) is not { } point) return PointChange.NotFound;
             Save(point, deleted: true);
+            return PointChange.Done;
+        }
+    }
+
+    /// <summary>The private stations of everybody, for an administrator, with the cone in use.</summary>
+    public IReadOnlyList<PrivateStation> Private()
+    {
+        var mine  = GetAllRaw().Where(p => !p.IsPublic).ToList();
+        var ids   = mine.Select(p => p.OwnerId).Distinct().ToList();
+        var names = ids.Count == 0 ? [] : InDb(db => db.Users.Where(u => ids.Contains(u.Id)).ToDictionary(u => u.Id, u => u.UserName ?? ""));
+        return mine.Select(p =>
+        {
+            var cone = ConeOf(p);
+            return new PrivateStation(p with { ConeHalfAngleDeg = cone.HalfAngle_deg, InfluenceRadiusKm = cone.Length_km }, names.GetValueOrDefault(p.OwnerId!, ""));
+        }).OrderBy(p => p.Owner).ThenBy(p => p.Point.Name).ToList();
+    }
+
+    /// <summary>A private station becomes public, under another id if asked. It is then nobody's, and is kept.</summary>
+    public PointChange Publish(string id, string newId, string name)
+    {
+        lock (_gate)
+        {
+            if (GetAllRaw().FirstOrDefault(p => p.Id == id && !p.IsPublic) is not { } point) return PointChange.NotFound;
+            if (_raw.Any(p => p.Id != id && p.Id.Equals(newId, StringComparison.OrdinalIgnoreCase))) return PointChange.Exists;
+            InDb(db =>
+            {
+                var row = db.NoisePoints.First(r => r.Airport == _icao && r.PointId == point.Id);
+                (row.PointId, row.Name, row.OwnerId, row.ExpiresUtc) = (newId, name, null, null);
+                return db.SaveChanges();
+            });
+            Reload();
             return PointChange.Done;
         }
     }
@@ -233,21 +279,32 @@ public sealed class PointsDataService
     /// <summary>The database first: a point that could not be saved must not look as if it was.</summary>
     private void Save(VirtualNoisePoint p, bool deleted = false)
     {
-        if (_scopes is null) throw new InvalidOperationException("The points cannot be changed without a database.");
+        NeedsDatabase();
         InDb(db =>
         {
-            var row = db.NoisePoints.FirstOrDefault(r => r.Airport == _icao && r.PointId == p.Id);
-            if (deleted && !_shipped.Any(s => s.Id == p.Id))
-            {
-                if (row is not null) db.NoisePoints.Remove(row);
-                return db.SaveChanges();
-            }
-            if (row is null) db.NoisePoints.Add(row = new NoisePoint { Airport = _icao, PointId = p.Id });
-            (row.Name, row.Lat, row.Lon, row.Enabled, row.OwnerId, row.Deleted) = (p.Name, p.Lat, p.Lon, p.Enabled, p.OwnerId, deleted);
-            (row.InfluenceRadiusKm, row.ConeHalfAngleDeg, row.ExpiresUtc, row.GroundM) = (p.InfluenceRadiusKm, p.ConeHalfAngleDeg, p.ExpiresUtc, p.GroundM);
+            Write(db, p, deleted);
             return db.SaveChanges();
         });
         Reload();
+    }
+
+    private void NeedsDatabase()
+    {
+        if (_scopes is null) throw new InvalidOperationException("The points cannot be changed without a database.");
+    }
+
+    private void Write(AppDbContext db, VirtualNoisePoint p, bool deleted)
+    {
+        var row = db.NoisePoints.FirstOrDefault(r => r.Airport == _icao && r.PointId == p.Id);
+        if (deleted && !_shipped.Any(s => s.Id == p.Id))
+        {
+            if (row is not null) db.NoisePoints.Remove(row);
+            return;
+        }
+        if (row is null) db.NoisePoints.Add(row = new NoisePoint { Airport = _icao, PointId = p.Id });
+        (row.Name, row.Lat, row.Lon, row.Enabled, row.OwnerId, row.Deleted) = (p.Name, p.Lat, p.Lon, p.Enabled, p.OwnerId, deleted);
+        (row.InfluenceRadiusKm, row.ConeHalfAngleDeg, row.ExpiresUtc, row.GroundM) = (p.InfluenceRadiusKm, p.ConeHalfAngleDeg, p.ExpiresUtc, p.GroundM);
+        row.Settings = p.Settings == StationSettings.Default ? null : JsonSerializer.Serialize(p.Settings);
     }
 
     // ── Limit ─────────────────────────────────────────────────────────────────
@@ -284,7 +341,8 @@ public sealed class PointsDataService
     }
 
     private static VirtualNoisePoint Model(NoisePoint r)
-        => new(r.PointId, r.Name, r.Lat, r.Lon, r.Enabled, r.InfluenceRadiusKm, r.ConeHalfAngleDeg) { OwnerId = r.OwnerId, ExpiresUtc = r.ExpiresUtc, GroundM = r.GroundM };
+        => new(r.PointId, r.Name, r.Lat, r.Lon, r.Enabled, r.InfluenceRadiusKm, r.ConeHalfAngleDeg) { OwnerId = r.OwnerId, ExpiresUtc = r.ExpiresUtc, GroundM = r.GroundM,
+            Settings = r.Settings is null ? StationSettings.Default : JsonSerializer.Deserialize<StationSettings>(r.Settings)! };
 
     private GeoJsonFeature<PointProperties> ToFeature(VirtualNoisePoint p)
     {
@@ -303,7 +361,7 @@ public sealed class PointsDataService
                 ConeHalfAngleDeg:  cone.HalfAngle_deg,
                 IsPublic:          p.IsPublic,
                 IsTemporary:       p.IsTemporary,
-                GroundM:           p.GroundM));
+                GroundM:           p.GroundM) { Settings = p.Settings == StationSettings.Default ? null : p.Settings });
     }
 
     /// <summary>

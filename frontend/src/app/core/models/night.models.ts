@@ -1,3 +1,5 @@
+import type { StationSettings } from './station.models';
+
 /** Mirrors NightConsoleService and NightRuns of the backend. */
 export interface NightDay { date: string; saved: boolean; flights: number; recorded: number; missing: number; stations: number; linked: boolean;
   /** Midnight at the airport, then one sign per half hour: 2 a whole METAR, 1 one that lacks a figure, 0 none. */
@@ -29,7 +31,7 @@ export interface NightRuns {
 export interface NightAsk { from: string; to: string; flights?: boolean; pointId?: string | null; onlyMissing?: boolean }
 
 /** Mirrors AirportReportService. */
-export interface AirportStation { id: string; name: string; lat: number; lon: number; halfAngleDeg: number; lengthKm: number }
+export interface AirportStation { id: string; name: string; lat: number; lon: number; halfAngleDeg: number; lengthKm: number; settings?: StationSettings }
 export interface AirportReportHead {
   airport: string; name: string; timezone: string; lat: number; lon: number; runways: number[][]; days: string[]; stations: AirportStation[];
 }

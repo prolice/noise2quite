@@ -98,7 +98,7 @@ public sealed class VirtualNoiseComputerService
         PointMeta meta, DateTime utc, List<Source> sources, Meteo meteo,
         Dictionary<string, AircraftAcousticParametersV2> levels)
     {
-        var receiver = new Receiver { Id = meta.Id, LatDeg = meta.Lat, LonDeg = meta.Lon, Height_m = ReceiverHeight_m };
+        var receiver = new Receiver { Id = meta.Id, LatDeg = meta.Lat, LonDeg = meta.Lon, Height_m = meta.Settings.MicHeightM, SoftGround = meta.Settings.SoftGroundPercent / 100 };
         List<AircraftNoiseContribution>? heard = null;
         var energy = 0.0;
 
@@ -119,9 +119,10 @@ public sealed class VirtualNoiseComputerService
                 Snapshot(ac, above_m), receiver, meteo: meteo);
 
             if (!meta.Cone.Hears(result.Elevation_deg, result.EmissionDistance_m)) continue;
-            if (!double.IsFinite(result.Lp_dB) || result.Lp_dB < AircraftAcousticParameters.MinContributionLp_dB) continue;
-            energy += Math.Pow(10.0, result.Lp_dB / 10.0);
-            (heard ??= []).Add(new AircraftNoiseContribution(ac.Icao24, ac.Callsign, result.Lp_dB, result.Distance_m));
+            var level = result.Lp_dB + meta.Settings.CorrectionDb;
+            if (!double.IsFinite(level) || level < AircraftAcousticParameters.MinContributionLp_dB) continue;
+            energy += Math.Pow(10.0, level / 10.0);
+            (heard ??= []).Add(new AircraftNoiseContribution(ac.Icao24, ac.Callsign, level, result.Distance_m));
         }
 
         return new PointNoiseLiveItem(
@@ -130,7 +131,7 @@ public sealed class VirtualNoiseComputerService
             AircraftCount: heard?.Count ?? 0,
             CapturedAtUtc: utc,
             HasData:       heard is not null,
-            Contributions: heard ?? []) { Series = meta.Series };
+            Contributions: heard ?? []) { Series = meta.Series, Settings = meta.Settings };
     }
 
     /// <summary>
@@ -213,7 +214,7 @@ public sealed class VirtualNoiseComputerService
             Id       = meta.Id,
             LatDeg   = meta.Lat,
             LonDeg   = meta.Lon,
-            Height_m = ReceiverHeight_m,
+            Height_m = meta.Settings.MicHeightM,
         };
 
         const double ER      = 6_371_000.0;
@@ -221,7 +222,7 @@ public sealed class VirtualNoiseComputerService
         var dxA              = (ac.Longitude - meta.Lon) * Math.Cos(latR_rad) * ER * Math.PI / 180.0;
         var dyA              = (ac.Latitude  - meta.Lat) * ER * Math.PI / 180.0;
         var aircraftPos      = new Noise2Quite.Acoustics.Vec3(dxA, dyA, above_m);
-        var receiverPos      = new Noise2Quite.Acoustics.Vec3(0.0, 0.0, ReceiverHeight_m);
+        var receiverPos      = new Noise2Quite.Acoustics.Vec3(0.0, 0.0, meta.Settings.MicHeightM);
 
         var trackRad         = (ac.TrueTrack ?? 0.0) * Math.PI / 180.0;
         var speed            = ac.Velocity ?? 0.0;
@@ -234,7 +235,7 @@ public sealed class VirtualNoiseComputerService
 
         // ── This is the single call to the authoritative routine ──
         var detail = AircraftNoiseModel.ComputeAircraftNoiseWithDetail(
-            aircraftPos, aircraftVel, receiverPos, acParams, meteo.Air);
+            aircraftPos, aircraftVel, receiverPos, acParams, meteo.Air, meta.Settings.SoftGroundPercent / 100);
         var passed = meta.Cone.MayHear(horizKm * 1000.0, above_m)
                   && meta.Cone.Hears(detail.Elevation_deg, detail.Distance_m);
 
@@ -259,7 +260,7 @@ public sealed class VirtualNoiseComputerService
             SoundDelay_s:             detail.SoundDelay_s,
             EmissionDistance_m:       detail.Distance_m,
             AircraftAlt_m:            above_m,
-            ReceiverHeight_m:         ReceiverHeight_m,
+            ReceiverHeight_m:         meta.Settings.MicHeightM,
             Elevation_deg:            detail.Elevation_deg,
             ConeHalfAngleDeg:         meta.Cone.HalfAngle_deg,
             InfluenceRadiusKm:        meta.Cone.Length_km,
@@ -272,7 +273,7 @@ public sealed class VirtualNoiseComputerService
             Temperature_C:            meteo.Temperature_C,
             RelativeHumidity_pct:     meteo.RelativeHumidity_pct,
             TotalAttenuation_dB:      detail.TotalAttenuation_dB,
-            Lp_dB:                    detail.Lp_dB,
+            Lp_dB:                    detail.Lp_dB + meta.Settings.CorrectionDb,
             ComputedAtUtc:            DateTime.UtcNow
         );
     }
@@ -388,6 +389,7 @@ public sealed class VirtualNoiseComputerService
             Airport_m:        airport_m,
             Ground_m:         p.GroundM ?? airport_m,
             Cone:             cone,
+            Settings:         p.Settings,
             Series:           NoiseSeries.Of(_airports.Current.Icao, p, cone));
     }
 
@@ -404,6 +406,7 @@ public sealed class VirtualNoiseComputerService
         double Airport_m,
         double Ground_m,
         ListeningCone Cone,
+        StationSettings Settings,
         string Series);
 }
 

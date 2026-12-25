@@ -1,4 +1,5 @@
 import { NoisePass, StationNoise } from '../../../core/models/geo-json.models';
+import { StationSettings } from '../../../core/models/station.models';
 import { airportClock, airportUtc, fullTime } from '../services/airport-time';
 
 export type Period = 'day' | 'evening' | 'night';
@@ -9,7 +10,7 @@ export const THRESHOLDS = [60, 65, 70, 75, 80] as const;
 /** The server gives past days for a month at most. */
 export const MAX_DAYS = 31;
 
-export interface ReportStation { id: string; name: string; lat: number; lon: number; halfAngleDeg: number; lengthKm: number; }
+export interface ReportStation { id: string; name: string; lat: number; lon: number; halfAngleDeg: number; lengthKm: number; settings?: StationSettings; }
 
 /** Energy mean levels in dB(A). Null: no aircraft heard, or nothing known. */
 export interface Levels { laeq: number | null; lden: number | null; day: number | null; evening: number | null; night: number | null; }

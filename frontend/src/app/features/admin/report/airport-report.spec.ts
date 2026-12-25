@@ -62,6 +62,13 @@ describe('the PDF of the airport', () => {
     expect(written).not.toMatch(/NaN|Infinity|undefined|null/);
   });
 
+  it('says which stations have settings of their own', async () => {
+    const own = { ...head, stations: head.stations.map((s, i) => i ? s : { ...s, settings: { micHeightM: 10, softGroundPercent: 100, correctionDb: -2, passLevelDb: 50, passSeconds: 1 } }) };
+    const { written } = await make(buildAirportReport(own, [day('2026-12-01', [steady('A', 50), steady('B', 60)])]));
+    expect(written.replace(/\s+/g, ' ')).toContain('A (receiver at 10 m, correction of −2 dB, passes from 50 dB(A) and 1 s)');
+    expect(written).toContain('except those of the stations listed in chapter 9');
+  });
+
   it('is made for one day, and without anything', async () => {
     for (const d of [day('2026-12-01', [steady('A', 50), steady('B', 60)]), day('2026-12-01', [])]) {
       const { written } = await make(buildAirportReport(head, [d]));

@@ -235,6 +235,9 @@ public sealed class Receiver
     /// <summary>Unique identifier for this receiver.</summary>
     public required string Id     { get; init; }
 
+    /// <summary>Share of the lateral attenuation that applies: 1 over soft ground, 0 over hard ground.</summary>
+    public double SoftGround      { get; init; } = 1.0;
+
     /// <summary>Geodetic latitude (decimal degrees, WGS-84).</summary>
     public double LatDeg          { get; init; }
 

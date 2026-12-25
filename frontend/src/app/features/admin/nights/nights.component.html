@@ -7,6 +7,7 @@
       <a class="admin-topbar__nav-link" routerLink="/admin">Users</a>
       <a class="admin-topbar__nav-link" routerLink="/admin/access-levels">Roles</a>
       <a class="admin-topbar__nav-link admin-topbar__nav-link--active" routerLink="/admin/nights" aria-current="page">Night runs</a>
+      <a class="admin-topbar__nav-link" routerLink="/admin/stations">Stations</a>
     </div>
     <span class="admin-topbar__spacer"></span>
     <button type="button" class="admin-topbar__back look" (click)="theme.toggle()"
@@ -17,58 +18,23 @@
   <main class="admin-content">
     @if (error()) { <div class="note note--bad" role="alert">⚠ {{ error() }} <button type="button" class="b" (click)="load()">Try again</button></div> }
 
-    <!-- ── State ─────────────────────────────────────────────────────────── -->
-    <section class="hero" aria-label="State of the nights">
-      <div class="ring" role="img" [attr.aria-label]="overview() ? percent() + ' % complete' : 'Loading'">
-        <svg viewBox="0 0 120 120" aria-hidden="true">
-          <circle class="ring__track" cx="60" cy="60" r="52" />
-          <circle class="ring__value" cx="60" cy="60" r="52" pathLength="100" [style.stroke-dashoffset]="100 - (overview() ? percent() : 0)" />
-        </svg>
-        <div class="ring__text"><strong>{{ overview() ? percent() : '–' }}<small>%</small></strong><span>complete</span></div>
+    <header class="head">
+      <h1>Night runs</h1>
+      <div class="seg" role="group" aria-label="Period">
+        @for (d of [7, 14, 30]; track d) {
+          <button type="button" [attr.aria-pressed]="period() === d" (click)="setPeriod(d)">{{ d }} days</button>
+        }
       </div>
-
-      <div class="hero__main">
-        <h1>Night runs</h1>
-        @if (overview(); as o) {
-          <p class="hero__say">
-            @if (missing() === 0) { ✓ Every night is there: {{ o.stations.length }} stations over {{ o.days.length }} days. }
-            @else { ⚠ {{ missing() }} station-day{{ missing() > 1 ? 's' : '' }} missing{{ daysWithoutFlights() ? ', ' + daysWithoutFlights() + ' day(s) without all their flights' : '' }}. }
-          </p>
-          <p class="hero__say">
-            @if (tracks().days) { ⚠ Tracks missing on {{ tracks().days }} day{{ tracks().days > 1 ? 's' : '' }}: {{ tracks().aircraft }} aircraft{{ tracks().days > 1 ? ', the most on ' + (tracks().worst!.date | date:'d MMM') + ' (' + tracks().worst!.missing + ')' : ' on ' + (tracks().worst!.date | date:'d MMM') }}.
-              @if (tracks().old) { “Read flights again” rebuilds most of them. } }
-            @else if (daysWithoutFlights() < o.days.length) { ✓ Every aircraft seen has its track. }
-          </p>
-        } @else if (!error()) { <p class="hero__say">Reading the nights…</p> }
-        <div class="hero__do">
-          @if (canAsk) {
-            <button type="button" class="b b--main" (click)="catchUp()" [disabled]="!overview() || !missing() || busy() || sending() || !!runsError()"
-                    title="Reads the missing flights and computes the missing noise. Nothing that exists is changed.">▶ Catch up what is missing</button>
-          }
-          <button type="button" class="b b--ghost" [attr.aria-expanded]="reporting()" (click)="reporting.set(!reporting())">📄 Airport report</button>
-          <div class="seg" role="group" aria-label="Period">
-            @for (d of [7, 14, 30]; track d) {
-              <button type="button" [attr.aria-pressed]="period() === d" (click)="setPeriod(d)">{{ d }} days</button>
-            }
-          </div>
-        </div>
-      </div>
-
-      <dl class="tiles">
-        <div><dt>Next run in</dt><dd>{{ nextIn() }}</dd><dd class="sub">{{ runs()?.nextUtc | date:'EEE HH:mm' }} · {{ runs()?.nextUtc | date:'HH:mm':'UTC' }} UTC</dd></div>
-        <div><dt>Last run</dt>
-          @if (last(); as l) {
-            <dd [class.bad]="l.run.state === 'Failed'">{{ l.run.state === 'Failed' ? '✕ Errors' : '✓ Success' }}</dd>
-            <dd class="sub">{{ l.run.endUtc | date:'d MMM HH:mm' }} · {{ lengthOf(l.run) }}</dd>
-          } @else { <dd>–</dd><dd class="sub">no journal yet</dd> }
-        </div>
-        <div><dt>Flights kept</dt><dd>{{ overview() ? (flights() | number) : '–' }}</dd><dd class="sub">over {{ period() }} days{{ tracks().rebuilt ? ' · ' + tracks().rebuilt + ' rebuilt' : '' }}</dd></div>
-        <div><dt>Weather (METAR)</dt><dd>{{ overview() ? (metar().percent | number:'1.0-1') + ' %' : '–' }}</dd>
-          <dd class="sub">{{ overview() ? (metar().whole | number) + ' of ' + (metar().expected | number) + ' half hours' : '' }}</dd></div>
-        <div class="tiles__wide"><dt>Free Azure quota</dt><dd>{{ quota() * 100 | number:'1.0-1' }} %</dd>
-          <dd class="sub"><span class="meter"><i [style.width.%]="quota() * 100"></i></span>{{ runs()?.gbSeconds | number:'1.0-0' }} GB·s this month, estimated</dd></div>
-      </dl>
-    </section>
+      <button type="button" class="b" [attr.aria-expanded]="reporting()" (click)="reporting.set(!reporting())">📄 Airport report</button>
+    </header>
+    <div class="tabs" role="tablist" aria-label="Parts of the night runs" (keydown)="moveTab($event)">
+      @for (x of tabs(); track x.id) {
+        <button type="button" role="tab" [id]="'tab-' + x.id" [attr.aria-selected]="tab() === x.id" [tabindex]="tab() === x.id ? 0 : -1" aria-controls="night-panel" (click)="go(x.id)">
+          <span class="tabs__name">{{ x.name }}</span>
+          <span class="tabs__say" [attr.data-state]="x.state">{{ x.state === 'ok' ? '✓ ' : x.state === 'bad' ? '⚠ ' : x.state === 'run' ? '● ' : '' }}{{ x.say }}</span>
+        </button>
+      }
+    </div>
 
     @if (reporting()) { <app-airport-report /> }
     @if (runsError()) { <div class="note note--bad" role="status">⚠ {{ runsError() }}</div> }
@@ -99,6 +65,126 @@
     }
 
     @if (overview(); as o) {
+      <div id="night-panel" class="panel" role="tabpanel" [attr.aria-labelledby]="'tab-' + tab()">
+      @if (tab() === 'overview') {
+        <!-- ── Dial: one ray per day, one ring per source ──────────────────── -->
+        <section class="hero" aria-label="State of the nights">
+          <div class="dial">
+            <div class="dial__sweep" aria-hidden="true"></div>
+            <svg viewBox="0 0 400 400" role="group" aria-label="One ray per day: tracks outside, then weather, then noise. Arrow keys change the day.">
+              @for (r of dial(); track r.date; let i = $index) {
+                <g class="ray" role="button" [attr.data-ray]="i" [attr.tabindex]="r.date === day()!.date ? 0 : -1" [class.ray--on]="r.date === day()!.date" [attr.aria-pressed]="r.date === day()!.date"
+                   [attr.aria-label]="r.label" [style.animation-delay.ms]="i * 28" (click)="showDay(r.date)" (keydown)="moveDay($event, i)">
+                  <title>{{ r.label }}</title>
+                  <path class="ray__hit" [attr.d]="r.hit" />
+                  @for (p of r.parts; track p.source) {
+                    <path [attr.d]="p.d" [attr.data-source]="p.source" [attr.data-state]="p.state" />
+                    @if (p.state !== 'ok') { <text [attr.x]="p.x" [attr.y]="p.y + 4" text-anchor="middle">{{ p.state === 'bad' ? '!' : '~' }}</text> }
+                  }
+                </g>
+              }
+            </svg>
+            <div class="dial__text"><strong>{{ percent() }}<small>%</small></strong><span>complete</span></div>
+            <p class="dial__foot">{{ o.days.length }} nights, clockwise from {{ o.days[0]?.date | date:'d MMM' }}</p>
+          </div>
+
+          <div class="hero__main">
+            <p class="hero__say">
+              @if (missing() === 0) { ✓ Every night is there: {{ o.stations.length }} stations over {{ o.days.length }} days. }
+              @else { ⚠ {{ missing() }} station-day{{ missing() > 1 ? 's' : '' }} missing{{ daysWithoutFlights() ? ', ' + daysWithoutFlights() + ' day(s) without all their flights' : '' }}. }
+            </p>
+            <p class="hero__say">
+              @if (tracks().days) { ⚠ Tracks missing on {{ tracks().days }} day{{ tracks().days > 1 ? 's' : '' }}: {{ tracks().aircraft }} aircraft{{ tracks().days > 1 ? ', the most on ' + (tracks().worst!.date | date:'d MMM') + ' (' + tracks().worst!.missing + ')' : ' on ' + (tracks().worst!.date | date:'d MMM') }}.
+                @if (tracks().old) { “Read flights again” rebuilds most of them. } }
+              @else if (daysWithoutFlights() < o.days.length) { ✓ Every aircraft seen has its track. }
+            </p>
+            <div class="sources">
+              @for (x of sources(); track x.id) {
+                <button type="button" [attr.data-source]="x.id" (click)="go(x.id)">
+                  <span><i></i>{{ x.name }}</span><strong>{{ x.percent | number:'1.0-1' }} %</strong>
+                  <em class="meter"><i [style.width.%]="x.percent"></i></em><small>{{ x.say }}</small></button>
+              }
+            </div>
+            @if (day(); as d) {
+              <article class="day" aria-live="polite">
+                <h2>{{ d.date | date:'EEEE d MMMM' }}</h2>
+                <ul>
+                  @for (s of d.says; track s.source) { <li [attr.data-state]="s.state"><b>{{ s.state === 'ok' ? '✓' : s.state === 'bad' ? '⚠' : '~' }} {{ s.name }}</b> {{ s.say }}</li> }
+                </ul>
+                <div class="hero__do">
+                  <a class="b b--main" routerLink="/map" [queryParams]="replayOf(d.date)">▶ Watch the replay</a>
+                  <a class="b b--ghost" routerLink="/map" [queryParams]="{ mode: 'tracks', day: d.date }">Its tracks on the map</a>
+                  @if (canAsk && d.fix) { <button type="button" class="b b--ghost" (click)="fix(d)" [disabled]="busy() || sending() || !!runsError()">↻ {{ d.fix === 'catch' ? 'Catch up this day' : 'Repair this day' }}</button> }
+                </div>
+              </article>
+            }
+          </div>
+
+          <dl class="tiles">
+            <div><dt>Next run in</dt><dd>{{ nextIn() }}</dd><dd class="sub">{{ runs()?.nextUtc | date:'EEE HH:mm' }} · {{ runs()?.nextUtc | date:'HH:mm':'UTC' }} UTC</dd></div>
+            <div><dt>Last run</dt>
+              @if (last(); as l) {
+                <dd [class.bad]="l.run.state === 'Failed'">{{ l.run.state === 'Failed' ? '✕ Errors' : '✓ Success' }}</dd>
+                <dd class="sub">{{ l.run.endUtc | date:'d MMM HH:mm' }} · {{ lengthOf(l.run) }}</dd>
+              } @else { <dd>–</dd><dd class="sub">no journal yet</dd> }
+            </div>
+            <div><dt>Flights kept</dt><dd>{{ flights() | number }}</dd><dd class="sub">over {{ period() }} days{{ tracks().rebuilt ? ' · ' + tracks().rebuilt + ' rebuilt' : '' }}</dd></div>
+            <div><dt>Free Azure quota</dt><dd>{{ quota() * 100 | number:'1.0-1' }} %</dd>
+              <dd class="sub"><span class="meter"><i [style.width.%]="quota() * 100"></i></span>{{ runs()?.gbSeconds | number:'1.0-0' }} GB·s this month, estimated</dd></div>
+          </dl>
+        </section>
+
+        <section class="card">
+          <header class="card__head">
+            <div><h2>Days to look at</h2><p>{{ toLook().length ? toLook().length + ' of ' + o.days.length + ' days ' + (toLook().length === 1 ? 'lacks' : 'lack') + ' something.' : '✓ Nothing is missing over this period.' }}</p></div>
+            @if (canAsk && missing()) {
+              <button type="button" class="b b--main" (click)="catchUp()" [disabled]="busy() || sending() || !!runsError()"
+                      title="Reads the missing flights and computes the missing noise. Nothing that exists is changed.">▶ Catch up what is missing</button>
+            }
+          </header>
+          <ul class="look-at">
+            @for (d of toLook(); track d.date) {
+              <li><b>{{ d.date | date:'EEE d MMM' }}</b>
+                <span>@for (s of d.says; track s.source) { @if (s.state !== 'ok') { <button type="button" [attr.data-state]="s.state" (click)="showDay(d.date); go(s.source)">{{ s.state === 'bad' ? '⚠' : '~' }} {{ s.name }}: {{ s.say }}</button> } }</span>
+                <span class="look-at__do"><a class="b" routerLink="/map" [queryParams]="replayOf(d.date)" [attr.aria-label]="'Replay of ' + d.date">▶ Replay</a>
+                  @if (canAsk && d.fix) { <button type="button" class="b" (click)="fix(d)" [disabled]="busy() || sending() || !!runsError()">↻ {{ d.fix === 'catch' ? 'Catch up' : 'Repair' }}</button> }</span></li>
+            }
+          </ul>
+        </section>
+      }
+
+      @if (tab() === 'tracks') {
+        <section class="card tracks">
+          <header class="card__head"><div><h2>Flights of each day</h2>
+            <p>@if (tracks().days) { ⚠ {{ tracks().aircraft }} aircraft without a track over {{ tracks().days }} day(s). } @else { ✓ Every aircraft seen has its track. } Click a day to see it.</p></div></header>
+          <div class="grid-wrap">
+            <ol class="cols" [style.--n]="o.days.length">
+              @for (d of o.days; track d.date; let i = $index) {
+                <li><button type="button" class="col" [attr.aria-pressed]="d.date === trackDay()?.date" [title]="tracksOf(d)" [attr.aria-label]="tracksOf(d)" (click)="showDay(d.date)">
+                  <span class="col__plot"><small>{{ d.flights }}</small>
+                    @if (d.missing) { <i class="cell--none" [style.height.%]="d.missing / mostFlights() * 82"></i> }
+                    @if (d.rebuilt) { <i class="k-rebuilt" [style.height.%]="d.rebuilt / mostFlights() * 82"></i> }
+                    <i class="k-noise" [style.height.%]="(d.flights - (d.rebuilt ?? 0)) / mostFlights() * 82" [style.animation-delay.ms]="i * 18"></i></span>
+                  <span class="col__state" [class.cell--none]="d.missing || !d.saved">{{ d.missing || (d.saved ? '✓' : '!') }}</span>
+                  <span class="col__day">{{ d.date | date:'EEEEE' }}<br />{{ d.date | date:'d' }}</span></button></li>
+              }
+            </ol>
+          </div>
+          <ul class="legend"><li><i class="k-noise"></i>flights recorded</li><li><i class="k-rebuilt"></i>rebuilt from the positions received</li><li><i class="cell--none">!</i>aircraft seen, without a track</li></ul>
+          @if (trackDay(); as d) {
+            <div class="detail">
+              <h3>{{ d.date | date:'EEEE d MMMM' }}</h3>
+              <dl><div><dt>Flights</dt><dd>{{ d.flights }}{{ d.saved ? '' : ', not all saved' }}</dd></div><div><dt>Day recorded</dt><dd>{{ d.recorded * 100 | number:'1.0-0' }} %</dd></div>
+                <div><dt>Rebuilt</dt><dd>{{ d.rebuilt ?? 'not tried' }}</dd></div><div><dt>Without a track</dt><dd>{{ d.missing }}</dd></div></dl>
+              @if (d.missing) { <p>{{ d.rebuilt == null ? 'Reading the flights again rebuilds most of them.' : 'Too few positions were received to rebuild them.' }}</p> }
+              <div class="detail__do"><a class="b b--main" routerLink="/map" [queryParams]="replayOf(d.date)">▶ Watch the replay</a><a class="b" routerLink="/map" [queryParams]="{ mode: 'tracks', day: d.date }">Its tracks on the map</a>
+                @if (canAsk) { <button type="button" class="b" (click)="choose(d.date)">↻ Read this day again…</button> }</div>
+            </div>
+          }
+        </section>
+      }
+
+      @if (tab() === 'noise') {
       <!-- ── Matrix ──────────────────────────────────────────────────────── -->
       <section class="card">
         <header class="card__head">
@@ -121,12 +207,6 @@
               </tr>
             </thead>
             <tbody>
-              <tr class="tracks"><th scope="row"><span title="Aircraft seen near the airport without a track. Click a day to read its flights again."><b>Tracks</b> aircraft missing</span></th>
-                @for (d of o.days; track d.date; let i = $index) {
-                  <td><button type="button" class="cell" [class.cell--none]="d.missing || !d.saved" [class.tracks--all]="!d.missing && d.saved" [class.cell--on]="isChosen(i, null)"
-                      [title]="tracksOf(d)" [attr.aria-label]="tracksOf(d)" (click)="pick(i, null, $event)">{{ d.missing || (d.saved ? '✓' : '!') }}</button></td>
-                }
-              </tr>
               @for (s of stations(); track s.id; let r = $index) {
                 <tr><th scope="row"><button type="button" (click)="pickStation(s.id)" [title]="s.name"><b>{{ s.id }}</b> {{ s.name }}</button></th>
                   @for (c of s.days; track $index; let i = $index) {
@@ -144,63 +224,6 @@
           @for (l of legend(); track l; let i = $index) { <li><i [attr.data-step]="i"></i>{{ l }}</li> }
           <li><i class="cell--none">!</i>not computed</li>
         </ul>
-      </section>
-
-      @if (chosen(); as c) {
-        <section class="act" aria-label="Chosen days">
-          <div class="act__what">
-            <strong>{{ c.station ? c.station.id + ' · ' + c.station.name : 'All stations' }}</strong>
-            <span>{{ c.days === 1 ? (c.from | date:'EEEE d MMMM') : (c.from | date:'d MMM') + ' → ' + (c.to | date:'d MMM') + ' · ' + c.days + ' days' }}
-              @if (c.cell; as v) { · {{ v.lden_dB === null ? 'no noise' : 'Lden ' + v.lden_dB + ' dB' }} · {{ v.passes }} passes }
-              @if (c.day; as d) { · {{ d.flights }} flights, {{ d.recorded * 100 | number:'1.0-0' }} % of the day recorded{{ d.missing ? ' · ' + d.missing + ' aircraft without a track' : '' }}{{ d.rebuilt ? ' · ' + d.rebuilt + ' rebuilt' : '' }} }</span>
-            @if (sure()) { <em>⚠ This downloads the archives again (about 3.5 GB per day, {{ c.flightTime }}) and replaces the flights and the noise of all stations.</em> }
-            @else if (!c.saved) { <em>⚠ Some flights are not saved: catch up, or read them again, before the noise.</em> }
-          </div>
-          @if (canAsk) {
-            <button type="button" class="b b--main" (click)="recompute()" [disabled]="busy() || sending() || !c.saved || !!runsError()"
-                    [title]="'About ' + c.time + '. Replaces the present figures.'">↻ Recompute Lden <small>~{{ c.time }}</small></button>
-            <button type="button" class="b" [class.b--warn]="sure()" (click)="readAgain()" [disabled]="busy() || sending() || c.tooLong || !!runsError()"
-                    [title]="c.tooLong ? '3 days at most' : 'Flights from the archives, then the noise of all stations'">✈ {{ sure() ? 'Yes, read them again' : 'Read flights again' }}</button>
-          } @else { <span class="act__no">You may look, not launch.</span> }
-          <button type="button" class="b b--x" (click)="clear()" aria-label="Close">✕</button>
-        </section>
-      }
-
-      <!-- ── Weather ─────────────────────────────────────────────────────── -->
-      <section class="card metar">
-        <header class="card__head">
-          <div><h2>Weather reports (METAR)</h2>
-            <p>@if (metar().days) { ⚠ {{ metar().expected - metar().received }} half hour(s) without a report and {{ metar().received - metar().whole }} with one that lacks a figure, over {{ metar().days }} day(s). }
-               @else { ✓ Every half hour has its report: {{ metar().expected | number }} over {{ o.days.length }} days. }</p></div>
-        </header>
-        <div class="grid-wrap">
-          <ol class="metar__days" [style.--n]="o.days.length">
-            @for (m of metars(); track m.date) {
-              <li><small aria-hidden="true">{{ m.date | date:'EEEEE' }}<br />{{ m.date | date:'d' }}</small>
-                <button type="button" class="cell" [class.metar--all]="m.whole === m.expected" [class.cell--none]="m.whole < m.expected" [class.cell--on]="m.date === metarDay()?.date"
-                        [attr.aria-pressed]="m.date === metarDay()?.date" [attr.aria-label]="m.date + ': ' + m.whole + ' whole reports of ' + m.expected" [title]="m.date + ': ' + m.whole + ' whole reports of ' + m.expected"
-                        (click)="showMetar(m.date)">{{ m.whole }}</button></li>
-            }
-          </ol>
-        </div>
-        @if (metarDay(); as m) {
-          <div class="metar__day">
-            <h3>{{ m.date | date:'EEEE d MMMM' }}<span>{{ m.received }} of {{ m.expected }} reports, {{ m.whole }} whole</span></h3>
-            <div class="metar__strip" role="img" [attr.aria-label]="m.received + ' half hours of ' + m.expected + ' with a report'">
-              @for (s of m.slots; track $index) {
-                <span><i [attr.data-metar]="s.state" [title]="s.from + '–' + s.to + ': ' + (s.state === '2' ? 'whole report' : s.state === '1' ? 'a figure is missing' : 'no report')">{{ s.state === '2' ? '' : s.state === '1' ? '~' : '!' }}</i>
-                  <small>{{ $index % 6 === 0 ? s.from : '' }}</small></span>
-              }
-            </div>
-            @if (m.gaps.length) {
-              <p class="metar__gaps">@for (g of m.gaps.slice(0, 8); track g.fromUtc) { <span>{{ g.kind === 'none' ? '! No report' : '~ Figure missing' }} {{ g.from }}–{{ g.to }}</span> }
-                @if (m.gaps.length > 8) { <span>and {{ m.gaps.length - 8 }} more</span> }
-                @if (canAsk) { <button type="button" class="b" (click)="repairMetar()">Choose the days to read again</button> }</p>
-            }
-          </div>
-        }
-        <ul class="legend"><li><i data-metar="2"></i>whole report</li><li><i data-metar="1">~</i>temperature, humidity or pressure missing</li><li><i data-metar="0">!</i>no report</li></ul>
-        <p class="foot">The airport sends a report every 30 minutes; times are those of the airport. The noise uses the last report before each second: a gap makes it use an older one.</p>
       </section>
 
       <!-- ── Links ───────────────────────────────────────────────────────── -->
@@ -281,8 +304,72 @@
               <tbody>@for (h of hours(); track h.hour) { <tr><td>{{ h.hour }}:00</td><td>{{ h.flights }}</td><td>{{ h.share * 100 | number:'1.1-1' }} %</td></tr> }</tbody></table></details>
         </section>
       }
-    }
+      }
 
+      @if (tab() === 'weather') {
+      <!-- ── Weather ─────────────────────────────────────────────────────── -->
+      <section class="card metar">
+        <header class="card__head">
+          <div><h2>Weather reports (METAR)</h2>
+            <p>@if (metar().days) { ⚠ {{ metar().expected - metar().received }} half hour(s) without a report and {{ metar().received - metar().whole }} with one that lacks a figure, over {{ metar().days }} day(s). }
+               @else { ✓ Every half hour has its report: {{ metar().expected | number }} over {{ o.days.length }} days. }</p></div>
+        </header>
+        <div class="grid-wrap">
+          <ol class="metar__days" [style.--n]="o.days.length">
+            @for (m of metars(); track m.date) {
+              <li><small aria-hidden="true">{{ m.date | date:'EEEEE' }}<br />{{ m.date | date:'d' }}</small>
+                <button type="button" class="cell" [class.metar--all]="m.whole === m.expected" [class.cell--none]="m.whole < m.expected" [class.cell--on]="m.date === metarDay()?.date"
+                        [attr.aria-pressed]="m.date === metarDay()?.date" [attr.aria-label]="m.date + ': ' + m.whole + ' whole reports of ' + m.expected" [title]="m.date + ': ' + m.whole + ' whole reports of ' + m.expected"
+                        (click)="showDay(m.date)">{{ m.whole }}</button></li>
+            }
+          </ol>
+        </div>
+        @if (metarDay(); as m) {
+          <div class="metar__day">
+            <h3>{{ m.date | date:'EEEE d MMMM' }}<span>{{ m.received }} of {{ m.expected }} reports, {{ m.whole }} whole</span>
+              <a routerLink="/map" [queryParams]="replayOf(m.date, m.gaps[0]?.from)">▶ {{ m.gaps.length ? 'Replay at ' + m.gaps[0].from : 'Watch the replay' }}</a></h3>
+            <div class="metar__strip" role="img" [attr.aria-label]="m.received + ' half hours of ' + m.expected + ' with a report'">
+              @for (s of m.slots; track $index) {
+                <span><i [attr.data-metar]="s.state" [title]="s.from + '–' + s.to + ': ' + (s.state === '2' ? 'whole report' : s.state === '1' ? 'a figure is missing' : 'no report')">{{ s.state === '2' ? '' : s.state === '1' ? '~' : '!' }}</i>
+                  <small>{{ $index % 6 === 0 ? s.from : '' }}</small></span>
+              }
+            </div>
+            @if (m.gaps.length) {
+              <p class="metar__gaps">@for (g of m.gaps.slice(0, 8); track g.fromUtc) { <span>{{ g.kind === 'none' ? '! No report' : '~ Figure missing' }} {{ g.from }}–{{ g.to }}</span> }
+                @if (m.gaps.length > 8) { <span>and {{ m.gaps.length - 8 }} more</span> }
+                @if (canAsk) { <button type="button" class="b" (click)="repairMetar()">Choose the days to read again</button> }</p>
+            }
+          </div>
+        }
+        <ul class="legend"><li><i data-metar="2"></i>whole report</li><li><i data-metar="1">~</i>temperature, humidity or pressure missing</li><li><i data-metar="0">!</i>no report</li></ul>
+        <p class="foot">The airport sends a report every 30 minutes; times are those of the airport. The noise uses the last report before each second: a gap makes it use an older one.</p>
+      </section>
+      }
+      </div>
+
+      @if (chosen(); as c) {
+        <section class="act" aria-label="Chosen days">
+          <div class="act__what">
+            <strong>{{ c.station ? c.station.id + ' · ' + c.station.name : 'All stations' }}</strong>
+            <span>{{ c.days === 1 ? (c.from | date:'EEEE d MMMM') : (c.from | date:'d MMM') + ' → ' + (c.to | date:'d MMM') + ' · ' + c.days + ' days' }}
+              @if (c.cell; as v) { · {{ v.lden_dB === null ? 'no noise' : 'Lden ' + v.lden_dB + ' dB' }} · {{ v.passes }} passes }
+              @if (c.day; as d) { · {{ d.flights }} flights, {{ d.recorded * 100 | number:'1.0-0' }} % of the day recorded{{ d.missing ? ' · ' + d.missing + ' aircraft without a track' : '' }}{{ d.rebuilt ? ' · ' + d.rebuilt + ' rebuilt' : '' }} }</span>
+            @if (sure()) { <em>⚠ This downloads the archives again (about 3.5 GB per day, {{ c.flightTime }}) and replaces the flights and the noise of all stations.</em> }
+            @else if (!c.saved) { <em>⚠ Some flights are not saved: catch up, or read them again, before the noise.</em> }
+          </div>
+          @if (c.day) { <a class="b" routerLink="/map" [queryParams]="replayOf(c.from)">▶ Replay</a> }
+          @if (canAsk) {
+            <button type="button" class="b b--main" (click)="recompute()" [disabled]="busy() || sending() || !c.saved || !!runsError()"
+                    [title]="'About ' + c.time + '. Replaces the present figures.'">↻ Recompute Lden <small>~{{ c.time }}</small></button>
+            <button type="button" class="b" [class.b--warn]="sure()" (click)="readAgain()" [disabled]="busy() || sending() || c.tooLong || !!runsError()"
+                    [title]="c.tooLong ? '3 days at most' : 'Flights from the archives, then the noise of all stations'">✈ {{ sure() ? 'Yes, read them again' : 'Read flights again' }}</button>
+          } @else { <span class="act__no">You may look, not launch.</span> }
+          <button type="button" class="b b--x" (click)="clear()" aria-label="Close">✕</button>
+        </section>
+      }
+    } @else if (!error()) { <p class="empty" role="status">Reading the nights…</p> }
+
+    @if (tab() === 'journal') {
     <!-- ── Journal ───────────────────────────────────────────────────────── -->
     <section class="card">
       <header class="card__head"><div><h2>Journal</h2><p>The runs of the last two weeks at least: every day at 04:30 and 10:30 UTC, and those asked here.</p></div>
@@ -315,5 +402,6 @@
         } @empty { <li class="empty">{{ onlyBad() ? '✓ No error.' : 'The journal starts with the next run.' }}</li> }
       </ol>
     </section>
+    }
   </main>
 </div>

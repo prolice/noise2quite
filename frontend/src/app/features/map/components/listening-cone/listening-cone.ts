@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 
 /** What the server uses for a station without its own values (appsettings.json). */
-export const DEFAULT_CONE = { halfAngleDeg: 70, lengthKm: 5 };
+export const DEFAULT_CONE = { halfAngleDeg: 80, lengthKm: 5 };
 
 /** Heights above ground (m) at which the width of a cone is shown. */
 export const CONE_HEIGHTS_M = [300, 600, 1500];

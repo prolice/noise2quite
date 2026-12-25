@@ -487,23 +487,19 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
             </div>
           </div>
 
-          <div class="acp__pos-divider"></div>
-
-          <div class="acp__pos-section">
-            <span class="acp__pos-section-label">Degrees Minutes Seconds</span>
-            <div class="acp__pos-grid">
+          <button type="button" class="acp__section" [attr.aria-expanded]="positionSection() === 'dms'" (click)="togglePosition('dms')"><b>Degrees Minutes Seconds</b><span></span></button>
+          @if (positionSection() === 'dms') {
+            <div class="acp__pos-grid acp__section-body">
               <span class="acp__pos-key">Latitude</span>
               <span class="acp__pos-val acp__pos-val--mono">{{ latDMS() }}</span>
               <span class="acp__pos-key">Longitude</span>
               <span class="acp__pos-val acp__pos-val--mono">{{ lonDMS() }}</span>
             </div>
-          </div>
+          }
 
-          <div class="acp__pos-divider"></div>
-
-          <div class="acp__pos-section">
-            <span class="acp__pos-section-label">Flight vector</span>
-            <div class="acp__pos-grid">
+          <button type="button" class="acp__section" [attr.aria-expanded]="positionSection() === 'vector'" (click)="togglePosition('vector')"><b>Flight vector</b><span>@if (_aircraft().baroAltitude != null) { {{ (_aircraft().baroAltitude! * 3.28084) | number:'1.0-0' }} ft · }@if (_aircraft().velocity != null) { {{ (_aircraft().velocity! * 1.94384) | number:'1.0-0' }} kt · }{{ _aircraft().heading | number:'1.0-0' }}°</span></button>
+          @if (positionSection() === 'vector') {
+            <div class="acp__pos-grid acp__section-body">
               @if (_aircraft().baroAltitude != null) {
                 <span class="acp__pos-key">Alt (baro)</span>
                 <span class="acp__pos-val acp__pos-val--mono">
@@ -538,7 +534,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
                 }
               </span>
             </div>
-          </div>
+          }
 
           <div class="acp__pos-divider"></div>
 
@@ -560,12 +556,11 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
 
           <!-- ── Footprint toggle ───────────────────────────────────────────── -->
           @if (!_aircraft().onGround && !passageInfo()) {
-            <div class="acp__fp-toggle-row">
+            <div class="acp__fp-toggle-row" title="Noise on the ground, from 40 to 70 dB and more">
               <div class="acp__fp-toggle-label-group">
                 <span class="acp__fp-toggle-icon">🗺</span>
                 <div class="acp__fp-toggle-labels">
                   <span class="acp__fp-toggle-label">Show footprint</span>
-                  <span class="acp__fp-toggle-hint">40–70+ dB ground noise overlay</span>
                 </div>
               </div>
               <button
@@ -588,8 +583,8 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
             </div>
           }
 
-          <app-flight-noise [icao24]="_aircraft().icao24" [start]="flightStart()" [utc]="passageInfo() ? null : _moment()?.utc ?? null" [timezone]="_passage()?.timezone ?? _moment()?.timezone ?? 'UTC'" />
-          <div class="acp__noise-divider"></div>
+          <app-flight-noise [icao24]="_aircraft().icao24" [start]="flightStart()" [utc]="passageInfo() ? null : _moment()?.utc ?? null" [timezone]="_passage()?.timezone ?? _moment()?.timezone ?? 'UTC'"
+                            [open]="noiseSection() === 'stations'" (toggled)="toggleNoise('stations')" />
 
           <!-- Loading skeleton -->
           @if (noiseLoading()) {
@@ -597,34 +592,17 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
 
           } @else {
 
-            <!-- ── Block A0: aircraft registry ─────────────────────────────── -->
-            <!-- Always shown when metadata resolved; gives typecode + model + operator -->
-            @if (enrichData()?.metadata; as meta) {
-              <div class="acp__noise-meta-src">
-                <div class="acp__noise-meta-src-top">
-                  <span class="acp__noise-meta-src-label">Aircraft registry</span>
-                  @if (meta.typecode) {
-                    <span class="acp__noise-meta-src-pill acp__noise-meta-src-pill--icao">{{ meta.typecode }}</span>
-                  }
-                </div>
-                <div class="acp__noise-meta-src-body">
-                  @if (meta.model) {
-                    <span class="acp__noise-meta-src-model">{{ meta.model }}</span>
-                  }
-                  @if (meta.manufacturerName ?? meta.manufacturerCode; as maker) {
-                    <span class="acp__noise-meta-src-mfr">{{ maker }}</span>
-                  }
-                  @if (meta.operatorName) {
-                    <span class="acp__noise-meta-src-op">· {{ meta.operatorName }}</span>
-                  }
-                </div>
-              </div>
-            }
-
+            <!-- ── Certificate: one line, the details on demand ─────────────── -->
+            <button type="button" class="acp__section" [attr.aria-expanded]="noiseSection() === 'certificate'" (click)="toggleNoise('certificate')">
+              <b>Certificate</b>
+              @if (noiseData(); as nd) {
+                <span title="Certified levels at take-off, sideline and approach, in EPNdB">{{ nd.matchedType }} · {{ nd.avgTakeoffEpndb | number:'1.0-0' }} / {{ nd.avgSidelineEpndb | number:'1.0-0' }} / {{ nd.avgApproachEpndb | number:'1.0-0' }}</span>
+              } @else { <span>not found</span> }
+            </button>
+            @if (noiseSection() === 'certificate') {
+            <div class="acp__section-body">
             <!-- ── Block B: Noise certification data (shown when matched) ──── -->
             @if (noiseData(); as nd) {
-
-              <div class="acp__noise-divider"></div>
 
               <!-- Match header -->
               <div class="acp__noise-match">
@@ -721,6 +699,8 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
                   <span class="acp__noise-source-val">{{ { registry: 'aircraft registry', photo: 'type on the photo', none: 'nothing' }[enrich.typeSource] }}</span>
                 </div>
               </div>
+            }
+            </div>
             }
 
           }
@@ -1195,46 +1175,30 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
       font-size: 0.58rem; color: #94a3b8; text-align: right; margin-top: 0.2rem; font-style: italic;
     }
 
+    /* ── Parts that open: closed, one line gives the main figures ───────────── */
+    .acp__section {
+      display: flex; align-items: center; gap: 0.4rem; width: 100%; padding: 0.4rem 0; border: 0; border-top: 1px solid #e2e8f0;
+      background: none; color: #334155; font: inherit; font-size: 0.74rem; text-align: left; cursor: pointer;
+      &::before { content: '▸'; width: 0.6rem; color: #64748b; transition: transform 0.15s; }
+      &[aria-expanded='true']::before { transform: rotate(90deg); }
+      b { flex: 1; font-weight: 700; white-space: nowrap; }
+      span { color: #64748b; font-weight: 600; font-variant-numeric: tabular-nums; }
+      &:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 1px; border-radius: 4px; }
+    }
+    .acp__section-body { padding-bottom: 0.4rem; }
+    .acp__noise-body > .acp__section-body { display: flex; flex-direction: column; gap: 0.45rem; }
+    @media (prefers-reduced-motion: reduce) { .acp__section::before { transition: none; } }
+
     /* ── Noise tab ───────────────────────────────────────────────────────────── */
     .acp__noise-body {
       padding: 0.6rem 0.85rem 0.75rem;
-      display: flex; flex-direction: column; gap: 0.5rem;
+      display: flex; flex-direction: column; gap: 0.2rem;
     }
     .acp__noise-skeleton {
-      height: 120px; background: #e2e8f0; border-radius: 6px;
+      height: 32px; background: #e2e8f0; border-radius: 6px;
       position: relative; overflow: hidden;
     }
     .acp__noise-divider { height: 1px; background: #f1f5f9; margin: 0.1rem 0; }
-
-    /* Block A0 – aircraft registry */
-    .acp__noise-meta-src {
-      background: linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%);
-      border: 1px solid #86efac;
-      border-radius: 7px; padding: 0.4rem 0.6rem 0.35rem;
-      display: flex; flex-direction: column; gap: 0.2rem;
-    }
-    .acp__noise-meta-src-top {
-      display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap;
-    }
-    .acp__noise-meta-src-label {
-      font-size: 0.58rem; font-weight: 700; text-transform: uppercase;
-      letter-spacing: 0.07em; color: #16a34a;
-    }
-    .acp__noise-meta-src-body {
-      display: flex; align-items: center; flex-wrap: wrap; gap: 0.3rem;
-    }
-    .acp__noise-meta-src-model {
-      font-family: 'Cascadia Code', 'Fira Code', monospace;
-      font-size: 0.75rem; font-weight: 700; color: #14532d;
-    }
-    .acp__noise-meta-src-op { font-size: 0.65rem; color: #4b7c5e; }
-
-    .acp__noise-meta-src-pill {
-      font-size: 0.58rem; font-weight: 700; border-radius: 9999px;
-      padding: 0.06rem 0.4rem; white-space: nowrap;
-      &--icao { background: #dbeafe; color: #1d4ed8; }
-    }
-    .acp__noise-meta-src-mfr { font-size: 0.65rem; color: #6b7280; }
 
     /* Block B – Noise certification */
     .acp__noise-match { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
@@ -1321,7 +1285,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
       background: linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%);
       border: 1px solid #bae6fd;
       border-radius: 8px;
-      padding: 0.45rem 0.65rem;
+      padding: 0.15rem 0.6rem;
     }
     .acp__fp-toggle-label-group {
       display: flex;
@@ -1340,11 +1304,6 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
       font-size: 0.75rem;
       font-weight: 700;
       color: #0c4a6e;
-      white-space: nowrap;
-    }
-    .acp__fp-toggle-hint {
-      font-size: 0.6rem;
-      color: #64748b;
       white-space: nowrap;
     }
     .acp__fp-toggle-btn {
@@ -1474,6 +1433,11 @@ export class AircraftPopupComponent implements OnInit {
   readonly footprintOn       = computed(() => this.footprintSvc.footprintEnabled() && this.footprintSvc.selectedIcao() === this._aircraft().icao24);
 
   readonly activeTab       = signal<'info' | 'aircraft' | 'position' | 'noise'>('info');
+  /** One part open at a time, so that the window stays low. */
+  readonly noiseSection    = signal<'stations' | 'certificate' | null>('stations');
+  readonly positionSection = signal<'dms' | 'vector' | null>(null);
+  toggleNoise(part: 'stations' | 'certificate'): void { this.noiseSection.update(open => open === part ? null : part); }
+  togglePosition(part: 'dms' | 'vector'): void { this.positionSection.update(open => open === part ? null : part); }
   readonly compact         = signal(false);  // toggle between full and lite popup
   readonly photoLoading    = signal(true);
   readonly copyDecimalDone = signal(false);

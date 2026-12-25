@@ -1,0 +1,176 @@
+<div class="admin-page nights">
+  <nav class="admin-topbar" role="navigation" aria-label="Admin navigation">
+    <a class="admin-topbar__brand" routerLink="/map" title="Noise2Quite — back to map">🎧 Noise2Quite</a>
+    <span class="admin-topbar__sep"></span>
+    <span class="admin-topbar__section">Admin</span>
+    <div class="admin-topbar__nav">
+      <a class="admin-topbar__nav-link" routerLink="/admin">Users</a>
+      <a class="admin-topbar__nav-link" routerLink="/admin/access-levels">Roles</a>
+      <a class="admin-topbar__nav-link" routerLink="/admin/nights">Night runs</a>
+      <a class="admin-topbar__nav-link admin-topbar__nav-link--active" routerLink="/admin/stations" aria-current="page">Stations</a>
+    </div>
+    <span class="admin-topbar__spacer"></span>
+    <button type="button" class="admin-topbar__back look" (click)="theme.toggle()"
+            [attr.aria-label]="theme.theme() === 'dark' ? 'Light theme' : 'Dark theme'">{{ theme.theme() === 'dark' ? '☀' : '☾' }}</button>
+    <a class="admin-topbar__back" routerLink="/map">← Map</a>
+  </nav>
+
+  <main class="admin-content">
+    @if (error()) { <div class="note note--bad" role="alert">⚠ {{ error() }} <button type="button" class="b" (click)="load()">Try again</button></div> }
+    @if (answer(); as a) { <div class="note" [class.note--bad]="a.bad" [class.note--good]="!a.bad" role="status">{{ a.bad ? '⚠' : '✓' }} {{ a.text }} @if (!a.bad && kind() === 'public') { <a routerLink="/admin/nights">Open Night runs</a> }</div> }
+
+    <!-- ── Laboratory ────────────────────────────────────────────────────── -->
+    <section class="lab" aria-label="Station laboratory">
+      <div class="lab__stage">
+        <div #stage class="lab__scene" role="img" [attr.aria-label]="'Listening cone of ' + (id() ?? 'the station') + ' over the flights of the day, in three dimensions'"></div>
+        @if (noScene()) { <p class="lab__none">This browser cannot show the 3D view. The settings and the figures work without it.</p> }
+        <header class="lab__title">
+          <h1>@if (station(); as s) { {{ signOf(s) }} <span>{{ kind() === 'private' ? 'private, ' + ownerOf(s.id) : s.name }}</span> }</h1>
+          @if (flying()) { <p>Loading the flights…</p> }
+          @else if (crossing(); as c) {
+            <p><b>{{ c.tried }}</b> of {{ c.all }} flights cross the cone@if (c.tried !== c.now) {, <em>{{ c.tried > c.now ? '+' : '−' }}{{ c.tried > c.now ? c.tried - c.now : c.now - c.tried }}</em>}</p>
+          }
+        </header>
+        @if (leaving(); as f) { <p class="lab__clock" aria-hidden="true"><b>{{ time(f.startUtc) }}</b> {{ f.callsign }}</p> }
+        <ul class="lab__legend">
+          <li><i class="s-heard"></i>Heard</li>
+          @if (changed()) { <li><i class="s-gained"></i>Gained</li><li><i class="s-lost"></i>Lost</li><li><i class="s-ghost"></i>Present cone</li> }
+          <li><i class="s-none"></i>Not heard</li>
+        </ul>
+        <small class="lab__credit">Photos: <a href="https://versatiles.org/sources/" target="_blank" rel="noopener">VersaTiles sources</a> · Ground drawn flat · Drag to turn, click a station to choose it</small>
+      </div>
+
+      <div class="lab__side">
+        @if (canSave) {
+          <div class="seg lab__kind" role="group" aria-label="Which stations">
+            <button type="button" [attr.aria-pressed]="kind() === 'public'" (click)="show('public')">Public <small>{{ open().length }}</small></button>
+            <button type="button" [attr.aria-pressed]="kind() === 'private'" (click)="show('private')" [disabled]="!hidden().length"
+                    [title]="hidden().length ? 'Added by the users for themselves' : 'No user has a private station'">🔒 Private <small>{{ hidden().length }}</small></button>
+          </div>
+        }
+        <div class="lab__pick">
+          <label>Station
+            <select class="pick" (change)="choose($any($event.target).value)">@for (s of stations(); track s.id) { <option [value]="s.id" [selected]="s.id === id()">{{ kind() === 'private' ? s.name + ' · ' + ownerOf(s.id) : s.id + ' · ' + s.name }}</option> }</select></label>
+          <label>Flights of
+            <select class="pick" (change)="setDate($any($event.target).value)">@for (d of days(); track d.date) { <option [value]="d.date" [selected]="d.date === date()">{{ d.date | date:'EEE d MMM' }} · {{ d.tracks }}</option> }</select></label>
+        </div>
+
+        @if (tried(); as t) {
+          <fieldset>
+            <legend>Listening cone</legend>
+            <div class="chips">
+              @for (p of presets; track p.name) { <button type="button" [attr.aria-pressed]="preset() === p" [title]="p.hint" (click)="setCone(p.angle); run()">{{ p.name }}<small>{{ p.angle }}°</small></button> }
+            </div>
+            <label class="knob"><span>Opening <b>{{ t.coneHalfAngleDeg }}°</b></span>
+              <input type="range" min="5" max="90" step="1" [value]="t.coneHalfAngleDeg" [style.--at.%]="(t.coneHalfAngleDeg - 5) / 85 * 100" (input)="setCone(value($event))" (change)="run()" />
+              <small>From the vertical: aircraft {{ 90 - t.coneHalfAngleDeg }}° or more above the horizon are heard.</small></label>
+            <label class="knob"><span>Reach <b>{{ t.influenceRadiusKm }} km</b></span>
+              <input type="range" min="0.5" max="15" step="0.5" [value]="t.influenceRadiusKm" [style.--at.%]="(t.influenceRadiusKm - 0.5) / 14.5 * 100" (input)="setLength(value($event))" (change)="run()" />
+              <small>Aircraft further away are not counted.</small></label>
+          </fieldset>
+          <details class="more"><summary>Advanced settings</summary>
+            @for (k of knobs; track k.key) {
+              <label class="knob"><span>{{ k.label }} <b>{{ t.settings[k.key] }} {{ k.unit }}</b></span>
+                <input type="range" [min]="k.min" [max]="k.max" [step]="k.step" [value]="t.settings[k.key]" [style.--at.%]="(t.settings[k.key] - k.min) / (k.max - k.min) * 100"
+                       (input)="setKnob(k.key, value($event))" (change)="run()" />
+                <small>{{ k.hint }}</small></label>
+            }
+          </details>
+          <button type="button" class="b" (click)="back()" [disabled]="!changed()">↺ Back to the present settings</button>
+        }
+      </div>
+    </section>
+
+    <!-- ── Result ────────────────────────────────────────────────────────── -->
+    <section class="card result" [class.result--busy]="computing()" [attr.aria-busy]="computing()">
+      <header class="card__head">
+        <div><h2>What it changes{{ date() ? ' on ' + (date() | date:'EEEE d MMMM') : '' }}</h2>
+          <p>Computed by the server with the model of the site. Nothing is saved.</p></div>
+        @if (computing()) { <span class="result__wait" role="status"><i class="pulse"></i>Computing the day…</span> }
+      </header>
+      @if (trialError()) { <p class="empty" role="alert">⚠ {{ trialError() }} <button type="button" class="b" (click)="run()">Try again</button></p> }
+      @else if (trial(); as r) {
+        <div class="result__grid">
+          <div>
+            <div class="big"><span>Lden</span>
+              <strong>{{ r.tried.lden_dB === null ? '–' : (r.tried.lden_dB | number:'1.1-1') }}<small> dB</small></strong>
+              @if (r.now.lden_dB !== null && r.tried.lden_dB !== null) { <em>{{ signed(r.tried.lden_dB - r.now.lden_dB) }} dB from {{ r.now.lden_dB | number:'1.1-1' }}</em> }</div>
+            <div class="big"><span>Passes</span><strong>{{ r.tried.passCount }}</strong><em>{{ tally().gained }} gained, {{ tally().lost }} lost, from {{ r.now.passCount }}</em></div>
+            <table class="plain"><thead><tr><th>dB(A)</th><th>Now</th><th>Tried</th><th>Change</th></tr></thead><tbody>
+              @for (f of figures(); track f.name) { <tr><td>{{ f.name }}</td><td>{{ f.now === null ? '–' : (f.now | number:'1.1-1') }}</td><td><b>{{ f.tried === null ? '–' : (f.tried | number:'1.1-1') }}</b></td><td>{{ f.delta === null ? '–' : signed(f.delta) }}</td></tr> }
+            </tbody></table>
+          </div>
+          <div>
+            @if (chart(); as p) {
+              <div class="plot">
+                <svg [attr.viewBox]="'0 0 ' + plot.w + ' ' + plot.h" role="img" aria-label="Highest level of each pass over the day" (mouseleave)="hovered.set(null)">
+                  @for (t of p.ys; track t.v) { <line class="gridline" [attr.x1]="plot.left" [attr.x2]="plot.w - plot.right" [attr.y1]="t.at" [attr.y2]="t.at" /><text class="axis" [attr.x]="plot.left - 6" [attr.y]="t.at + 4" text-anchor="end">{{ t.v }}</text> }
+                  @for (t of p.xs; track t.v) { <text class="axis" [attr.x]="t.at" [attr.y]="plot.h - 6" text-anchor="middle">{{ t.v }}</text> }
+                  @for (d of p.dots; track $index) {
+                    @if (d.state === 'gained') { <path class="gained" [attr.d]="'M' + d.x + ' ' + (d.y - 6) + 'l6 6l-6 6l-6 -6z'" /> }
+                    @else { <circle [class]="d.state" r="4" [attr.cx]="d.x" [attr.cy]="d.y" /> }
+                    <circle class="hit" r="10" [attr.cx]="d.x" [attr.cy]="d.y" (mouseenter)="hovered.set(d)" />
+                  }
+                </svg>
+                @if (hovered(); as h) {
+                  <div class="tip" [class.tip--left]="h.x > plot.w * 0.7" [style.left.%]="h.x / plot.w * 100" [style.top.%]="h.y / plot.h * 100"><b>{{ h.tried ?? h.now }} dB(A)</b>{{ h.callsign }}, {{ time(h.utc) }}<br />{{ h.state === 'both' ? 'now ' + h.now + ' dB(A)' : h.state }}</div>
+                }
+              </div>
+              <ul class="legend"><li><svg viewBox="0 0 12 12"><circle class="both" cx="6" cy="6" r="4" /></svg>Heard with both</li>
+                <li><svg viewBox="0 0 12 12"><path class="gained" d="M6 0l6 6l-6 6l-6 -6z" /></svg>Gained</li><li><svg viewBox="0 0 12 12"><circle class="lost" cx="6" cy="6" r="4" /></svg>Lost</li></ul>
+              <p class="foot">Highest level of each pass, in dB(A), at the time of the airport.</p>
+              @if (tally().gained + tally().lost) {
+                <details><summary>Passes gained and lost</summary><table class="plain"><thead><tr><th>Time</th><th>Flight</th><th></th><th>dB(A)</th></tr></thead><tbody>
+                  @for (d of dots(); track $index) { @if (d.state !== 'both') { <tr><td>{{ time(d.utc) }}</td><td>{{ d.callsign }}</td><td>{{ d.state }}</td><td>{{ d.tried ?? d.now }}</td></tr> } }
+                </tbody></table></details>
+              }
+            } @else { <p class="empty">No aircraft reaches the level of a pass on this day.</p> }
+          </div>
+        </div>
+      } @else { <p class="empty">{{ computing() ? 'Computing the first result…' : 'Choose a station and a day.' }}</p> }
+    </section>
+
+    <!-- ── Every station ─────────────────────────────────────────────────── -->
+    <section class="card">
+      <header class="card__head">
+        <div><h2>{{ kind() === 'public' ? 'Public stations' : 'Private stations' }}</h2><p>{{ kind() === 'private' ? 'Added by the users for themselves: only their owner and the administrators see them. ' : '' }}Try the settings above on all of them, then choose those that take them.</p></div>
+        <button type="button" class="b" (click)="runAll()" [disabled]="trying() || !date() || !tried()">{{ trying() ? 'Computing ' + all().size + ' of ' + stations().length + '…' : '▶ Try on every station' }}</button>
+      </header>
+      <div class="grid-wrap"><table class="plain list">
+        <thead><tr>
+          @if (canSave) { <th><input type="checkbox" aria-label="Every station" [checked]="targets().size === stations().length" [indeterminate]="targets().size > 0 && targets().size < stations().length" (change)="toggleAll()" /></th> }
+          <th>Station</th><th>Present settings</th><th class="num">Lden now</th><th class="num">Tried</th><th>Change</th><th class="num">Passes</th>@if (kind() === 'private') { <th></th> }</tr></thead>
+        <tbody>
+          @for (r of rows(); track r.s.id) {
+            <tr [class.on]="r.s.id === id()">
+              @if (canSave) { <td><input type="checkbox" [attr.aria-label]="r.s.id" [checked]="r.chosen" (change)="toggle(r.s.id)" /></td> }
+              <td><button type="button" class="link" (click)="choose(r.s.id)"><b>{{ signOf(r.s) }}</b> {{ kind() === 'private' ? ownerOf(r.s.id) : r.s.name }}</button>@if (r.s.isTemporary) { <span class="tag">temporary</span> }@if (!r.s.enabled) { <span class="tag">disabled</span> }</td>
+              <td>{{ r.s.coneHalfAngleDeg }}° · {{ r.s.influenceRadiusKm }} km{{ r.own ? ' · ' + r.own : '' }}</td>
+              @if (r.trial; as t) {
+                <td class="num">{{ t.now.lden_dB === null ? '–' : (t.now.lden_dB | number:'1.1-1') }}</td><td class="num"><b>{{ t.tried.lden_dB === null ? '–' : (t.tried.lden_dB | number:'1.1-1') }}</b></td>
+                <td>@if (r.delta !== null) { <span class="delta"><i [class.down]="r.delta < 0" [style.width.%]="(r.delta < 0 ? -r.delta : r.delta) / widest() * 50"></i></span>{{ signed(r.delta) }} dB }</td>
+                <td class="num">{{ t.now.passCount }} → {{ t.tried.passCount }} @if (r.warn) { <span class="warn">⚠ loses {{ r.warn }} %</span> }</td>
+              } @else { <td colspan="4" class="soft">{{ r.failed ? '⚠ could not be computed' : trying() ? '…' : r.same ? 'already has these settings' : '' }}</td> }
+              @if (kind() === 'private') { <td class="num"><button type="button" class="b" (click)="startPublishing(r.s)" [disabled]="publishing()?.from === r.s.id">Make public</button></td> }
+            </tr>
+            @if (publishing(); as f) { @if (f.from === r.s.id) {
+              <tr class="publish"><td colspan="8"><form (submit)="$event.preventDefault(); publish()">
+                <label>Id <input type="text" maxlength="32" required pattern="[A-Za-z0-9_\-]+" [value]="f.id" (input)="editPublishing({ id: text($event) })" /></label>
+                <label>Name <input type="text" maxlength="100" required [value]="f.name" (input)="editPublishing({ name: text($event) })" /></label>
+                <button type="submit" class="b b--main" [disabled]="saving() || !f.id.trim() || !f.name.trim()">Make it public</button><button type="button" class="b" (click)="publishing.set(null)">Cancel</button>
+                <em>⚠ Everybody will see its name and its place. {{ ownerOf(r.s.id) }} no longer owns it, and it cannot become private again.</em>
+              </form></td></tr>
+            } }
+          }
+        </tbody></table></div>
+      @if (canSave) {
+        <div class="save">
+          <p>@if (sure()) { <em>⚠ @if (kind() === 'public') { The 30 days kept for {{ toSave().length === 1 ? 'this station' : 'these stations' }} show as not computed until the next night run. } @else { The {{ toSave().length === 1 ? 'owner sees' : 'owners see' }} the new levels at once. }@if (warned().length) { {{ warned().join(', ') }} would lose many passes. }</em> }
+            @else if (!changed() && !toSave().length) { Move a setting to try something else. } @else { {{ toSave().length }} station{{ toSave().length === 1 ? '' : 's' }} would change. }</p>
+          <button type="button" class="b b--main" (click)="save()" [disabled]="!toSave().length || saving()">{{ sure() ? 'Yes, save' : 'Save for ' + (toSave().length === 1 ? nameOf(toSave()[0]) : toSave().length + ' stations') }}</button>
+          @if (sure()) { <button type="button" class="b" (click)="sure.set(false)">Cancel</button> }
+        </div>
+      } @else { <p class="foot">You may try, not save.</p> }
+    </section>
+  </main>
+</div>

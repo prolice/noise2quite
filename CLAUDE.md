@@ -54,6 +54,8 @@ The core data flow is a chain of background `HostedService`s registered in `Prog
 5. **LiveNoiseService** → noise at every point for every second between the display time and now: positions from `NoiseTrafficSampler` (takeoff rolls included), levels from `VirtualNoiseComputerService` (`Lp_total = 10·log₁₀(Σ 10^(Lp_i/10))`). Seconds older than the display time are final and go once to `NoiseHistoryService` (24 h in memory, 10 s slots)
 6. `GET /api/live?since=<version>` → tracks and noise timeline of the last refresh, the same for every visitor (204 when nothing is newer)
 
+**Settings of the stations.** Cone (80° by default) and `StationSettings` (microphone height, soft ground, correction, what counts as a pass) are changed in `/admin/stations` through `StationEndpoints`, for public and private stations. `POST /api/admin/stations/trial` computes a past day with other settings and saves nothing. The settings are part of the name of a noise series: past days are computed again after a change. The night agent must run a version that knows them.
+
 **One computation, on the server.** Browsers never send positions to compute noise and never trigger a computation: they read `/api/live` as soon as each poll is ready and slide along it. A second without traffic data has no level: that is not silence.
 
 **One track for everything.** `TrajectoryStoreService.Level` is the single reference for the map and every noise figure: `SmoothedInterpolated` (default, authoritative) → `Interpolated` (filtered) → `Raw`. Read points through `AircraftTrajectory.Airborne(level)` / `WithGround(level, …)`, never straight from `SmoothedPoints` or `ValidPoints`. Startup value: `TrajectoryStore:Level`; at runtime `PUT /api/traffic/level` (AdminPanel), kept in memory only.

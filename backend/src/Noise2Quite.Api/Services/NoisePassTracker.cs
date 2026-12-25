@@ -6,7 +6,7 @@ namespace Noise2Quite.Api.Services;
 /// Follows each aircraft at each point, second after second, and says when it is gone.
 /// Not thread-safe: <see cref="NoiseHistoryService"/> calls it under its lock.
 /// </summary>
-internal sealed class NoisePassTracker
+public sealed class NoisePassTracker
 {
     /// <summary>A quieter aircraft is counted in the averages but is not worth a line of its own.</summary>
     public const double MinLmax_dB = 45;
@@ -18,18 +18,19 @@ internal sealed class NoisePassTracker
     {
         public required string Series;
         public string?  Callsign;
+        public required StationSettings Settings;
         public DateTime Start, Last, Loudest;
         public double   Energy, Distance_m, Lmax_dB = double.MinValue;
     }
 
     private readonly Dictionary<(string Point, string Icao24), Open> _open = [];
 
-    public void Add(string pointId, string series, DateTime utc, IReadOnlyList<AircraftNoiseContribution> heard)
+    public void Add(string pointId, string series, DateTime utc, IReadOnlyList<AircraftNoiseContribution> heard, StationSettings settings)
     {
         foreach (var a in heard)
         {
             if (!_open.TryGetValue((pointId, a.Icao24), out var pass))
-                _open[(pointId, a.Icao24)] = pass = new Open { Series = series, Start = utc };
+                _open[(pointId, a.Icao24)] = pass = new Open { Series = series, Settings = settings, Start = utc };
             pass.Last      = utc;
             pass.Callsign ??= a.Callsign;
             pass.Energy   += Math.Pow(10.0, a.Lp_dB / 10.0);
@@ -43,7 +44,7 @@ internal sealed class NoisePassTracker
     {
         var ended = new List<(string, NoisePass)>();
         foreach (var ((_, icao24), pass) in _open.Where(o => utc - o.Value.Last > Gap).ToList().Select(o => { _open.Remove(o.Key); return o; }))
-            if (pass.Lmax_dB >= MinLmax_dB)
+            if (pass.Lmax_dB >= pass.Settings.PassLevelDb && (pass.Last - pass.Start).TotalSeconds + 1 >= pass.Settings.PassSeconds)
                 ended.Add((pass.Series, new NoisePass(
                     icao24, pass.Callsign, pass.Start, pass.Loudest, Math.Round(pass.Lmax_dB, 1),
                     Math.Round(10.0 * Math.Log10(pass.Energy), 1), Math.Round(pass.Distance_m),

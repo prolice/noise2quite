@@ -1,8 +1,11 @@
 import type { jsPDF } from 'jspdf';
 import { StationNoise } from '../../../core/models/geo-json.models';
+import { DEFAULT_SETTINGS, ownSettings } from '../../../core/models/station.models';
 import { airportClock, fullTime, offsetLabel } from '../services/airport-time';
 import { layout } from './formula';
 import { NoiseReport, PERIODS, profile } from './noise-report';
+
+const passLevel = (r: NoiseReport): number => (r.station.settings ?? DEFAULT_SETTINGS).passLevelDb;
 
 export const LEFT = 20, RIGHT = 190, WIDTH = RIGHT - LEFT, TOP = 22, BOTTOM = 276;
 export const INK = '#1f2937', SOFT = '#64748b', NAVY = '#1e3a8a', BLUE = '#2a78d6', RULE = '#cbd5e1', NIGHT = '#e8edf6', UNKNOWN = '#d5d9e0';
@@ -235,7 +238,7 @@ export async function writeReport(pdf: jsPDF, r: NoiseReport, parts: readonly St
 
   p.heading('1. Results');
   const tile = (WIDTH - 9) / 4;
-  [['Lden of the period', dB(r.levels.lden), 'dB(A)'], ['Lnight', dB(r.levels.night), 'dB(A)'], ['LAmax', dB(r.lamax), 'dB(A)'], ['Aircraft passes', String(r.passes.length), 'of 45 dB(A) or more']].forEach(([name, value, unit], i) => {
+  [['Lden of the period', dB(r.levels.lden), 'dB(A)'], ['Lnight', dB(r.levels.night), 'dB(A)'], ['LAmax', dB(r.lamax), 'dB(A)'], ['Aircraft passes', String(r.passes.length), `of ${passLevel(r)} dB(A) or more`]].forEach(([name, value, unit], i) => {
     const x = LEFT + i * (tile + 3);
     pdf.setFillColor('#f1f5fb').roundedRect(x, p.y, tile, 21, 1.5, 1.5, 'F');
     p.font(8, SOFT); pdf.text(name, x + tile / 2, p.y + 5, { align: 'center' });
@@ -299,13 +302,14 @@ export async function writeReport(pdf: jsPDF, r: NoiseReport, parts: readonly St
   p.sub('Loudest passes');
   if (r.passes.length) {
     p.table(PASS_HEAD, [...r.passes].sort((m, n) => n.lmax_dB - m.lmax_dB).slice(0, 10).map(q => passRow(q, tz)), PASS_WIDTHS, PASS_ALIGN);
-  } else p.text('No aircraft reached 45 dB(A).');
+  } else p.text(`No aircraft reached ${passLevel(r)} dB(A).`);
 
   // ── Station ───────────────────────────────────────────────────────────────
   p.heading('2. Station and data');
   p.table(['Item', 'Value'], [
     ['Position (WGS 84)', `${r.station.lat.toFixed(5)}° N, ${r.station.lon.toFixed(5)}° E`],
-    ['Height of the receiver', '4 m above the ground, free field: no reflection from a wall'],
+    ['Height of the receiver', `${(r.station.settings ?? DEFAULT_SETTINGS).micHeightM} m above the ground, free field: no reflection from a wall`],
+    ...(ownSettings(r.station.settings) ? [['Settings of this station alone', `${ownSettings(r.station.settings)}. Its levels are not strictly comparable with those of the others.`]] : []),
     ['Listening cone', `${r.station.halfAngleDeg}° from the vertical, ${r.station.lengthKm.toFixed(1)} km long: aircraft outside are not counted`],
     ['Step of the computation', '1 s'],
     ['Traffic data', `ADS-B tracks, ${percent(r.knownS / length)} of the period, ${r.gaps.length} interruption${r.gaps.length === 1 ? '' : 's'}`],

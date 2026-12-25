@@ -41,6 +41,36 @@ export function metarOf(day: Pick<NightDay, 'fromUtc' | 'metar'>, timezone: stri
   return { expected: slots.length, received: slots.filter(s => s.state !== '0').length, whole: slots.filter(s => s.state === '2').length, gaps, slots };
 }
 
+export type Source = 'tracks' | 'weather' | 'noise';
+/** ok: nothing is missing. part: something is, for good. bad: something is, and a run may bring it. */
+export type SourceState = 'ok' | 'part' | 'bad';
+export interface DayState {
+  date: string; ok: boolean;
+  says: { source: Source; name: string; state: SourceState; say: string }[];
+  /** catch: compute what is missing. read: read the archives of the day again. */
+  fix: 'catch' | 'read' | null;
+}
+
+/** What one day has and lacks, source by source. */
+export function dayStateOf(d: NightDay, stations: number, metar: Pick<MetarDay, 'expected' | 'whole'>): DayState {
+  const lack = metar.expected - metar.whole;
+  const tracks: SourceState = !d.saved || d.missing && d.rebuilt == null ? 'bad' : d.missing ? 'part' : 'ok';
+  const says: DayState['says'] = [
+    { source: 'tracks', name: 'Tracks', state: tracks,
+      say: !d.saved ? 'flights not all saved' : d.missing ? `${d.missing} aircraft without a track${tracks === 'part' ? ', too few positions' : ''}` : `${d.flights} flights` },
+    { source: 'weather', name: 'Weather', state: lack ? 'bad' : 'ok', say: lack ? `${lack} half hour${lack > 1 ? 's' : ''} incomplete` : `${metar.whole} reports` },
+    { source: 'noise', name: 'Noise', state: d.stations < stations ? 'bad' : 'ok', say: d.stations < stations ? `${stations - d.stations} of ${stations} stations not computed` : `${stations} stations` },
+  ];
+  return { date: d.date, says, ok: says.every(s => s.state === 'ok'), fix: !d.saved || d.stations < stations ? 'catch' : tracks === 'bad' || lack ? 'read' : null };
+}
+
+/** A piece of ring, angles in turns from the top. */
+export function sector(inner: number, outer: number, from: number, to: number, centre = 200): string {
+  const at = (r: number, turn: number) => `${(centre + r * Math.sin(turn * 2 * Math.PI)).toFixed(2)} ${(centre - r * Math.cos(turn * 2 * Math.PI)).toFixed(2)}`;
+  const big = to - from > 0.5 ? 1 : 0;
+  return `M${at(inner, from)}L${at(outer, from)}A${outer} ${outer} 0 ${big} 1 ${at(outer, to)}L${at(inner, to)}A${inner} ${inner} 0 ${big} 0 ${at(inner, from)}Z`;
+}
+
 export interface Fit { r: number; slope: number; start: number }
 
 /** Pearson correlation and least squares line. Null when there is too little to say something. */

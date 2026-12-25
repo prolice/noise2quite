@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FlightNoise } from '../../../../core/models/history.models';
 import { PointNoiseLiveItem } from '../../../../core/models/geo-json.models';
-import { liveRows, pastRows } from './flight-noise.component';
+import { liveRows, pastRows, shortList, stationSign } from './flight-noise.component';
 
 const heard = (pointId: string, startUtc: number): FlightNoise =>
   ({ pointId, pointName: `Name ${pointId}`, startUtc, loudestUtc: startUtc + 20, endUtc: startUtc + 40, lmax_dB: 70.2, sel_dB: 80, distance_m: 900 });
@@ -20,6 +20,19 @@ describe('stations that a flight made react', () => {
   it('shows the whole flight in Tracks, with its highest levels', () => {
     expect(pastRows(list, null).every(r => r.state === 'done')).toBe(true);
     expect(pastRows(list, null)[0]).toMatchObject({ id: 'F1', name: 'Name F1', dB: 70.2, at: 120 });
+  });
+
+  it('shortens a long list to those heard now and the loudest, in their order', () => {
+    const many = [80, 60, 75, 70, 90].map((dB, i) => ({ ...heard(`F${i}`, i * 100), lmax_dB: dB }));
+    expect(shortList(pastRows(many, null)).map(r => r.id)).toEqual(['F0', 'F2', 'F4']);
+    expect(shortList(pastRows(many, 110)).map(r => [r.id, r.state])).toEqual([['F0', 'done'], ['F1', 'now'], ['F4', 'next']]);
+    expect(shortList(pastRows(many.slice(0, 4), null))).toHaveLength(4);
+  });
+
+  it('gives the name of a private station, not its code', () => {
+    expect(stationSign({ id: 'P-5ECE153EF5', name: 'Garden' })).toEqual({ id: '', name: 'Garden' });
+    expect(stationSign({ id: 'P-5ECE153EF5', name: '' }).name).toBe('Private station');
+    expect(stationSign({ id: 'F101', name: 'Jumet' }).id).toBe('F101');
   });
 
   it('keeps only this aircraft on the live map, the loudest station first', () => {
