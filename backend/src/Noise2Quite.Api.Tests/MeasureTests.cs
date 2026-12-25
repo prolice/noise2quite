@@ -133,6 +133,66 @@ public sealed class MeasureTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, (await _admin.GetAsync($"{Admin}/days/{Day}")).StatusCode);
     }
 
+    private async Task<JsonElement> CampaignAsync(string key)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, $"{Push}/campaign");
+        request.Headers.Add("X-Collector-Key", key);
+        return await (await _visitor.SendAsync(request)).Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    private Task<HttpResponseMessage> StopAtAsync(HttpClient who, DateTimeOffset when)
+        => who.PutAsJsonAsync($"{Admin}/campaign", new { untilLocal = TimeZoneInfo.ConvertTime(when, Brussels).ToString("yyyy-MM-dd'T'HH:mm") });
+
+    [Fact]
+    public async Task ACampaign_StopsAtItsTime_AndAnotherStartsFromTheConsole()
+    {
+        var key = await KeyAsync();
+        long Now() => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        string Line(long t) => $"101,{t},50.0,0";
+
+        // Nobody gave a stop time yet: everything is recorded.
+        var open = await CampaignAsync(key);
+        Assert.True(open.GetProperty("running").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, open.GetProperty("until").ValueKind);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _visitor.GetAsync($"{Push}/campaign")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await StopAtAsync(_admin, DateTimeOffset.UtcNow.AddHours(-2))).StatusCode);   // already past
+        Assert.Equal(HttpStatusCode.BadRequest, (await _admin.PutAsJsonAsync($"{Admin}/campaign", new { untilLocal = "tomorrow" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await StopAtAsync(_premium, DateTimeOffset.UtcNow.AddHours(2))).StatusCode);
+
+        // A stop time, then another one while the campaign runs: the same campaign, which keeps what came before it.
+        Assert.Equal(HttpStatusCode.OK, (await StopAtAsync(_admin, DateTimeOffset.UtcNow.AddHours(2))).StatusCode);
+        var first = (await CampaignAsync(key)).GetProperty("until").GetInt64();
+        Assert.InRange(first, Now() + 7000, Now() + 7300);
+        Assert.Equal(HttpStatusCode.OK, (await StopAtAsync(_admin, DateTimeOffset.UtcNow.AddHours(5))).StatusCode);
+        var running = await CampaignAsync(key);
+        Assert.True(running.GetProperty("until").GetInt64() > first + 3 * 3600 - 120);
+        Assert.Equal(0, running.GetProperty("from").GetInt64());
+        Assert.Equal(1, (await _admin.GetFromJsonAsync<JsonElement>(Admin)).GetProperty("campaigns").GetArrayLength());
+        Assert.Equal(1, (await (await SendAsync(key, Line(_hour))).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("accepted").GetInt32());
+
+        // Stopped: collectors are told, and a second heard afterwards is not kept.
+        Assert.Equal(HttpStatusCode.NoContent, (await _admin.PostAsync($"{Admin}/campaign/stop", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await _admin.PostAsync($"{Admin}/campaign/stop", null)).StatusCode);
+        Assert.False((await CampaignAsync(key)).GetProperty("running").GetBoolean());
+        await Task.Delay(1100);
+        var late = await (await SendAsync(key, Line(Now()) + "\n" + Line(_hour + 1))).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(1, late.GetProperty("outside").GetInt32());
+        Assert.Equal(1, late.GetProperty("accepted").GetInt32());   // a second of the campaign that arrives late is still kept
+
+        // A new campaign from the console: it starts now.
+        Assert.Equal(HttpStatusCode.OK, (await StopAtAsync(_admin, DateTimeOffset.UtcNow.AddHours(1))).StatusCode);
+        var again = await CampaignAsync(key);
+        Assert.True(again.GetProperty("running").GetBoolean());
+        Assert.InRange(again.GetProperty("from").GetInt64(), Now() - 5, Now());
+        Assert.Equal(2, (await _admin.GetFromJsonAsync<JsonElement>(Admin)).GetProperty("campaigns").GetArrayLength());
+        Assert.Equal(1, (await (await SendAsync(key, Line(Now()))).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("accepted").GetInt32());
+
+        // The time between the two campaigns is not a hole.
+        var day = await _admin.GetFromJsonAsync<JsonElement>($"{Admin}/days/{TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, Brussels):yyyy-MM-dd}");
+        Assert.All(day.GetProperty("ranges").EnumerateArray(), r => Assert.True(r[1].GetInt64() > r[0].GetInt64()));
+    }
+
     [Fact]
     public async Task OnlyAdministrators_ReadTheMeasures()
     {

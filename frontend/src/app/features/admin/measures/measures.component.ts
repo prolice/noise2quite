@@ -7,7 +7,7 @@ import { MeasureDay, MeasureHour, MeasureOverview, MeasureStationDay } from '../
 import { Station } from '../../../core/models/station.models';
 import { AdminService } from '../../../core/services/admin.service';
 import { ThemeService } from '../../../core/theme.service';
-import { FeedState, LIVE_S, STATE_TEXT, WIND_LIMIT, bandPath, bytes, compass, feedState, fieldOf, lasting, latestOf, levelAxis, linePath, rampStep, shareStep, short, spark, ticks } from './measure-figures';
+import { FeedState, LIVE_S, STATE_TEXT, WIND_LIMIT, bandPath, inside, localStamp, veils, bytes, compass, feedState, fieldOf, lasting, latestOf, levelAxis, linePath, rampStep, shareStep, short, spark, ticks } from './measure-figures';
 
 const POLL_MS = 15_000, DAY_EVERY_S = 60;
 type Sort = 'station' | 'leq' | 'coverage';
@@ -72,7 +72,7 @@ export class AdminMeasuresComponent {
     this.api.getMeasures().subscribe({
       next: o => {
         this.offset = o.now - Date.now() / 1000;
-        this.overview.set(o); this.error.set('');
+        this.overview.set(o); this.error.set(''); this.seedStop(o);
         if (!this.runway()) this.http.get<{ runways?: { pavement?: [number, number][] }[] }>(`aero/${o.airport.toLowerCase()}.json`)
           .subscribe({ next: a => this.runway.set(a.runways?.[0]?.pavement ?? null), error: () => {} });
         const days = o.store.days, last = days.at(-1)?.date ?? null;
@@ -134,7 +134,46 @@ export class AdminMeasuresComponent {
   dayName(date: string): string { return this.dateFormat().format(new Date(`${date}T12:00:00Z`)); }
   agoOf(iso: string): string { return lasting(this.now() - Date.parse(iso) / 1000); }
 
-  readonly state = computed<FeedState>(() => feedState(this.overview()?.store.lastAt, this.now()));
+  readonly state = computed<FeedState>(() => feedState(this.overview()?.store.lastAt, this.now(), this.running()));
+
+  // ── Campaign ──────────────────────────────────────────────────────────────
+
+  /** Whether measures are recorded now. The server says so at each reading; between two, the stop time is watched here. */
+  readonly running = computed(() => { const c = this.overview()?.campaign; return !c || (c.running && (c.until == null || this.now() < c.until)); });
+  readonly campaign = computed(() => {
+    const o = this.overview();
+    if (!o) return null;
+    const c = o.campaign, now = this.now(), running = this.running(), from = c.from || o.store.firstAt || null;
+    return {
+      running, open: c.until == null, until: c.until, from,
+      left: running && c.until != null ? c.until - now : null, since: !running && c.until != null ? now - c.until : null,
+      done: running && c.until != null && from != null && c.until > from ? Math.min(100, Math.max(0, (now - from) / (c.until - from) * 100)) : null,
+      past: o.campaigns.map(x => ({ ...x, from: x.from || o.store.firstAt || x.from, runs: running && x === o.campaigns[0] })),
+    };
+  });
+  /** What the field of the stop time holds: the present stop time, or the end of tomorrow at the airport. */
+  readonly stopAt = signal('');
+  private stopSeeded = false;
+  when(unix: number): string { return `${this.dayName(localStamp(unix, this.zone()).slice(0, 10))}, ${this.clock(unix)}`; }
+  private seedStop(o: MeasureOverview): void {
+    if (this.stopSeeded) return;
+    this.stopSeeded = true;
+    const until = o.campaign.running && o.campaign.until ? o.campaign.until : null;
+    this.stopAt.set(until ? localStamp(until, o.timezone) : `${localStamp(o.now + 2 * 86400, o.timezone).slice(0, 10)}T00:00`);
+  }
+  setStop(): void {
+    const at = this.stopAt();
+    if (!at) return;
+    this.busy.set(true);
+    this.api.setMeasureCampaign(at).subscribe({
+      next: c => { this.busy.set(false); this.answer.set({ bad: false, text: `Measures are recorded until ${this.when(c.until)}.` }); this.load(); },
+      error: e => { this.busy.set(false); this.answer.set({ bad: true, text: e?.error?.detail ?? (e?.status === 403 ? 'Your account may not manage the public stations.' : `The stop time could not be set (${e?.status ?? '?'}).`) }); },
+    });
+  }
+  stopNow(): void {
+    if (!confirm('Nothing more will be kept and the collectors will stop listening within a minute. Stop the campaign now?')) return;
+    this.api.stopMeasureCampaign().subscribe({ next: () => { this.answer.set({ bad: false, text: 'Campaign stopped.' }); this.load(); }, error: e => this.say(e, 'The campaign could not be stopped') });
+  }
   readonly stateText = computed(() => STATE_TEXT[this.state()]);
   readonly age = computed(() => { const at = this.overview()?.store.lastAt; return at == null ? null : Math.max(0, this.now() - at); });
   readonly latest = computed(() => latestOf(this.overview()?.store.latest ?? []));
@@ -182,8 +221,13 @@ export class AdminMeasuresComponent {
     const length = d.end - d.start, at = (h: number) => Math.min(100, h * 3600 / length * 100);
     return [{ kind: 'night', from: 0, to: at(7) }, { kind: 'evening', from: at(19), to: at(23) }, { kind: 'night', from: at(23), to: 100 }];
   });
-  readonly untilShare = computed(() => { const d = this.day(); return d ? (d.until - d.start) / (d.end - d.start) * 100 : 0; });
-  readonly fromShare = computed(() => { const d = this.day(); return d ? (d.from - d.start) / (d.end - d.start) * 100 : 0; });
+  /** Times of the day when nothing was to be recorded: before the first measure, outside the campaigns, or not reached yet. */
+  readonly veils = computed(() => {
+    const d = this.day();
+    if (!d) return [];
+    const list = veils(d.ranges, d.start, d.end), later = this.running() && this.now() < d.end;
+    return list.map((v, i) => ({ ...v, text: v.width < 6 ? '' : i === list.length - 1 && v.from + v.width > 99.9 && later ? 'not yet' : 'not recorded', right: v.from + v.width > 50 }));
+  });
 
   readonly sorted = computed(() => {
     const list = [...(this.day()?.stations ?? [])], by = this.sort();
@@ -198,8 +242,10 @@ export class AdminMeasuresComponent {
     return d.stations.map(s => {
       const runs: { x: number; w: number; step: number }[] = [];
       for (let i = first; i < heardUntil; i++) {
-        const span = this.spanOf(d, i), step = shareStep(s.bucketSeconds[i] / Math.max(1, span)), last = runs.at(-1);
-        if (last && last.step === step) last.w++; else runs.push({ x: i, w: 1, step });
+        const span = this.spanOf(d, i);
+        if (span === 0) continue;                                 // nothing was to be recorded: not a hole
+        const step = shareStep(s.bucketSeconds[i] / span), last = runs.at(-1);
+        if (last && last.step === step && last.x + last.w === i) last.w++; else runs.push({ x: i, w: 1, step });
       }
       return { station: s.station, coverage: s.coverage, runs };
     });
@@ -207,7 +253,7 @@ export class AdminMeasuresComponent {
   /** Seconds of a step that were to be received: none before the recording began, nor after the last second heard. */
   private spanOf(d: MeasureDay, bucket: number): number {
     const from = d.start + bucket * d.bucket;
-    return Math.max(0, Math.min(from + d.bucket, d.until) - Math.max(from, d.from));
+    return inside(d.ranges, from, from + d.bucket);
   }
   readonly buckets = computed(() => { const d = this.day(); return d ? Math.ceil((d.end - d.start) / d.bucket) : 288; });
 
@@ -217,7 +263,7 @@ export class AdminMeasuresComponent {
     if (!c || !d || !s) return null;
     const from = d.start + c.bucket * d.bucket, span = this.spanOf(d, c.bucket);
     return { x: c.x, y: c.y, station: c.station, time: `${this.clock(from)}–${this.clock(from + d.bucket)}`, seconds: s.bucketSeconds[c.bucket], span, leq: s.bucketLeq[c.bucket],
-      outside: span > 0 ? '' : from < d.from ? 'Before the recording began' : 'Not yet reached' };
+      outside: span > 0 ? '' : from >= d.until && this.running() && this.now() < d.end ? 'Not yet reached' : 'Nothing was to be recorded' };
   });
 
   moveHeat(event: PointerEvent, station: number): void {
