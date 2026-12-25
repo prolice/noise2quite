@@ -13,6 +13,8 @@ import { labelLines } from '../components/map/aircraft-label';
 import { TRAFFIC_KINDS, isAircraft } from '../components/map/traffic-icon';
 import { InterpolatedAircraft } from '../services/aircraft-interpolation.service';
 import { MapDataService } from '../services/map-data.service';
+import { MapWindowsService } from '../services/map-windows';
+import { StationLocatorService, StationPlace, stationSign } from '../services/station-locator';
 import { MapFrame, MapSceneService } from '../services/map-scene.service';
 import { NOISE_COLOURS, noiseCategory } from '../services/noise-level';
 import { FOOTPRINT_COLOURS } from '../services/noise-footprint-layer.service';
@@ -25,6 +27,7 @@ import { CameraId, CameraRig, FOV, Shot } from './camera-rig';
 import { CITY, LOOKS, Light, Look, TRAFFIC_CREDIT, cityLights, lightMap, mapStyle } from './basemap-3d';
 import { LevelColumn } from './columns';
 import { MODELS_CREDIT } from './airliners';
+import { StationLight } from './station-light';
 import { FlightPath } from './flight-path';
 import { exactly } from './glow';
 import { GROUND_M, Ground } from './ground';
@@ -49,7 +52,7 @@ interface Station { feature: NoiseMeasurementFeature; x: number; y: number; z: n
 interface AircraftCard {
   name: string; about: string; altitude: string; speed: string; climb: string;
   /** The station where it is the loudest now. */
-  heard: { level: number; colour: string; station: string } | null;
+  heard: { level: number; colour: string; id: string; station: string } | null;
   profile: { line: string; x: number; y: number; colour: string } | null;
 }
 interface StationCard { name: string; about: string; level: number | null; colour: string; aircraft: number; }
@@ -84,6 +87,8 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
   private readonly source  = inject(MapSceneService);
   private readonly replay  = inject(ReplayService);
   readonly history = inject(TrackHistoryService);
+  readonly windows = inject(MapWindowsService);
+  readonly locator = inject(StationLocatorService);
   private readonly noise   = inject(NoiseTickService);
   private readonly points  = inject(MapDataService);
   private readonly airport = inject(AirportService);
@@ -169,6 +174,10 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
   private profile: { track: HistoryTrack; path: FlightPath; line: string; low: number; high: number } | null = null;
 
   constructor() {
+    effect(() => {
+      const asked = this.locator.asked();
+      if (!this.loading()) untracked(() => { if (asked) this.showStation(asked.station); else this.unlight(); });
+    });
     effect(() => { const a = this.airport.active(); untracked(() => this.goTo(a.icao, a.lat, a.lon)); });
     effect(() => { this.light(); this.shown(); if (!this.loading()) untracked(() => this.paintSky(this.shownUtc())); });
     effect(() => { this.wholeDay(); if (!this.loading()) untracked(() => this.changeMode()); });
@@ -219,6 +228,7 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
     this.carpet.dispose();
     this.weather.dispose();
     this.day.clear();
+    this.unlight();
     this.sound.stop();
     this.footprints.clear();
     this.map?.remove();
@@ -249,6 +259,7 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
     this.home()?.place?.stop();
     this.home.set(null);
     this.found.set([]);
+    this.locator.done();
     if (!this.loading()) this.go('airport', ARRIVAL);
     Ground.load(this.frame).then(
       ground => { if (place === this.place) this.setGround(ground); },
@@ -369,6 +380,7 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
       this.put(label, p.x, p.y, p.z, 14, -34);
     }
     for (const [icao24, label] of this.labels) if (!seen.has(icao24)) { label.remove(); this.labels.delete(icao24); }
+    if (this.lit) this.put(this.lit.label, this.goal!.x, this.goal!.y, this.goal!.z + 330, null, -16);
     for (const s of this.stations) if (this.wholeDay()) s.label.style.display = 'none'; else this.put(s.label, s.x, s.y, s.z + s.column.height, null, -26);
   }
 
@@ -463,8 +475,32 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
     for (const hand of [this.map.dragPan, this.map.dragRotate, this.map.scrollZoom, this.map.touchZoomRotate, this.map.touchPitch, this.map.doubleClickZoom, this.map.keyboard])
       if (free) hand.enable(); else hand.disable();
     this.scene.hidden = null;
-    this.scene.enlarge = free || id === 'airport' ? 1 : CLOSE_UP;
+    this.scene.enlarge = free || id === 'airport' || id === 'station' ? 1 : CLOSE_UP;
     if (free) this.release(); else { this.map.setMaxPitch(180); this.map.setCenterClampedToGround(false); }
+  }
+
+  // ── Where is this station? ──────────────────────────────────────────────
+  private goal: { x: number; y: number; z: number } | null = null;
+  private lit: { light: StationLight; label: HTMLButtonElement } | null = null;
+
+  /** Goes around it, under a beam of light with its name. */
+  private showStation(station: StationPlace): void {
+    this.unlight();
+    const [x, y] = this.frame.toLocal(station.lat, station.lon), label = this.label('m3__found-station'), { id, name } = stationSign(station);
+    this.goal = { x, y, z: this.ground.at(x, y) };
+    label.textContent = [id, name].filter(Boolean).join(' · ');
+    label.title = 'Close';
+    label.onclick = () => this.locator.done();
+    this.lit = { label, light: new StationLight(this.scene.scene, this.scene.shared, x, y, (px, py) => this.ground.at(px, py)) };
+    this.select(null);
+    if (!this.wholeDay() && this.stations.some(s => s.feature.properties.id === station.id)) this.stationId = station.id;
+    this.go('station');
+  }
+
+  private unlight(): void {
+    this.lit?.light.remove();
+    this.lit?.label.remove();
+    this.lit = null;
   }
 
   /** Gives the map back to the person, where it is, but not with the eye turned to the sky. */
@@ -496,7 +532,8 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
     const plane = this.poses.find(p => p.icao24 === this.source.selected()) ?? null;
     if (!plane && (id === 'follow' || id === 'cockpit')) return this.go('airport');
     this.scene.hidden = id === 'cockpit' ? plane!.icao24 : null;
-    const shot = this.rig.shot({ now: this.scene.shared.clock.value, dt, plane, home: this.home(), heard: this.heard(), ground: (x, y) => this.ground.at(x, y) });
+    if (!this.goal && id === 'station') return this.go('airport');
+    const shot = this.rig.shot({ now: this.scene.shared.clock.value, dt, plane, home: id === 'station' ? this.goal : this.home(), heard: this.heard(), ground: (x, y) => this.ground.at(x, y) });
     if (!shot) return;
     if (map.getVerticalFieldOfView() !== shot.fov) map.setVerticalFieldOfView(shot.fov);
     const at = ([x, y]: readonly number[]) => new ml.LngLat(...this.frame.toLngLat(x, y));
@@ -570,7 +607,7 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
   /** Dragging turns the view around, or takes the map in hand when the camera moves by itself. */
   private listenToHand(canvas: HTMLElement): void {
     canvas.addEventListener('pointerdown', e => { this.dragged = [e.clientX, e.clientY]; });
-    canvas.addEventListener('wheel', e => { if (this.camera() === 'airport') this.go('free'); else this.rig.closer(e.deltaY); }, { passive: true });
+    canvas.addEventListener('wheel', e => { if (this.camera() === 'airport' || this.camera() === 'station') this.go('free'); else this.rig.closer(e.deltaY); }, { passive: true });
     window.addEventListener('pointermove', this.onMove);
     window.addEventListener('pointerup', this.onUp);
   }
@@ -578,7 +615,8 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
   private readonly onMove = (e: PointerEvent) => {
     if (!this.dragged || this.camera() === 'free') return;
     const [dx, dy] = [e.clientX - this.dragged[0], e.clientY - this.dragged[1]];
-    if (this.rig.turn(dx, dy)) this.dragged = [e.clientX, e.clientY];
+    if (this.camera() === 'station' && Math.hypot(dx, dy) > 8) this.go('free');
+    else if (this.rig.turn(dx, dy)) this.dragged = [e.clientX, e.clientY];
     else if (this.camera() === 'airport' && Math.hypot(dx, dy) > 8) this.go('free');
   };
 
@@ -658,7 +696,7 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
     for (const [id, item] of this.noise.snapshot) {
       const level = item.hasData ? item.contributions?.find(c => c.icao24.toLowerCase() === a.icao24.toLowerCase())?.lp_dB : undefined;
       if (level !== undefined && level > (heard?.level ?? 0))
-        heard = { level, colour: NOISE_COLOURS[noiseCategory(level)], station: this.points.getFeatureById(id)?.properties.name ?? id };
+        heard = { id, level, colour: NOISE_COLOURS[noiseCategory(level)], station: this.points.getFeatureById(id)?.properties.name ?? id };
     }
     const climb = Math.round((pose?.climb ?? 0) * 60 * FEET / 50) * 50;
     return {

@@ -27,6 +27,10 @@ import { TrafficService }  from '../../services/traffic.service';
 import { TRAFFIC_KINDS, buildTrafficIcon, isAircraft, trafficSvg } from './traffic-icon';
 import { airportClock, airportUtc, dayLabel } from '../../services/airport-time';
 import { DraggableDirective, makeDraggable } from '../../services/draggable';
+import { MapWindowsService, windowsOf } from '../../services/map-windows';
+import { StationBeacon } from '../../services/station-beacon';
+import { StationLocatorService, stationSign } from '../../services/station-locator';
+import { BarMenuComponent, BarMenus } from '../bar-menu/bar-menu.component';
 import { PinnedPopups } from '../../services/pinned-popups';
 import { AircraftLabel, placeLabels } from './aircraft-label';
 import { ReplayNoiseService } from '../../services/replay-noise.service';
@@ -174,6 +178,9 @@ interface VnpNoiseStatus {
 
 // ─────────────────────────────────────────────────────────────────────────────
 
+/** The name of a station is written by its owner. */
+const escapeHtml = (text: string): string => text.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+
 // ── VNP config types ──────────────────────────────────────────────────────────
 interface VnpFormPoint { id: string; name: string; lat: number; lon: number; enabled: boolean; influenceRadiusKm: number; coneHalfAngleDeg: number; isPublic: boolean; isTemporary?: boolean; }
 interface VnpFormState extends VnpFormPoint { isNew: boolean; }
@@ -188,9 +195,9 @@ const POPUP_HANDLES = '.acp__header, .acp__compact, .npp__header, .npp__compact,
   selector: 'app-map',
   standalone: true,
   providers: [MapSceneService],
-  imports: [CommonModule, FormsModule, DatePipe, ListeningConeComponent, TrackBundleComponent, TrackFilterComponent, ReplayBarComponent, DraggableDirective, Map3dComponent],
+  imports: [CommonModule, FormsModule, DatePipe, ListeningConeComponent, TrackBundleComponent, TrackFilterComponent, ReplayBarComponent, DraggableDirective, Map3dComponent, BarMenuComponent],
   templateUrl: './map.component.html',
-  styleUrl: './map.component.scss',
+  styleUrls: ['./map.component.scss', './top-bar.scss'],
 })
 export class MapComponent implements AfterViewInit, OnDestroy {
   @ViewChild('mapContainer', { static: true })
@@ -355,6 +362,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
   show3d(on: boolean): void {
     if (on === this.in3d()) return;
+    if (on) this.windows.show('cameras', 'scene', 'day');
     this.map.closePopup();
     this.pins.closeAll();
     this.in3d.set(on);
@@ -381,6 +389,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       this.clearAircraftMarkers();
     }
     this.mode.set(mode);
+    if (mode !== 'live') this.windows.show(mode === 'replay' ? 'replay' : 'flights');
     if (mode === 'tracks' && this.in3d()) this.scene.start();
     this.footprint.follow(mode === 'replay' ? () => this.replay.now() : null);
     if (mode === 'replay') {
@@ -564,10 +573,57 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     });
   }
 
-  /** Topbar auth dropdown state. */
-  readonly topbarUserOpen = signal(false);
-  /** Topbar Tools dropdown state (Sensors / Layers / Settings). */
-  readonly toolsDropOpen  = signal(false);
+  // ── Menus of the top bar, and the windows they open ───────────────────────
+  readonly menus   = inject(BarMenus);
+  readonly windows = inject(MapWindowsService);
+  readonly windowList = computed(() => windowsOf(this.mode(), this.in3d()));
+  readonly modes: Record<MapMode, { icon: string; label: string; about: string }> = {
+    live:   { icon: '🔴', label: 'Live',   about: 'The aircraft now, a little late' },
+    replay: { icon: '⏪', label: 'Replay', about: 'A past day, played again' },
+    tracks: { icon: '〰', label: 'Tracks', about: 'Whole flights of a past day' },
+  };
+  readonly modeList: MapMode[] = this.liveEnabled ? ['live', 'replay', 'tracks'] : ['replay', 'tracks'];
+
+  showAllWindows(): void { this.windows.show(...this.windowList().map(w => w.id)); }
+
+  // ── Where is this station? ────────────────────────────────────────────────
+  readonly locator = inject(StationLocatorService);
+  readonly sign    = stationSign;
+  readonly stationNames = signal(localStorage.getItem('n2q.station-names') !== 'off');
+  /** The window of the stations lets the map show them. */
+  readonly vnpAside = signal(false);
+  private beacon?: StationBeacon;
+  private readonly _names = effect(() => {
+    const on = this.stationNames();
+    localStorage.setItem('n2q.station-names', on ? 'on' : 'off');
+    this.mapContainer.nativeElement.classList.toggle('vnp-names-hidden', !on);
+  });
+  private readonly _locate = effect(() => {
+    const asked = this.locator.asked(), map = this.leafletMap();
+    if (!map || this.in3d()) return;   // the 3D map does it itself
+    untracked(() => {
+      if (!asked) { this.beacon?.hide(); return; }
+      if (!this.vnpMarkersVisible()) this.toggleVnpMarkers(true);
+      this.beacon ??= new StationBeacon(map, () => this.locator.done());
+      // Once the window has moved aside.
+      setTimeout(() => this.beacon!.show(asked.station, map.getContainer().getBoundingClientRect(), this.inTheWay()));
+    });
+  });
+
+  /** What stays in front of the map while it goes to a station. */
+  private inTheWay(): DOMRect[] {
+    return [...document.querySelectorAll('.pinned-popup, .vnp-modal, .map-container app-track-bundle')].map(e => {
+      const { width, height, left, top } = e.getBoundingClientRect();
+      // On its way to the side: where it will be.
+      return e.classList.contains('vnp-modal--aside') ? new DOMRect(window.innerWidth - 12 - width, 60, width, height) : new DOMRect(left, top, width, height);
+    }).filter(r => r.width > 0);
+  }
+
+  showVnp(p: VnpFormPoint): void {
+    if (window.innerWidth <= 768) this.closeVnpConfig(); else this.vnpAside.set(true);
+    this.locator.locate(p.id, p);
+  }
+
   readonly mouseCoords    = signal<{ lat: number; lon: number } | null>(null);
   /** UTC clock string updated every second, e.g. "14:32:07". */
   readonly utcClock       = signal<string>(utcNow());
@@ -723,6 +779,9 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       this.setMode('replay');
     }
     if (!this.liveEnabled && this.mode() === 'live') this.setMode('replay');
+    // From the page of the stations: as soon as they are on the map.
+    const wanted = asked.get('station');
+    if (wanted) this.mapData.points$.pipe(filter(all => all.features.some(f => f.properties.id === wanted)), first()).subscribe(() => setTimeout(() => this.locator.locate(wanted)));
 
     // ── Airport: load active from backend, then react to changes ────────────
     this.airportSvc.loadActive();
@@ -1169,16 +1228,10 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   goToAccount(): void { this.router.navigate(['/account']); }
   goToAdmin():   void { this.router.navigate(['/admin']); }
 
-  /** Close topbar user dropdown when clicking outside. */
+  /** A click on the map closes the menus. */
   @HostListener('document:click', ['$event'])
   onDocumentClick(event: MouseEvent): void {
-    const target = event.target as HTMLElement;
-    if (!target.closest('.topbar__auth')) {
-      this.topbarUserOpen.set(false);
-    }
-    if (!target.closest('.topbar__dropdown')) {
-      this.toolsDropOpen.set(false);
-    }
+    if ((event.target as Element).isConnected && !(event.target as Element).closest('.topbar')) this.menus.close();
   }
 
   /** Initialise the address-search geocoder control (Nominatim via leaflet-control-geocoder). */
@@ -1367,7 +1420,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
   selectAirport(airport: AirportDto): void {
     this.airportSearchOpen.set(false);
-    this.airportSearchQuery.set(`${airport.icao} – ${airport.name}`);
+    this.airportSearchQuery.set('');
     this.airportSwitching.set(true);
 
     this.airportSvc.switchAirport(airport.icao, 70).subscribe({
@@ -1381,10 +1434,6 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         setTimeout(() => this.error.set(null), 4000);
       }
     });
-  }
-
-  closeAirportSearch(): void {
-    this.airportSearchOpen.set(false);
   }
 
   /**
@@ -1509,6 +1558,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   openVnpConfig(): void {
     this.vnpForm.set(null);
     this.vnpFormError.set(null);
+    this.vnpAside.set(false);
     this.vnpConfigOpen.set(true);
 
     // Load from API (includes disabled points and the stored cone: 0 is the default)
@@ -2290,7 +2340,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     const props      = feature.properties;
 
     const marker = L.marker([lat, lng], {
-      icon:        this.buildNoiseIcon(null, props.influenceRadiusKm),
+      icon:        this.buildNoiseIcon(props, null),
       alt:         props.name,
       zIndexOffset: -100,
     });
@@ -2452,19 +2502,20 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     this.lastAcCount[pointId]    = aircraftCount;
     this.lastComputing[pointId]  = computing;
 
-    const feature = this.mapData.getFeatureById?.(pointId);
-    const radius  = feature?.properties?.influenceRadiusKm ?? 3;
-    marker.setIcon(this.buildNoiseIcon(rounded, radius, aircraftCount > 0, computing));
+    const name = this.mapData.getFeatureById?.(pointId)?.properties.name ?? '';
+    marker.setIcon(this.buildNoiseIcon({ id: pointId, name }, rounded, aircraftCount > 0, computing));
   }
 
   /** Build a styled div-icon for a virtual noise point. */
   private buildNoiseIcon(
+    station:      { id: string; name: string },
     lp:           number | null,
-    _radius:      number,
     hasAircraft = false,
     computing   = false,
   ): L.DivIcon {
-    if (this.mode() === 'tracks') return L.divIcon({ className: 'vnp-dot', html: '', iconSize: [14, 14], popupAnchor: [0, -8] });
+    const sign = stationSign(station), short = escapeHtml(sign.id || sign.name), full = escapeHtml([sign.id, sign.name].filter(Boolean).join(' · '));
+    const tag  = `<span class="vnp-name">${short}</span>`;
+    if (this.mode() === 'tracks') return L.divIcon({ className: 'vnp-dot', html: `<span class="vnp-dot__hit" title="${full}"></span>${tag}`, iconSize: [14, 14], popupAnchor: [0, -8] });
 
     let cat    = 'none';
     let colour = '#6b7280';
@@ -2500,11 +2551,12 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       html: `
         <div class="vnp-marker vnp-marker--${cat}"
              style="background:${colour};border-color:${colour}33"
-             title="${title}">
+             title="${full}: ${title}">
           ${pulse}
           <span class="vnp-marker__icon">📡</span>
           <span class="vnp-marker__val">${label}</span>
           <span class="vnp-marker__unit">${lp !== null ? 'dB' : ''}</span>
+          ${tag}
         </div>`,
       iconSize:    [56, 36],
       iconAnchor:  [28, 18],

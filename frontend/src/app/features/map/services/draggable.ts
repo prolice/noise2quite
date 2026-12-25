@@ -1,4 +1,5 @@
-import { DestroyRef, Directive, ElementRef, OnInit, inject, input } from '@angular/core';
+import { DestroyRef, Directive, ElementRef, effect, inject, input } from '@angular/core';
+import { MapWindowsService } from './map-windows';
 
 /** The window moved last is above the others, and below the top bar. */
 let front: HTMLElement | null = null;
@@ -110,10 +111,15 @@ export function makeDraggable(target: HTMLElement, handle: string, attached = fa
 
 /** A floating window that the user can move: `appDraggable=".its-header"`. */
 @Directive({ selector: '[appDraggable]', standalone: true })
-export class DraggableDirective implements OnInit {
+export class DraggableDirective {
   readonly handle = input.required<string>({ alias: 'appDraggable' });
   private readonly host    = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
-  private readonly destroy = inject(DestroyRef);
+  private readonly windows = inject(MapWindowsService);
+  private stop?: () => void;
 
-  ngOnInit(): void { this.destroy.onDestroy(makeDraggable(this.host, this.handle())); }
+  constructor() {
+    // Started again, the window is back at its place.
+    effect(() => { this.windows.tidied(); this.stop?.(); this.stop = makeDraggable(this.host, this.handle()); });
+    inject(DestroyRef).onDestroy(() => this.stop?.());
+  }
 }

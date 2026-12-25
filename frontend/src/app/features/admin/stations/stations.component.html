@@ -26,6 +26,7 @@
         @if (noScene()) { <p class="lab__none">This browser cannot show the 3D view. The settings and the figures work without it.</p> }
         <header class="lab__title">
           <h1>@if (station(); as s) { {{ signOf(s) }} <span>{{ kind() === 'private' ? 'private, ' + ownerOf(s.id) : s.name }}</span> }</h1>
+          @if (station(); as s) { @if (kind() === 'public') { <a class="lab__map" routerLink="/map" [queryParams]="{ station: s.id }">🎯 Show on the map</a> } }
           @if (flying()) { <p>Loading the flights…</p> }
           @else if (crossing(); as c) {
             <p><b>{{ c.tried }}</b> of {{ c.all }} flights cross the cone@if (c.tried !== c.now) {, <em>{{ c.tried > c.now ? '+' : '−' }}{{ c.tried > c.now ? c.tried - c.now : c.now - c.tried }}</em>}</p>

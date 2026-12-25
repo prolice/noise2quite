@@ -26,6 +26,8 @@ button:hover:not(.rb__main, [aria-pressed='true']) { background: #eff6ff; }
     button:first-child { border-radius: 7px 0 0 7px; }
     button:last-child { border-radius: 0 7px 7px 0; border-right-width: 1px; }
     button[aria-pressed='true'] { background: #1e3a8a; color: #fff; } }
+  // On the edge: the row has no room left.
+  &__close { position: absolute; z-index: 1; right: 10px; top: -15px; width: 30px; min-height: 30px; padding: 0; line-height: 1; color: #1e3a8a; border-radius: 50%; box-shadow: 0 2px 6px rgba(15, 23, 42, .25); }
   &__warn { color: #92400e; }
   &__error { color: #b91c1c; }
   &__link { min-height: 0; padding: 0; border: 0; background: none; color: #1d4ed8; text-decoration: underline; }

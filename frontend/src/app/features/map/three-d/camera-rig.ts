@@ -1,4 +1,4 @@
-export type CameraId = 'free' | 'airport' | 'follow' | 'cockpit' | 'ground';
+export type CameraId = 'free' | 'airport' | 'follow' | 'cockpit' | 'ground' | 'station';
 export type Vec = [number, number, number];
 
 /** Where the eye is, where it looks (metres around the airport), and how wide it sees (degrees). */
@@ -98,8 +98,15 @@ export class CameraRig {
       case 'follow':  return view.plane && this.follow(view, view.plane);
       case 'cockpit': return view.plane && this.cockpit(view, view.plane);
       case 'ground':  return view.home && this.fromGround(view, view.home);
+      case 'station': return view.home && this.around(view, view.home);
       default:        return null;
     }
+  }
+
+  /** Slowly around a station, high enough to see where it is. */
+  private around({ now }: View, home: { x: number; y: number; z: number }): Shot {
+    const a = Math.PI + (this.still ? 0 : (now - this.since) * 0.09);
+    return { eye: [home.x + Math.sin(a) * 1250, home.y + Math.cos(a) * 1250, home.z + 760], target: [home.x, home.y, home.z + 130], fov: FOV };
   }
 
   private airport({ now, ground }: View): Shot {
