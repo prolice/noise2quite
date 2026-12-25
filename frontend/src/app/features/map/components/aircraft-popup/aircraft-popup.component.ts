@@ -98,7 +98,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
           <span class="acp__type-badge">{{ kindLabel() }}</span>
         }
         @if (passageInfo(); as p) {
-          <span class="acp__status">{{ p.label }} · full track</span>
+          <span class="acp__status">{{ p.label }} · {{ p.rebuilt ? 'estimated' : 'full' }} track</span>
         } @else {
         <span class="acp__status" [class.acp__status--ground]="away() || _aircraft().onGround">
           {{ away() ? 'No longer on the map' : _aircraft().onGround ? '🅿 Ground' : '▲ Airborne' }}
@@ -1418,6 +1418,7 @@ export class AircraftPopupComponent implements OnInit {
       label:    PASSAGES[p.track.kind].label,
       times:    `${airportTime(p.track.startUtc, p.timezone)} → ${airportTime(p.track.endUtc, p.timezone)}`,
       lowestFt: lowestFt(p.track),
+      rebuilt:  p.track.rebuilt,
     };
   });
 
@@ -1536,7 +1537,7 @@ export class AircraftPopupComponent implements OnInit {
 
   // ── Track tier helpers ─────────────────────────────────────────────────────
   trackTierLabel(): string {
-    if (this._pastStart() !== null) return this._aircraft().estimated ? 'Estimated' : this._aircraft().trackTier === 'smoothInterpolated' ? 'Smoothed' : 'Recorded';
+    if (this._pastStart() !== null) return this._aircraft().estimated ? 'Estimated' : this._aircraft().rebuilt ? 'Estimated track' : this._aircraft().trackTier === 'smoothInterpolated' ? 'Smoothed' : 'Recorded';
     switch (this._aircraft().trackTier) {
       case 'smoothInterpolated': return 'Smooth 4 s';
       case 'interpolated':       return 'Interp 4 s';

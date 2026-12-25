@@ -13,7 +13,7 @@ export interface HistoryDay {
   /** Share of the day with traffic data, 0 to 1. */
   recorded: number;
   gaps:     HistoryGap[];
-  /** Aircraft seen near the airport, but whose track the source does not have. */
+  /** Aircraft seen near the airport, without a track in the source nor enough positions to rebuild one. */
   missing:  number;
 }
 
@@ -52,6 +52,8 @@ export interface HistoryTrack {
   /** Seconds after startUtc: on the ground until the first one, and from the second one. Null: not known. */
   takeoffS?:    number | null;
   landingS?:    number | null;
+  /** The source has no track of this flight: made from positions 10 to 30 s apart. */
+  rebuilt?:     boolean;
 }
 
 export interface HistoryTracks {

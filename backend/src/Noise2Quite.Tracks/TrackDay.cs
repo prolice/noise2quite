@@ -8,7 +8,7 @@ public sealed record WeatherReport(DateTime Utc, string Metar);
 
 /// <summary>Everything kept of one UTC day near one airport.</summary>
 /// <param name="Snapshots">Snapshots received in each hour. None is a gap, not an empty sky.</param>
-/// <param name="Missing">Aircraft that came near, but whose trace is not in the archive.</param>
+/// <param name="Missing">Aircraft that came near, but without a trace in the archive nor enough positions to rebuild one.</param>
 public sealed record TrackDay(
     string Airport, DateOnly Day, string Source, IReadOnlyList<int> Snapshots,
     IReadOnlyList<WeatherReport> Weather, IReadOnlyList<FlightTrack> Tracks, int Missing = 0);

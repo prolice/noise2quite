@@ -61,7 +61,7 @@
             <button type="button" class="tbp__flight" [class.tbp__flight--kept]="selection.kept().has(t.id)" [attr.aria-current]="t.id === history.selectedId()"
                     (click)="onListClick($event, t.id)">
               <b>{{ time(t.startUtc) }}</b>
-              <span>{{ name(t) }}<small>{{ t.aircraftType }} {{ t.registration }}</small></span>
+              <span>{{ name(t) }}<small>{{ t.aircraftType }} {{ t.registration }}@if (t.rebuilt) { <i title="The source has no track of this flight. It is made from positions 10 to 30 seconds apart."> · estimated track</i> }</small></span>
               <em [style.color]="passages[t.kind].colour" [title]="passages[t.kind].label">{{ passages[t.kind].sign }}</em>
             </button>
           } @empty { <p class="tbp__hint">No flight matches.</p> }

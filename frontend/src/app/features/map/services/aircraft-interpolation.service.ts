@@ -62,6 +62,8 @@ export interface InterpolatedAircraft {
   trackQuality:  'Poor' | 'Improving' | 'Good' | null;
   /** In a replay: near the runway, where no position was received. */
   estimated?:    boolean;
+  /** In a replay: its track is made from fewer positions than the others. */
+  rebuilt?:      boolean;
 }
 
 export interface FuturePosition {

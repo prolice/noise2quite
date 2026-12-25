@@ -40,6 +40,11 @@ describe('where the record places an aircraft', () => {
     expect(stateAt(track, 1104)).toBeNull();
   });
 
+  it('tells when the track was rebuilt from fewer positions', () => {
+    expect(stateAt({ ...track, rebuilt: true }, 1003)).toMatchObject({ rebuilt: true, estimated: false });
+    expect(stateAt(track, 1003)!.rebuilt).toBeFalsy();
+  });
+
   it('goes on to the runway, and says that this part is estimated', () => {
     const landing = { ...flight('e', 1000, [at(0), at(10)]), before: [at(-10, { 8: 187 })], after: [at(20, { 8: 600 }), at(30, { 8: 187 })] };
     expect(stateAt(landing, 1005)!.estimated).toBe(false);

@@ -186,6 +186,7 @@ export function stateAt(track: HistoryTrack, utc: number): InterpolatedAircraft 
     originCountry: null, onGround: s <= (track.takeoffS ?? -Infinity) || s >= (track.landingS ?? Infinity), isNew: false, targetLat: b[1], targetLon: b[2], alpha: t,
     trackTier: 'interpolated', trackQuality: null,
     estimated: s < track.points[0][0] || s > track.points[track.points.length - 1][0],
+    rebuilt: track.rebuilt,
   };
 }
 

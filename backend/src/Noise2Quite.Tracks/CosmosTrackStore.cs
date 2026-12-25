@@ -33,7 +33,7 @@ public sealed class CosmosTrackStore(Container container, int keepDays, TimeProv
 
     public sealed record TrackDocument(
         string Id, string Day, string Icao24, string? Callsign, string? AircraftType, string? Registration, TrackKind Kind,
-        long StartUtc, long EndUtc, int MinHeightM, int PointCount, byte[] Points, int Ttl);
+        long StartUtc, long EndUtc, int MinHeightM, int PointCount, byte[] Points, int Ttl, bool Rebuilt = false);
 
     public sealed record DayDocument(
         string Id, string Day, int Version, string Source, int TrackCount, IReadOnlyList<long> Starts,
@@ -60,7 +60,7 @@ public sealed class CosmosTrackStore(Container container, int keepDays, TimeProv
             tracks.AddRange((await pages.ReadNextAsync(ct)).Select(t => new FlightTrack
             {
                 Airport = airport, Icao24 = t.Icao24, Callsign = t.Callsign, AircraftType = t.AircraftType, Registration = t.Registration,
-                Kind = t.Kind, StartUtc = t.StartUtc, EndUtc = t.EndUtc, MinHeightM = t.MinHeightM, PointCount = t.PointCount, Points = t.Points,
+                Kind = t.Kind, StartUtc = t.StartUtc, EndUtc = t.EndUtc, MinHeightM = t.MinHeightM, PointCount = t.PointCount, Points = t.Points, Rebuilt = t.Rebuilt,
             }));
         return new TrackDay(airport, day, d.Source, d.Snapshots, d.Weather, tracks.OrderBy(t => t.StartUtc).ToList(), d.Missing);
     }
@@ -81,7 +81,7 @@ public sealed class CosmosTrackStore(Container container, int keepDays, TimeProv
         var ttl       = SecondsToKeep(day.Day);
         foreach (var t in day.Tracks)
             await Write(new TrackDocument($"{t.StartUtc}_{t.Icao24}", partition, t.Icao24, t.Callsign, t.AircraftType, t.Registration,
-                t.Kind, t.StartUtc, t.EndUtc, t.MinHeightM, t.PointCount, t.Points, ttl));
+                t.Kind, t.StartUtc, t.EndUtc, t.MinHeightM, t.PointCount, t.Points, ttl, t.Rebuilt));
         await Write(new DayDocument(DayId, partition, Version, day.Source, day.Tracks.Count,
             day.Tracks.Select(t => t.StartUtc).ToList(), day.Snapshots, day.Weather, ttl, day.Missing));
 

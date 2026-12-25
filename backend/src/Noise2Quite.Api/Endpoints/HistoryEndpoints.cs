@@ -61,7 +61,7 @@ public static class HistoryEndpoints
                     var flight = traffic.Of(t, period.Weather);
                     return new
                     {
-                        Id = $"{t.StartUtc}_{t.Icao24}", t.Icao24, t.Callsign, t.AircraftType, t.Registration, Traffic = pictures[t.Icao24], t.Kind, t.StartUtc, t.EndUtc, t.MinHeightM,
+                        Id = $"{t.StartUtc}_{t.Icao24}", t.Icao24, t.Callsign, t.AircraftType, t.Registration, Traffic = pictures[t.Icao24], t.Kind, t.StartUtc, t.EndUtc, t.MinHeightM, t.Rebuilt,
                         Points = TrackPoints.Read(t.Points, t.StartUtc).Select((p, i) => new double?[]
                             { Math.Round(p.Utc - t.StartUtc, 1), p.Lat, p.Lon, p.PressureFt, p.SatelliteFt, p.SpeedKt, p.TrackDeg, p.VerticalRateFtMin, Metres(flight.Points[flight.Before + i].AltM) }),
                         // Not recorded: from the stand to the first point, and from the last one to the stand
@@ -75,7 +75,7 @@ public static class HistoryEndpoints
             });
         })
         .WithName("GetHistoryTracks").AllowAnonymous()
-        .WithSummary("Every passage of a period with all its points. seaLevelM is corrected like the live traffic, the other altitudes are as received. before and after are estimated, from and to a stand.");
+        .WithSummary("Every passage of a period with all its points. seaLevelM is corrected like the live traffic, the other altitudes are as received. before and after are estimated, from and to a stand. rebuilt: the source has no track of this flight, it is made from positions 10 to 30 s apart.");
 
         grp.MapGet("noise", async (
             long from,
