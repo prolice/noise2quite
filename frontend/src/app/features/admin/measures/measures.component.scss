@@ -69,7 +69,7 @@ button, select { font-family: inherit; }
   box-shadow: 0 18px 40px -18px rgba(13, 27, 61, .7);
   &[data-state='late'] { --tone: #fbc84f; }
   &[data-state='stopped'] { --tone: #ff9d9d; --flow: 0; }
-  &[data-state='none'] { --tone: #a9bbdb; --flow: 0; }
+  &[data-state='none'], &[data-state='over'] { --tone: #a9bbdb; --flow: 0; }
   &__glow { position: absolute; inset: -40% -10% auto auto; width: 60%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(closest-side, rgba(81, 156, 237, .35), transparent); pointer-events: none; }
   &__status { position: relative; display: flex; align-items: center; gap: 1.1rem; }
   &__state { font-size: 1.55rem; font-weight: 800; letter-spacing: -.02em; color: var(--tone); }
@@ -83,7 +83,7 @@ button, select { font-family: inherit; }
   i { position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--tone); opacity: 0; animation: wave 2.7s cubic-bezier(.2, .6, .3, 1) infinite; animation-play-state: calc(var(--flow)) ; }
   i:nth-child(2) { animation-delay: .9s; } i:nth-child(3) { animation-delay: 1.8s; }
 }
-.hero[data-state='stopped'] .orb i, .hero[data-state='none'] .orb i { animation: none; }
+.hero:is([data-state='stopped'], [data-state='none'], [data-state='over']) .orb i { animation: none; }
 @keyframes wave { 0% { transform: scale(1); opacity: .7; } 100% { transform: scale(1.9); opacity: 0; } }
 
 .flow {
@@ -115,6 +115,18 @@ button, select { font-family: inherit; }
   > li > small { color: #b9c8e4; font-size: .72rem; }
 }
 .meter { height: 5px; border-radius: 99px; background: rgba(255, 255, 255, .15); overflow: hidden; i { display: block; height: 100%; border-radius: inherit; background: #84b9f3; transition: width .6s; } &--warn i { background: #fbc84f; } }
+
+// ── Campaign ──────────────────────────────────────────────────────────────────
+.campaign {
+  &__body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 1rem 1.6rem; align-items: start; }
+  &__now { display: grid; gap: .3rem; p { color: var(--soft); font-size: .82rem; line-height: 1.4; } }
+  &__big { color: var(--ink) !important; font-size: 1.45rem !important; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  &--off &__big { color: var(--warn) !important; }
+  &__bar { height: 6px; margin-top: .3rem; border-radius: 99px; background: var(--raised); overflow: hidden; i { display: block; height: 100%; border-radius: inherit; background: var(--noise); transition: width 1s linear; } }
+  &__form { display: grid; gap: .5rem; label { font-size: .8rem; font-weight: 600; }
+    input { min-width: 0; padding: .45rem .6rem; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font: inherit; font-size: .85rem; &:focus-visible { outline: 2px solid var(--noise); outline-offset: 2px; } } }
+  &__past { grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)) !important; }
+}
 
 // ── Map of the meters ─────────────────────────────────────────────────────────
 .field {
@@ -212,8 +224,9 @@ button, select { font-family: inherit; }
   &__leq { stroke: var(--noise); stroke-width: 2; }
   &__max { stroke: var(--second); stroke-width: 1.2; }
   &__second { stroke: var(--noise); stroke-width: 1.1; }
-  &__before { position: absolute; top: 0; bottom: 0; left: 0; border-right: 1px dashed var(--traffic); background: repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--traffic) 14%, transparent) 6px 7px);
-    span { position: absolute; right: .4rem; bottom: .3rem; color: var(--soft); font-size: .7rem; font-style: normal; white-space: nowrap; } }
+  &__veil { position: absolute; top: 0; bottom: 0; border-inline: 1px dashed var(--traffic); background: repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--traffic) 14%, transparent) 6px 7px);
+    span { position: absolute; right: .4rem; bottom: .3rem; color: var(--soft); font-size: .7rem; font-style: normal; white-space: nowrap; }
+    &--right span { right: auto; left: .4rem; } }
   &__later { position: absolute; top: 0; bottom: 0; right: 0; border-left: 1px dashed var(--traffic); background: repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--traffic) 14%, transparent) 6px 7px);
     span { position: absolute; left: .4rem; bottom: .3rem; color: var(--soft); font-size: .7rem; font-style: normal; white-space: nowrap; } }
   &__cross { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px solid var(--ink); opacity: .5; pointer-events: none; }
@@ -293,6 +306,7 @@ button, select { font-family: inherit; }
 // ── Narrow screens ────────────────────────────────────────────────────────────
 @media (max-width: 1000px) {
   .hero { grid-template-columns: minmax(0, 1fr); }
+  .campaign__body { grid-template-columns: minmax(0, 1fr); }
   .pair, .pair--wide { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 760px) {

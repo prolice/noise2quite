@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using Noise2Quite.Api.Data.Entities;
 using Noise2Quite.Api.Models;
@@ -14,6 +15,9 @@ public static class MeasureEndpoints
 {
     private const int MaxBytes = 1_000_000;
 
+    /// <summary>Stop time of a campaign, in the local time of the airport: yyyy-MM-ddTHH:mm.</summary>
+    public sealed record CampaignStop(string? UntilLocal);
+
     public static void MapMeasureEndpoints(this IEndpointRouteBuilder app)
     {
         // Open to who holds the key of the collectors, which is checked here: a collector has no account.
@@ -21,6 +25,17 @@ public static class MeasureEndpoints
             .RequireRateLimiting(RateLimits.Expensive)
             .WithSummary("A collector sends measured levels: lines 'station,unixSeconds,dB,code', key in the header X-Collector-Key.")
             .Produces(200).Produces(400).Produces(401).Produces(404).Produces(507);
+
+        app.MapGet("/api/measures/{icao}/campaign", async (string icao, HttpRequest request, MeasureStore store, AirportSwitchService airports, CancellationToken ct) =>
+            {
+                icao = icao.ToUpperInvariant();
+                if (icao != airports.Current.Icao || !await store.KeyIsRightAsync(icao, request.Headers["X-Collector-Key"].FirstOrDefault(), ct)) return Results.Unauthorized();
+                var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                var (running, from, until) = MeasureStore.Now(await store.CampaignsAsync(icao, ct), now);
+                return Results.Ok(new { now, running, from, until });
+            })
+            .AllowAnonymous().WithTags("Measures").WithName("MeasureCampaign").RequireRateLimiting(RateLimits.Expensive)
+            .WithSummary("A collector asks whether to listen, and until when. Key in the header X-Collector-Key.");
 
         var group = app.MapGroup("/api/admin/measures").WithTags("Admin").RequireAuthorization(Policies.AdminPanel)
             .AddEndpointFilter(async (context, next) =>
@@ -31,9 +46,12 @@ public static class MeasureEndpoints
                 var airport = airports.Current;
                 var key = await store.KeyAsync(airport.Icao, ct);
                 var feed = await store.FeedAsync(airport.Icao, ct);
+                var campaigns = await store.CampaignsAsync(airport.Icao, ct);
+                var (running, from, until) = MeasureStore.Now(campaigns, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
                 return Results.Ok(new
                 {
                     airport = airport.Icao, timezone = Zone(airport).Id, now = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                    campaign = new { running, from, until }, campaigns = campaigns.AsEnumerable().Reverse(),
                     keyCreatedUtc = key?.CreatedUtc, feed.Collectors, log = feed.Log.AsEnumerable().Reverse(),
                     store = await store.OverviewAsync(airport.Icao, Zone(airport), ct),
                 });
@@ -55,6 +73,30 @@ public static class MeasureEndpoints
                     ? Results.File(Encoding.ASCII.GetBytes(csv), "text/csv", $"{airports.Current.Icao}-{station}-{date}.csv") : Results.NotFound())
             .WithName("AdminMeasureCsv").RequireRateLimiting(RateLimits.Expensive)
             .WithSummary("The seconds of a local day of one meter, as a file.");
+
+        group.MapPut("campaign", async (CampaignStop asked, MeasureStore store, AirportSwitchService airports, AdminGuard guard, CancellationToken ct) =>
+            {
+                var zone = Zone(airports.Current);
+                if (!DateTime.TryParseExact(asked.UntilLocal, "yyyy-MM-dd'T'HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var local))
+                    return Results.Problem("Give the stop time as yyyy-MM-ddTHH:mm, in the time of the airport.", statusCode: 400);
+                if (zone.IsInvalidTime(local)) local = local.AddHours(1);
+                var until = new DateTimeOffset(local, zone.GetUtcOffset(local)).ToUnixTimeSeconds();
+                var (set, error) = await store.SetStopAsync(airports.Current.Icao, until, ct);
+                if (set is null) return Results.Problem(error, statusCode: 400);
+                guard.Done("SetMeasureCampaign", airports.Current.Icao, $"until {asked.UntilLocal} ({zone.Id})");
+                return Results.Ok(set);
+            })
+            .WithName("AdminSetMeasureCampaign").RequireAuthorization(Policies.ManagePublicVnp)
+            .WithSummary("Give the campaign that runs another stop time, or start a new campaign that ends then.");
+
+        group.MapPost("campaign/stop", async (MeasureStore store, AirportSwitchService airports, AdminGuard guard, CancellationToken ct) =>
+            {
+                if (!await store.StopAsync(airports.Current.Icao, ct)) return Results.Problem("No campaign runs.", statusCode: 409);
+                guard.Done("StopMeasureCampaign", airports.Current.Icao);
+                return Results.NoContent();
+            })
+            .WithName("AdminStopMeasureCampaign").RequireAuthorization(Policies.ManagePublicVnp)
+            .WithSummary("End the campaign now: nothing more is kept, and the collectors stop listening.");
 
         group.MapPost("key", async (MeasureStore store, AirportSwitchService airports, AdminGuard guard, CancellationToken ct) =>
             {
@@ -107,6 +149,6 @@ public static class MeasureEndpoints
         }
         var (done, error) = await store.AddAsync(icao, collector, note, Encoding.UTF8.GetString(body.GetBuffer(), 0, (int)body.Length), ct);
         if (done is null) return Results.Json(new { error }, statusCode: error!.StartsWith("The store is full") ? StatusCodes.Status507InsufficientStorage : 400);
-        return Results.Ok(new { done.Lines, done.Accepted, done.Duplicates, done.Rejected });
+        return Results.Ok(new { done.Lines, done.Accepted, done.Duplicates, done.Rejected, done.Outside });
     }
 }

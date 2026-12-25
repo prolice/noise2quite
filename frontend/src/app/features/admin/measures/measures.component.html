@@ -37,8 +37,9 @@
             <svg viewBox="0 0 48 48"><rect x="18" y="6" width="12" height="22" rx="6" /><path d="M11 23a13 13 0 0 0 26 0M24 36v7M17 43h14" /></svg>
           </div>
           <div>
-            <p class="hero__state">{{ state() === 'live' ? '● ' : state() === 'late' ? '▲ ' : state() === 'stopped' ? '■ ' : '' }}{{ stateText() }}</p>
-            @if (age() !== null) { <p class="hero__age">Last measure <b>{{ lasting(age()!) }}</b> ago</p> }
+            <p class="hero__state">{{ state() === 'live' ? '● ' : state() === 'late' ? '▲ ' : state() === 'stopped' ? '■ ' : state() === 'over' ? '❙❙ ' : '' }}{{ stateText() }}</p>
+            @if (state() === 'over' && campaign()?.since !== null) { <p class="hero__age">The campaign ended <b>{{ lasting(campaign()!.since!) }}</b> ago</p> }
+            @else if (age() !== null) { <p class="hero__age">Last measure <b>{{ lasting(age()!) }}</b> ago</p> }
             @else { <p class="hero__age">{{ o.keyCreatedUtc ? 'The key exists: start a collector.' : 'Make a key below, then start a collector.' }}</p> }
             @if (o.store.firstAt; as first) { <p class="hero__since">Recording since {{ dayName(o.store.days[0].date) }}, {{ clock(first) }}</p> }
           </div>
@@ -68,6 +69,41 @@
             <div class="meter" [class.meter--warn]="full() > 0.8" aria-hidden="true"><i [style.width.%]="full() * 100"></i></div><small>{{ bytes(o.store.bytes) }} of {{ bytes(o.store.maxBytes) }}</small></li>
         </ul>
       </section>
+
+      <!-- ── Campaign ────────────────────────────────────────────────────────── -->
+      @if (campaign(); as c) {
+        <section class="card campaign" [class.campaign--off]="!c.running" aria-label="Campaign">
+          <header class="card__head"><h2>Campaign</h2><span>when measures are recorded · times of the airport, {{ o.timezone }}</span></header>
+          <div class="campaign__body">
+            <div class="campaign__now" role="status">
+              @if (c.open) {
+                <p class="campaign__big">No stop time</p><p>Everything is recorded until one is given.</p>
+              } @else if (c.running) {
+                <p class="campaign__big">Stops in {{ lasting(c.left!) }}</p><p>{{ when(c.until!) }}@if (c.from) { · began {{ when(c.from) }} }</p>
+                @if (c.done !== null) { <div class="campaign__bar" aria-hidden="true"><i [style.width.%]="c.done"></i></div> }
+              } @else {
+                <p class="campaign__big">❙❙ Stopped</p><p>Since {{ when(c.until!) }}. Nothing is kept and the collectors do not listen.</p>
+              }
+            </div>
+            @if (canManage) {
+              <form class="campaign__form" (submit)="setStop(); $event.preventDefault()">
+                <label for="stop-at">{{ c.running ? (c.open ? 'Stop the recording on' : 'Change the stop time to') : 'Start a new campaign that stops on' }}</label>
+                <div class="row">
+                  <input id="stop-at" type="datetime-local" required [value]="stopAt()" (input)="stopAt.set($any($event.target).value)" />
+                  <button type="submit" class="b b--main" [disabled]="busy() || !stopAt()">{{ c.running ? (c.open ? 'Set the stop time' : 'Change') : 'Start the campaign' }}</button>
+                  @if (c.running) { <button type="button" class="b" (click)="stopNow()">Stop now…</button> }
+                </div>
+                <p class="hint">Collectors ask the server every minute: they stop listening at that time, and start again by themselves when a campaign starts.</p>
+              </form>
+            } @else { <p class="hint">Changing the campaign needs the right to manage the public stations.</p> }
+          </div>
+          @if (c.past.length > 0) {
+            <details class="holes"><summary>{{ c.past.length }} {{ c.past.length === 1 ? 'campaign' : 'campaigns' }} so far</summary>
+              <ol class="campaign__past">@for (p of c.past; track p.until) { <li><time>{{ when(p.from) }} → {{ when(p.until) }}</time><span>{{ p.runs ? 'runs' : lasting(p.until - p.from) }}</span></li> }</ol>
+            </details>
+          }
+        </section>
+      }
 
       @if (o.store.stations.length > 0) {
       <div class="pair pair--wide">
@@ -188,8 +224,7 @@
                   <svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">
                     <path class="plot__band" [attr.d]="c.band" /><path class="plot__max" [attr.d]="c.max" /><path class="plot__leq" [attr.d]="c.leq" />
                   </svg>
-                  @if (d.from > d.start) { <i class="plot__before" [style.width.%]="fromShare()"><span>before the recording</span></i> }
-                  @if (d.until < d.end) { <i class="plot__later" [style.left.%]="untilShare()"><span>not yet</span></i> }
+                  @for (v of veils(); track v.from) { <i class="plot__veil" [class.plot__veil--right]="v.right" [style.left.%]="v.from" [style.width.%]="v.width"><span>{{ v.text }}</span></i> }
                   @if (tip(); as t) {
                     <i class="plot__cross" [style.left.%]="t.at"></i>
                     @if (t.y !== null) { <i class="plot__dot" [style.left.%]="t.at" [style.top.%]="t.y"></i> }
@@ -384,7 +419,7 @@ X-Collector-Key: the key</pre>
               <thead><tr><th>At</th><th>Collector</th><th class="num">Lines</th><th class="num">New</th><th class="num wide">Known</th><th class="num wide">Refused</th><th class="wide">Seconds covered</th></tr></thead>
               <tbody>
                 @for (p of o.log; track p.utc) {
-                  <tr><td>{{ agoOf(p.utc) }} ago</td><td>{{ p.collector }}</td><td class="num">{{ p.lines | number }}</td><td class="num">{{ p.accepted | number }}</td><td class="num wide">{{ p.duplicates | number }}</td><td class="num wide">{{ p.rejected | number }}</td>
+                  <tr><td>{{ agoOf(p.utc) }} ago</td><td>{{ p.collector }}</td><td class="num">{{ p.lines | number }}</td><td class="num">{{ p.accepted | number }}</td><td class="num wide">{{ p.duplicates | number }}</td><td class="num wide" [title]="(p.outside ?? 0) + ' outside the campaign'">{{ p.rejected + (p.outside ?? 0) | number }}</td>
                     <td class="wide">{{ p.from && p.to ? clockS(p.from) + ' – ' + clockS(p.to) : '' }}</td></tr>
                 }
               </tbody>

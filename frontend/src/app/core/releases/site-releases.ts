@@ -6,6 +6,13 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.11.0-alpha', date: '2026-12-25', title: 'Measuring campaigns with a stop time',
+    changes: [
+      { kind: 'new',    text: 'Administration, Measures: a campaign has a stop date and time, in the time of the airport. It can be changed while the campaign runs, the campaign can be stopped at once, and a new one is started from the same place.' },
+      { kind: 'better', text: 'Outside a campaign nothing is kept and the collectors stop listening by themselves; the time between two campaigns no longer counts as missing measures.' },
+    ],
+  },
+  {
     version: '0.10.0-alpha', date: '2026-12-25', title: 'Following the real sound level meters',
     changes: [
       { kind: 'new',    text: 'Administration: a Measures tab follows the levels recorded from the official sound level meters of the airport, second by second: whether they still arrive, what was received from each meter, its day and each of its hours, the weather at the mast, and the programs that collect them.' },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bandPath, bytes, compass, feedState, fieldOf, lasting, levelAxis, linePath, rampStep, shareStep, short, ticks } from './measure-figures';
+import { bandPath, bytes, compass, feedState, fieldOf, inside, lasting, localStamp, veils, levelAxis, linePath, rampStep, shareStep, short, ticks } from './measure-figures';
 
 describe('measured levels: figures', () => {
   it('says whether levels still arrive', () => {
@@ -7,6 +7,7 @@ describe('measured levels: figures', () => {
     expect(feedState(1000, 1000 + 60)).toBe('live');
     expect(feedState(1000, 1000 + 20 * 60)).toBe('late');
     expect(feedState(1000, 1000 + 3 * 3600)).toBe('stopped');
+    expect(feedState(1000, 1000 + 3 * 3600, false)).toBe('over');   // outside a campaign silence is expected
   });
 
   it('writes durations, sizes and large counts shortly', () => {
@@ -56,6 +57,19 @@ describe('measured levels: figures', () => {
     expect(Math.hypot(a.ax - b.ax, a.ay - b.ay)).toBeLessThan(5);          // where they really stand is kept
     expect(field.north).toBeGreaterThan(20);
     expect(field.north).toBeLessThan(30);
+  });
+
+  it('counts and veils what falls outside the campaigns', () => {
+    const ranges: [number, number][] = [[100, 200], [400, 500]];
+    expect(inside(ranges, 150, 450)).toBe(100);
+    expect(inside(ranges, 200, 400)).toBe(0);
+    expect(veils(ranges, 0, 1000)).toEqual([{ from: 0, width: 10 }, { from: 20, width: 20 }, { from: 50, width: 50 }]);
+    expect(veils([[0, 1000]], 0, 1000)).toEqual([]);
+  });
+
+  it('writes a time as a date-time field of the airport holds it', () => {
+    expect(localStamp(Date.UTC(2026, 11, 26, 23, 0) / 1000, 'Europe/Brussels')).toBe('2026-12-27T00:00');
+    expect(localStamp(Date.UTC(2026, 6, 1, 9, 5) / 1000, 'Europe/Brussels')).toBe('2026-07-01T11:05');
   });
 
   it('names the wind', () => {

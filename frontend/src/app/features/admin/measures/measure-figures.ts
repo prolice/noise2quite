@@ -1,14 +1,16 @@
 import { MeasureLatest } from '../../../core/models/measure.models';
 
 /** Whether the levels still arrive: collectors push every minute or so. */
-export type FeedState = 'none' | 'live' | 'late' | 'stopped';
+export type FeedState = 'none' | 'live' | 'late' | 'stopped' | 'over';
 export const LIVE_S = 5 * 60, LATE_S = 30 * 60;
-export function feedState(lastAt: number | null | undefined, now: number): FeedState {
+/** `running`: whether a campaign runs. Outside a campaign nothing is expected: silence is not a failure. */
+export function feedState(lastAt: number | null | undefined, now: number, running = true): FeedState {
+  if (!running) return 'over';
   if (lastAt == null) return 'none';
   const age = now - lastAt;
   return age <= LIVE_S ? 'live' : age <= LATE_S ? 'late' : 'stopped';
 }
-export const STATE_TEXT: Record<FeedState, string> = { none: 'Waiting for the first measures', live: 'Receiving', late: 'Late', stopped: 'Stopped' };
+export const STATE_TEXT: Record<FeedState, string> = { none: 'Waiting for the first measures', live: 'Receiving', late: 'Late', stopped: 'Stopped', over: 'No campaign runs' };
 
 /** "12 s", "4 min", "3 h 05", "2 d 4 h". */
 export function lasting(seconds: number): string {
@@ -123,6 +125,25 @@ export function fieldOf(meters: number[], points: { id: string; name: string; la
     w, h, north: Math.round(turn * 180 / Math.PI), places,
     runway: runway && runway.length === 2 ? [...at(runway[0][0], runway[0][1]), ...at(runway[1][0], runway[1][1])] as [number, number, number, number] : null,
   };
+}
+
+/** Seconds of [from, until) that fall in one of the ranges. */
+export function inside(ranges: [number, number][], from: number, until: number): number {
+  return ranges.reduce((sum, [a, b]) => sum + Math.max(0, Math.min(until, b) - Math.max(from, a)), 0);
+}
+/** The times of [start, end) outside every range, as shares of that length: what a chart veils. */
+export function veils(ranges: [number, number][], start: number, end: number): { from: number; width: number }[] {
+  const out: { from: number; width: number }[] = [], share = (t: number) => (t - start) / (end - start) * 100;
+  let at = start;
+  for (const [a, b] of [...ranges, [end, end] as [number, number]]) {
+    if (a > at) out.push({ from: share(at), width: share(a) - share(at) });
+    at = Math.max(at, b);
+  }
+  return out;
+}
+/** A time as yyyy-MM-ddTHH:mm in a zone: what an input of type datetime-local holds. */
+export function localStamp(unix: number, zone: string): string {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(unix * 1000).replace(' ', 'T');
 }
 
 /** Latest level of each meter, by its number. */

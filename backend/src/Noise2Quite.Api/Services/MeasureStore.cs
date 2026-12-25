@@ -28,6 +28,59 @@ public sealed class MeasureStore(AppDbContext db, IConfiguration config)
 
     private static string KeyOf(string icao) => $"measures:key:{icao}";
     private static string FeedOf(string icao) => $"measures:feed:{icao}";
+    private static string CampaignsOf(string icao) => $"measures:campaigns:{icao}";
+
+    // ── Campaigns ─────────────────────────────────────────────────────────────
+
+    /// <summary>A time during which measures are recorded: from a second (included) to another (excluded), UTC.</summary>
+    public sealed record Campaign(long From, long Until);
+    private const int MaxCampaigns = 60;
+    private static readonly IReadOnlyList<Campaign> Always = [new(0, long.MaxValue)];
+
+    /// <summary>The campaigns in the order they were made. None yet: nobody gave a stop time, and everything is recorded.</summary>
+    public async Task<List<Campaign>> CampaignsAsync(string icao, CancellationToken ct)
+        => await SettingAsync(CampaignsOf(icao), ct) is { } json ? JsonSerializer.Deserialize<List<Campaign>>(json, Json) ?? [] : [];
+
+    /// <summary>The times during which measures are wanted.</summary>
+    private static IReadOnlyList<Campaign> Wanted(List<Campaign> campaigns) => campaigns.Count == 0 ? Always : campaigns;
+
+    /// <summary>The campaign that runs now, if one does. The stop time is null while none was ever given.</summary>
+    public static (bool Running, long? From, long? Until) Now(List<Campaign> campaigns, long now)
+        => campaigns.Count == 0 ? (true, null, null)
+            : campaigns[^1] is var last && now >= last.From && now < last.Until ? (true, last.From, last.Until) : (false, last.From, last.Until);
+
+    /// <summary>
+    /// Gives the campaign that runs another stop time, or starts a new one that ends then. The first one takes what was recorded before it.
+    /// Null and why when the time cannot be used.
+    /// </summary>
+    public async Task<(Campaign? Set, string? Error)> SetStopAsync(string icao, long until, CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        if (until <= now) return (null, "The stop time is already past.");
+        if (until > now + 366 * 86400L) return (null, "A campaign lasts a year at most.");
+        var campaigns = await CampaignsAsync(icao, ct);
+        if (campaigns.Count == 0) campaigns.Add(new(0, until));
+        else if (Now(campaigns, now).Running) campaigns[^1] = campaigns[^1] with { Until = until };
+        else campaigns.Add(new(now, until));
+        if (campaigns.Count > MaxCampaigns) campaigns.RemoveRange(0, campaigns.Count - MaxCampaigns);
+        await SaveSettingAsync(CampaignsOf(icao), JsonSerializer.Serialize(campaigns, Json), ct);
+        return (campaigns[^1], null);
+    }
+
+    /// <summary>Ends now the campaign that runs. False when none does.</summary>
+    public async Task<bool> StopAsync(string icao, CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var campaigns = await CampaignsAsync(icao, ct);
+        if (!Now(campaigns, now).Running) return false;
+        if (campaigns.Count == 0) campaigns.Add(new(0, now)); else campaigns[^1] = campaigns[^1] with { Until = now };
+        await SaveSettingAsync(CampaignsOf(icao), JsonSerializer.Serialize(campaigns, Json), ct);
+        return true;
+    }
+
+    /// <summary>Seconds of [from, until) that fall in a campaign.</summary>
+    private static long Inside(IReadOnlyList<Campaign> wanted, long from, long until)
+        => wanted.Sum(c => Math.Max(0, Math.Min(until, c.Until) - Math.Max(from, c.From)));
 
     // ── Key of the collectors ─────────────────────────────────────────────────
 
@@ -55,7 +108,7 @@ public sealed class MeasureStore(AppDbContext db, IConfiguration config)
 
     // ── What the collectors send ──────────────────────────────────────────────
 
-    public sealed record Push(DateTimeOffset Utc, string Collector, int Lines, int Accepted, int Duplicates, int Rejected, long? From, long? To);
+    public sealed record Push(DateTimeOffset Utc, string Collector, int Lines, int Accepted, int Duplicates, int Rejected, long? From, long? To, int Outside = 0);
     public sealed class Collector
     {
         public string Name { get; set; } = "";
@@ -79,15 +132,17 @@ public sealed class MeasureStore(AppDbContext db, IConfiguration config)
 
     /// <summary>
     /// Stores the lines "station,unixSeconds,dB,code[,wind,direction,temperature,pressure,rain,humidity]".
-    /// A second already known is left as it is, so that several collectors may overlap. Null and why when nothing can be stored.
+    /// A second already known is left as it is, so that several collectors may overlap; a second outside every campaign is not kept.
+    /// Null and why when nothing can be stored.
     /// </summary>
     public async Task<(Push? Done, string? Error)> AddAsync(string icao, string collector, string? note, string text, CancellationToken ct)
     {
         var now = DateTimeOffset.UtcNow;
         long oldest = now.AddDays(-45).ToUnixTimeSeconds(), newest = now.AddMinutes(10).ToUnixTimeSeconds();
         var byHour = new Dictionary<(int Station, long Hour), List<(int Second, short Level, bool Coded, float[]? Weather)>>();
-        int lines = 0, rejected = 0;
+        int lines = 0, rejected = 0, outside = 0;
         long? from = null, to = null;
+        var wanted = Wanted(await CampaignsAsync(icao, ct));
         foreach (var raw in text.AsSpan().EnumerateLines())
         {
             var line = raw.Trim();
@@ -99,6 +154,7 @@ public sealed class MeasureStore(AppDbContext db, IConfiguration config)
                 || !long.TryParse(line[parts[1]], NumberStyles.None, CultureInfo.InvariantCulture, out var t) || t < oldest || t > newest
                 || !double.TryParse(line[parts[2]], NumberStyles.Float, CultureInfo.InvariantCulture, out var level) || !(level is >= 0 and <= 160))
             { rejected++; continue; }
+            if (Inside(wanted, t, t + 1) == 0) { outside++; continue; }
             var coded = n > 3 && !line[parts[3]].IsEmpty && !line[parts[3]].SequenceEqual("0");
             float[]? weather = null;
             if (n >= 4 + WeatherFields)
@@ -153,7 +209,7 @@ public sealed class MeasureStore(AppDbContext db, IConfiguration config)
 
             known.LastUtc = now; known.Pushes++; known.Lines += lines; known.Accepted += accepted; known.Duplicates += duplicates; known.Rejected += rejected;
             known.Note = note is { Length: > 0 } ? note[..Math.Min(note.Length, 160)] : null;
-            var push = new Push(now, collector, lines, accepted, duplicates, rejected, from, to);
+            var push = new Push(now, collector, lines, accepted, duplicates, rejected, from, to, outside);
             feed.Log.Add(push);
             if (feed.Log.Count > LogLength) feed.Log.RemoveRange(0, feed.Log.Count - LogLength);
             await SaveSettingAsync(FeedOf(icao), JsonSerializer.Serialize(feed, Json), ct);   // saves the hours too
@@ -173,6 +229,7 @@ public sealed class MeasureStore(AppDbContext db, IConfiguration config)
 
     public async Task<Overview> OverviewAsync(string icao, TimeZoneInfo zone, CancellationToken ct)
     {
+        var wanted = Wanted(await CampaignsAsync(icao, ct));
         var rows = await db.MeasureHours.AsNoTracking().Where(h => h.Airport == icao).Select(h => new { h.Station, h.Hour, h.Count, h.Coded }).ToListAsync(ct);
         if (rows.Count == 0) return new([], [], [], 0, null, null, 0, MaxBytes);
         var stations = rows.Select(r => r.Station).Distinct().Order().ToList();
@@ -197,7 +254,8 @@ public sealed class MeasureStore(AppDbContext db, IConfiguration config)
             {
                 var (start, end) = Bounds(g.Key, zone);
                 var until = now >= end ? end : Math.Clamp(lastAt + 1, start + 1, end);   // today: up to the last second heard
-                long count = g.Sum(r => (long)r.Count), expected = Math.Max(1, until - Math.Max(start, firstAt)) * stations.Count;   // nothing is missing before the recording began
+                // Nothing is missing before the recording began, nor outside the campaigns.
+                long count = g.Sum(r => (long)r.Count), expected = Math.Max(1, Inside(wanted, Math.Max(start, firstAt), until)) * stations.Count;
                 return new DaySummary(g.Key.ToString("yyyy-MM-dd"), g.Select(r => r.Station).Distinct().Count(), count, g.Sum(r => (long)r.Coded),
                     Math.Round(Math.Min(1, count / (double)expected), 4), until == end);
             }).ToList();
@@ -209,7 +267,8 @@ public sealed class MeasureStore(AppDbContext db, IConfiguration config)
         double? L10, double? L50, double? L90, double? Lday, double? Levening, double? Lnight, double? Lden, int Events,
         double?[] BucketLeq, double?[] BucketMax, double?[] BucketMin, int[] BucketSeconds, IReadOnlyList<Gap> Gaps, int GapCount, int LongestGap);
     public sealed record WeatherDay(int Station, double?[] Wind, double?[] Direction, double?[] Temperature, double?[] Pressure, double?[] Rain, double?[] Humidity);
-    public sealed record Day(string Date, long Start, long End, long From, long Until, int Bucket, int[] Histogram, IReadOnlyList<StationDay> Stations, WeatherDay? Weather);
+    /// <param name="Ranges">The seconds that were to be received: [from, until) pairs inside <paramref name="From"/> and <paramref name="Until"/>.</param>
+    public sealed record Day(string Date, long Start, long End, long From, long Until, IReadOnlyList<long[]> Ranges, int Bucket, int[] Histogram, IReadOnlyList<StationDay> Stations, WeatherDay? Weather);
 
     /// <summary>A local day of every meter: five-minute steps, the usual indicators and the holes.</summary>
     public async Task<Day?> DayAsync(string icao, DateOnly date, TimeZoneInfo zone, CancellationToken ct)
@@ -242,6 +301,12 @@ public sealed class MeasureStore(AppDbContext db, IConfiguration config)
         var from = earlier ? 0 : Math.Max(0, series.Values.Min(day => Array.FindIndex(day, v => v != None) is >= 0 and var i ? i : length));
         // Today, the seconds after the last one heard are not holes yet.
         var until = DateTimeOffset.UtcNow.ToUnixTimeSeconds() >= end ? length : last + 1;
+        // Nor is anything missing outside the campaigns.
+        var ranges = Wanted(await CampaignsAsync(icao, ct))
+            .Select(c => new[] { Math.Max(start + from, c.From), Math.Min(start + until, c.Until) }).Where(r => r[1] > r[0]).OrderBy(r => r[0]).ToList();
+        var want = new bool[length + 1];
+        foreach (var r in ranges) Array.Fill(want, true, (int)(r[0] - start), (int)(r[1] - r[0]));
+        var wantCount = ranges.Sum(r => r[1] - r[0]);
         var histogram = new int[100];                      // whole dB, 20 to 119, every meter together
         // Hours of the local day: 7 to 19 is the day, 19 to 23 the evening, the rest the night (Directive 2002/49/EC).
         int At(int hour) => (int)Math.Clamp(Bounds(date, zone, hour) - start, 0, length);
@@ -285,11 +350,11 @@ public sealed class MeasureStore(AppDbContext db, IConfiguration config)
             // A sound event: at least ten seconds in a row 10 dB above the background, and above 55 dB(A).
             int events = 0, run = 0, threshold = (int)Math.Round(Math.Max(55, (l90 ?? 0) + 10) * 10);
             var gaps = new List<Gap>(); int gapCount = 0, longest = 0, hole = 0;
-            for (var s = from; s <= until; s++)
+            for (var s = 0; s <= length; s++)
             {
-                var v = s < until ? day[s] : None;
+                var v = s < length ? day[s] : None;
                 if (v != None && v >= threshold) run++; else { if (run >= 10) events++; run = 0; }
-                if (s < until && v == None) { hole++; continue; }
+                if (want[s] && v == None) { hole++; continue; }
                 if (hole >= 10) { gapCount++; longest = Math.Max(longest, hole); if (gaps.Count < 60) gaps.Add(new(start + s - hole, hole)); }
                 hole = 0;
             }
@@ -297,7 +362,7 @@ public sealed class MeasureStore(AppDbContext db, IConfiguration config)
             double? ld = nDay > 0 ? Db(eDay, nDay) : null, le = nEvening > 0 ? Db(eEvening, nEvening) : null, ln = nNight > 0 ? Db(eNight, nNight) : null;
             double? lden = ld is { } a && le is { } b2 && ln is { } c
                 ? Math.Round(10 * Math.Log10((12 * Math.Pow(10, a / 10) + 4 * Math.Pow(10, (b2 + 5) / 10) + 8 * Math.Pow(10, (c + 10) / 10)) / 24), 1) : null;
-            return new StationDay(station, count, rows.Where(r => r.Station == station).Sum(r => r.Coded), until > from ? Math.Round(Math.Min(1, count / (double)(until - from)), 4) : 0,
+            return new StationDay(station, count, rows.Where(r => r.Station == station).Sum(r => r.Coded), wantCount > 0 ? Math.Round(Math.Min(1, count / (double)wantCount), 4) : 0,
                 count > 0 ? Db(energy, count) : null, count > 0 ? max / 10.0 : null, count > 0 ? start + maxAt : null, count > 0 ? min / 10.0 : null,
                 Exceeded(0.1), Exceeded(0.5), l90, ld, le, ln, lden, events,
                 perBucket.Leq, perBucket.Max, perBucket.Min, perBucket.Seconds, gaps, gapCount, longest);
@@ -325,7 +390,7 @@ public sealed class MeasureStore(AppDbContext db, IConfiguration config)
             }
             air = new(weatherStation, Mean(0), Mean(1, angle: true), Mean(2), Mean(3), Mean(4), Mean(5));
         }
-        return new(date.ToString("yyyy-MM-dd"), start, end, start + from, start + until, Bucket, histogram, stations, air);
+        return new(date.ToString("yyyy-MM-dd"), start, end, ranges.Count > 0 ? ranges[0][0] : start + until, ranges.Count > 0 ? ranges[^1][1] : start + until, ranges, Bucket, histogram, stations, air);
     }
 
     /// <summary>One hour of one meter, second by second: null where nothing was received.</summary>

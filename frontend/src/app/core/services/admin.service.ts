@@ -15,7 +15,7 @@ import {
   SetPermissionOverrideRequest,
 } from '../models/admin.models';
 import { Listening, PrivateStation, Station, StationTrial } from '../models/station.models';
-import { MeasureDay, MeasureHour, MeasureOverview } from '../models/measure.models';
+import { MeasureCampaign, MeasureDay, MeasureHour, MeasureOverview } from '../models/measure.models';
 import { AirportReportDay, AirportReportHead, NightAsk, NightOverview, NightRun, NightRuns } from '../models/night.models';
 
 /**
@@ -56,6 +56,9 @@ export class AdminService {
   getMeasureDay(date: string): Observable<MeasureDay> { return this.http.get<MeasureDay>(`${this.base}/measures/days/${date}`); }
   getMeasureHour(station: number, hour: number): Observable<MeasureHour> { return this.http.get<MeasureHour>(`${this.base}/measures/stations/${station}/hours/${hour}`); }
   getMeasureCsv(station: number, date: string): Observable<Blob> { return this.http.get(`${this.base}/measures/stations/${station}/days/${date}/csv`, { responseType: 'blob' }); }
+  /** `untilLocal`: yyyy-MM-ddTHH:mm in the time of the airport. Changes the campaign that runs, or starts one. */
+  setMeasureCampaign(untilLocal: string): Observable<MeasureCampaign> { return this.http.put<MeasureCampaign>(`${this.base}/measures/campaign`, { untilLocal }); }
+  stopMeasureCampaign(): Observable<void> { return this.http.post<void>(`${this.base}/measures/campaign/stop`, {}); }
   newMeasureKey(): Observable<{ key: string }> { return this.http.post<{ key: string }>(`${this.base}/measures/key`, {}); }
   removeMeasureKey(): Observable<void> { return this.http.delete<void>(`${this.base}/measures/key`); }
   removeMeasureDay(date: string): Observable<void> { return this.http.delete<void>(`${this.base}/measures/days/${date}`); }
