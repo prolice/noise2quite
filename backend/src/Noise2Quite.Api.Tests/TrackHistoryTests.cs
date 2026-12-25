@@ -71,6 +71,15 @@ public class TrackHistoryTests
 
     // ── Read by the API ───────────────────────────────────────────────────────
 
+    [Fact]
+    public void ADayStartsAtOne_WhereTheClocksGoForwardAtMidnight()
+    {
+        // Cairo, 25 April 2026: 00:00 does not exist. It used to throw, and the list of days with it.
+        var (from, to) = TrackHistoryService.PeriodOf(new ActiveAirport { Timezone = "Africa/Cairo" }, new DateOnly(2026, 4, 24));
+        Assert.Equal(new DateTimeOffset(2026, 4, 23, 22, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds(), from);
+        Assert.Equal(23 * 3600, to - from);
+    }
+
     private static readonly TimeZoneInfo Brussels = TimeZoneInfo.FindSystemTimeZoneById("Europe/Brussels");
     private static readonly DateOnly Today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, Brussels).DateTime);
 

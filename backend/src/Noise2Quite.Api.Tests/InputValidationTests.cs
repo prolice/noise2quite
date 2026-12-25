@@ -45,6 +45,23 @@ public class InputValidationTests(ApiFactory api) : IClassFixture<ApiFactory>
     }
 
     [Fact]
+    public async Task WhatAnAccountKeeps_IsSmallAndCounted()
+    {
+        using var own = new ApiFactory("Development", ("RateLimiting:Login", "1000"));   // the class already signs in ten times a minute
+        var client = await own.SignInAsync("admin", AdminSeeder.DevelopmentPassword);
+        Task<HttpResponseMessage> Keep(object preferences) => client.PutAsJsonAsync("/api/user/preferences", new { preferences });
+
+        await RefusedAsync(await Keep(new[] { new { Key = (string?)null, JsonValue = (string?)null } }));
+        await RefusedAsync(await Keep(new[] { new { Key = "a", JsonValue = new string('x', 16_001) } }));
+        Assert.Equal(HttpStatusCode.NoContent, (await Keep(Enumerable.Range(0, 100).Select(i => new { Key = $"k{i}", JsonValue = "1" }))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await Keep(new[] { new { Key = "k5", JsonValue = "2" } })).StatusCode);   // one of the hundred
+        await RefusedAsync(await Keep(new[] { new { Key = "one-more", JsonValue = "1" } }));
+        await RefusedAsync(await client.PostAsJsonAsync("/api/user/vnps", new { VnpId = "F101", DataJson = new string('x', 16_001) }));
+        // A date of year one used to be an error of the server.
+        await RefusedAsync(await client.GetAsync("/api/points/F101/history?to=0001-01-01T00:00:00Z"));
+    }
+
+    [Fact]
     public async Task Bodies_AreLimitedToOneMegabyte_ExceptMapLayers()
     {
         // The in-memory server has no such limit: this one is the real server.

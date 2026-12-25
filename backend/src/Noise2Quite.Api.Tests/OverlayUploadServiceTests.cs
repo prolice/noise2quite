@@ -104,6 +104,20 @@ public sealed class OverlayUploadServiceTests : IDisposable
         File.Exists(storedPath).Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData("[1]")]
+    [InlineData("3")]
+    [InlineData("""{"type":1}""")]
+    [InlineData("""{"type":"Feature","geometry":[1]}""")]
+    [InlineData("""{"type":"Feature","geometry":{"type":7}}""")]
+    public async Task Upload_JsonThatIsNotGeoJson_IsRefused_NotAnError(string json)
+    {
+        var (dto, err) = await _svc.UploadAsync(OverlayLayerType.GenericOverlay, null, "odd.json", "application/json",
+            ToStream(json), json.Length, CancellationToken.None);
+        dto.Should().BeNull();
+        err.Should().NotBeNullOrEmpty();
+    }
+
     [Fact]
     public async Task Upload_InvalidJson_Returns400()
     {

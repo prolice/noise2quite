@@ -22,6 +22,7 @@ describe('figures of the stations', () => {
     const now = listeningOf(s);
     expect(sameListening(now, listeningOf(s))).toBe(true);
     expect(sameListening(now, { ...now, settings: { ...now.settings, micHeightM: 10 } })).toBe(false);
+    expect(ownSettings(null)).toBe('');   // what the server sends for a station like the others
     expect([ownSettings(), ownSettings({ ...DEFAULT_SETTINGS, correctionDb: 2 })]).toEqual(['', 'correction of +2 dB']);
   });
 });

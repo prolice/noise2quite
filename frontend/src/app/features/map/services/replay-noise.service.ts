@@ -40,6 +40,7 @@ export class ReplayNoiseService {
   private readonly received = signal(0);
   private last = 0;
   private settle: ReturnType<typeof setTimeout> | null = null;
+  private again: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
     effect(() => {
@@ -55,7 +56,8 @@ export class ReplayNoiseService {
   stop(): void {
     this.active.set(false);
     if (this.settle) clearTimeout(this.settle);
-    this.settle = null;
+    if (this.again) clearTimeout(this.again);
+    this.settle = this.again = null;
     this.asked.forEach(s => s.unsubscribe());
     this.asked.clear();
     this.parts.clear();
@@ -105,6 +107,9 @@ export class ReplayNoiseService {
         error: err  => {
           this.done(start);
           this.retryAt.set(start, Date.now() + RETRY_MS);
+          // Paused, nothing else would ask again.
+          if (this.again) clearTimeout(this.again);
+          this.again = setTimeout(() => { this.again = null; this.load(); }, RETRY_MS + 100);
           this.error.set(err instanceof HttpErrorResponse && err.status === 429
             ? tr('Too many requests: the noise comes back in a minute.') : tr('The noise could not be loaded.'));
         },

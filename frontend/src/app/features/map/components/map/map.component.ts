@@ -86,9 +86,10 @@ import {
   OVERLAY_LAYER_LABELS,
   UploadProgress,
 } from '../../../../core/models/overlay-upload.models';
-import { HelpComponent } from '../../../../core/help/help.component';
+import { refusalMessage } from '../../../../core/services/refusal-message';
+import { HelpComponent } from '../../../../core/help/help.component'; import { storage } from '../../../../core/utils/safe-storage';
 import { FlagComponent } from '../../../../shared/components/flag.component';
-import { LANGUAGES, TextPipe, chooseLanguage, language, tr } from '../../../../core/i18n/i18n';
+import { ACCESS_LEVEL_WORDS, LANGUAGES, TextPipe, chooseLanguage, language, tr } from '../../../../core/i18n/i18n';
 import { StationTable, StationTableComponent } from '../station-table/station-table.component';
 import { ModalFocusDirective } from '../../../../shared/directives/modal-focus.directive';
 import { weatherText } from './weather-text';
@@ -593,6 +594,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   readonly menus   = inject(BarMenus);
   readonly windows = inject(MapWindowsService);
   readonly windowList = computed(() => windowsOf(this.mode(), this.in3d()));
+  readonly accessLevel = (name?: string | null) => name ? tr(ACCESS_LEVEL_WORDS[name] ?? name) : '';   // one line: see i18n.spec
   readonly modes: Record<MapMode, { icon: string; label: string; about: string }> = {
     live:   { icon: '🔴', label: tr('Live'),   about: tr('The aircraft now, a little late') },
     replay: { icon: '⏪', label: tr('Replay'), about: tr('A past day, played again') },
@@ -605,13 +607,13 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   // ── Where is this station? ────────────────────────────────────────────────
   readonly locator = inject(StationLocatorService);
   readonly sign    = stationSign;
-  readonly stationNames = signal(localStorage.getItem('n2q.station-names') !== 'off');
+  readonly stationNames = signal(storage.getItem('n2q.station-names') !== 'off');
   /** The window of the stations lets the map show them. */
   readonly vnpAside = signal(false);
   private beacon?: StationBeacon;
   private readonly _names = effect(() => {
     const on = this.stationNames();
-    localStorage.setItem('n2q.station-names', on ? 'on' : 'off');
+    storage.setItem('n2q.station-names', on ? 'on' : 'off');
     this.mapContainer.nativeElement.classList.toggle('vnp-names-hidden', !on);
   });
   private readonly _locate = effect(() => {
@@ -797,7 +799,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     if (!this.liveEnabled && this.mode() === 'live') this.setMode('replay');
     // From the page of the stations: as soon as they are on the map.
     const wanted = asked.get('station');
-    if (wanted) this.mapData.points$.pipe(filter(all => all.features.some(f => f.properties.id === wanted)), first()).subscribe(() => setTimeout(() => this.locator.locate(wanted)));
+    if (wanted) this.kept.add(this.mapData.points$.pipe(filter(all => all.features.some(f => f.properties.id === wanted)), first()).subscribe(() => setTimeout(() => this.locator.locate(wanted))));
 
     // ── Airport: load active from backend, then react to changes ────────────
     this.airportSvc.loadActive();
@@ -809,9 +811,9 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     this.loadUploadedLayers();
 
     // ── Navbar tool actions (bridge from shared navbar to map) ──────────
-    this.navAction.openSensors$.subscribe(() => this.openVnpConfig());
-    this.navAction.openLayers$.subscribe(() => this.openOverlayPanel());
-    this.navAction.openSettings$.subscribe(() => this.openSettings());
+    this.kept.add(this.navAction.openSensors$.subscribe(() => this.openVnpConfig()));
+    this.kept.add(this.navAction.openLayers$.subscribe(() => this.openOverlayPanel()));
+    this.kept.add(this.navAction.openSettings$.subscribe(() => this.openSettings()));
 
     // ── Address search geocoder (lazy-loaded, feature-flagged) ──────────
     void this.initGeocoder();
@@ -868,7 +870,11 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     });
   }
 
+  /** What listens to services that outlive this page: ended with it, or every visit would stay in memory. */
+  private readonly kept = new Subscription();
+
   ngOnDestroy(): void {
+    this.kept.unsubscribe();
     this.scene.stop();
     this.stopDebugOverlayLoop();
     if (this._clockTimer)            clearInterval(this._clockTimer);
@@ -1725,7 +1731,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         this.vnpSaving.set(false);
         this.vnpFormError.set(
           (err.status === 409 || err.status === 400) && typeof err.error === 'string' ? err.error
-          : tr('Save failed — check server logs.'));
+          : err.status === 429 ? tr('Too many requests. Try again in a minute.')
+          : refusalMessage(err, typeof err.error?.detail === 'string' ? err.error.detail : tr('Save failed — check server logs.')));
       },
     });
   }
@@ -1764,7 +1771,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   /** They are about the day shown: another one closes them. */
   private readonly _dayPinned = effect(() => {
     this.history.range();
-    untracked(() => this.pins?.closeAll());
+    // The open window of a station too: it holds the day it was opened on.
+    untracked(() => { this.pins?.closeAll(); this.map?.closePopup(); });
   });
 
   /** A click on what is already pinned shows its window, instead of a second one. */
@@ -1884,12 +1892,12 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     // pollCompletedCount$ increments on every poll cycle (success OR error) so
     // the splash always disappears even when the backend is unreachable.
     // The 12-second safety timeout in index.html is a belt-and-suspenders guard.
-    this.trafficSvc.pollCompletedCount$
+    this.kept.add(this.trafficSvc.pollCompletedCount$
       .pipe(
         filter(count => count >= 1),
         first(),
       )
-      .subscribe(() => this.hideSplash());
+      .subscribe(() => this.hideSplash()));
 
     this.delaySub = this.traffic.delayedMode$.subscribe(_d => {
       // delay is always true — no-op, kept to avoid breaking the subscription chain

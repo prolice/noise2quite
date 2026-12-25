@@ -179,6 +179,8 @@ public static class UserEndpoints
         return Results.Ok(prefs);
     }
 
+    private const int MaxKept = 100, MaxJson = 16_000;
+
     private static async Task<IResult> SavePreferences(
         SavePreferencesRequest req,
         ClaimsPrincipal principal,
@@ -186,6 +188,13 @@ public static class UserEndpoints
     {
         var userId = GetUserId(principal);
         if (userId is null) return Results.Unauthorized();
+
+        // Anyone can register: what an account keeps here is small and counted.
+        if (req.Preferences.Count > MaxKept || req.Preferences.Any(p => p is not { Key.Length: > 0 and <= 128, JsonValue.Length: <= MaxJson }))
+            return Results.Problem($"At most {MaxKept} preferences, each with a key of 128 characters and a value of {MaxJson} at most.", statusCode: 400);
+        var keys = req.Preferences.Select(p => p.Key).ToList();
+        if (await db.UserPreferences.CountAsync(p => p.UserId == userId && !keys.Contains(p.Key)) + keys.Distinct().Count() > MaxKept)
+            return Results.Problem($"An account keeps {MaxKept} preferences at most.", statusCode: 400);
 
         foreach (var pref in req.Preferences)
         {
@@ -242,8 +251,12 @@ public static class UserEndpoints
         var userId = GetUserId(principal);
         if (userId is null) return Results.Unauthorized();
 
+        if (req.DataJson?.Length > MaxJson) return Results.Problem($"The data are {MaxJson} characters at most.", statusCode: 400);
+
         var existing = await db.UserSavedVnps
             .FirstOrDefaultAsync(v => v.UserId == userId && v.VnpId == req.VnpId);
+        if (existing is null && await db.UserSavedVnps.CountAsync(v => v.UserId == userId) >= MaxKept)
+            return Results.Problem($"An account keeps {MaxKept} saved points at most.", statusCode: 400);
 
         if (existing is not null)
         {

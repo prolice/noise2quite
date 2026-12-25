@@ -64,7 +64,7 @@ export class NoiseReportComponent implements OnInit, OnDestroy {
   readonly failure  = signal<string | null>(null);
 
   /** Yesterday is not there until the night's download. */
-  private readonly recorded = computed(() => this.known()!.days.filter(d => d.recorded > 0));
+  private readonly recorded = computed(() => this.known()!.days.filter(d => d.recorded > 0.1));   // as the replay: the first hour of yesterday comes with the day before
   readonly earliest = computed(() => this.day(-this.known()!.daysBack));
   /** The hours of today that are not recorded yet would count as missing. */
   readonly latest   = computed(() => this.field(Math.max(0, ...this.recorded().map(d => d.toUtc))));

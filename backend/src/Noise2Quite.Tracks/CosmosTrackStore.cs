@@ -82,6 +82,16 @@ public sealed class CosmosTrackStore(Container container, int keepDays, TimeProv
         foreach (var t in day.Tracks)
             await Write(new TrackDocument($"{t.StartUtc}_{t.Icao24}", partition, t.Icao24, t.Callsign, t.AircraftType, t.Registration,
                 t.Kind, t.StartUtc, t.EndUtc, t.MinHeightM, t.PointCount, t.Points, ttl, t.Rebuilt));
+        // Saved again with another rule, a passage can start elsewhere and get another name: the one of before must go,
+        // or the day would hold the flight twice.
+        var kept = day.Tracks.Select(t => $"{t.StartUtc}_{t.Icao24}").Append(DayId).ToHashSet();
+        var old  = new List<string>();
+        using (var pages = container.GetItemQueryIterator<string>(new QueryDefinition("SELECT VALUE c.id FROM c"),
+            requestOptions: new QueryRequestOptions { PartitionKey = new PartitionKey(partition), MaxItemCount = -1 }))
+            while (pages.HasMoreResults) old.AddRange((await pages.ReadNextAsync(ct)).Where(id => !kept.Contains(id)));
+        foreach (var id in old)
+            using (await container.DeleteItemStreamAsync(id, new PartitionKey(partition), cancellationToken: ct)) { }
+
         await Write(new DayDocument(DayId, partition, Version, day.Source, day.Tracks.Count,
             day.Tracks.Select(t => t.StartUtc).ToList(), day.Snapshots, day.Weather, ttl, day.Missing, day.Rebuilt));
 

@@ -215,6 +215,8 @@ public static class AdminEndpoints
         string id,
         SetAccessLevelRequest req,
         AdminGuard guard,
+        TokenService tokens,
+        SessionCheck sessions,
         AppDbContext db)
     {
         var user = await db.Users.FindAsync(id);
@@ -226,9 +228,13 @@ public static class AdminEndpoints
         if (await guard.AssignAsync(user, level, "SetAccessLevel") is { } refused) return refused;
 
         var previous = user.AccessLevelId;
+        // The token in hand still carries the rights of before: a lower level signs the person out everywhere.
+        var lowered = level.SortOrder < await db.AccessLevels.Where(l => l.Id == previous).Select(l => l.SortOrder).SingleAsync();
         user.AccessLevelId = req.AccessLevelId;
         user.UpdatedAt     = DateTimeOffset.UtcNow;
+        if (lowered) user.SecurityStamp = Guid.NewGuid().ToString("N");
         await db.SaveChangesAsync();
+        if (lowered) { await tokens.RevokeAllAsync(id); sessions.Forget(id); }
         guard.Done("SetAccessLevel", id, $"{previous} -> {level.Id}");
 
         return Results.NoContent();
@@ -324,6 +330,8 @@ public static class AdminEndpoints
         string id,
         SetPermissionOverrideRequest req,
         AdminGuard guard,
+        TokenService tokens,
+        SessionCheck sessions,
         AppDbContext db)
     {
         var perm = await db.Permissions.FindAsync(req.PermissionId);
@@ -371,7 +379,10 @@ public static class AdminEndpoints
             });
         }
 
+        // A right taken away: the token in hand still carries it.
+        if (!grant) user.SecurityStamp = Guid.NewGuid().ToString("N");
         await db.SaveChangesAsync();
+        if (!grant) { await tokens.RevokeAllAsync(id); sessions.Forget(id); }
         guard.Done("SetPermission", id, $"{(grant ? "Grant" : "Deny")} {perm.Code}");
         return Results.NoContent();
     }
@@ -380,6 +391,8 @@ public static class AdminEndpoints
         string id,
         int pid,
         AdminGuard guard,
+        TokenService tokens,
+        SessionCheck sessions,
         AppDbContext db)
     {
         var user = await db.Users.FindAsync(id);
@@ -388,7 +401,7 @@ public static class AdminEndpoints
 
         var grant = await db.UserPermissionGrants
             .FirstOrDefaultAsync(g => g.UserId == id && g.PermissionId == pid);
-        if (grant is not null) db.UserPermissionGrants.Remove(grant);
+        if (grant is not null) { db.UserPermissionGrants.Remove(grant); user.SecurityStamp = Guid.NewGuid().ToString("N"); }   // a right taken away
 
         var deny = await db.UserPermissionDenies
             .FirstOrDefaultAsync(d => d.UserId == id && d.PermissionId == pid);
@@ -400,6 +413,7 @@ public static class AdminEndpoints
         }
 
         await db.SaveChangesAsync();
+        if (grant is not null) { await tokens.RevokeAllAsync(id); sessions.Forget(id); }
         guard.Done("ClearPermission", id, $"permission {pid}");
         return Results.NoContent();
     }

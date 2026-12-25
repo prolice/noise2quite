@@ -66,7 +66,7 @@ public sealed class AirportReportService(
         var period  = await history.ReadAsync(airport, from, to, ct);
         var known   = (await Task.WhenAll(reading)).Where(r => r.Data is not null).Select(r => PastNoiseService.Unpack(r.Data!) with { PointId = r.Id }).ToList();
 
-        var zone    = TimeZoneInfo.FindSystemTimeZoneById(airport.Timezone.Length > 0 ? airport.Timezone : "UTC");
+        var zone    = TrackHistoryService.Zone(airport);
         int HourOf(long utc) => TimeZoneInfo.ConvertTime(DateTimeOffset.FromUnixTimeSeconds(utc), zone).Hour;
         var stations = known.Select(s => Sum(s, HourOf)).ToList();
         var lost     = period.Gaps.Sum(g => Math.Min(g.ToUtc, to) - Math.Max(g.FromUtc, from));

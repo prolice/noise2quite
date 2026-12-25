@@ -45,6 +45,8 @@ public sealed class PastNoiseService(
     private const int Slice   = 1800;
 
     private readonly MemoryCache _known = new(new MemoryCacheOptions { SizeLimit = 400 });
+    /// <summary>What a visitor can ask for at any period is computed one at a time: a day takes a second or two of the whole processor.</summary>
+    private readonly SemaphoreSlim _asked = new(1);
 
     /// <summary>
     /// Level of every station that this person may see, for each second. Null when the whole period has
@@ -74,14 +76,14 @@ public sealed class PastNoiseService(
         => CachedAsync((airport.Icao, "place", place.Lat, place.Lon, place.GroundM, fromUtc, seconds), async () =>
         {
             var (flights, period) = await ReadAsync(airport, fromUtc, fromUtc + seconds, ct);
-            return (NoiseTimeline.From(Frames(flights, period, fromUtc, seconds, [], place)), period.Gaps.Count == 0);
+            return await InTurnAsync(() => Task.FromResult((NoiseTimeline.From(Frames(flights, period, fromUtc, seconds, [], place)), period.Gaps.Count == 0)), ct);
         });
 
     /// <summary>One station over a day at most: every second, and what sums it up. Whole days of public stations are already computed.</summary>
     public async Task<StationNoise> StationAsync(ActiveAirport airport, VirtualNoisePoint point, long fromUtc, long toUtc, CancellationToken ct)
         => await CachedAsync((airport.Icao, point.Id, fromUtc, (int)(toUtc - fromUtc), point.Name + '|' + computer.PointsKey([point.Id])), async () =>
         {
-            var value = await SavedAsync(airport, point, fromUtc, toUtc, ct) ?? (await ComputeStationAsync(airport, point, fromUtc, toUtc, ct)).Noise;
+            var value = await SavedAsync(airport, point, fromUtc, toUtc, ct) ?? (await InTurnAsync(() => ComputeStationAsync(airport, point, fromUtc, toUtc, ct), ct)).Noise;
             return (value, value.Gaps.Count == 0);
         });
 
@@ -249,6 +251,12 @@ public sealed class PastNoiseService(
         return utc => read.Count == 0 ? none : read.LastOrDefault(w => w.Utc <= utc) is { Meteo: { } meteo } ? meteo : read[0].Meteo;
     }
 
+    private async Task<T> InTurnAsync<T>(Func<Task<T>> compute, CancellationToken ct)
+    {
+        await _asked.WaitAsync(ct);
+        try { return await compute(); } finally { _asked.Release(); }
+    }
+
     /// <summary>A past day does not change once it is complete.</summary>
     private async Task<T> CachedAsync<T>(object key, Func<Task<(T Value, bool Complete)>> compute)
     {
@@ -263,5 +271,5 @@ public sealed class PastNoiseService(
     private static long Unix(DateTime utc) => (long)Math.Floor((utc - DateTime.UnixEpoch).TotalSeconds);
     private static DateTime Time(long utc) => DateTimeOffset.FromUnixTimeSeconds(utc).UtcDateTime;
 
-    public void Dispose() => _known.Dispose();
+    public void Dispose() { _known.Dispose(); _asked.Dispose(); }
 }

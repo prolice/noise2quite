@@ -12,6 +12,11 @@ export const LANGUAGES: { id: Language; name: string; locale: string }[] = [
 ];
 const KEY = 'n2q.language';
 
+/** Access levels as the server names them, and how to say them. */
+export const ACCESS_LEVEL_WORDS: Record<string, string> = {
+  Guest: 'Guest', Member: 'Member', Premium: 'Premium', PowerUser: 'Power user', Admin: 'Administrator', SuperAdmin: 'Super administrator',
+};
+
 let texts: Texts = {};
 let current: Language = 'en';
 

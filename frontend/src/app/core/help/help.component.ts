@@ -15,14 +15,16 @@ const EDGE = 10;
   imports: [TextPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <button #mark type="button" class="mark" [attr.popovertarget]="id" [attr.aria-label]="('Help' | t) + ': ' + topic.title" [title]="'Help' | t">?</button>
-    <div #bubble popover [id]="id" class="bubble" role="group" [attr.aria-label]="topic.title" (toggle)="place($event)" (keydown.escape)="$event.stopPropagation()">
+    @if (!bubbles) { <a class="mark" [href]="'#/docs/' + topic.chapter" target="_blank" rel="noopener" [attr.aria-label]="('Help' | t) + ': ' + topic.title" [title]="topic.title">?</a> }
+    <button #mark type="button" class="mark" [hidden]="!bubbles" [attr.popovertarget]="id" [attr.aria-label]="('Help' | t) + ': ' + topic.title" [title]="'Help' | t">?</button>
+    <div #bubble popover [hidden]="!bubbles" [id]="id" class="bubble" role="group" [attr.aria-label]="topic.title" (toggle)="place($event)">
       <b>{{ topic.title }}</b>
       <p>{{ topic.text }}</p>
       <a [href]="'#/docs/' + topic.chapter" target="_blank" rel="noopener" (click)="bubble.hidePopover()">{{ 'Learn more' | t }} <span aria-hidden="true">→</span></a>
     </div>`,
   styles: `
     :host { display: inline-flex; flex: none; margin: 0 -2px; }
+    .mark[hidden], .bubble[hidden] { display: none; } a.mark { text-decoration: none; }
     .mark { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: radial-gradient(circle, transparent 8.2px, currentColor 8.8px 9.4px, transparent 10px); color: inherit; font: 700 .7rem/1 inherit; font-family: inherit; opacity: .85; cursor: help; transition: opacity .15s, transform .15s; }
     .mark:hover, .mark:has(+ :popover-open) { opacity: 1; transform: scale(1.1); }
     .mark:focus-visible { opacity: 1; outline: 2px solid currentColor; outline-offset: 2px; }
@@ -36,7 +38,7 @@ const EDGE = 10;
     @keyframes up { from { opacity: 0; transform: translateY(5px) scale(.97); } }
     @media (prefers-reduced-motion: reduce) { .bubble:popover-open { animation: none; } .mark, a span { transition: none; } }`,
   // The map and the windows underneath must not take the clicks: they would move, zoom or select.
-  host: { '(click)': '$event.stopPropagation()', '(dblclick)': '$event.stopPropagation()', '(mousedown)': '$event.stopPropagation()', '(wheel)': '$event.stopPropagation()' },
+  host: { '(keydown.escape)': 'onEscape($event)', '(click)': '$event.stopPropagation()', '(dblclick)': '$event.stopPropagation()', '(mousedown)': '$event.stopPropagation()', '(wheel)': '$event.stopPropagation()' },
 })
 export class HelpComponent {
   topic: HelpTopic = HELP.legend;
@@ -44,6 +46,14 @@ export class HelpComponent {
   readonly id = `help-${++last}`;
   @ViewChild('mark')   private mark!: ElementRef<HTMLElement>;
   @ViewChild('bubble') private bubble!: ElementRef<HTMLElement>;
+
+  /** Older browsers (Safari before 17, Firefox before 125) have no popover: there the mark is the link itself. */
+  readonly bubbles = 'popover' in HTMLElement.prototype;
+
+  /** Escape closes the words only, not the window they are in: the focus is still on the mark. */
+  onEscape(e: Event): void {
+    if (this.bubbles && this.bubble.nativeElement.matches(':popover-open')) e.stopPropagation();
+  }
 
   /** Under the button, or above it when there is no room; always inside the page. */
   place(e: Event): void {

@@ -3,7 +3,7 @@ import { DecimalPipe } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { CHAPTERS, Chapter } from '../../core/help/help-topics';
-import { LANGUAGES, TextPipe, chooseLanguage, language } from '../../core/i18n/i18n';
+import { LANGUAGES, TextPipe, chooseLanguage, language, tr } from '../../core/i18n/i18n';
 import { ThemeService } from '../../core/theme.service';
 import { FlagComponent } from '../../shared/components/flag.component';
 import { ConeLabComponent } from './cone-lab.component';
@@ -51,7 +51,7 @@ export class DocsComponent implements AfterViewInit {
     // Out of sight, it does not use the processor.
     const watch = new IntersectionObserver(([e]) => { this.seen = e.isIntersecting; this.run(); });
     watch.observe(this.land.nativeElement);
-    this.leaving.onDestroy(() => { watch.disconnect(); this.fly?.pause(); });
+    this.leaving.onDestroy(() => { watch.disconnect(); this.fly?.pause(); document.title = tr('Noise2Quite – Noise Map'); });
     this.route.paramMap.pipe(takeUntilDestroyed(this.leaving)).subscribe(p => this.show(p.get('chapter')));
   }
 

@@ -100,6 +100,12 @@ describe('the PDF', () => {
     expect(written.replace(/\s+/g, ' ')).toContain('receiver at 1.5 m, 40 % soft ground, passes from 60 dB(A) and 1 s');
   });
 
+  it('is made for a station without settings of its own: the server sends null', async () => {
+    const parts = [noise(START, END)], { written } = await make(buildReport({ ...station, settings: null }, 'EBCI', ZONE, parts), parts);
+    expect(written).toContain('4 m above the ground');
+    expect(written).not.toContain('Settings of this station alone');
+  });
+
   it('is made without any aircraft and without any data', async () => {
     const parts = [noise(START, END, { gaps: [{ fromUtc: at(START), toUtc: at(END) }] })];
     const { written } = await make(buildReport(station, 'EBCI', ZONE, parts), parts);

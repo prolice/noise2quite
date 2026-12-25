@@ -3,9 +3,9 @@ import { NoiseIndicators } from './geo-json.models';
 /** Mirrors StationSettings.cs. */
 export interface StationSettings { micHeightM: number; softGroundPercent: number; correctionDb: number; passLevelDb: number; passSeconds: number }
 export const DEFAULT_SETTINGS: StationSettings = { micHeightM: 4, softGroundPercent: 100, correctionDb: 0, passLevelDb: 45, passSeconds: 1 };
-/** What is not as at the other stations, for a report. Empty when nothing is. */
-export function ownSettings(s: StationSettings = DEFAULT_SETTINGS): string {
-  const d = DEFAULT_SETTINGS;
+/** What is not as at the other stations, for a report. Empty when nothing is: the server then sends null. */
+export function ownSettings(settings?: StationSettings | null): string {
+  const d = DEFAULT_SETTINGS, s = settings ?? d;
   return [
     s.micHeightM !== d.micHeightM && `receiver at ${s.micHeightM} m`,
     s.softGroundPercent !== d.softGroundPercent && `${s.softGroundPercent} % soft ground`,

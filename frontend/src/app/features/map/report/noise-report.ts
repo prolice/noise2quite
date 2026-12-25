@@ -10,7 +10,7 @@ export const THRESHOLDS = [60, 65, 70, 75, 80] as const;
 /** The server gives past days for a month at most. */
 export const MAX_DAYS = 31;
 
-export interface ReportStation { id: string; name: string; lat: number; lon: number; halfAngleDeg: number; lengthKm: number; settings?: StationSettings; }
+export interface ReportStation { id: string; name: string; lat: number; lon: number; halfAngleDeg: number; lengthKm: number; settings?: StationSettings | null; }
 
 /** Energy mean levels in dB(A). Null: no aircraft heard, or nothing known. */
 export interface Levels { laeq: number | null; lden: number | null; day: number | null; evening: number | null; night: number | null; }

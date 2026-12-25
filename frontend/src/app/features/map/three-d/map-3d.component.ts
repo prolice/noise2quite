@@ -308,7 +308,8 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
     this.aim(dt);
     if (nowMs - this.toldMs >= TELL_EVERY_MS) { this.toldMs = nowMs; this.tell(utc); }
     this.carpet.show(this.shown().noise ? this.footprints.of(this.noisy(), utc, nowMs) : []);
-    if (this.wholeDay()) this.day.show(this.dayRuns() ? utc - this.history.range()!.from : null);
+    const range = this.history.range();   // none while the day loads, or after a failure
+    if (this.wholeDay()) this.day.show(this.dayRuns() && range ? utc - range.from : null);
     this.weather.move(dt, this.scene.shared.eye.value.z, this.cloudLight);
     for (const s of this.stations) s.column.show(s.level, s.colour, this.shown().columns && !this.standsAt(s), dt);
     this.map!.triggerRepaint();

@@ -3,6 +3,7 @@ import { ReleaseListComponent } from './release-list.component';
 import { stageOf } from './release.model';
 import { SITE_RELEASES, SITE_VERSION } from './site-releases';
 import { TextPipe } from '../i18n/i18n';
+import { storage } from '../utils/safe-storage';
 
 const KEY = 'n2q.seen-version';
 
@@ -12,7 +13,7 @@ export class WhatsNew {
   readonly version = SITE_VERSION;
   readonly stage   = stageOf(SITE_VERSION);
   readonly open    = signal(false);
-  readonly unread  = signal(localStorage.getItem(KEY) !== SITE_VERSION);
+  readonly unread  = signal(storage.getItem(KEY) !== SITE_VERSION);
 
   show(): void {
     this.open.set(true);

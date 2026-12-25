@@ -104,6 +104,7 @@ public static class PointsEndpoints
         var f = points.GetById(id, user.Id());
         if (f is null) return Results.NotFound();
 
+        if (to?.Year < 2000 || from?.Year < 2000) return Results.BadRequest("'from' and 'to' are dates of this century.");
         var toUtc   = to?.UtcDateTime   ?? DateTime.UtcNow;
         var fromUtc = from?.UtcDateTime ?? toUtc.AddHours(-24);
         if (fromUtc >= toUtc) return Results.BadRequest("'from' must be before 'to'.");

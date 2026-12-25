@@ -12,7 +12,7 @@ public static class NoiseLinks
     {
         var (from, to) = TrackHistoryService.PeriodOf(airport, date);
         var flightOf   = Finder(flights);
-        var zone       = TimeZoneInfo.FindSystemTimeZoneById(airport.Timezone.Length > 0 ? airport.Timezone : "UTC");
+        var zone       = TrackHistoryService.Zone(airport);
         int HourOf(DateTime utc) => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), zone).Hour;
 
         var today  = flights.Where(f => f.StartUtc >= from && f.StartUtc < to).ToList();

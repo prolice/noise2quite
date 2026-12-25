@@ -433,12 +433,12 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
                 <div class="acp__route-times">
                   @if (route.firstSeen) {
                     <span class="acp__route-time">
-                      🛫 {{ route.firstSeen * 1000 | date:'HH:mm' }} UTC
+                      🛫 {{ route.firstSeen * 1000 | date:'HH:mm':'UTC' }} UTC
                     </span>
                   }
                   @if (route.lastSeen) {
                     <span class="acp__route-time">
-                      🛬 {{ route.lastSeen * 1000 | date:'HH:mm' }} UTC
+                      🛬 {{ route.lastSeen * 1000 | date:'HH:mm':'UTC' }} UTC
                     </span>
                   }
                 </div>

@@ -5,7 +5,7 @@ import { LEVEL_WORDS } from '../../features/map/components/station-table/station
 import { WEATHER_WORDS, weatherText } from '../../features/map/components/map/weather-text';
 import { DE } from './de';
 import { FR } from './fr';
-import { preferredLanguage, readLanguage, tr, useLanguage } from './i18n';
+import { ACCESS_LEVEL_WORDS, preferredLanguage, readLanguage, tr, useLanguage } from './i18n';
 import { NL } from './nl';
 import { usedTexts } from './used-texts';
 
@@ -16,7 +16,7 @@ function filesOf(folder: string): string[] {
 const values = (text: string) => (text.match(/\{\d\}/g) ?? []).sort().join();
 
 describe('translations', () => {
-  const used = new Set<string>([...WEATHER_WORDS, ...Object.values(LEVEL_WORDS)]);
+  const used = new Set<string>([...WEATHER_WORDS, ...Object.values(LEVEL_WORDS), ...Object.values(ACCESS_LEVEL_WORDS)]);
   for (const f of filesOf('src')) for (const text of usedTexts(f, readFileSync(f, 'utf8'))) used.add(text);
 
   it.each([['French', FR], ['Dutch', NL], ['German', DE]])('has every text in %s, and none that is not used', (_, texts) => {
