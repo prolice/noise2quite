@@ -105,6 +105,15 @@ describe('the drawing of a zone', () => {
     expect(squareCorner(L.point(0, 0), L.point(-3, 5))).toEqual(L.point(-5, 5));
   });
 
+  it('makes a circle from its centre to its edge', () => {
+    draw.start('circle');
+    fire('mousedown', 200, 200); fire('mousemove', 230, 240); fire('mouseup', 230, 240);
+    expect(done.mock.calls[0][0]).toBe('circle');
+    const round = corners();
+    expect(round.length).toBe(48);
+    for (const [x, y] of round) expect(Math.abs(Math.hypot(x - 200, y - 200) - 50)).toBeLessThan(1);
+  });
+
   it('makes a free shape, closed with a double click or its first corner', () => {
     for (const close of [() => { click(300, 300); click(300, 300); map.fire('dblclick'); }, () => { click(300, 300); click(104, 103); }]) {
       done.mockReset();

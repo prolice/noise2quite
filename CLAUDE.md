@@ -133,6 +133,13 @@ Every window over the map can be moved: `appDraggable=".its-header"` on its elem
 - `track-selection.service.ts` (`features/map/services/`) holds what isolates flights in Tracks: criteria, zones drawn with `zone-draw.ts`, flights kept by hand. `TrackHistoryService.shown` applies it.
 - `features/map/report/` makes the PDF of a station in the browser (`jspdf`, loaded on demand). `EQUATIONS` and the text of `noise-report-pdf.ts` describe the server's model: **change them with it**.
 
+### Versions and release notes
+Every change that users or administrators notice gets a line in the release notes, with a new version (`x.y.z-alpha` for now):
+- **Site:** `frontend/src/app/core/releases/site-releases.ts` and `package.json` (+ lock). Shown to everybody: "alpha" button in the top bar, or View > What's new.
+- **Night agent:** `frontend/src/app/features/admin/nights/agent-releases.ts` and `<Version>` in `Noise2Quite.TrackAgent.csproj`. Shown in Admin > Night runs > Agent, with the version that really runs: each run writes it in its journal (`NightRun.Agent`).
+
+`releases.spec.ts` fails when they differ. GitHub deploys the site and the API, not the agent.
+
 ### Resources
 Static data files in `backend/resources/` and `resources/` (copied to build output):
 - `virtualNoisePoints/` — VNP definitions per airport (JSON, keyed by ICAO)

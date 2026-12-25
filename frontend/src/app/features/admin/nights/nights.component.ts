@@ -6,8 +6,11 @@ import { AuthService } from '../../../core/auth/auth.service';
 import { NightAsk, NightCell, NightDay, NightOverview, NightRun, NightRuns, NoiseShare, RunRequest } from '../../../core/models/night.models';
 import { AdminService } from '../../../core/services/admin.service';
 import { ThemeService } from '../../../core/theme.service';
+import { ReleaseListComponent } from '../../../core/releases/release-list.component';
+import { SITE_VERSION } from '../../../core/releases/site-releases';
 import { AirportReportComponent } from '../report/airport-report.component';
-import { Choice, DayState, Dot, LDEN_STEPS, PASS_STEPS, Source, barsOf, dayStateOf, dotsOf, extend, fitOf, lasting, metarOf, progressOf, sector, stepOf, strength } from './night-figures';
+import { AGENT_RELEASES } from './agent-releases';
+import { Choice, DayState, Dot, agentOf, LDEN_STEPS, PASS_STEPS, Source, barsOf, dayStateOf, dotsOf, extend, fitOf, lasting, metarOf, progressOf, sector, stepOf, strength } from './night-figures';
 
 const FAST = 2_000, SLOW = 30_000;
 /** Measured on Azure: 510 days of a station in 11 minutes. */
@@ -16,15 +19,15 @@ const STATION_DAY_S = 1.3, FLIGHT_DAY_S = 300;
 const MAX_FLIGHT_DAYS = 3;
 /** Rings of the dial, from the centre. That of the tracks grows with the flights of the day. */
 const RINGS: Record<Source, [number, number]> = { noise: [88, 112], weather: [116, 140], tracks: [144, 194] };
-type Tab = 'overview' | Source | 'journal';
-const TABS: { id: Tab; name: string }[] = [{ id: 'overview', name: 'Overview' }, { id: 'tracks', name: 'Tracks' }, { id: 'weather', name: 'Weather' }, { id: 'noise', name: 'Noise' }, { id: 'journal', name: 'Journal' }];
+type Tab = 'overview' | Source | 'journal' | 'agent';
+const TABS: { id: Tab; name: string }[] = [{ id: 'overview', name: 'Overview' }, { id: 'tracks', name: 'Tracks' }, { id: 'weather', name: 'Weather' }, { id: 'noise', name: 'Noise' }, { id: 'journal', name: 'Journal' }, { id: 'agent', name: 'Agent' }];
 const PLOT = { w: 520, h: 350, left: 42, right: 14, top: 14, bottom: 34 };
 
 /** Console of the work done every night by the agent on Azure: what is there, what made the noise, and what to run again. */
 @Component({
   selector: 'app-admin-nights',
   standalone: true,
-  imports: [AirportReportComponent, DatePipe, DecimalPipe, RouterLink],
+  imports: [AirportReportComponent, DatePipe, DecimalPipe, ReleaseListComponent, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './nights.component.html',
   styleUrls: ['../_admin-shared.scss', './nights.component.scss'],
@@ -85,6 +88,7 @@ export class AdminNightsComponent {
         const last = this.last();
         return this.busy() ? { state: 'run', say: 'running' } : last ? { state: last.run.state === 'Failed' ? 'bad' : 'ok', say: last.run.state === 'Failed' ? 'errors' : 'last run' } : { state: 'none', say: '–' };
       }
+      if (id === 'agent') { const a = this.agent(); return a.version ? { state: a.late ? 'bad' : 'ok', say: a.version } : { state: 'none', say: 'version not known' }; }
       if (!o) return { state: 'none', say: '…' };
       if (id === 'overview') return { state: this.toLook().length ? 'bad' : 'ok', say: `${this.percent()} %` };
       const s = sources.find(x => x.id === id)!;
@@ -170,6 +174,12 @@ export class AdminNightsComponent {
   readonly opened  = signal<NightRun | null>(null);
   readonly onlyBad = signal(false);
   readonly history = computed(() => (this.runs()?.runs ?? []).filter(r => !this.onlyBad() || r.cut || r.run.state === 'Failed'));
+
+  // ── Agent ─────────────────────────────────────────────────────────────────
+  readonly releases    = AGENT_RELEASES;
+  readonly siteVersion = SITE_VERSION;
+  /** The version is that of its last run: a new one shows once it has run. */
+  readonly agent = computed(() => agentOf(this.runs()?.runs ?? []));
 
   // ── Matrix ────────────────────────────────────────────────────────────────
   readonly show    = signal<'lden' | 'passes'>('lden');

@@ -23,6 +23,7 @@ import { bandColour } from '../services/track-bundle-layer';
 import { NoiseTickService } from '../services/noise-tick.service';
 import { ReplayService } from '../services/replay.service';
 import { TrackHistoryService } from '../services/track-history.service';
+import { TrackTip } from '../services/track-tip';
 import { CameraId, CameraRig, FOV, Shot } from './camera-rig';
 import { CITY, LOOKS, Light, Look, TRAFFIC_CREDIT, cityLights, lightMap, mapStyle } from './basemap-3d';
 import { LevelColumn } from './columns';
@@ -43,6 +44,8 @@ import { DAY_LASTS_S, WholeDay } from './whole-day';
 const FEET = 3.28084, KNOTS = 1.94384;
 /** The figures of a window are read, not watched. */
 const TELL_EVERY_MS = 200;
+/** The mouse names a flight this close to its trail, measured every few seconds of flight. */
+const TIP_REACH_PX = 9, TIP_STEP_S = 6;
 /** Like on the flat map, but brighter: they are lights. */
 export const TRAIL_COLOURS: Record<PassageKind, string> = { Arrival: '#ff8a3d', Departure: '#4c9dff', Overflight: '#c9d4ee', Local: '#e879f9' };
 const LIVE_TRAIL = '#60a5fa', NO_LEVEL = '#4b5563';
@@ -137,6 +140,8 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
   /** Whole flights of a day. */
   readonly wholeDay = computed(() => this.source.mode() === 'tracks');
   readonly dayText  = signal('');
+  private tip?: TrackTip;
+  private mouse: [number, number] | null = null;
   readonly dayRuns  = signal(false);
   readonly flight   = computed(() => this.wholeDay() ? this.history.selected() : null);
 
@@ -211,7 +216,12 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
     this.map.once('load', () => this.veil.set(false));
     this.unveil = setTimeout(() => this.veil.set(false), VEIL_MS);
     this.map.on('webglcontextlost', () => this.problem.set('The graphics card has stopped the 3D view.'));
-    this.map.on('click', e => this.pick(e.point.x, e.point.y));
+    this.map.on('click', e => {
+      if (this.wholeDay()) this.history.selectedId.set(this.flightsAt(e.point.x, e.point.y)[0]?.id ?? null); else this.pick(e.point.x, e.point.y);
+    });
+    this.tip = new TrackTip(this.stage.nativeElement);
+    this.map.on('mousemove', e => { this.mouse = [e.point.x, e.point.y]; });
+    this.map.on('mouseout', () => { this.mouse = null; this.tip?.hide(); });
     this.listenToHand(this.map.getCanvas());
     this.pointsSub = this.points.points$.subscribe(all => { this.features = all.features; this.setStations(); });
   }
@@ -231,6 +241,7 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
     this.unlight();
     this.sound.stop();
     this.footprints.clear();
+    this.tip?.remove();
     this.map?.remove();
     ml.removeProtocol(CITY);
   }
@@ -657,8 +668,32 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
     this.select(near && near.far < 26 ? near.icao24 : null);
   }
 
+  /** Flights of the day whose trail passes here, the closest first. */
+  private flightsAt(x: number, y: number): HistoryTrack[] {
+    const near: { track: HistoryTrack; far: number }[] = [];
+    for (const track of this.history.shown()) {
+      const path = this.pathOf(track), last = path.t.length - 1;
+      let before: [number, number] | null = null, far = Infinity;
+      for (let i = 0; i <= last; i = i === last ? last + 1 : Math.min(last, i + TIP_STEP_S)) {
+        const at = this.scene.toPage(path.x[i], path.y[i], path.z[i]);
+        if (at && before) far = Math.min(far, toSegment(x, y, before, at));
+        before = at;
+      }
+      if (far <= TIP_REACH_PX) near.push({ track, far });
+    }
+    return near.sort((a, b) => a.far - b.far).map(n => n.track);
+  }
+
+  /** The view turns by itself: what is under a mouse that does not move changes too. */
+  private nameFlight(): void {
+    const flights = this.wholeDay() && this.mouse && !this.loading() ? this.flightsAt(...this.mouse) : [];
+    if (flights.length) this.tip!.show(flights[0], flights.length - 1, this.history.timezone(), ...this.mouse!); else this.tip?.hide();
+    if (this.wholeDay()) this.map!.getCanvas().style.cursor = flights.length ? 'pointer' : '';
+  }
+
   /** A few times per second: levels, and what the open window says. */
   private tell(utc: number): void {
+    this.nameFlight();
     this.paintSky(utc);
     const flights = this.history.shown().length;
     this.dayText.set(!this.wholeDay() ? '' : this.history.loading() ? 'Loading the flights…'
@@ -739,6 +774,11 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
 }
 
 const VEIL_MS = 4000;
+
+function toSegment(x: number, y: number, [ax, ay]: [number, number], [bx, by]: [number, number]): number {
+  const dx = bx - ax, dy = by - ay, along = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(ax + along * dx - x, ay + along * dy - y);
+}
 /** Further, the map draws the horizon badly when somebody moves it. */
 const MAX_PITCH = 84;
 /** In the air, near the airport. */

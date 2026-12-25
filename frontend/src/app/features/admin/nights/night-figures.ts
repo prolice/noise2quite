@@ -1,4 +1,5 @@
 import { NightCell, NightDay, NightOverview, NightRun, NoiseShare } from '../../../core/models/night.models';
+import { AGENT_RELEASES } from './agent-releases';
 
 /** Lower bound of each step of colour, in dB. */
 export const LDEN_STEPS = [0, 45, 50, 55, 60, 65];
@@ -109,4 +110,30 @@ export function lasting(seconds: number): string {
   if (s < 60) return `${s} s`;
   if (s < 3600) return `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s`;
   return `${Math.floor(s / 3600)} h ${String(Math.floor(s / 60) % 60).padStart(2, '0')} min`;
+}
+
+export interface AgentState {
+  /** Of its last run; null when that run was before the agent said it. */
+  version: string | null; commit: string | null;
+  /** A newer version is written, but this one still runs. */
+  late: boolean;
+  /** First of the known runs with this version. */
+  sinceUtc: string | null;
+  runs: number; good: number; asked: number;
+  /** Mean time of the work done, in seconds. */
+  steps: { kind: 'Flights' | 'Noise' | 'Links'; count: number; seconds: number }[];
+}
+
+/** @param items The latest first. */
+export function agentOf(items: readonly { run: NightRun; cut: boolean }[], newest = AGENT_RELEASES[0].version): AgentState {
+  const [version, commit] = (items[0]?.run.agent ?? '').split('+'), ended = items.filter(i => i.cut || i.run.state !== 'Running');
+  const others = items.findIndex(i => i.run.agent !== items[0].run.agent), same = others < 0 ? items : items.slice(0, others);
+  return {
+    version: version || null, commit: commit?.slice(0, 7) || null, late: !!version && version !== newest, sinceUtc: version ? same[same.length - 1].run.startUtc : null,
+    runs: ended.length, good: ended.filter(i => !i.cut && i.run.state === 'Done').length, asked: ended.filter(i => i.run.request).length,
+    steps: (['Flights', 'Noise', 'Links'] as const).map(kind => {
+      const done = items.flatMap(i => i.run.steps).filter(s => s.kind === kind && s.state === 'Done');
+      return { kind, count: done.length, seconds: done.length ? done.reduce((sum, s) => sum + s.seconds, 0) / done.length : 0 };
+    }),
+  };
 }

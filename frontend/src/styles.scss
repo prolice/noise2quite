@@ -154,6 +154,15 @@ app-root {
   .leaflet-interactive { pointer-events: none !important; }
 }
 
+// Names the flight under the mouse, on the flat map and in 3D
+.track-tip {
+  position: absolute; top: 0; left: 0; z-index: 650; display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 1px 7px; padding: 5px 10px 6px 6px; border-radius: 9px;
+  color: #eaf1ff; background: rgba(13, 24, 54, .94); box-shadow: 0 4px 16px rgba(0, 0, 0, .35); font: 500 12px/1.35 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; white-space: nowrap; pointer-events: none;
+  &[hidden] { display: none; }
+  i { display: grid; place-content: center; width: 20px; height: 20px; border-radius: 6px; color: #fff; font-style: normal; font-weight: 700; }
+  b { font-size: 14px; } time { color: #b9c8e6; font-variant-numeric: tabular-nums; }
+  span, small { grid-column: 2 / -1; font-size: 11.5px; color: #b9c8e6; } small { color: #ffcf73; }
+}
 .track-chooser {
   width: 270px; font-size: 0.78rem; line-height: 1.4; color: #1f2937; background: #fff;
   button { font: inherit; cursor: pointer; }

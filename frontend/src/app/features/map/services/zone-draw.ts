@@ -7,6 +7,8 @@ const COLOUR = '#7c3aed';
 const MOVED_PX = 6;
 /** This close to the first corner, a click closes the zone (px). */
 const CLOSE_PX = 12;
+/** Sides of what stands for a circle: at most 0.2 % inside it. */
+const CIRCLE_SIDES = 48;
 
 /** Opposite corner of a square, on the side of the pointer. */
 export function squareCorner(from: L.Point, to: L.Point): L.Point {
@@ -14,8 +16,14 @@ export function squareCorner(from: L.Point, to: L.Point): L.Point {
   return L.point(from.x + side * (to.x < from.x ? -1 : 1), from.y + side * (to.y < from.y ? -1 : 1));
 }
 
+export function circleCorners(centre: L.Point, edge: L.Point): L.Point[] {
+  const r = centre.distanceTo(edge);
+  return Array.from({ length: CIRCLE_SIDES }, (_, i) => i / CIRCLE_SIDES * 2 * Math.PI).map(a => L.point(centre.x + r * Math.sin(a), centre.y - r * Math.cos(a)));
+}
+
 /**
- * Draws zones on the map. Rectangle and square: hold and drag, or click two corners. Polygon: one
+ * Draws zones on the map. Rectangle and square: hold and drag, or click two corners. Circle: the same
+ * from its centre to its edge. Polygon: one
  * click per corner, then the first one again, a double click or Enter. Backspace takes the last
  * corner back, Escape gives up.
  */
@@ -72,6 +80,7 @@ export class ZoneDraw {
 
   private readonly onDown = (e: L.LeafletMouseEvent) => {
     this.pressed = true;
+    e.originalEvent?.preventDefault();   // else the drag selects the text of the windows
     if (this.shape !== 'polygon' && !this.corners.length) this.corners = [e.latlng];
     this.pointer = e.latlng;
   };
@@ -116,7 +125,7 @@ export class ZoneDraw {
     const a = this.map.latLngToLayerPoint(this.corners[0]);
     let b = this.map.latLngToLayerPoint(this.pointer!);
     if (this.shape === 'square') b = squareCorner(a, b);
-    return [a, L.point(b.x, a.y), b, L.point(a.x, b.y)].map(p => this.map.layerPointToLatLng(p));
+    return (this.shape === 'circle' ? circleCorners(a, b) : [a, L.point(b.x, a.y), b, L.point(a.x, b.y)]).map(p => this.map.layerPointToLatLng(p));
   }
 
   private apart(a: L.LatLng, b: L.LatLng): number { return this.map.latLngToLayerPoint(a).distanceTo(this.map.latLngToLayerPoint(b)); }
@@ -126,6 +135,9 @@ export class ZoneDraw {
     if (!this.corners.length || !this.pointer) return;
     const line = this.shape === 'polygon' ? [...this.corners, this.pointer] : this.box();
     this.sketch.addLayer(L.polygon(line, this.style(COLOUR, '5 4')));
+    if (this.shape === 'circle')
+      this.sketch.addLayer(L.circleMarker(this.corners[0], { ...this.style(COLOUR), radius: 3, fillOpacity: 1 })
+        .bindTooltip(`${(this.map.distance(this.corners[0], this.pointer) / 1000).toFixed(1)} km`, { permanent: true, direction: 'top', className: 'zone-label' }));
     if (this.shape === 'polygon')
       this.corners.forEach((c, i) => this.sketch.addLayer(L.circleMarker(c, { ...this.style(COLOUR), radius: i ? 4 : 6, fillColor: '#fff', fillOpacity: 1 })));
   }

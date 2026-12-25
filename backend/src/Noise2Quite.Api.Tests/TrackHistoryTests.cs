@@ -468,6 +468,7 @@ public class TrackHistoryTests
         runs.GetProperty("waiting").GetArrayLength().Should().Be(0);
         var last = runs.GetProperty("runs")[0].GetProperty("run");
         last.GetProperty("state").GetString().Should().Be("Done");
+        last.GetProperty("agent").GetString().Should().Be(RunLog.Version).And.NotBeNullOrEmpty();
         last.GetProperty("steps").EnumerateArray().Should().ContainSingle().Which.GetProperty("count").GetInt32().Should().Be(1, "one station was asked");
         (await Get("/runs/" + last.GetProperty("id").GetString())).GetProperty("lines").EnumerateArray().Select(l => l.GetProperty("text").GetString())
             .Should().Contain(l => l!.Contains("of F104")).And.Contain(l => l!.Contains("1 station(s) computed"));

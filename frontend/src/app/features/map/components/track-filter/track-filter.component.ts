@@ -13,6 +13,7 @@ const AIRLINES: Record<string, string> = {
 const HINTS: Record<ZoneShape, string> = {
   rectangle: 'Drag on the map, or click two opposite corners. Esc to cancel.',
   square:    'Drag on the map, or click two opposite corners. Esc to cancel.',
+  circle:    'Drag from the centre of the circle, or click its centre then its edge. Esc to cancel.',
   polygon:   'Click each corner. Close with the first one, a double click or Enter. Backspace: undo. Esc: cancel.',
 };
 
@@ -31,7 +32,8 @@ export class TrackFilterComponent implements OnInit, OnDestroy {
   readonly selection = inject(TrackSelectionService);
 
   readonly shapes: { shape: ZoneShape; label: string; sign: string }[] = [
-    { shape: 'rectangle', label: 'Rectangle', sign: '▭' }, { shape: 'square', label: 'Square', sign: '□' }, { shape: 'polygon', label: 'Free shape', sign: '⬠' },
+    { shape: 'rectangle', label: 'Rectangle', sign: '▭' }, { shape: 'square', label: 'Square', sign: '□' },
+    { shape: 'circle', label: 'Circle', sign: '○' }, { shape: 'polygon', label: 'Free shape', sign: '⬠' },
   ];
   readonly hint = computed(() => { const d = this.selection.drawing(); return d && HINTS[d]; });
   readonly airlines = computed(() => this.count(airlineOf, this.selection.criteria().airlines)

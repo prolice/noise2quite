@@ -15,6 +15,9 @@
         <img class="topbar__logo" [src]="imageUrl.logoTransparentUrl" alt="Noise2Quite" (error)="$any($event.target).style.display = 'none'" />
         <span class="topbar__brand-name">Noise2Quite</span>
       </a>
+      @if (news.stage) {
+        <button type="button" class="topbar__stage" [class.topbar__stage--new]="news.unread()" (click)="news.show()" [title]="'Version ' + news.version + ': what is new'">{{ news.stage }}</button>
+      }
 
       <nav class="topbar__nav" id="topbar-menus" aria-label="Map controls">
 
@@ -85,6 +88,8 @@
             <button type="button" class="bar-item" role="menuitemcheckbox" [attr.aria-checked]="bboxEnabled()" (click)="toggleBbox(!bboxEnabled())">
               <i>⬡</i><span>Monitoring area</span></button>
           }
+          <h3 class="bar-title">This site</h3>
+          <button type="button" class="bar-item" role="menuitem" (click)="news.show()"><i>✨</i><span>What's new<small>Version {{ news.version }}</small></span></button>
         </app-bar-menu>
 
         <!-- ── Where is this station? ── -->
@@ -2166,8 +2171,7 @@
       }
     }
 
-    <!-- ── Version overlay ──────────────────────────────────────────────── -->
-    <div class="version-badge" [title]="'Noise2Quite v' + version">v{{ version }}</div>
+    @if (news.open()) { <app-whats-new /> }
 
   </div><!-- /.map-container -->
 

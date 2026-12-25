@@ -2,7 +2,6 @@
 // Used when running: ng serve
 export const environment = {
   production: false,
-  version:    '0.1.1-dev',
   apiBaseUrl: 'http://localhost:5000',
   /** Live traffic. When false, the map only shows past flights: Replay and Tracks. */
   live: true,
