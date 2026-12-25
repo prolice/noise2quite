@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, input, output, signal } from '@angular/core';
 import { airportClock, airportTime } from '../../services/airport-time';
 import { DIAL_BIN_S, NoiseSeries, Window, dialBins, endOf } from '../../services/noise-series';
+import { tenth, TextPipe } from '../../../../core/i18n/i18n';
 
 const CENTRE = 112, INNER = 48, OUTER = 92, LOWEST = 30, HIGHEST = 90;
 const DAY_S = 86_400;
@@ -22,9 +23,10 @@ const ring = (from: number, to: number, inner: number, outer: number): string =>
 @Component({
   selector: 'app-noise-dial',
   standalone: true,
+  imports: [TextPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <svg viewBox="0 0 224 224" role="img" aria-label="Loudest level of every five minutes around a 24 hour clock. The graph below gives the same values."
+    <svg viewBox="0 0 224 224" role="img" [attr.aria-label]="'Loudest level of every five minutes around a 24 hour clock. The graph below gives the same values.' | t"
          [class.is-over]="over()" (pointermove)="over.set(find($event))" (pointerleave)="over.set(null)" (click)="open($event)">
       <defs>
         <radialGradient id="nd-ray" gradientUnits="userSpaceOnUse" cx="112" cy="112" r="92">
@@ -41,7 +43,7 @@ const ring = (from: number, to: number, inner: number, outer: number): string =>
       @for (h of hours; track h.label) { <text [attr.x]="h.x" [attr.y]="h.y" text-anchor="middle">{{ h.label }}</text> }
     </svg>
     <div class="nd__centre">
-      @if (over(); as bin) { <small>{{ time(bin.from) }}</small><b>{{ bin.dB!.toFixed(1) }}</b><small>dB(A)</small> }
+      @if (over(); as bin) { <small>{{ time(bin.from) }}</small><b>{{ tenth(bin.dB!) }}</b><small>dB(A)</small> }
       @else { <ng-content/> }
     </div>
   `,
@@ -63,6 +65,7 @@ const ring = (from: number, to: number, inner: number, outer: number): string =>
   `],
 })
 export class NoiseDialComponent {
+  readonly tenth = tenth;
   readonly series   = input.required<NoiseSeries>();
   readonly timezone = input('UTC');
   readonly view     = input.required<Window>();

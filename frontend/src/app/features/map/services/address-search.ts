@@ -1,3 +1,4 @@
+import { tr } from '../../../core/i18n/i18n';
 import * as L from 'leaflet';
 
 /** What Nominatim says of a place. Everything here comes from outside: it is written as text, never as HTML. */
@@ -55,8 +56,8 @@ export function showAddress(map: L.Map, result: GeocodeResult): void {
   const close = document.createElement('button');
   close.type = 'button';
   close.textContent = '✕';
-  close.title = 'Close';
-  close.setAttribute('aria-label', 'Close');
+  close.title = tr('Close');
+  close.setAttribute('aria-label', tr('Close'));
   head.append(line('adr__pin', '📍'), line('adr__title', title), close);
 
   const body = document.createElement('div');
@@ -78,9 +79,9 @@ export async function addAddressSearch(map: L.Map): Promise<void> {
   const search = new Geocoder({
     defaultMarkGeocode: false,   // it writes a name without address details as HTML
     geocoder:     new geocoders.Nominatim({ htmlTemplate: place => placeHtml(place as unknown as FoundPlace) }),
-    placeholder:  'Street, number, town…',
-    errorMessage: 'No address found.',
-    iconLabel:    'Search for an address',
+    placeholder:  tr('Street, number, town…'),
+    errorMessage: tr('No address found.'),
+    iconLabel:    tr('Search for an address'),
     position:     'topleft',
   });
   search.addTo(map);

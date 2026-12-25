@@ -13,14 +13,14 @@
       } @else { <span></span> }
     }
   </div>
-  <p class="pp__hint">Number of flights under each day. Yesterday arrives at about 05:30.</p>
+  <p class="pp__hint">{{ 'Number of flights under each day. Yesterday arrives at about 05:30.' | t }}</p>
   <div class="pp__times">
-    <label>From <input type="time" [value]="from()" (change)="from.set($any($event.target).value)"></label>
-    <label>To <input type="time" [value]="to()" (change)="to.set($any($event.target).value)"></label>
+    <label>{{ 'From' | t }} <input type="time" [value]="from()" (change)="from.set($any($event.target).value)"></label>
+    <label>{{ 'To' | t }} <input type="time" [value]="to()" (change)="to.set($any($event.target).value)"></label>
   </div>
-  <button type="button" class="pp__go" [disabled]="!picked()" (click)="load()">Show flights</button>
+  <button type="button" class="pp__go" [disabled]="!picked()" (click)="load()">{{ 'Show flights' | t }}</button>
   @if (!signedIn()) {
-    <p class="pp__hint"><button type="button" class="pp__link" (click)="signIn.emit()">Sign in</button>
-      to go back {{ history.days()?.memberDays ?? 30 }} days.</p>
+    <p class="pp__hint"><button type="button" class="pp__link" (click)="signIn.emit()">{{ 'Sign in' | t }}</button>
+      {{ 'to go back {0} days.' | t:(history.days()?.memberDays ?? 30) }}</p>
   }
 </div>

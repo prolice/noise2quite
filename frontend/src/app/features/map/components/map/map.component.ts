@@ -69,6 +69,7 @@ import { TrackDiagnosticsService } from '../../../../core/services/track-diagnos
 import { BasemapService } from '../../../../core/services/basemap.service';
 import { BasemapId, BasemapLook } from '../../../../core/models/basemap.models';
 import { ImageUrlService } from '../../../../core/services/image-url.service';
+import { Reliability, ReliabilityComponent } from '../../../../core/reliability/reliability.component';
 import { WhatsNew, WhatsNewComponent } from '../../../../core/releases/whats-new.component';
 import { environment } from '../../../../../environments/environment';
 import { OverlayUploadApiService } from '../../../../core/services/overlay-upload.service';
@@ -85,6 +86,12 @@ import {
   OVERLAY_LAYER_LABELS,
   UploadProgress,
 } from '../../../../core/models/overlay-upload.models';
+import { HelpComponent } from '../../../../core/help/help.component';
+import { FlagComponent } from '../../../../shared/components/flag.component';
+import { LANGUAGES, TextPipe, chooseLanguage, language, tr } from '../../../../core/i18n/i18n';
+import { StationTable, StationTableComponent } from '../station-table/station-table.component';
+import { ModalFocusDirective } from '../../../../shared/directives/modal-focus.directive';
+import { weatherText } from './weather-text';
 
 // ── Leaflet default icon fix ──────────────────────────────────────────────────
 function fixLeafletIconPaths(): void {
@@ -196,7 +203,7 @@ const POPUP_HANDLES = '.acp__header, .acp__compact, .npp__header, .npp__compact,
   selector: 'app-map',
   standalone: true,
   providers: [MapSceneService],
-  imports: [CommonModule, FormsModule, DatePipe, ListeningConeComponent, TrackBundleComponent, TrackFilterComponent, ReplayBarComponent, DraggableDirective, Map3dComponent, BarMenuComponent, WhatsNewComponent],
+  imports: [CommonModule, FormsModule, DatePipe, ListeningConeComponent, TrackBundleComponent, TrackFilterComponent, ReplayBarComponent, DraggableDirective, Map3dComponent, BarMenuComponent, WhatsNewComponent, ReliabilityComponent, StationTableComponent, ModalFocusDirective, HelpComponent, FlagComponent, TextPipe],
   templateUrl: './map.component.html',
   styleUrls: ['./map.component.scss', './top-bar.scss'],
 })
@@ -435,10 +442,18 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   private hideSplash(): void {
     const hide = (window as unknown as Record<string, unknown>)['n2qHideSplash'];
     if (typeof hide === 'function') (hide as () => void)();
+    this.reliability.firstVisit();   // over the splash, it would be the first thing seen
   }
 
   // ── Template signals ───────────────────────────────────────────────────────
   readonly news           = inject(WhatsNew);
+  /** How far the levels can be trusted: told at the first visit. */
+  readonly reliability    = inject(Reliability);
+  readonly stationTable   = inject(StationTable);
+  readonly languages      = LANGUAGES;
+  readonly language       = language();
+  readonly chooseLanguage = chooseLanguage;
+  readonly weatherText    = weatherText;
   readonly isLoading      = signal(true);
   readonly error          = signal<string | null>(null);
   /** The noise points could not be read; they are asked again by themselves. */
@@ -552,9 +567,9 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
   // ── Track level ──────────────────────────────────────────────────────────
   readonly trackLevels: { value: TrackLevel; label: string }[] = [
-    { value: 'SmoothedInterpolated', label: 'Smoothed (reference)' },
-    { value: 'Interpolated',         label: 'Filtered, not smoothed' },
-    { value: 'Raw',                  label: 'Raw data' },
+    { value: 'SmoothedInterpolated', label: tr('Smoothed (reference)') },
+    { value: 'Interpolated',         label: tr('Filtered, not smoothed') },
+    { value: 'Raw',                  label: tr('Raw data') },
   ];
   readonly trackLevel       = this.orchestration.level;
   /** How far behind real time the map is, in seconds. */
@@ -579,9 +594,9 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   readonly windows = inject(MapWindowsService);
   readonly windowList = computed(() => windowsOf(this.mode(), this.in3d()));
   readonly modes: Record<MapMode, { icon: string; label: string; about: string }> = {
-    live:   { icon: '🔴', label: 'Live',   about: 'The aircraft now, a little late' },
-    replay: { icon: '⏪', label: 'Replay', about: 'A past day, played again' },
-    tracks: { icon: '〰', label: 'Tracks', about: 'Whole flights of a past day' },
+    live:   { icon: '🔴', label: tr('Live'),   about: tr('The aircraft now, a little late') },
+    replay: { icon: '⏪', label: tr('Replay'), about: tr('A past day, played again') },
+    tracks: { icon: '〰', label: tr('Tracks'), about: tr('Whole flights of a past day') },
   };
   readonly modeList: MapMode[] = this.liveEnabled ? ['live', 'replay', 'tracks'] : ['replay', 'tracks'];
 
@@ -700,7 +715,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     ProceduresSTAR:  'LineString / MultiLineString (or Point)',
     AirspaceCTR:     'Polygon / MultiPolygon',
     AirspaceOther:   'Polygon / MultiPolygon',
-    GenericOverlay:  'Any geometry type accepted',
+    GenericOverlay:  tr('Any geometry type accepted'),
   };
 
   readonly uploadedLayers     = signal<OverlayUploadDto[]>([]);
@@ -1275,11 +1290,11 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
   submitOverlayUpload(): void {
     const file = this.uploadFile();
-    if (!file) { this.uploadProgress.set({ state: 'error', error: 'Please select a file.' }); return; }
+    if (!file) { this.uploadProgress.set({ state: 'error', error: tr('Please select a file.') }); return; }
 
     const icao = this.uploadIcao().trim().toUpperCase();
     if (icao && !/^[A-Z0-9]{4}$/.test(icao)) {
-      this.uploadProgress.set({ state: 'error', error: 'ICAO must be exactly 4 uppercase letters/digits.' });
+      this.uploadProgress.set({ state: 'error', error: tr('ICAO must be exactly 4 uppercase letters/digits.') });
       return;
     }
 
@@ -1294,7 +1309,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         if (dto.enabled) this.renderOverlay(dto);
       },
       error: err => {
-        const msg = err?.error?.error ?? err?.message ?? 'Upload failed. Check server logs.';
+        const msg = err?.error?.error ?? err?.message ?? tr('Upload failed. Check server logs.');
         this.uploadProgress.set({ state: 'error', error: msg });
       },
     });
@@ -1431,7 +1446,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       },
       error: () => {
         this.airportSwitching.set(false);
-        this.error.set(`Failed to switch to airport ${airport.icao}`);
+        this.error.set(tr('Failed to switch to airport {0}', airport.icao));
         setTimeout(() => this.error.set(null), 4000);
       }
     });
@@ -1570,7 +1585,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         enabled: p.enabled,
         influenceRadiusKm: p.influenceRadiusKm, coneHalfAngleDeg: p.coneHalfAngleDeg, isPublic: p.isPublic, isTemporary: p.isTemporary,
       }))); },
-      error: () => this.vnpFormError.set('Could not load points from server.'),
+      error: () => this.vnpFormError.set(tr('Could not load points from server.')),
     });
   }
 
@@ -1670,9 +1685,9 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
     const id   = (f.id ?? '').trim();
     const name = (f.name ?? '').trim();
-    if (!id && f.isPublic) { this.vnpFormError.set('ID is required for a public point.'); return; }
-    if (!name) { this.vnpFormError.set('Name is required.'); return; }
-    if (isNaN(f.lat) || isNaN(f.lon)) { this.vnpFormError.set('Invalid coordinates.'); return; }
+    if (!id && f.isPublic) { this.vnpFormError.set(tr('ID is required for a public point.')); return; }
+    if (!name) { this.vnpFormError.set(tr('Name is required.')); return; }
+    if (isNaN(f.lat) || isNaN(f.lon)) { this.vnpFormError.set(tr('Invalid coordinates.')); return; }
 
     const payload: VirtualNoisePointRaw = {
       id, name,
@@ -1710,7 +1725,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         this.vnpSaving.set(false);
         this.vnpFormError.set(
           (err.status === 409 || err.status === 400) && typeof err.error === 'string' ? err.error
-          : 'Save failed — check server logs.');
+          : tr('Save failed — check server logs.'));
       },
     });
   }
@@ -1730,7 +1745,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         if (this.vnpForm()?.id === id) this.vnpForm.set(null);
         this.orchestration.refresh();
       },
-      error: () => this.vnpFormError.set('Delete failed — check server logs.'),
+      error: () => this.vnpFormError.set(tr('Delete failed — check server logs.')),
     });
   }
 
@@ -2454,7 +2469,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     for (const height of CONE_HEIGHTS_M.filter(h => reach(h) > 0)) {
       details.addLayer(ring(height));
       details.addLayer(L.tooltip({ permanent: true, direction: 'center', className: 'vnp-cone-label' })
-        .setLatLng([lat - reach(height) / 111_195, lng]).setContent(`aircraft at ${height} m`));
+        .setLatLng([lat - reach(height) / 111_195, lng]).setContent(tr('aircraft at {0} m', height)));
     }
     marker.on('popupopen',  () => details.addTo(this.markersLayer));
     marker.on('popupclose', () => { if (!this.pins.has(pinKey)) this.markersLayer.removeLayer(details); });
@@ -2544,8 +2559,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       : '';
 
     const title = lp !== null
-      ? `${lp} dB(A)${computing ? ' (computing…)' : ''}`
-      : (computing ? 'Computing… no prior value yet' : 'No data');
+      ? `${lp} dB(A)${computing ? ` (${tr('computing…')})` : ''}`
+      : (computing ? tr('Computing… no prior value yet') : tr('No data'));
 
     return L.divIcon({
       className: '',

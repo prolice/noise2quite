@@ -1,3 +1,4 @@
+import { tr } from '../i18n/i18n';
 import { environment } from '../../../environments/environment';
 
 // ── Basemap definition ────────────────────────────────────────────────────────
@@ -48,12 +49,12 @@ export type BasemapId =
 export type BasemapLook = 'normal' | 'light' | 'light-gray' | 'gray' | 'dark' | 'dark-gray';
 
 export const BASEMAP_LOOKS: { id: BasemapLook; uiLabel: string }[] = [
-  { id: 'normal',     uiLabel: 'Normal' },
-  { id: 'light',      uiLabel: 'Light' },
-  { id: 'light-gray', uiLabel: 'Light, in gray' },
-  { id: 'gray',       uiLabel: 'Gray' },
-  { id: 'dark',       uiLabel: 'Dark' },
-  { id: 'dark-gray',  uiLabel: 'Dark, in gray' },
+  { id: 'normal',     uiLabel: tr('Normal') },
+  { id: 'light',      uiLabel: tr('Light') },
+  { id: 'light-gray', uiLabel: tr('Light, in gray') },
+  { id: 'gray',       uiLabel: tr('Gray') },
+  { id: 'dark',       uiLabel: tr('Dark') },
+  { id: 'dark-gray',  uiLabel: tr('Dark, in gray') },
 ];
 
 export interface MapSettings {
@@ -87,14 +88,14 @@ const ALL_BASEMAPS: BasemapDef[] = [
   // ── OSM family ────────────────────────────────────────────────────────────
   {
     id:              'osm_standard',
-    uiLabel:         'Standard (OpenStreetMap)',
+    uiLabel:         tr('Standard (OpenStreetMap)'),
     urlTemplate:     'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
     maxZoom:         19,
     attributionHtml: OSM_COPY,
   },
   {
     id:              'osmfr',
-    uiLabel:         'French style (OSM France)',
+    uiLabel:         tr('French style (OSM France)'),
     urlTemplate:     'https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png',
     subdomains:      ['a', 'b', 'c'],
     minZoom:         1,
@@ -104,7 +105,7 @@ const ALL_BASEMAPS: BasemapDef[] = [
   },
   {
     id:              'hot',
-    uiLabel:         'Humanitarian (HOT)',
+    uiLabel:         tr('Humanitarian (HOT)'),
     urlTemplate:     'https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png',
     subdomains:      ['a', 'b', 'c'],
     minZoom:         1,
@@ -114,7 +115,7 @@ const ALL_BASEMAPS: BasemapDef[] = [
   },
   {
     id:              'cyclosm',
-    uiLabel:         'Cycling (CyclOSM)',
+    uiLabel:         tr('Cycling (CyclOSM)'),
     urlTemplate:     'https://{s}.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png',
     subdomains:      ['a', 'b', 'c'],
     maxZoom:         20,
@@ -123,7 +124,7 @@ const ALL_BASEMAPS: BasemapDef[] = [
   },
   {
     id:              'cyclosm_lite',
-    uiLabel:         'Cycling infrastructure (CyclOSM Lite)',
+    uiLabel:         tr('Cycling infrastructure (CyclOSM Lite)'),
     urlTemplate:     'https://{s}.tile-cyclosm.openstreetmap.fr/cyclosm-lite/{z}/{x}/{y}.png',
     subdomains:      ['a', 'b', 'c'],
     maxZoom:         20,
@@ -132,7 +133,7 @@ const ALL_BASEMAPS: BasemapDef[] = [
   },
   {
     id:              'osmbe_fr',
-    uiLabel:         'Belgium (French labels)',
+    uiLabel:         tr('Belgium (French labels)'),
     urlTemplate:     'https://tile.openstreetmap.be/osmbe-fr/{z}/{x}/{y}.png',
     maxZoom:         18,
     attributionHtml:
@@ -140,7 +141,7 @@ const ALL_BASEMAPS: BasemapDef[] = [
   },
   {
     id:              'osmbe_nl',
-    uiLabel:         'Belgium (Dutch labels)',
+    uiLabel:         tr('Belgium (Dutch labels)'),
     urlTemplate:     'https://tile.openstreetmap.be/osmbe-nl/{z}/{x}/{y}.png',
     maxZoom:         18,
     attributionHtml:
@@ -150,7 +151,7 @@ const ALL_BASEMAPS: BasemapDef[] = [
   // ── CARTO Light family ────────────────────────────────────────────────────
   {
     id:              'carto_light_all',
-    uiLabel:         'Light (CARTO Positron)',
+    uiLabel:         tr('Light (CARTO Positron)'),
     urlTemplate:     'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{scale}.png',
     subdomains:      CARTO_SUBS,
     maxZoom:         20,
@@ -159,7 +160,7 @@ const ALL_BASEMAPS: BasemapDef[] = [
   },
   {
     id:              'carto_light_nolabels',
-    uiLabel:         'Light (No labels)',
+    uiLabel:         tr('Light (No labels)'),
     urlTemplate:     'https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{scale}.png',
     subdomains:      CARTO_SUBS,
     maxZoom:         20,
@@ -168,7 +169,7 @@ const ALL_BASEMAPS: BasemapDef[] = [
   },
   {
     id:              'carto_light_only_labels',
-    uiLabel:         'Light (Labels only)',
+    uiLabel:         tr('Light (Labels only)'),
     urlTemplate:     'https://{s}.basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}{scale}.png',
     subdomains:      CARTO_SUBS,
     maxZoom:         20,
@@ -179,7 +180,7 @@ const ALL_BASEMAPS: BasemapDef[] = [
   // ── CARTO Dark family ─────────────────────────────────────────────────────
   {
     id:              'carto_dark_all',
-    uiLabel:         'Dark (CARTO Dark Matter)',
+    uiLabel:         tr('Dark (CARTO Dark Matter)'),
     urlTemplate:     'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{scale}.png',
     subdomains:      CARTO_SUBS,
     maxZoom:         20,
@@ -188,7 +189,7 @@ const ALL_BASEMAPS: BasemapDef[] = [
   },
   {
     id:              'carto_dark_nolabels',
-    uiLabel:         'Dark (No labels)',
+    uiLabel:         tr('Dark (No labels)'),
     urlTemplate:     'https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{scale}.png',
     subdomains:      CARTO_SUBS,
     maxZoom:         20,
@@ -197,7 +198,7 @@ const ALL_BASEMAPS: BasemapDef[] = [
   },
   {
     id:              'carto_dark_only_labels',
-    uiLabel:         'Dark (Labels only)',
+    uiLabel:         tr('Dark (Labels only)'),
     urlTemplate:     'https://{s}.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}{scale}.png',
     subdomains:      CARTO_SUBS,
     maxZoom:         20,
@@ -217,7 +218,7 @@ const ALL_BASEMAPS: BasemapDef[] = [
   },
   {
     id:              'carto_voyager_nolabels',
-    uiLabel:         'Voyager (No labels)',
+    uiLabel:         tr('Voyager (No labels)'),
     urlTemplate:     'https://{s}.basemaps.cartocdn.com/rastertiles/voyager_nolabels/{z}/{x}/{y}{scale}.png',
     subdomains:      CARTO_SUBS,
     maxZoom:         20,
@@ -226,7 +227,7 @@ const ALL_BASEMAPS: BasemapDef[] = [
   },
   {
     id:              'carto_voyager_only_labels',
-    uiLabel:         'Voyager (Labels only)',
+    uiLabel:         tr('Voyager (Labels only)'),
     urlTemplate:     'https://{s}.basemaps.cartocdn.com/rastertiles/voyager_only_labels/{z}/{x}/{y}{scale}.png',
     subdomains:      CARTO_SUBS,
     maxZoom:         20,
@@ -235,7 +236,7 @@ const ALL_BASEMAPS: BasemapDef[] = [
   },
   {
     id:              'carto_voyager_labels_under',
-    uiLabel:         'Voyager (Labels under)',
+    uiLabel:         tr('Voyager (Labels under)'),
     urlTemplate:     'https://{s}.basemaps.cartocdn.com/rastertiles/voyager_labels_under/{z}/{x}/{y}{scale}.png',
     subdomains:      CARTO_SUBS,
     maxZoom:         20,
@@ -246,7 +247,7 @@ const ALL_BASEMAPS: BasemapDef[] = [
   // ── Openmaps.fr ───────────────────────────────────────────────────────────
   {
     id:              'openmaps_opentopomap',
-    uiLabel:         'Topographic (OpenTopoMap-R)',
+    uiLabel:         tr('Topographic (OpenTopoMap-R)'),
     urlTemplate:     'https://tile.openmaps.fr/opentopomap/{z}/{x}/{y}.png',
     maxZoom:         19,
     attributionHtml:
@@ -256,7 +257,7 @@ const ALL_BASEMAPS: BasemapDef[] = [
   },
   {
     id:              'openmaps_openhikingmap',
-    uiLabel:         'Hiking (OpenHikingMap)',
+    uiLabel:         tr('Hiking (OpenHikingMap)'),
     urlTemplate:     'https://tile.openmaps.fr/openhikingmap/{z}/{x}/{y}.png',
     maxZoom:         19,
     attributionHtml:

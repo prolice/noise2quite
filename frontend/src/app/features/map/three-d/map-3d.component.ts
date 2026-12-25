@@ -22,7 +22,7 @@ import { airportClock, airportTime } from '../services/airport-time';
 import { bandColour } from '../services/track-bundle-layer';
 import { NoiseTickService } from '../services/noise-tick.service';
 import { ReplayService } from '../services/replay.service';
-import { TrackHistoryService } from '../services/track-history.service';
+import { PASSAGES, TrackHistoryService } from '../services/track-history.service';
 import { TrackTip } from '../services/track-tip';
 import { CameraId, CameraRig, FOV, Shot } from './camera-rig';
 import { CITY, LOOKS, Light, Look, TRAFFIC_CREDIT, cityLights, lightMap, mapStyle } from './basemap-3d';
@@ -40,6 +40,8 @@ import { Pose, Scene3d, TRAIL_S, Trail } from './scene-3d';
 import { covered, darkness, lookOf, sunAt } from './sun';
 import { CLEAR, WeatherLayer, haze, readWeather } from './weather-3d';
 import { DAY_LASTS_S, WholeDay } from './whole-day';
+import { HelpComponent } from '../../../core/help/help.component';
+import { TextPipe, locale, tr } from '../../../core/i18n/i18n';
 
 const FEET = 3.28084, KNOTS = 1.94384;
 /** The figures of a window are read, not watched. */
@@ -74,6 +76,7 @@ const CLOSE_UP = 1.64;
 @Component({
   selector: 'app-map-3d',
   standalone: true,
+  imports: [HelpComponent, TextPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   encapsulation: ViewEncapsulation.None,   // MapLibre and the labels build their own elements
   templateUrl: './map-3d.component.html',
@@ -106,14 +109,14 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
   readonly problem = signal<string | null>(null);
   /** `real`: that of the sun at the moment shown. */
   readonly light   = signal<Light | 'real'>('real');
-  readonly lights: { id: Light | 'real'; label: string }[] = [{ id: 'real', label: 'Real' }, { id: 'day', label: 'Day' }, { id: 'dusk', label: 'Dusk' }, { id: 'night', label: 'Night' }];
+  readonly lights: { id: Light | 'real'; label: string }[] = [{ id: 'real', label: tr('Real') }, { id: 'day', label: tr('Day') }, { id: 'dusk', label: tr('Dusk') }, { id: 'night', label: tr('Night') }];
   readonly camera  = signal<CameraId>('airport');
   readonly cameras: { id: CameraId; label: string; title: string }[] = [
-    { id: 'free',    label: 'Free',            title: 'Move the map yourself' },
-    { id: 'airport', label: 'Airport',         title: 'Slowly around the airport' },
-    { id: 'follow',  label: 'Follow',          title: 'Behind an aircraft. Drag to turn, scroll to come closer' },
-    { id: 'cockpit', label: 'Cockpit',         title: 'What the pilots see' },
-    { id: 'ground',  label: 'From the ground', title: 'At a station or an address, looking at what is heard there' },
+    { id: 'free',    label: tr('Free'),            title: tr('Move the map yourself') },
+    { id: 'airport', label: tr('Airport'),         title: tr('Slowly around the airport') },
+    { id: 'follow',  label: tr('Follow'),          title: tr('Behind an aircraft. Drag to turn, scroll to come closer') },
+    { id: 'cockpit', label: tr('Cockpit'),         title: tr('What the pilots see') },
+    { id: 'ground',  label: tr('From the ground'), title: tr('At a station or an address, looking at what is heard there') },
   ];
   /** The station or address of the view from the ground. */
   readonly home     = signal<Home | null>(null);
@@ -123,15 +126,15 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
   readonly search   = signal<string | null>(null);
   readonly shown   = signal<Record<Choice, boolean>>({ weather: true, sound: false, trails: true, curtains: true, noise: true, columns: true, buildings: true, labels: true });
   readonly choices: { id: Choice; label: string }[] =
-    [{ id: 'trails', label: 'Light trails' }, { id: 'curtains', label: 'Altitude curtains' }, { id: 'noise', label: 'Noise on the ground' },
-     { id: 'columns', label: 'Station columns' }, { id: 'buildings', label: '3D buildings' }, { id: 'labels', label: 'Labels' }, { id: 'weather', label: 'Recorded weather' },
-     { id: 'sound', label: 'Sound (made up)' }];
+    [{ id: 'trails', label: tr('Light trails') }, { id: 'curtains', label: tr('Altitude curtains') }, { id: 'noise', label: tr('Noise on the ground') },
+     { id: 'columns', label: tr('Station columns') }, { id: 'buildings', label: tr('3D buildings') }, { id: 'labels', label: tr('Labels') }, { id: 'weather', label: tr('Recorded weather') },
+     { id: 'sound', label: tr('Sound (made up)') }];
   /** A whole day has no levels and no aircraft at one moment. */
   readonly offered = computed(() => this.wholeDay() ? this.choices.filter(c => c.id === 'buildings') : this.choices);
   readonly legend = [40, 50, 60, 70].map((level, i) => ({ level, colour: FOOTPRINT_COLOURS[i] }));
   readonly titles: Partial<Record<Choice, string>> = {
-    weather: 'Clouds, fog and rain of the airport report of that moment: their height and amount are real, not their shape',
-    sound:   'Louder with the calculated level, but made up: it is not a recording, and not the real loudness',
+    weather: tr('Clouds, fog and rain of the airport report of that moment: their height and amount are real, not their shape'),
+    sound:   tr('Louder with the calculated level, but made up: it is not a recording, and not the real loudness'),
   };
   readonly card    = signal<AircraftCard | null>(null);
   readonly station = signal<StationCard | null>(null);
@@ -202,7 +205,7 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
     L.DomEvent.disableClickPropagation(this.host);
     L.DomEvent.disableScrollPropagation(this.host);
     if (!document.createElement('canvas').getContext('webgl2')) {
-      this.problem.set('This browser or computer cannot show the map in 3D.');
+      this.problem.set(tr('This browser or computer cannot show the map in 3D.'));
       return;
     }
     ml.setWorkerUrl(new URL('maplibre/maplibre-gl-worker.mjs', document.baseURI).href);   // copied from the package, see angular.json
@@ -215,7 +218,7 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
     this.map.once('style.load', () => this.start());
     this.map.once('load', () => this.veil.set(false));
     this.unveil = setTimeout(() => this.veil.set(false), VEIL_MS);
-    this.map.on('webglcontextlost', () => this.problem.set('The graphics card has stopped the 3D view.'));
+    this.map.on('webglcontextlost', () => this.problem.set(tr('The graphics card has stopped the 3D view.')));
     this.map.on('click', e => {
       if (this.wholeDay()) this.history.selectedId.set(this.flightsAt(e.point.x, e.point.y)[0]?.id ?? null); else this.pick(e.point.x, e.point.y);
     });
@@ -500,7 +503,7 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
     const [x, y] = this.frame.toLocal(station.lat, station.lon), label = this.label('m3__found-station'), { id, name } = stationSign(station);
     this.goal = { x, y, z: this.ground.at(x, y) };
     label.textContent = [id, name].filter(Boolean).join(' · ');
-    label.title = 'Close';
+    label.title = tr('Close');
     label.onclick = () => this.locator.done();
     this.lit = { label, light: new StationLight(this.scene.scene, this.scene.shared, x, y, (px, py) => this.ground.at(px, py)) };
     this.select(null);
@@ -606,13 +609,13 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
 
   async find(text: string): Promise<void> {
     if (!text.trim()) return;
-    this.search.set('Searching…');
+    this.search.set(tr('Searching…'));
     this.found.set([]);
     try {
       const found = await findAddresses(text.trim(), this.airport.active());
       this.found.set(found);
-      this.search.set(found.length ? null : 'No address found near this airport.');
-    } catch { this.search.set('The search does not answer. Try again in a moment.'); }
+      this.search.set(found.length ? null : tr('No address found near this airport.'));
+    } catch { this.search.set(tr('The search does not answer. Try again in a moment.')); }
   }
 
   /** Dragging turns the view around, or takes the map in hand when the camera moves by itself. */
@@ -696,23 +699,23 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
     this.nameFlight();
     this.paintSky(utc);
     const flights = this.history.shown().length;
-    this.dayText.set(!this.wholeDay() ? '' : this.history.loading() ? 'Loading the flights…'
-      : `${this.dayRuns() ? airportClock(utc, this.history.timezone()).slice(0, 5) + ' · ' : ''}${flights} flight${flights === 1 ? '' : 's'}`);
+    this.dayText.set(!this.wholeDay() ? '' : this.history.loading() ? tr('Loading the flights…')
+      : `${this.dayRuns() ? airportClock(utc, this.history.timezone()).slice(0, 5) + ' · ' : ''}${tr(flights === 1 ? '{0} flight' : '{0} flights', flights)}`);
     for (const s of this.stations) {
       const { id, name } = s.feature.properties, item = this.noise.getLatest(id), level = item?.hasData ? Math.round(item.lpTotal_dB) : null;
       write(s.label, level === null ? '–' : String(level));
       s.level  = level;
       s.label.style.background = s.colour = level === null ? NO_LEVEL : NOISE_COLOURS[noiseCategory(item!.lpTotal_dB)];
-      const title = level === null ? `${name}: no level now` : `${name}: ${level} dB(A), calculated`;
+      const title = level === null ? tr('{0}: no level now', name) : tr('{0}: {1} dB(A), calculated', name, level);
       if (s.label.title !== title) s.label.title = title;
       if (id === this.stationId)
-        this.station.set({ name, about: s.feature.properties.isPublic === false ? 'Virtual station, yours only' : 'Virtual station',
+        this.station.set({ name, about: s.feature.properties.isPublic === false ? tr('Virtual station, yours only') : tr('Virtual station'),
                            level, colour: s.label.style.background, aircraft: item?.aircraftCount ?? 0 });
     }
     const home = this.camera() === 'ground' ? this.home() : null;
     if (home) {
       const item = this.levelAt(home);
-      this.station.set({ name: home.name, about: home.station ? 'Virtual station, from the ground' : [home.place!.address.town, 'from the ground'].filter(Boolean).join(', '),
+      this.station.set({ name: home.name, about: home.station ? tr('Virtual station, from the ground') : [home.place!.address.town, tr('from the ground')].filter(Boolean).join(', '),
                          level: item && Math.round(item.lpTotal_dB), colour: item ? NOISE_COLOURS[noiseCategory(item.lpTotal_dB)] : NO_LEVEL, aircraft: item?.aircraftCount ?? 0 });
     } else if (!this.stationId && this.station()) this.station.set(null);
     // What is heard where the person stands, else at the loudest station.
@@ -736,10 +739,10 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
     const climb = Math.round((pose?.climb ?? 0) * 60 * FEET / 50) * 50;
     return {
       name: labelLines(a)[0], heard: heard && { ...heard, level: Math.round(heard.level) },
-      about: [flight?.aircraftType ?? TRAFFIC_KINDS[this.source.kindOf(a.icao24)].label, flight?.registration, flight?.kind].filter(Boolean).join(' · '),
-      altitude: a.onGround ? 'On the ground' : a.baroAltitude === null ? 'Unknown' : `${(Math.round(a.baroAltitude * FEET / 10) * 10).toLocaleString('en')} ft`,
-      speed: a.velocity === null ? 'Unknown' : `${Math.round(a.velocity * KNOTS)} kt`,
-      climb: a.onGround ? '–' : `${climb > 0 ? '+' : ''}${climb.toLocaleString('en')} ft/min`,
+      about: [flight?.aircraftType ?? TRAFFIC_KINDS[this.source.kindOf(a.icao24)].label, flight?.registration, flight && PASSAGES[flight.kind].label].filter(Boolean).join(' · '),
+      altitude: a.onGround ? tr('On the ground') : a.baroAltitude === null ? tr('Unknown') : `${(Math.round(a.baroAltitude * FEET / 10) * 10).toLocaleString(locale())} ft`,
+      speed: a.velocity === null ? tr('Unknown') : `${Math.round(a.velocity * KNOTS)} kt`,
+      climb: a.onGround ? '–' : `${climb > 0 ? '+' : ''}${climb.toLocaleString(locale())} ft/min`,
       profile: flight && pose ? this.profileOf(flight, pose, utc) : null,
     };
   }
@@ -765,8 +768,8 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
   /** Why there is no level here. */
   silent(): string {
     const place = this.camera() === 'ground' ? this.home()?.place : null;
-    if (place && this.source.mode() !== 'replay') return 'The level of an address is calculated for past flights only';
-    return place?.error() ?? 'No level now: no aircraft heard, or no data';
+    if (place && this.source.mode() !== 'replay') return tr('The level of an address is calculated for past flights only');
+    return place?.error() ?? tr('No level now: no aircraft heard, or no data');
   }
   openedStation(): string | null { return this.camera() === 'ground' ? null : this.stationId; }
 

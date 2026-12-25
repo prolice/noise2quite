@@ -3,6 +3,8 @@ import { DecimalPipe } from '@angular/common';
 import { Subscription } from 'rxjs';
 import { DayLevel, PeriodNoise } from '../../../../core/models/geo-json.models';
 import { ApiService } from '../../../../core/services/api.service';
+import { HelpComponent } from '../../../../core/help/help.component';
+import { tenth, TextPipe, locale, tr } from '../../../../core/i18n/i18n';
 
 const W = 320, H = 96, LEFT = 24, BOTTOM = 14, TOP = 6;
 const DAY_MS = 86_400_000;
@@ -11,35 +13,36 @@ const DAY_MS = 86_400_000;
 @Component({
   selector: 'app-noise-period',
   standalone: true,
-  imports: [DecimalPipe],
+  imports: [DecimalPipe, HelpComponent, TextPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="per__choice" role="group" aria-label="Period">
+    <div class="per__choice" role="group" [attr.aria-label]="'Period' | t">
       @for (c of choices; track c.days) {
         <button type="button" [attr.aria-pressed]="days() === c.days" (click)="load(c.days)">{{ c.name }}</button>
       }
     </div>
     @if (!isPublic) {
-      <p class="per__note">The noise over many days is computed each morning for the public stations only. For your own point, the History tab gives the day of the replay.</p>
+      <p class="per__note">{{ 'The noise over many days is computed each morning for the public stations only. For your own point, the History tab gives the day of the replay.' | t }}</p>
     } @else if (failed()) {
-      <p class="per__note">The levels could not be loaded. <button type="button" class="per__retry" (click)="load(days())">Retry</button></p>
+      <p class="per__note">{{ 'The levels could not be loaded.' | t }} <button type="button" class="per__retry" (click)="load(days())">{{ 'Retry' | t }}</button></p>
     } @else if (found(); as f) {
       @if (f.days.length === 0) {
-        <p class="per__note">No day is computed yet for this station. The noise of the day before is added each morning.</p>
+        <p class="per__note">{{ 'No day is computed yet for this station. The noise of the day before is added each morning.' | t }}</p>
       } @else {
         <div class="per__lden">
           <b>{{ level(f.levels.lden_dB) }}</b>
-          <span><strong>Lden, dB(A)</strong><br>{{ f.days.length }} {{ f.days.length === 1 ? 'day' : 'days' }} computed out of {{ f.daysAsked }}</span>
+          <span><strong>Lden, dB(A)</strong><br>{{ '{0} of {1} days computed' | t:f.days.length:f.daysAsked }}</span>
+          <app-help topic="lden"/>
         </div>
         <table class="per__table">
-          <tr><th>Mean level</th><th>dB(A)</th><th>Recorded</th></tr>
-          <tr><td>Day, 7–19 h</td><td>{{ level(f.levels.day.leq_dB) }}</td><td>{{ f.levels.day.hoursRecorded | number:'1.0-0' }} h</td></tr>
-          <tr><td>Evening, 19–23 h</td><td>{{ level(f.levels.evening.leq_dB) }}</td><td>{{ f.levels.evening.hoursRecorded | number:'1.0-0' }} h</td></tr>
-          <tr><td>Night, 23–7 h</td><td>{{ level(f.levels.night.leq_dB) }}</td><td>{{ f.levels.night.hoursRecorded | number:'1.0-0' }} h</td></tr>
+          <tr><th>{{ 'Mean level' | t }}</th><th>dB(A)</th><th>{{ 'Recorded' | t }}</th></tr>
+          <tr><td>{{ 'Day, 7–19 h' | t }}</td><td>{{ level(f.levels.day.leq_dB) }}</td><td>{{ f.levels.day.hoursRecorded | number:'1.0-0' }} h</td></tr>
+          <tr><td>{{ 'Evening, 19–23 h' | t }}</td><td>{{ level(f.levels.evening.leq_dB) }}</td><td>{{ f.levels.evening.hoursRecorded | number:'1.0-0' }} h</td></tr>
+          <tr><td>{{ 'Night, 23–7 h' | t }}</td><td>{{ level(f.levels.night.leq_dB) }}</td><td>{{ f.levels.night.hoursRecorded | number:'1.0-0' }} h</td></tr>
         </table>
 
         <p class="per__read" aria-live="polite">{{ reading() }}</p>
-        <svg [attr.viewBox]="'0 0 ' + W + ' ' + H" role="img" [attr.aria-label]="'Lden of each day. ' + reading()"
+        <svg [attr.viewBox]="'0 0 ' + W + ' ' + H" role="img" [attr.aria-label]="('Lden of each day.' | t) + ' ' + reading()"
              (pointermove)="point($event)" (pointerdown)="point($event)" (pointerleave)="picked.set(null)">
           @for (g of plot().grid; track g.dB) {
             <line class="per__grid" [attr.x1]="LEFT" [attr.x2]="W" [attr.y1]="g.y" [attr.y2]="g.y"/>
@@ -52,19 +55,18 @@ const DAY_MS = 86_400_000;
           <text class="per__axis" [attr.x]="LEFT" [attr.y]="H - 2">{{ short(plot().first) }}</text>
           <text class="per__axis" [attr.x]="W" [attr.y]="H - 2" text-anchor="end">{{ short(plot().last) }}</text>
         </svg>
-        <details><summary>Table of the days</summary>
+        <details><summary>{{ 'Table of the days' | t }}</summary>
           <div class="per__days"><table class="per__table">
-            <tr><th>Day</th><th>Lden</th><th title="Above 45 dB(A)">Passes</th><th title="Share of the day with traffic data">Data</th></tr>
+            <tr><th>{{ 'Day' | t }}</th><th>Lden</th><th [title]="'Above 45 dB(A)' | t">{{ 'Passes' | t }}</th><th [title]="'Share of the day with traffic data' | t">{{ 'Data' | t }}</th></tr>
             @for (d of latestFirst(); track d.date) {
               <tr><td>{{ short(d.date) }}</td><td>{{ level(d.lden_dB) }}</td><td>{{ d.passCount }}</td><td>{{ d.recorded * 100 | number:'1.0-0' }} %</td></tr>
             }
           </table></div>
         </details>
-        <p class="per__note">{{ f.levels.passCount | number }} aircraft passes above 45 dB(A). Virtual station: aircraft noise computed, not measured.
-          {{ f.levels.partial ? 'The official Lden is that of a whole year.' : '' }}</p>
+        <p class="per__note">{{ '{0} aircraft passes above 45 dB(A). Virtual station: aircraft noise computed, not measured.' | t:(f.levels.passCount | number) }} {{ f.levels.partial ? ('The official Lden is that of a whole year.' | t) : '' }}</p>
       }
     } @else {
-      <p class="per__note" aria-live="polite">Loading…</p>
+      <p class="per__note" aria-live="polite">{{ 'Loading…' | t }}</p>
     }
   `,
   styles: [`
@@ -99,7 +101,7 @@ export class NoisePeriodComponent implements OnInit, OnDestroy {
   private asked?: Subscription;
 
   readonly W = W; readonly H = H; readonly LEFT = LEFT;
-  readonly choices = [{ days: 7, name: '7 days' }, { days: 30, name: '30 days' }, { days: 365, name: '1 year' }];
+  readonly choices = [{ days: 7, name: tr('{0} days', 7) }, { days: 30, name: tr('{0} days', 30) }, { days: 365, name: tr('1 year') }];
   readonly days   = signal(30);
   readonly found  = signal<PeriodNoise | null>(null);
   readonly failed = signal(false);
@@ -125,7 +127,7 @@ export class NoisePeriodComponent implements OnInit, OnDestroy {
 
   readonly reading = computed(() => {
     const d = this.picked();
-    return d ? `${short(d.date)}: Lden ${this.level(d.lden_dB)} dB(A), ${d.passCount} passes` : 'Lden of each day, dB(A)';
+    return d ? tr('{0}: Lden {1} dB(A), {2} passes', short(d.date), this.level(d.lden_dB), d.passCount) : tr('Lden of each day, dB(A)');
   });
 
   readonly short = short;
@@ -152,11 +154,11 @@ export class NoisePeriodComponent implements OnInit, OnDestroy {
       (best, p) => best && Math.abs(best.x - x) <= Math.abs(p.x - x) ? best : p, null)?.day ?? null);
   }
 
-  level(dB: number | null): string { return dB === null ? '–' : dB.toFixed(1); }
+  level(dB: number | null): string { return dB === null ? '–' : tenth(dB); }
 }
 
 const dayOf = (date: string): number => Math.round(Date.parse(date + 'T00:00:00Z') / DAY_MS);
 
 function short(date: string): string {
-  return new Date(date + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+  return new Date(date + 'T00:00:00Z').toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 }

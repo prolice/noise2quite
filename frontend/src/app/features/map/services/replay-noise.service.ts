@@ -1,3 +1,4 @@
+import { tr } from '../../../core/i18n/i18n';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Injectable, effect, inject, signal, untracked } from '@angular/core';
 import { Subscription } from 'rxjs';
@@ -105,7 +106,7 @@ export class ReplayNoiseService {
           this.done(start);
           this.retryAt.set(start, Date.now() + RETRY_MS);
           this.error.set(err instanceof HttpErrorResponse && err.status === 429
-            ? 'Too many requests: the noise comes back in a minute.' : 'The noise could not be loaded.');
+            ? tr('Too many requests: the noise comes back in a minute.') : tr('The noise could not be loaded.'));
         },
       }));
     }

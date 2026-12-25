@@ -1,3 +1,4 @@
+import { tr } from '../../../core/i18n/i18n';
 import { signal } from '@angular/core';
 import { Subscription } from 'rxjs';
 import { NoiseTimeline } from '../../../core/models/traffic.models';
@@ -60,7 +61,7 @@ export class ListeningPlace {
         this.parts.set(start, part);
         if (this.parts.size > MAX_PARTS) this.parts.delete(this.parts.keys().next().value!);
       },
-      error: () => { this.asked = null; this.retryAt = Date.now() + RETRY_MS; this.error.set('The level could not be loaded.'); },
+      error: () => { this.asked = null; this.retryAt = Date.now() + RETRY_MS; this.error.set(tr('The level could not be loaded.')); },
     }));
   }
 }

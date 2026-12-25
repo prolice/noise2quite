@@ -457,10 +457,12 @@ $attrib-h:    26px;   // Leaflet attribution bar
   }
 
   &__hint {
-    color:          #94a3b8;
+    color:          #5b6b82;
     font-style:     italic;
     font-size:      0.63rem;
     white-space:    nowrap;
+    overflow:       hidden;
+    text-overflow:  ellipsis;
     pointer-events: none;
   }
 }
@@ -475,7 +477,7 @@ $attrib-h:    26px;   // Leaflet attribution bar
   // Sit just below the coord-hud (zoom-col 50px + topbar 48px + coord-hud ~40px + 8px gap)
   top:             calc(#{$topbar-h} + 40px + 8px + 40px);
   left:            calc(50px + 5px);   // 50px zoom column + 5px margin
-  width:           260px;
+  width:           294px;
   background:      rgba(255, 255, 255, 0.92);
   backdrop-filter: blur(8px);
   border:          1px solid rgba(37, 99, 235, 0.18);
@@ -491,7 +493,7 @@ $attrib-h:    26px;   // Leaflet attribution bar
   overflow:        hidden;
 
   &__fold, &__moment button {
-    flex-shrink: 0; padding: 0.12rem 0.35rem; line-height: 1; font-size: 0.6rem; color: #1d4ed8; cursor: pointer;
+    flex-shrink: 0; min-width: 24px; min-height: 24px; padding: 0.12rem 0.35rem; line-height: 1; font-size: 0.6rem; color: #1d4ed8; cursor: pointer;
     background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 4px;
     &:hover:enabled { background: #dbeafe; }
     &:disabled { opacity: 0.4; cursor: default; }
@@ -560,7 +562,7 @@ $attrib-h:    26px;   // Leaflet attribution bar
 
   &__age {
     font-size:   0.6rem;
-    color:       #94a3b8;
+    color:       #5b6b82;
     flex-shrink: 0;
     font-family: 'Cascadia Code', 'Fira Code', monospace;
   }
@@ -661,7 +663,7 @@ $attrib-h:    26px;   // Leaflet attribution bar
 
     summary {
       font-size:  0.6rem;
-      color:      #94a3b8;
+      color:      #5b6b82;
       cursor:     pointer;
       list-style: none;
       font-weight: 600;
@@ -686,7 +688,7 @@ $attrib-h:    26px;   // Leaflet attribution bar
 
   &__empty {
     padding:    0.5rem 0.65rem;
-    color:      #94a3b8;
+    color:      #5b6b82;
     font-style: italic;
     font-size:  0.65rem;
   }
@@ -767,7 +769,7 @@ $attrib-h:    26px;   // Leaflet attribution bar
 
   &__section-label {
     font-size: 0.62rem; font-weight: 700; letter-spacing: 0.08em;
-    text-transform: uppercase; color: #9ca3af; margin: 0 0 0.35rem;
+    text-transform: uppercase; color: #5b6b82; margin: 0 0 0.35rem;
     &--debug { color: #22d3ee; }
   }
   &__list {
@@ -785,18 +787,18 @@ $attrib-h:    26px;   // Leaflet attribution bar
     width: 28px; height: 12px; border-radius: 3px; flex-shrink: 0;
     box-shadow: 0 1px 2px rgba(0,0,0,0.15);
     // 4-tier scale matching AircraftNoiseModel thresholds
-    &--quiet    { background: linear-gradient(90deg, #16a34a, #22c55e); }
-    &--moderate { background: linear-gradient(90deg, #ca8a04, #fbbf24); }
-    &--loud     { background: linear-gradient(90deg, #ea580c, #fb923c); }
+    &--quiet    { background: linear-gradient(90deg, #15803d, #22c55e); }
+    &--moderate { background: linear-gradient(90deg, #a16207, #fbbf24); }
+    &--loud     { background: linear-gradient(90deg, #c2410c, #fb923c); }
     &--intense  { background: linear-gradient(90deg, #dc2626, #f87171); }
     // legacy aliases kept for backward compat
-    &--low      { background: linear-gradient(90deg, #16a34a, #22c55e); }
-    &--medium   { background: linear-gradient(90deg, #ea580c, #f97316); }
+    &--low      { background: linear-gradient(90deg, #15803d, #22c55e); }
+    &--medium   { background: linear-gradient(90deg, #c2410c, #f97316); }
     &--high     { background: linear-gradient(90deg, #dc2626, #ef4444); }
   }
   &__range {
     margin-left: auto; font-size: 0.65rem; font-weight: 400;
-    color: #9ca3af; white-space: nowrap;
+    color: #5b6b82; white-space: nowrap;
   }
   &__cfg-btn {
     margin-left: auto; background: rgba(255,255,255,.15); border: none;
@@ -812,9 +814,9 @@ $attrib-h:    26px;   // Leaflet attribution bar
     display: inline-flex; align-items: center; gap: 3px;
     padding: 2px 7px; border-radius: 10px; font-size: 0.68rem; font-weight: 800;
     color: #fff; white-space: nowrap;
-    &--quiet     { background: #16a34a; }
-    &--moderate  { background: #ca8a04; }
-    &--loud      { background: #ea580c; }
+    &--quiet     { background: #15803d; }
+    &--moderate  { background: #a16207; }
+    &--loud      { background: #c2410c; }
     &--intense   { background: #dc2626; }
     &--none      { background: #6b7280; }
     &--computing { background: #7c3aed; font-style: italic; }
@@ -837,7 +839,7 @@ $attrib-h:    26px;   // Leaflet attribution bar
   }
   &__divider { border: none; border-top: 1px solid #f1f5f9; margin: 0.4rem 0; }
   &__traffic-grid {
-    display: grid; grid-template-columns: auto auto; gap: 0.15rem 0.8rem;
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.15rem 0.6rem; hyphens: auto; overflow-wrap: anywhere;
   }
   &__aircraft-row {
     display: flex; align-items: center; gap: 0.55rem;
@@ -892,15 +894,15 @@ $attrib-h:    26px;   // Leaflet attribution bar
       border-color: rgba(124,58,237,.5);
     }
     &--quiet {
-      background:   #16a34a;
+      background:   #15803d;
       border-color: rgba(22,163,74,.4);
     }
     &--moderate {
-      background:   #ca8a04;
+      background:   #a16207;
       border-color: rgba(202,138,4,.4);
     }
     &--loud {
-      background:   #ea580c;
+      background:   #c2410c;
       border-color: rgba(234,88,12,.4);
     }
     &--intense {
@@ -919,7 +921,6 @@ $attrib-h:    26px;   // Leaflet attribution bar
   &__vnp-unit {
     font-size:  0.55rem;
     font-weight: 500;
-    opacity:    0.85;
     margin-top: 1px;
   }
 
@@ -982,7 +983,7 @@ $attrib-h:    26px;   // Leaflet attribution bar
     text-transform: uppercase; color: #fff; margin: 0;
   }
   &__subtitle {
-    font-size: 0.6rem; color: rgba(255,255,255,0.6); font-weight: 500;
+    font-size: 0.6rem; color: rgba(255,255,255,0.88); font-weight: 500;
     letter-spacing: 0.05em; text-transform: uppercase;
   }
   &__collapse-btn {
@@ -1008,6 +1009,7 @@ $attrib-h:    26px;   // Leaflet attribution bar
   }
 
   &__body {
+    max-height: calc(100vh - 330px - var(--replay-h, 0px)); overflow-y: auto; scrollbar-width: thin;
     background: #fff;
     padding:    0.7rem 0.8rem 0.75rem;
     display:    flex;
@@ -1015,6 +1017,7 @@ $attrib-h:    26px;   // Leaflet attribution bar
     gap:        0.55rem;
   }
 
+  &__more { width: 100%; min-height: 32px; margin-bottom: .6rem; font: inherit; font-weight: 600; color: #1d4ed8; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; cursor: pointer; }
   &__intro {
     font-size:   0.74rem;
     color:       #374151;
@@ -1534,7 +1537,7 @@ $attrib-h:    26px;   // Leaflet attribution bar
     display: flex; align-items: center; justify-content: space-between;
     margin-bottom: 0.65rem;
   }
-  &__count     { font-size: 0.7rem; color: #94a3b8; font-weight: 500; }
+  &__count     { font-size: 0.7rem; color: #5b6b82; font-weight: 500; }
 
   &__btn {
     white-space: nowrap; flex-shrink: 0;
@@ -1569,7 +1572,7 @@ $attrib-h:    26px;   // Leaflet attribution bar
   &__row-info  { flex: 1; display: flex; flex-direction: column;
     gap: 0.12rem; min-width: 0; }
   &__row-name  { font-size: 0.78rem; font-weight: 600; color: #1e293b; }
-  &__row-id    { font-size: 0.62rem; color: #94a3b8; font-weight: 500; letter-spacing: 0.04em; }
+  &__row-id    { font-size: 0.62rem; color: #5b6b82; font-weight: 500; letter-spacing: 0.04em; }
   &__row-coords { font-size: 0.62rem; color: #64748b;
     font-family: 'Cascadia Code', 'Fira Code', monospace; }
   &__row-actions {
@@ -1583,7 +1586,7 @@ $attrib-h:    26px;   // Leaflet attribution bar
     &--danger:hover { background: #fef2f2; border-color: #fecaca; }
   }
   &__empty {
-    text-align: center; color: #94a3b8; font-size: 0.75rem; padding: 1.5rem 0;
+    text-align: center; color: #5b6b82; font-size: 0.75rem; padding: 1.5rem 0;
     font-style: italic;
   }
 }
@@ -1628,7 +1631,7 @@ $attrib-h:    26px;   // Leaflet attribution bar
 .cfg-section { margin-bottom: 0.25rem; }
 .cfg-section__label {
   font-size: 0.62rem; font-weight: 800; letter-spacing: 0.09em;
-  text-transform: uppercase; color: #94a3b8; margin-bottom: 0.35rem;
+  text-transform: uppercase; color: #5b6b82; margin-bottom: 0.35rem;
 }
 .cfg-divider { border: none; border-top: 1px solid #f1f5f9; margin: 0.6rem 0; }
 .cfg-row {
@@ -1644,7 +1647,7 @@ $attrib-h:    26px;   // Leaflet attribution bar
 }
 .cfg-row__info  { flex: 1; }
 .cfg-row__title { font-size: 0.78rem; font-weight: 600; color: #1e293b; display: block; }
-.cfg-row__desc  { font-size: 0.67rem; color: #94a3b8; display: block; margin-top: 0.1rem; }
+.cfg-row__desc  { font-size: 0.67rem; color: #5b6b82; display: block; margin-top: 0.1rem; }
 .cfg-badge {
   flex-shrink: 0;
   font-size: 0.72rem; font-weight: 800;
@@ -1652,7 +1655,7 @@ $attrib-h:    26px;   // Leaflet attribution bar
   &--amber { background: #fde68a; color: #78350f; border: 1px solid #f59e0b; }
 }
 
-$cfg-blue:   #3b82f6;
+$cfg-blue:   #2563eb;
 $cfg-amber:  #f59e0b;
 $cfg-violet: #8b5cf6;
 $cfg-teal:   #14b8a6;
@@ -2519,7 +2522,7 @@ $cfg-cyan:   #06b6d4;
     flex-shrink: 0;
   }
   &__req    { color: #dc2626; font-size: 0.72rem; }
-  &__opt    { color: #94a3b8; font-size: 0.68rem; font-weight: 400; }
+  &__opt    { color: #5b6b82; font-size: 0.68rem; font-weight: 400; }
 
   &__select-wrap {
     display:        flex;
@@ -2544,7 +2547,7 @@ $cfg-cyan:   #06b6d4;
 
   &__field-hint {
     font-size:  0.64rem;
-    color:      #94a3b8;
+    color:      #5b6b82;
     font-style: italic;
   }
 
@@ -2574,7 +2577,7 @@ $cfg-cyan:   #06b6d4;
     &::before {
       content:    '▶';
       font-size:  0.6rem;
-      color:      #94a3b8;
+      color:      #5b6b82;
       transition: transform 0.15s;
     }
 
@@ -2636,7 +2639,7 @@ $cfg-cyan:   #06b6d4;
     margin:        0;
     padding:       0.5rem 0.65rem;
     background:    #0f172a;
-    color:         #94a3b8;
+    color:         #5b6b82;
     border-radius: 6px;
     font-family:   'Cascadia Code', 'Fira Code', 'Consolas', monospace;
     font-size:     0.65rem;
@@ -2725,7 +2728,7 @@ $cfg-cyan:   #06b6d4;
 
   &__hint {
     font-size:  0.67rem;
-    color:      #94a3b8;
+    color:      #5b6b82;
   }
 
   &__status {
@@ -2746,7 +2749,7 @@ $cfg-cyan:   #06b6d4;
 
   &__empty {
     font-size:  0.75rem;
-    color:      #94a3b8;
+    color:      #5b6b82;
     font-style: italic;
     padding:    0.4rem 0;
   }
@@ -2796,7 +2799,7 @@ $cfg-cyan:   #06b6d4;
 
   &__list-meta {
     font-size:  0.65rem;
-    color:      #94a3b8;
+    color:      #5b6b82;
     display:    flex;
     flex-wrap:  wrap;
     align-items: center;
@@ -2892,6 +2895,7 @@ $cfg-cyan:   #06b6d4;
 
   // ── Coord HUD: push below zoom control ──────────────────────────────
   .coord-hud {
+    max-width: calc(100vw - 66px);
     font-size: 0.62rem;
     padding:   0.25rem 0.5rem;
     top:       calc(#{$topbar-h} + 10px);

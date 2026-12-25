@@ -109,7 +109,7 @@ describe('Menus of the top bar', () => {
   it('lets visitors sign in, and shows the delay of the live traffic', async () => {
     const html = await read('map.component.html');
     expect(html).toContain('(click)="login()"');
-    expect(html).toContain('aria-label="Traffic controls"');
+    expect(html).toContain('[attr.aria-label]="\'Traffic controls\' | t"');
   });
 
   it.each(['openVnpConfig()', 'openOverlayPanel()', 'openSettings()', 'toggleBbox(', 'toggleDebug()'])('%s is in one place only', async action => {

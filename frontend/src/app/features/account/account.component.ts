@@ -9,11 +9,12 @@ import { UserProfile, ChangePasswordRequest, TokenResponse, UpdateProfileRequest
 import { HasPermissionDirective } from '../../shared/directives/has-permission.directive';
 import { environment } from '../../../environments/environment';
 import { refusalMessage } from '../../core/services/refusal-message';
+import { LANGUAGES, TextPipe, chooseLanguage, language, readLanguage, tr } from '../../core/i18n/i18n';
 
 @Component({
   selector: 'app-account',
   standalone: true,
-  imports: [CommonModule, FormsModule, HasPermissionDirective],
+  imports: [CommonModule, FormsModule, HasPermissionDirective, TextPipe],
   template: `
     <div class="account-page">
       <div class="account-card">
@@ -27,38 +28,38 @@ import { refusalMessage } from '../../core/services/refusal-message';
             }
           </span>
           <div>
-            <h1 class="account-card__title">My Account</h1>
-            <p class="account-card__sub">{{ profile()?.accessLevel ?? 'Loading…' }}</p>
+            <h1 class="account-card__title">{{ 'My Account' | t }}</h1>
+            <p class="account-card__sub">{{ (profile()?.accessLevel ?? 'Loading…') | t }}</p>
           </div>
         </div>
 
         @if (auth.currentUser()?.mustChangePassword) {
           <p class="account-card__notice" role="alert">
-            This password was chosen for you. Change it below to get your permissions.
+            {{ 'This password was chosen for you. Change it below to get your permissions.' | t }}
           </p>
         }
 
         <!-- Profile info -->
         @if (loadingProfile()) {
-          <p class="account-card__loading">Loading…</p>
+          <p class="account-card__loading">{{ 'Loading…' | t }}</p>
         } @else if (profile()) {
           <dl class="account-card__dl">
-            <dt>Username</dt>    <dd>{{ profile()!.username }}</dd>
-            <dt>Email</dt>       <dd>{{ profile()!.email }}</dd>
-            <dt>Display Name</dt><dd>{{ profile()!.displayName ?? '—' }}</dd>
-            <dt>First Name</dt>  <dd>{{ profile()!.firstName ?? '—' }}</dd>
-            <dt>Last Name</dt>   <dd>{{ profile()!.lastName ?? '—' }}</dd>
-            <dt>Phone</dt>       <dd>{{ profile()!.phone ?? '—' }}</dd>
-            <dt>Language</dt>    <dd>{{ profile()!.preferredLanguage ?? '—' }}</dd>
-            <dt>Time Zone</dt>   <dd>{{ profile()!.timeZone ?? '—' }}</dd>
-            <dt>Theme</dt>       <dd>{{ profile()!.theme ?? '—' }}</dd>
-            <dt>Member Since</dt><dd>{{ profile()!.createdAt | date:'medium' }}</dd>
-            <dt>Last Login</dt>  <dd>{{ profile()!.lastLoginAt ? (profile()!.lastLoginAt | date:'medium') : '—' }}</dd>
+            <dt>{{ 'Username' | t }}</dt>    <dd>{{ profile()!.username }}</dd>
+            <dt>{{ 'Email' | t }}</dt>       <dd>{{ profile()!.email }}</dd>
+            <dt>{{ 'Display Name' | t }}</dt><dd>{{ profile()!.displayName ?? '—' }}</dd>
+            <dt>{{ 'First Name' | t }}</dt>  <dd>{{ profile()!.firstName ?? '—' }}</dd>
+            <dt>{{ 'Last Name' | t }}</dt>   <dd>{{ profile()!.lastName ?? '—' }}</dd>
+            <dt>{{ 'Phone' | t }}</dt>       <dd>{{ profile()!.phone ?? '—' }}</dd>
+            <dt>{{ 'Language' | t }}</dt>    <dd>{{ languageName(profile()!.preferredLanguage) }}</dd>
+            <dt>{{ 'Time Zone' | t }}</dt>   <dd>{{ profile()!.timeZone ?? '—' }}</dd>
+            <dt>{{ 'Theme' | t }}</dt>       <dd>{{ profile()!.theme ?? '—' }}</dd>
+            <dt>{{ 'Member Since' | t }}</dt><dd>{{ profile()!.createdAt | date:'medium' }}</dd>
+            <dt>{{ 'Last Login' | t }}</dt>  <dd>{{ profile()!.lastLoginAt ? (profile()!.lastLoginAt | date:'medium') : '—' }}</dd>
           </dl>
 
           <!-- External providers -->
           @if (profile()!.externalProviders.length) {
-            <h2 class="account-card__section">Linked Accounts</h2>
+            <h2 class="account-card__section">{{ 'Linked Accounts' | t }}</h2>
             <ul class="account-card__providers">
               @for (p of profile()!.externalProviders; track p.providerKey) {
                 <li>{{ p.provider }}</li>
@@ -70,30 +71,32 @@ import { refusalMessage } from '../../core/services/refusal-message';
 
           <!-- Edit profile -->
           @if (editMode()) {
-            <h2 class="account-card__section">Edit Profile</h2>
+            <h2 class="account-card__section">{{ 'Edit Profile' | t }}</h2>
             <form (ngSubmit)="onSaveProfile()" class="account-card__edit-form">
-              <label>Display Name
+              <label>{{ 'Display Name' | t }}
                 <input [(ngModel)]="editProfile.displayName" name="displayName" />
               </label>
-              <label>First Name
+              <label>{{ 'First Name' | t }}
                 <input [(ngModel)]="editProfile.firstName" name="firstName" />
               </label>
-              <label>Last Name
+              <label>{{ 'Last Name' | t }}
                 <input [(ngModel)]="editProfile.lastName" name="lastName" />
               </label>
-              <label>Phone
+              <label>{{ 'Phone' | t }}
                 <input [(ngModel)]="editProfile.phone" name="phone" />
               </label>
-              <label>Language
-                <input [(ngModel)]="editProfile.preferredLanguage" name="preferredLanguage" placeholder="en" />
+              <label>{{ 'Language' | t }}
+                <select [(ngModel)]="editProfile.preferredLanguage" name="preferredLanguage">
+                  @for (l of languages; track l.id) { <option [value]="l.id">{{ l.name }}</option> }
+                </select>
               </label>
-              <label>Time Zone
+              <label>{{ 'Time Zone' | t }}
                 <select [(ngModel)]="editProfile.timeZone" name="timeZone">
-                  <option value="">Browser default</option>
+                  <option value="">{{ 'Browser default' | t }}</option>
                   <optgroup label="UTC">
                     <option value="UTC">UTC</option>
                   </optgroup>
-                  <optgroup label="Europe">
+                  <optgroup [label]="'Europe' | t">
                     <option value="Europe/London">Europe/London (GMT/BST)</option>
                     <option value="Europe/Paris">Europe/Paris (CET/CEST)</option>
                     <option value="Europe/Brussels">Europe/Brussels (CET/CEST)</option>
@@ -107,7 +110,7 @@ import { refusalMessage } from '../../core/services/refusal-message';
                     <option value="Europe/Helsinki">Europe/Helsinki (EET/EEST)</option>
                     <option value="Europe/Moscow">Europe/Moscow (MSK)</option>
                   </optgroup>
-                  <optgroup label="Americas">
+                  <optgroup [label]="'Americas' | t">
                     <option value="America/New_York">America/New_York (ET)</option>
                     <option value="America/Chicago">America/Chicago (CT)</option>
                     <option value="America/Denver">America/Denver (MT)</option>
@@ -117,7 +120,7 @@ import { refusalMessage } from '../../core/services/refusal-message';
                     <option value="America/Sao_Paulo">America/Sao_Paulo (BRT)</option>
                     <option value="America/Mexico_City">America/Mexico_City (CST)</option>
                   </optgroup>
-                  <optgroup label="Asia / Pacific">
+                  <optgroup [label]="'Asia / Pacific' | t">
                     <option value="Asia/Dubai">Asia/Dubai (GST)</option>
                     <option value="Asia/Kolkata">Asia/Kolkata (IST)</option>
                     <option value="Asia/Bangkok">Asia/Bangkok (ICT)</option>
@@ -128,59 +131,59 @@ import { refusalMessage } from '../../core/services/refusal-message';
                     <option value="Australia/Sydney">Australia/Sydney (AEST/AEDT)</option>
                     <option value="Pacific/Auckland">Pacific/Auckland (NZST/NZDT)</option>
                   </optgroup>
-                  <optgroup label="Africa">
+                  <optgroup [label]="'Africa' | t">
                     <option value="Africa/Johannesburg">Africa/Johannesburg (SAST)</option>
                     <option value="Africa/Cairo">Africa/Cairo (EET)</option>
                     <option value="Africa/Lagos">Africa/Lagos (WAT)</option>
                   </optgroup>
                 </select>
               </label>
-              <label>Theme
-                <select [(ngModel)]="editProfile.theme" name="theme"><option value="light">Light</option><option value="dark">Dark</option></select>
-                <small>For the window of a noise station.</small>
+              <label>{{ 'Theme' | t }}
+                <select [(ngModel)]="editProfile.theme" name="theme"><option value="light">{{ 'Light' | t }}</option><option value="dark">{{ 'Dark' | t }}</option></select>
+                <small>{{ 'For the window of a noise station.' | t }}</small>
               </label>
               <div class="account-card__edit-actions">
-                <button type="submit" class="account-card__btn account-card__btn--save">Save</button>
-                <button type="button" class="account-card__btn account-card__btn--cancel" (click)="editMode.set(false)">Cancel</button>
+                <button type="submit" class="account-card__btn account-card__btn--save">{{ 'Save' | t }}</button>
+                <button type="button" class="account-card__btn account-card__btn--cancel" (click)="editMode.set(false)">{{ 'Cancel' | t }}</button>
               </div>
             </form>
           } @else {
-            <button class="account-card__btn account-card__btn--edit" (click)="startEdit()">Edit Profile</button>
+            <button class="account-card__btn account-card__btn--edit" (click)="startEdit()">{{ 'Edit Profile' | t }}</button>
           }
 
           <hr class="account-card__divider"/>
 
           <!-- Change password -->
-          <h2 class="account-card__section">Change Password</h2>
+          <h2 class="account-card__section">{{ 'Change Password' | t }}</h2>
           @if (pwMsg()) {
-            <p class="account-card__{{ pwMsg()!.startsWith('Error') ? 'error' : 'success' }}">{{ pwMsg() }}</p>
+            <p class="account-card__{{ pwDone() ? 'success' : 'error' }}">{{ pwMsg() }}</p>
           }
           <form (ngSubmit)="onChangePassword()" class="account-card__edit-form">
-            <label>Current Password
+            <label>{{ 'Current Password' | t }}
               <input [type]="showPasswords() ? 'text' : 'password'" [(ngModel)]="currentPassword" name="currentPassword" required autocomplete="current-password" />
             </label>
-            <label>New Password
+            <label>{{ 'New Password' | t }}
               <input [type]="showPasswords() ? 'text' : 'password'" [(ngModel)]="newPassword" name="newPassword" required minlength="8" autocomplete="new-password" />
             </label>
-            <label>Confirm New Password
+            <label>{{ 'Confirm New Password' | t }}
               <input [type]="showPasswords() ? 'text' : 'password'" [(ngModel)]="confirmPassword" name="confirmPassword" required autocomplete="new-password" />
             </label>
             <label class="account-card__check">
               <input type="checkbox" name="showPasswords" [ngModel]="showPasswords()" (ngModelChange)="showPasswords.set($event)" />
-              Show passwords
+              {{ 'Show passwords' | t }}
             </label>
-            <button type="submit" class="account-card__btn account-card__btn--save">Change Password</button>
+            <button type="submit" class="account-card__btn account-card__btn--save">{{ 'Change Password' | t }}</button>
           </form>
         } @else if (profileError()) {
           <p class="account-card__error">⚠ {{ profileError() }}</p>
         }
 
         <div class="account-card__actions">
-          <button class="account-card__btn account-card__btn--back" (click)="goToMap()">← Back to Map</button>
+          <button class="account-card__btn account-card__btn--back" (click)="goToMap()">← {{ 'Back to Map' | t }}</button>
           <button *appHasPermission="'Feature.ViewAdminPanel'"
                   class="account-card__btn account-card__btn--admin"
-                  (click)="goToAdmin()">🔧 Admin Panel</button>
-          <button class="account-card__btn account-card__btn--logout" (click)="auth.logout()">Sign out</button>
+                  (click)="goToAdmin()">🔧 {{ 'Admin Panel' | t }}</button>
+          <button class="account-card__btn account-card__btn--logout" (click)="auth.logout()">{{ 'Sign out' | t }}</button>
         </div>
       </div>
     </div>
@@ -223,7 +226,7 @@ import { refusalMessage } from '../../core/services/refusal-message';
                    padding: 0.6rem 0.8rem; margin: 0 0 1rem; }
       &__loading { font-size: 0.8rem; color: #6b7280; }
       &__error   { font-size: 0.8rem; color: #dc2626; }
-      &__success { font-size: 0.8rem; color: #16a34a; }
+      &__success { font-size: 0.8rem; color: #15803d; }
       &__providers { list-style: none; padding: 0; display: flex; gap: 0.5rem;
                      li { background: #eff6ff; border-radius: 6px; padding: 0.3rem 0.6rem;
                           font-size: 0.75rem; color: #2563eb; font-weight: 600; } }
@@ -243,7 +246,7 @@ import { refusalMessage } from '../../core/services/refusal-message';
                &--save   { background: #2563eb; color: #fff; &:hover { background: #1d4ed8; } }
                &--cancel { background: #f1f5f9; color: #374151; &:hover { background: #e2e8f0; } }
                &--admin  { background: #fef3c7; color: #92400e; &:hover { background: #fde68a; } }
-               &--logout { background: #fee2e2; color: #dc2626; &:hover { background: #fecaca; } } }
+               &--logout { background: #fee2e2; color: #b91c1c; &:hover { background: #fecaca; } } }
     }
   `],
 })
@@ -258,6 +261,8 @@ export class AccountComponent implements OnInit {
   readonly profileError   = signal<string | null>(null);
   readonly editMode       = signal(false);
   readonly pwMsg          = signal<string | null>(null);
+  readonly pwDone         = signal(false);
+  readonly languages      = LANGUAGES;
 
   editProfile: UpdateProfileRequest = {};
   currentPassword = '';
@@ -270,7 +275,7 @@ export class AccountComponent implements OnInit {
       .subscribe({
         next:  p  => { this.profile.set(p); this.loadingProfile.set(false); },
         error: () => {
-          this.profileError.set('Could not load profile from API.');
+          this.profileError.set(tr('Could not load profile from API.'));
           this.loadingProfile.set(false);
         },
       });
@@ -283,7 +288,7 @@ export class AccountComponent implements OnInit {
       firstName:         p?.firstName ?? undefined,
       lastName:          p?.lastName ?? undefined,
       phone:             p?.phone ?? undefined,
-      preferredLanguage: p?.preferredLanguage ?? undefined,
+      preferredLanguage: readLanguage(p?.preferredLanguage) ?? language(),
       timeZone:          p?.timeZone ?? undefined,
       theme:             readTheme(p?.theme) ?? this.theme.theme(),
     };
@@ -296,25 +301,28 @@ export class AccountComponent implements OnInit {
         next: () => {
           this.editMode.set(false);
           this.theme.choose(readTheme(this.editProfile.theme) ?? 'light');
+          const chosen = readLanguage(this.editProfile.preferredLanguage);
+          if (chosen && chosen !== language()) { chooseLanguage(chosen); return; }   // the page starts again
           this.ngOnInit(); // Reload profile
         },
-        error: err => this.profileError.set(refusalMessage(err, 'Failed to update profile.')),
+        error: err => this.profileError.set(refusalMessage(err, tr('Failed to update profile.'))),
       });
   }
 
   onChangePassword(): void {
     this.pwMsg.set(null);
+    this.pwDone.set(false);
     if (!this.currentPassword || !this.newPassword) {
-      this.pwMsg.set('Error: Fill in the current and the new password.');
+      this.pwMsg.set(tr('Fill in the current and the new password.'));
       return;
     }
     // Browsers fill the new password with the saved one, unseen behind the dots.
     if (this.newPassword === this.currentPassword) {
-      this.pwMsg.set('Error: The new password is the same as the current one. Your browser may have filled it in: tick "Show passwords" to check.');
+      this.pwMsg.set(tr('The new password is the same as the current one. Your browser may have filled it in: tick "Show passwords" to check.'));
       return;
     }
     if (this.newPassword !== this.confirmPassword) {
-      this.pwMsg.set('Error: The two new passwords are not the same.');
+      this.pwMsg.set(tr('The two new passwords are not the same.'));
       return;
     }
     const body: ChangePasswordRequest = {
@@ -326,17 +334,21 @@ export class AccountComponent implements OnInit {
         next: (tokens) => {
           // The old session is over everywhere; the new one also brings the permissions withheld until now.
           this.auth.replaceSession(tokens);
-          this.pwMsg.set('Password changed successfully.');
+          this.pwDone.set(true);
+          this.pwMsg.set(tr('Password changed successfully.'));
           this.currentPassword = '';
           this.newPassword = '';
           this.confirmPassword = '';
           this.showPasswords.set(false);
         },
         error: (err) => {
-          this.pwMsg.set('Error: ' + refusalMessage(err, 'Failed to change password.'));
+          this.pwMsg.set(refusalMessage(err, tr('Failed to change password.')));
         },
       });
   }
+
+  /** The field was free text before it was a list. */
+  languageName(value: string | null | undefined): string { return LANGUAGES.find(l => l.id === readLanguage(value))?.name ?? '—'; }
 
   goToMap(): void { this.router.navigate(['/map']); }
   goToAdmin(): void { this.router.navigate(['/admin']); }

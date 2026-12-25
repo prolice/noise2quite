@@ -1,3 +1,4 @@
+import { tenth } from '../../../core/i18n/i18n';
 import { Injectable, inject, OnDestroy, signal } from '@angular/core';
 import * as L from 'leaflet';
 import { Subscription } from 'rxjs';
@@ -99,7 +100,7 @@ export function footprintReach(profile: FootprintProfileDto): FootprintReach | n
 
 /** "850 m", "2.4 km". */
 export function formatReach(metres: number): string {
-  return metres < 950 ? `${Math.round(metres / 50) * 50} m` : `${(metres / 1000).toFixed(1)} km`;
+  return metres < 950 ? `${Math.round(metres / 50) * 50} m` : `${tenth(metres / 1000)} km`;
 }
 
 interface ReachLayer {

@@ -14,6 +14,13 @@ export const routes: Routes = [
     loadChildren: () =>
       import('./features/map/map.routes').then((m) => m.MAP_ROUTES),
   },
+  // Public: documentation. Its texts are read before, in the language of the visitor.
+  { path: 'docs', pathMatch: 'full', redirectTo: 'docs/top' },
+  {
+    path: 'docs/:chapter',
+    resolve: { docs: () => import('./features/docs/docs-text').then((m) => m.loadDocs()) },
+    loadComponent: () => import('./features/docs/docs.component').then((m) => m.DocsComponent),
+  },
   {
     // Public: login page
     path: 'login',

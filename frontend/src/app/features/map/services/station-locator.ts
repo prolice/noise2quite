@@ -1,3 +1,4 @@
+import { tr } from '../../../core/i18n/i18n';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { MapDataService } from './map-data.service';
@@ -6,7 +7,7 @@ export interface StationPlace { id: string; name: string; lat: number; lon: numb
 
 /** The id of a private station says nothing: its name does. */
 export const stationSign = (r: { id: string; name: string }): { id: string; name: string } =>
-  /^P-[0-9A-F]{10}$/i.test(r.id) ? { id: '', name: r.name || 'Private station' } : r;
+  /^P-[0-9A-F]{10}$/i.test(r.id) ? { id: '', name: r.name || tr('Private station') } : r;
 
 /** Any window can ask the map, flat or in 3D, to show where a station is. */
 @Injectable({ providedIn: 'root' })

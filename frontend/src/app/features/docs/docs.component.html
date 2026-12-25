@@ -1,0 +1,76 @@
+<header class="top">
+  <a routerLink="/map" class="top__map"><span aria-hidden="true">←</span> <b>{{ docs.back }}</b></a>
+  <div class="top__search" (keydown.escape)="asked.set('')">
+    <input type="search" [value]="asked()" (input)="asked.set($any($event.target).value)" [placeholder]="docs.search" [attr.aria-label]="docs.search" autocomplete="off" spellcheck="false">
+    @if (asked().trim()) {
+      <div class="top__found">
+        @for (f of found(); track $index) {
+          <a [routerLink]="['/docs', f.chapter]" (click)="show(f.chapter)"><b>{{ f.title }}</b><small>{{ docs.chapters[f.chapter].title }}</small><span>{{ f.text }}</span></a>
+        }
+        <p role="status" [class.unseen]="found().length">{{ found().length || docs.nothing }}</p>
+      </div>
+    }
+  </div>
+  <div class="top__set" role="group" [attr.aria-label]="'Language' | t">
+    @for (l of languages; track l.id) {
+      <button type="button" [attr.lang]="l.id" [attr.aria-pressed]="l.id === language" [attr.aria-label]="l.name" [title]="l.name" (click)="chooseLanguage(l.id)"><app-flag [language]="l.id"/></button>
+    }
+  </div>
+  <button type="button" class="top__theme" (click)="theme.toggle()" [attr.aria-label]="(theme.theme() === 'dark' ? 'Light window' : 'Dark window') | t" [title]="(theme.theme() === 'dark' ? 'Light window' : 'Dark window') | t">{{ theme.theme() === 'dark' ? '☀' : '☾' }}</button>
+</header>
+
+<section class="hero" id="docs-top" tabindex="-1" aria-labelledby="docs-title" (pointermove)="lead($event)" (pointerleave)="fly?.lead(null)">
+  <canvas #land aria-hidden="true"></canvas>
+  <div class="hero__text">
+    <h1 id="docs-title">{{ docs.title }}</h1>
+    <p>{{ docs.lead }}</p>
+  </div>
+  <div class="hero__foot">
+    <button type="button" (click)="toggleFlight()">{{ flying() ? '⏸ ' + docs.pause : '▶ ' + docs.play }}</button>
+    <p><b>{{ docs.fly }}</b> {{ docs.lead2 }}</p>
+  </div>
+</section>
+
+<div class="page">
+  <nav [attr.aria-label]="docs.contents">
+    <ol>@for (c of chapters; track c) {
+      <li><a [routerLink]="['/docs', c]" (click)="show(c, true)" [attr.aria-current]="reading() === c ? 'true' : null">{{ docs.chapters[c].title }}</a></li>
+    }</ol>
+  </nav>
+
+  <main>
+    @for (id of chapters; track id) {
+      @let c = docs.chapters[id];
+      <section [id]="'docs-' + id" tabindex="-1" [attr.aria-labelledby]="'docs-h-' + id">
+        <h2 [id]="'docs-h-' + id">{{ c.title }}</h2>
+        <p class="lead">{{ c.lead }}</p>
+
+        @switch (id) {
+          @case ('levels') { <div class="card"><app-docs-sum [docs]="docs"/></div> }
+          @case ('cone')   { <div class="card"><app-docs-cone [docs]="docs"/></div> }
+          @case ('lden')   { <div class="card"><app-docs-day [docs]="docs"/></div> }
+          @case ('reliability') {
+            <figure class="card gap">
+              <figcaption>{{ docs.gap.title }}</figcaption>
+              <div><span>{{ docs.gap.departures }}</span><i><b class="is-low" style="width: 1%"></b></i><strong>{{ -0.1 | number }} dB</strong></div>
+              <div><span>{{ docs.gap.arrivals }}</span><i><b style="width: 31%"></b></i><strong>+{{ 3.1 | number }} dB</strong></div>
+              <div class="gap__ends" aria-hidden="true"><span></span><i><small>{{ docs.gap.low }}</small><small>{{ docs.gap.high }}</small></i><strong></strong></div>
+            </figure>
+          }
+        }
+
+        @if (id === 'calculation') {
+          <ol class="steps">@for (p of c.points; track p[0]) { <li><h3>{{ p[0] }}</h3><p>{{ p[1] }}</p></li> }</ol>
+        } @else {
+          <dl [class.words]="id === 'words'">@for (p of c.points; track p[0]) { <div><dt>{{ p[0] }}</dt><dd>{{ p[1] }}</dd></div> }</dl>
+        }
+        @if (c.note) { <p class="note">{{ c.note }}</p> }
+
+        @switch (id) {
+          @case ('start') { <p class="go"><a routerLink="/map" [queryParams]="{ mode: 'replay' }">{{ docs.replay }}</a><a routerLink="/map" [queryParams]="{ mode: 'tracks' }">{{ docs.tracks }}</a></p> }
+          @case ('reliability') { <p class="go"><a [href]="method" target="_blank" rel="noopener">{{ docs.method }} ↗</a></p> }
+        }
+      </section>
+    }
+  </main>
+</div>

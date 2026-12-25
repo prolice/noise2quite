@@ -2,46 +2,47 @@
 <div class="m3__labels" #labels></div>
 
 @if (problem(); as text) {
-  <div class="m3__veil" role="alert"><p>{{ text }}</p><button type="button" class="m3__main" (click)="leave.emit()">Back to the 2D map</button></div>
+  <div class="m3__veil" role="alert"><p>{{ text }}</p><button type="button" class="m3__main" (click)="leave.emit()">{{ 'Back to the 2D map' | t }}</button></div>
 } @else if (loading() || veil()) {
-  <div class="m3__veil" role="status"><p>Loading the landscape…</p></div>
+  <div class="m3__veil" role="status"><p>{{ 'Loading the landscape…' | t }}</p></div>
 }
 
 @if (windows.shown('cameras')) {
-<div class="m3__cameras" role="group" aria-label="Camera">
+<div class="m3__cameras" role="group" [attr.aria-label]="'Camera' | t">
   @for (c of cameras; track c.id) { <button type="button" [attr.aria-pressed]="camera() === c.id" [title]="c.title" [disabled]="wholeDay() && c.id !== 'free' && c.id !== 'airport'" (click)="go(c.id)">{{ c.label }}</button> }
-  <button type="button" (click)="windows.close('cameras')" title="Close: the View menu opens it again" aria-label="Close this window">✕</button>
+  <button type="button" (click)="windows.close('cameras')" [title]="'Close: the View menu opens it again' | t" [attr.aria-label]="'Close this window' | t">✕</button>
 </div>
 }
 
 <aside class="m3__side" [class.m3__side--left]="wholeDay()">
   @if (wholeDay() && windows.shown('day')) {
-    <section class="m3__panel" aria-label="Whole day">
-      <button type="button" class="m3__close" (click)="windows.close('day')" title="Close: the View menu opens it again" aria-label="Close this window">✕</button>
+    <section class="m3__panel" [attr.aria-label]="'Whole day' | t">
+      <button type="button" class="m3__close" (click)="windows.close('day')" [title]="'Close: the View menu opens it again' | t" [attr.aria-label]="'Close this window' | t">✕</button>
       <h2 class="m3__place" role="status">{{ dayText() }}</h2>
-      <div class="m3__do"><button type="button" (click)="playDay()">{{ dayRuns() ? 'Start again' : 'Play the day' }}</button></div>
+      <div class="m3__do"><button type="button" (click)="playDay()">{{ (dayRuns() ? 'Start again' : 'Play the day') | t }}</button></div>
     </section>
   }
   @if (flight(); as f) {
-    <section class="m3__panel" aria-label="Selected flight">
-      <button type="button" class="m3__close" aria-label="Close" (click)="history.selectedId.set(null)">✕</button>
+    <section class="m3__panel" [attr.aria-label]="'Selected flight' | t">
+      <button type="button" class="m3__close" [attr.aria-label]="'Close' | t" (click)="history.selectedId.set(null)">✕</button>
       <h2>{{ f.callsign?.trim() || f.icao24.toUpperCase() }}</h2>
       <p>{{ about(f) }}</p>
       <p>{{ times(f) }}</p>
-      <div class="m3__do"><button type="button" (click)="replayFlight.emit(f)">Replay this flight</button></div>
+      <div class="m3__do"><button type="button" (click)="replayFlight.emit(f)">{{ 'Replay this flight' | t }}</button></div>
     </section>
   }
   @if (windows.shown('scene')) {
   <details class="m3__panel" [open]="roomy">
-    <summary>3D view</summary>
-    <button type="button" class="m3__close" (click)="windows.close('scene')" title="Close: the View menu opens it again" aria-label="Close this window">✕</button>
-    <div class="m3__seg" role="group" aria-label="Light">
+    <summary>{{ '3D view' | t }}</summary>
+    <button type="button" class="m3__close" (click)="windows.close('scene')" [title]="'Close: the View menu opens it again' | t" [attr.aria-label]="'Close this window' | t">✕</button>
+    <app-help class="m3__help" topic="scene"/>
+    <div class="m3__seg" role="group" [attr.aria-label]="'Light' | t">
       @for (l of lights; track l.id) { <button type="button" [attr.aria-pressed]="light() === l.id" (click)="light.set(l.id)">{{ l.label }}</button> }
     </div>
     @for (c of offered(); track c.id) {
       <label class="m3__choice" [title]="titles[c.id] ?? ''">{{ c.label }}<input type="checkbox" [checked]="shown()[c.id]" (change)="toggle(c.id)"></label>
       @if (c.id === 'noise' && shown().noise) {
-        <div class="m3__legend" title="Calculated by the server for each aircraft, over flat ground. Where two of them meet, the louder one is shown.">
+        <div class="m3__legend" [title]="'Calculated by the server for each aircraft, over flat ground. Where two of them meet, the louder one is shown.' | t">
           @for (l of legend; track l.level) { <span><i [style.background]="l.colour"></i>{{ l.level }}</span> } dB(A)
         </div>
       }
@@ -50,52 +51,52 @@
   }
 
   @if (card(); as c) {
-    <section class="m3__panel" aria-label="Selected aircraft">
-      <button type="button" class="m3__close" aria-label="Close" (click)="closeCard()">✕</button>
+    <section class="m3__panel" [attr.aria-label]="'Selected aircraft' | t">
+      <button type="button" class="m3__close" [attr.aria-label]="'Close' | t" (click)="closeCard()">✕</button>
       <h2>{{ c.name }}</h2>
       <p>{{ c.about }}</p>
       <dl>
-        <div><dt>Altitude</dt><dd>{{ c.altitude }}</dd></div>
-        <div><dt>Speed</dt><dd>{{ c.speed }}</dd></div>
-        <div><dt>Climb</dt><dd>{{ c.climb }}</dd></div>
-        <div><dt>Loudest station</dt><dd>@if (c.heard; as h) { <span class="m3__db" [style.background]="h.colour">{{ h.level }} dB(A)</span> } @else { Not heard }</dd></div>
+        <div><dt>{{ 'Altitude' | t }}</dt><dd>{{ c.altitude }}</dd></div>
+        <div><dt>{{ 'Speed' | t }}</dt><dd>{{ c.speed }}</dd></div>
+        <div><dt>{{ 'Climb' | t }}</dt><dd>{{ c.climb }}</dd></div>
+        <div><dt>{{ 'Loudest station' | t }}</dt><dd>@if (c.heard; as h) { <span class="m3__db" [style.background]="h.colour">{{ h.level }} dB(A)</span> } @else { {{ 'Not heard' | t }} }</dd></div>
       </dl>
-      @if (c.heard; as h) { <button type="button" class="m3__where" title="Show this station on the map" (click)="locator.locate(h.id)">🎯 {{ h.station }}</button> }
+      @if (c.heard; as h) { <button type="button" class="m3__where" [title]="'Show this station on the map' | t" (click)="locator.locate(h.id)">🎯 {{ h.station }}</button> }
       @if (c.profile; as p) {
-        <svg viewBox="0 0 100 30" preserveAspectRatio="none" role="img" aria-label="Altitude during the flight">
+        <svg viewBox="0 0 100 30" preserveAspectRatio="none" role="img" [attr.aria-label]="'Altitude during the flight' | t">
           <polyline [attr.points]="p.line" [attr.stroke]="p.colour"/><line [attr.x1]="p.x" [attr.x2]="p.x" y1="0" y2="30"/>
         </svg>
       }
       <div class="m3__do">
-        <button type="button" [attr.aria-pressed]="camera() === 'follow'" (click)="go('follow')">Follow</button>
-        <button type="button" [attr.aria-pressed]="camera() === 'cockpit'" (click)="go('cockpit')">Cockpit</button>
+        <button type="button" [attr.aria-pressed]="camera() === 'follow'" (click)="go('follow')">{{ 'Follow' | t }}</button>
+        <button type="button" [attr.aria-pressed]="camera() === 'cockpit'" (click)="go('cockpit')">{{ 'Cockpit' | t }}</button>
       </div>
     </section>
   }
   @if (station(); as s) {
-    <section class="m3__panel" aria-label="Selected station">
-      <button type="button" class="m3__close" aria-label="Close" (click)="camera() === 'ground' ? go('airport') : select(null)">✕</button>
+    <section class="m3__panel" [attr.aria-label]="'Selected station' | t">
+      <button type="button" class="m3__close" [attr.aria-label]="'Close' | t" (click)="camera() === 'ground' ? go('airport') : select(null)">✕</button>
       <h2 class="m3__place">{{ s.name }}</h2>
       <p>{{ s.about }}</p>
       @if (s.level !== null) {
         <b class="m3__big" [style.background]="s.colour">{{ s.level }}</b>
-        <p>dB(A), calculated · {{ s.aircraft }} aircraft heard</p>
+        <p>{{ 'dB(A), calculated · {0} aircraft heard' | t:s.aircraft }}</p>
       } @else {
         <b class="m3__big">–</b>
         <p>{{ silent() }}</p>
       }
       @if (openedStation(); as id) {
-        <div class="m3__do"><button type="button" (click)="lookUp(id)">Look up from here</button></div>
+        <div class="m3__do"><button type="button" (click)="lookUp(id)">{{ 'Look up from here' | t }}</button></div>
       } @else if (camera() === 'ground') {
-        <label class="m3__field">Station
+        <label class="m3__field">{{ 'Station' | t }}
           <select [value]="home()?.station ?? ''" (change)="listenAt($any($event.target).value)">
-            @if (!home()?.station) { <option value="">An address</option> }
+            @if (!home()?.station) { <option value="">{{ 'An address' | t }}</option> }
             @for (p of places(); track p.id) { <option [value]="p.id" [selected]="p.id === home()?.station">{{ p.name }}</option> }
           </select>
         </label>
         <form class="m3__field" (submit)="$event.preventDefault(); find(address.value)">
-          <label for="m3-address">Or an address</label>
-          <span><input #address id="m3-address" type="search" placeholder="Street, number, town" autocomplete="off"><button type="submit">Find</button></span>
+          <label for="m3-address">{{ 'Or an address' | t }}</label>
+          <span><input #address id="m3-address" type="search" [placeholder]="'Street, number, town' | t" autocomplete="off"><button type="submit">{{ 'Find' | t }}</button></span>
         </form>
         @if (search(); as text) { <p role="status">{{ text }}</p> }
         @for (a of found(); track $index) { <button type="button" class="m3__found" (click)="listenTo(a)">{{ a.name }}<small>{{ a.town }}</small></button> }

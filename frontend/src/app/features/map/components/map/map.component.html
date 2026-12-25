@@ -9,35 +9,35 @@
     <header class="topbar" [class.topbar--open]="menus.all()" role="banner">
       <div class="topbar__left">
       <button type="button" class="topbar__burger" (click)="menus.open.set(null); menus.all.set(!menus.all())"
-              [attr.aria-expanded]="menus.all()" aria-controls="topbar-menus" aria-label="Menus"><i></i><i></i><i></i></button>
+              [attr.aria-expanded]="menus.all()" aria-controls="topbar-menus" [attr.aria-label]="'Menus' | t"><i></i><i></i><i></i></button>
 
-      <a class="topbar__brand" (click)="$event.stopPropagation()" href="/map" title="Noise2Quite — back to map">
+      <a class="topbar__brand" (click)="$event.stopPropagation()" href="/map" [title]="'Noise2Quite — back to map' | t">
         <img class="topbar__logo" [src]="imageUrl.logoTransparentUrl" alt="Noise2Quite" (error)="$any($event.target).style.display = 'none'" />
         <span class="topbar__brand-name">Noise2Quite</span>
       </a>
       @if (news.stage) {
-        <button type="button" class="topbar__stage" [class.topbar__stage--new]="news.unread()" (click)="news.show()" [title]="'Version ' + news.version + ': what is new'">{{ news.stage }}</button>
+        <button type="button" class="topbar__stage" [class.topbar__stage--new]="news.unread()" (click)="news.show()" [title]="'Version {0}: what is new' | t:news.version">{{ news.stage }}</button>
       }
 
-      <nav class="topbar__nav" id="topbar-menus" aria-label="Map controls">
+      <nav class="topbar__nav" id="topbar-menus" [attr.aria-label]="'Map controls' | t">
 
         <!-- ── Airport: only administrators change it ── -->
-        <app-bar-menu name="airport" icon="✈" hint="Airport" [label]="activeAirport().icao + (activeAirport().city ? ' · ' + activeAirport().city : '')">
+        <app-bar-menu name="airport" icon="✈" [hint]="'Airport' | t" [label]="activeAirport().icao + (activeAirport().city ? ' · ' + activeAirport().city : '')">
           <div class="bar-head"><b>{{ activeAirport().name || activeAirport().icao }}</b>
-            <small>{{ activeAirport().hasVnpFile ? activeAirport().vnpCount + ' noise stations' : 'No noise station' }}</small></div>
+            <small>{{ activeAirport().hasVnpFile ? ('{0} noise stations' | t:activeAirport().vnpCount) : ('No noise station' | t) }}</small></div>
           <dl class="bar-clocks">
             <div><dt>UTC</dt><dd>{{ utcClock() }}</dd></div>
             @if (localClock()) { <div><dt>{{ localClockLabel() }}</dt><dd>{{ localClock() }}</dd></div> }
           </dl>
           @if (canSwitchAirport()) {
             <div class="bar-search">
-              <input type="search" [value]="airportSearchQuery()" (input)="onAirportSearchInput($any($event.target).value)" placeholder="Search airport…"
-                     autocomplete="off" spellcheck="false" aria-label="Search airport by ICAO, name or city"/>
-              @if (airportSwitching()) { <span class="bar-search__wait" role="status" aria-label="Changing airport"></span> }
+              <input type="search" [value]="airportSearchQuery()" (input)="onAirportSearchInput($any($event.target).value)" [placeholder]="'Search airport…' | t"
+                     autocomplete="off" spellcheck="false" [attr.aria-label]="'Search airport by ICAO, name or city' | t"/>
+              @if (airportSwitching()) { <span class="bar-search__wait" role="status" [attr.aria-label]="'Changing airport' | t"></span> }
             </div>
             @if (airportSearchOpen()) {
               @for (apt of airportSearchResults(); track apt.icao) {
-                <button type="button" class="bar-item" role="menuitem" (click)="selectAirport(apt)">
+                <button type="button" class="bar-item" data-closes (click)="selectAirport(apt)">
                   <i>{{ apt.hasVnpFile ? '📡' : '✈' }}</i>
                   <span>{{ apt.icao }}{{ apt.iata ? ' / ' + apt.iata : '' }} · {{ apt.name }}<small>{{ apt.city }}{{ apt.city && apt.country ? ', ' : '' }}{{ apt.country }}</small></span>
                 </button>
@@ -47,70 +47,74 @@
         </app-bar-menu>
 
         <!-- ── What the map shows ── -->
-        <app-bar-menu name="mode" [icon]="modes[mode()].icon" [label]="modes[mode()].label" hint="What the map shows">
+        <app-bar-menu name="mode" [icon]="modes[mode()].icon" [label]="modes[mode()].label" [hint]="'What the map shows' | t">
           @for (m of modeList; track m) {
-            <button type="button" class="bar-item" role="menuitemradio" [attr.aria-checked]="mode() === m" (click)="setMode(m)">
+            <button type="button" class="bar-item" data-closes [attr.aria-pressed]="mode() === m" (click)="setMode(m)">
               <i>{{ modes[m].icon }}</i><span>{{ modes[m].label }}<small>{{ modes[m].about }}</small></span></button>
           }
         </app-bar-menu>
 
         <!-- ── View: every floating window, and what is drawn on the map ── -->
-        <app-bar-menu name="view" icon="👁" label="View" hint="Windows and layers of the map">
-          <h3 class="bar-title">Windows</h3>
+        <app-bar-menu name="view" icon="👁" [label]="'View' | t" [hint]="'Windows and layers of the map' | t">
+          <h3 class="bar-title">{{ 'Windows' | t }}</h3>
           @for (w of windowList(); track w.id) {
-            <button type="button" class="bar-item" role="menuitemcheckbox" [attr.aria-checked]="windows.shown(w.id)" (click)="windows.toggle(w.id)">
+            <button type="button" class="bar-item" [attr.aria-pressed]="windows.shown(w.id)" (click)="windows.toggle(w.id)">
               <i>{{ w.icon }}</i><span>{{ w.label }}</span></button>
           }
           @if (mode() === 'tracks') {
-            <button type="button" class="bar-item" role="menuitemcheckbox" [attr.aria-checked]="trackSelection.open()" (click)="trackSelection.open.set(!trackSelection.open())">
-              <i>⛶</i><span>Select flights</span></button>
+            <button type="button" class="bar-item" [attr.aria-pressed]="trackSelection.open()" (click)="trackSelection.open.set(!trackSelection.open())">
+              <i>⛶</i><span>{{ 'Select flights' | t }}</span></button>
           }
           @if (canUseDebug()) {
-            <button type="button" class="bar-item" role="menuitemcheckbox" [attr.aria-checked]="debugEnabled()" (click)="toggleDebug()">
-              <i>🐞</i><span>Debug console</span></button>
+            <button type="button" class="bar-item" [attr.aria-pressed]="debugEnabled()" (click)="toggleDebug()">
+              <i>🐞</i><span>{{ 'Debug console' | t }}</span></button>
           }
           <div class="bar-pair">
-            <button type="button" (click)="showAllWindows()">Show all</button>
-            <button type="button" (click)="windows.tidy()" title="Each window goes back to its first place">Put back in place</button>
+            <button type="button" (click)="showAllWindows()">{{ 'Show all' | t }}</button>
+            <button type="button" (click)="windows.tidy()" [title]="'Each window goes back to its first place' | t">{{ 'Put back in place' | t }}</button>
           </div>
           @if (!in3d()) {
-            <h3 class="bar-title">On the map</h3>
+            <h3 class="bar-title">{{ 'On the map' | t }}</h3>
             @if (mode() === 'live') {
-              <button type="button" class="bar-item" role="menuitemcheckbox" [attr.aria-checked]="trafficEnabled()" (click)="toggleTraffic(!trafficEnabled())">
-                <i>✈</i><span>Traffic</span></button>
+              <button type="button" class="bar-item" [attr.aria-pressed]="trafficEnabled()" (click)="toggleTraffic(!trafficEnabled())">
+                <i>✈</i><span>{{ 'Traffic' | t }}</span></button>
             }
-            <button type="button" class="bar-item" role="menuitemcheckbox" [attr.aria-checked]="vnpMarkersVisible()" (click)="toggleVnpMarkers(!vnpMarkersVisible())">
-              <i>📡</i><span>Noise stations</span></button>
-            <button type="button" class="bar-item" role="menuitemcheckbox" [attr.aria-checked]="stationNames()" [disabled]="!vnpMarkersVisible()" (click)="stationNames.set(!stationNames())">
-              <i>🏷</i><span>Names of the stations</span></button>
-            <button type="button" class="bar-item" role="menuitemcheckbox" [attr.aria-checked]="vnpCirclesVisible()" (click)="toggleVnpCircles(!vnpCirclesVisible())">
-              <i>◎</i><span>Listening cones</span></button>
-            <button type="button" class="bar-item" role="menuitemcheckbox" [attr.aria-checked]="bboxEnabled()" (click)="toggleBbox(!bboxEnabled())">
-              <i>⬡</i><span>Monitoring area</span></button>
+            <button type="button" class="bar-item" [attr.aria-pressed]="vnpMarkersVisible()" (click)="toggleVnpMarkers(!vnpMarkersVisible())">
+              <i>📡</i><span>{{ 'Noise stations' | t }}</span></button>
+            <button type="button" class="bar-item" [attr.aria-pressed]="stationNames()" [disabled]="!vnpMarkersVisible()" (click)="stationNames.set(!stationNames())">
+              <i>🏷</i><span>{{ 'Names of the stations' | t }}</span></button>
+            <button type="button" class="bar-item" [attr.aria-pressed]="vnpCirclesVisible()" (click)="toggleVnpCircles(!vnpCirclesVisible())">
+              <i>◎</i><span>{{ 'Listening cones' | t }}</span></button>
+            <button type="button" class="bar-item" [attr.aria-pressed]="bboxEnabled()" (click)="toggleBbox(!bboxEnabled())">
+              <i>⬡</i><span>{{ 'Monitoring area' | t }}</span></button>
           }
-          <h3 class="bar-title">This site</h3>
-          <button type="button" class="bar-item" role="menuitem" (click)="news.show()"><i>✨</i><span>What's new<small>Version {{ news.version }}</small></span></button>
+          <h3 class="bar-title">{{ 'This site' | t }}</h3>
+          <a class="bar-item" data-closes href="#/docs/top" target="_blank" rel="noopener"><i>📖</i><span>{{ 'Documentation' | t }}<small>{{ 'Understand the noise and this site' | t }}</small></span></a>
+          <button type="button" class="bar-item" data-closes (click)="reliability.show()"><i>⚖</i><span>{{ 'How reliable are the levels?' | t }}</span></button>
+          <button type="button" class="bar-item" data-closes (click)="news.show()"><i>✨</i><span>{{ 'What’s new' | t }}<small>{{ 'Version {0}' | t:news.version }}</small></span></button>
         </app-bar-menu>
 
         <!-- ── Where is this station? ── -->
-        <app-bar-menu name="stations" icon="📡" label="Stations" hint="Find a noise station on the map">
-          <h3 class="bar-title">Find on the map</h3>
+        <app-bar-menu name="stations" icon="📡" [label]="'Stations' | t" [hint]="'Find a noise station on the map' | t">
+          <button type="button" class="bar-item" [attr.aria-pressed]="stationTable.open()" (click)="stationTable.open.set(!stationTable.open())">
+            <i>📋</i><span>{{ 'Table of the levels' | t }}<small>{{ 'What the map shows, as a list' | t }}</small></span></button>
+          <h3 class="bar-title">{{ 'Find on the map' | t }}</h3>
           @for (s of locator.stations(); track s.id) {
-            <button type="button" class="bar-item" role="menuitem" (click)="locator.locate(s.id)">
-              <i>🎯</i><span>@if (sign(s).id) { <b>{{ s.id }}</b> } {{ sign(s).name }}@if (!sign(s).id) { <small>Private</small> }</span></button>
-          } @empty { <p class="bar-none">No noise station at this airport.</p> }
+            <button type="button" class="bar-item" data-closes (click)="locator.locate(s.id)">
+              <i>🎯</i><span>@if (sign(s).id) { <b>{{ s.id }}</b> } {{ sign(s).name }}@if (!sign(s).id) { <small>{{ 'Private' | t }}</small> }</span></button>
+          } @empty { <p class="bar-none">{{ 'No noise station at this airport.' | t }}</p> }
         </app-bar-menu>
 
         @if (canUseAnyTool()) {
-          <app-bar-menu name="tools" icon="🛠" label="Tools" hint="Map tools" [active]="vnpConfigOpen() || overlayPanelOpen() || settingsOpen()">
+          <app-bar-menu name="tools" icon="🛠" [label]="'Tools' | t" [hint]="'Map tools' | t" [active]="vnpConfigOpen() || overlayPanelOpen() || settingsOpen()">
             @if (canUseSensors()) {
-              <button type="button" class="bar-item" role="menuitem" (click)="openVnpConfig()"><i>📡</i><span>Sensors<small>Configure the virtual noise points</small></span></button>
+              <button type="button" class="bar-item" data-closes (click)="openVnpConfig()"><i>📡</i><span>{{ 'Sensors' | t }}<small>{{ 'Configure the virtual noise points' | t }}</small></span></button>
             }
             @if (canUseLayers()) {
-              <button type="button" class="bar-item" role="menuitem" (click)="openOverlayPanel()"><i>🗂</i><span>Layers<small>Your own layers on the map</small></span></button>
+              <button type="button" class="bar-item" data-closes (click)="openOverlayPanel()"><i>🗂</i><span>{{ 'Layers' | t }}<small>{{ 'Your own layers on the map' | t }}</small></span></button>
             }
             @if (canUseSettings()) {
-              <button type="button" class="bar-item" role="menuitem" (click)="openSettings()"><i>⚙</i><span>Settings<small>Background, labels, calculation</small></span></button>
+              <button type="button" class="bar-item" data-closes (click)="openSettings()"><i>⚙</i><span>{{ 'Settings' | t }}<small>{{ 'Background, labels, calculation' | t }}</small></span></button>
             }
           </app-bar-menu>
         }
@@ -119,22 +123,22 @@
 
       <!-- ── The moment shown, in the middle ── -->
       <div class="topbar__now">
-        <div class="topbar__flat" role="group" aria-label="Flat map or 3D map">
+        <div class="topbar__flat" role="group" [attr.aria-label]="'Flat map or 3D map' | t">
           <button type="button" [attr.aria-pressed]="!in3d()" (click)="show3d(false)">2D</button>
-          <button type="button" [attr.aria-pressed]="in3d()" (click)="show3d(true)" title="The same aircraft above the landscape">3D</button>
+          <button type="button" [attr.aria-pressed]="in3d()" (click)="show3d(true)" [title]="'The same aircraft above the landscape' | t">3D</button>
         </div>
         @if (mode() !== 'live') {
           @if (trackDate(); as date) {
             <span class="tb-badge topbar__past">{{ dayLabel(date) }}{{ mode() === 'replay' && replay.speed() !== 1 ? ' · ' + replay.speed() + '×' : '' }}</span>
           }
         } @else {
-          <div class="topbar__live" aria-label="Traffic controls">
-            <span class="tb-badge tb-badge--amber tb-badge--delay" title="Mandatory delay — live data is not available">−{{ delayS() }} s</span>
-            @if (trafficEnabled()) { <span class="tb-badge" title="Aircraft on the map">{{ aircraftCount() }}</span> }
+          <div class="topbar__live" [attr.aria-label]="'Traffic controls' | t">
+            <span class="tb-badge tb-badge--amber tb-badge--delay" [title]="'Mandatory delay — live data is not available' | t">−{{ delayS() }} s</span>
+            @if (trafficEnabled()) { <span class="tb-badge" [title]="'Aircraft on the map' | t">{{ aircraftCount() }}</span> }
           </div>
         }
         @if (debugEnabled()) {
-          <span class="tb-debug-pill" [class.tb-debug-pill--needs-traffic]="!trafficEnabled()" title="Debug overlay: cyan = next checkpoint, orange = position in 15 s">
+          <span class="tb-debug-pill" [class.tb-debug-pill--needs-traffic]="!trafficEnabled()" [title]="'Debug overlay: cyan = next checkpoint, orange = position in 15 s' | t">
             {{ trafficEnabled() ? '🎯 Overlay ON' : '🎯 Need traffic' }}</span>
         }
       </div>
@@ -147,17 +151,24 @@
           }
         </div>
 
+        <app-bar-menu class="bar-user" name="language" [end]="true" [hint]="'Language' | t" [label]="language.toUpperCase()">
+          <app-flag barIcon [language]="language"/>
+          @for (l of languages; track l.id) {
+            <button type="button" class="bar-item" data-closes [attr.aria-pressed]="l.id === language" [attr.lang]="l.id" (click)="chooseLanguage(l.id)"><i><app-flag [language]="l.id"/></i><span>{{ l.name }}</span></button>
+          }
+        </app-bar-menu>
+
         @if (isLoggedIn()) {
-          <app-bar-menu class="bar-user" name="user" icon="👤" [end]="true" hint="Your account" [label]="currentUser()?.displayName ?? currentUser()?.username ?? 'Account'">
+          <app-bar-menu class="bar-user" name="user" icon="👤" [end]="true" [hint]="'Your account' | t" [label]="(currentUser()?.displayName ?? currentUser()?.username ?? 'Account') | t">
             <div class="bar-head"><b>{{ currentUser()?.displayName ?? currentUser()?.username }}</b><small>{{ currentUser()?.accessLevel }}</small></div>
-            <button type="button" class="bar-item" role="menuitem" (click)="goToAccount()"><i>👤</i><span>My Account</span></button>
+            <button type="button" class="bar-item" data-closes (click)="goToAccount()"><i>👤</i><span>{{ 'My Account' | t }}</span></button>
             @if (authSvc.hasPermission('Feature.ViewAdminPanel')) {
-              <button type="button" class="bar-item bar-item--admin" role="menuitem" (click)="goToAdmin()"><i>🔧</i><span>Admin Panel</span></button>
+              <button type="button" class="bar-item bar-item--admin" data-closes (click)="goToAdmin()"><i>🔧</i><span>{{ 'Admin Panel' | t }}</span></button>
             }
-            <button type="button" class="bar-item bar-item--danger" role="menuitem" (click)="logout()"><i>🚪</i><span>Sign out</span></button>
+            <button type="button" class="bar-item bar-item--danger" data-closes (click)="logout()"><i>🚪</i><span>{{ 'Sign out' | t }}</span></button>
           </app-bar-menu>
         } @else {
-          <button type="button" class="topbar__signin" (click)="login()">Sign In</button>
+          <button type="button" class="topbar__signin" (click)="login()" [attr.aria-label]="'Sign In' | t"><i aria-hidden="true">👤</i><span>{{ 'Sign In' | t }}</span></button>
         }
       </div>
     </header>
@@ -173,20 +184,20 @@
 
     <!-- ── Coordinate HUD (draggable) ──────────────────────────────────── -->
     <div class="coord-hud" appDraggable=".coord-hud" [class.is-closed]="!windows.shown('coordinates')"
-         aria-label="Map coordinates" aria-live="polite">
+         [attr.aria-label]="'Map coordinates' | t" aria-live="polite">
 
       <!-- drag handle -->
-      <span class="coord-hud__drag" title="Drag to move">⠿</span>
+      <span class="coord-hud__drag" [title]="'Drag to move' | t">⠿</span>
 
       <span class="coord-hud__icon">📍</span>
       @if (mouseCoords(); as c) {
         <span class="coord-hud__block">
-          <span class="coord-hud__label">Lat</span>
+          <span class="coord-hud__label">{{ 'Lat' | t }}</span>
           <span class="coord-hud__val">{{ c.lat | number:'1.6-6' }}°</span>
         </span>
         <span class="coord-hud__sep"></span>
         <span class="coord-hud__block">
-          <span class="coord-hud__label">Lon</span>
+          <span class="coord-hud__label">{{ 'Lon' | t }}</span>
           <span class="coord-hud__val">{{ c.lon | number:'1.6-6' }}°</span>
         </span>
         <span class="coord-hud__sep"></span>
@@ -195,14 +206,14 @@
           <span class="coord-hud__dms">{{ lonDMS(c.lon) }}</span>
         </span>
       } @else {
-        <span class="coord-hud__hint">Hover map for coordinates</span>
+        <span class="coord-hud__hint">{{ 'Hover map for coordinates' | t }}</span>
       }
-      <button type="button" class="win-close win-close--light" (click)="windows.close('coordinates')" title="Close: the View menu opens it again" aria-label="Close this window">✕</button>
+      <button type="button" class="win-close win-close--light" (click)="windows.close('coordinates')" [title]="'Close: the View menu opens it again' | t" [attr.aria-label]="'Close this window' | t">✕</button>
     </div>
 
     <!-- ── METAR HUD (draggable): now, or at the moment shown of a past day ──────────────────────────── -->
     <div class="metar-hud" appDraggable=".metar-hud__header" [class.is-closed]="!windows.shown('weather')" [class.metar-hud--past]="mode() !== 'live'"
-         aria-label="METAR weather" aria-live="polite">
+         [attr.aria-label]="'METAR weather' | t" aria-live="polite">
 
       <!-- drag handle -->
       <div class="metar-hud__header">
@@ -220,22 +231,23 @@
           </span>
         }
         @if (weather(); as m) {
-          <span class="metar-hud__age" title="Time of the observation (UTC)">
+          <span class="metar-hud__age" [title]="'Time of the observation (UTC)' | t">
             {{ m.observedAtUtc | date:'HH:mm' : 'UTC' }}Z
           </span>
         }
+        <app-help topic="weather"/>
         <button type="button" class="metar-hud__fold" (click)="metarCollapsed.set(!metarCollapsed())"
-                [attr.aria-expanded]="!metarCollapsed()" aria-label="Weather details">{{ metarCollapsed() ? '▼' : '▲' }}</button>
-        <button type="button" class="win-close win-close--light" (click)="windows.close('weather')" title="Close: the View menu opens it again" aria-label="Close this window">✕</button>
+                [attr.aria-expanded]="!metarCollapsed()" [attr.aria-label]="'Weather details' | t">{{ metarCollapsed() ? '▼' : '▲' }}</button>
+        <button type="button" class="win-close win-close--light" (click)="windows.close('weather')" [title]="'Close: the View menu opens it again' | t" [attr.aria-label]="'Close this window' | t">✕</button>
       </div>
 
       @if (!metarCollapsed()) {
       @if (mode() !== 'live' && weather()) {
-        <div class="metar-hud__moment" title="The weather below was the last reported at this moment">
-          <span>At <b>{{ weatherTime().local }}</b> · {{ weatherTime().utc }} UTC</span>
+        <div class="metar-hud__moment" [title]="'The weather below was the last reported at this moment' | t">
+          <span>{{ 'At' | t }} <b>{{ weatherTime().local }}</b> · {{ weatherTime().utc }} UTC</span>
           @if (mode() === 'tracks') {
-            <button type="button" (click)="history.stepWeather(-1)" [disabled]="!history.reportBeside(-1)" title="Report before" aria-label="Weather report before">‹</button>
-            <button type="button" (click)="history.stepWeather(1)" [disabled]="!history.reportBeside(1)" title="Report after" aria-label="Weather report after">›</button>
+            <button type="button" (click)="history.stepWeather(-1)" [disabled]="!history.reportBeside(-1)" [title]="'Report before' | t" [attr.aria-label]="'Weather report before' | t">‹</button>
+            <button type="button" (click)="history.stepWeather(1)" [disabled]="!history.reportBeside(1)" [title]="'Report after' | t" [attr.aria-label]="'Weather report after' | t">›</button>
           }
         </div>
       }
@@ -256,7 +268,7 @@
                 @default               { · }
               }
             </span>
-            <span class="metar-hud__cond-label">{{ m.weatherLabel ?? 'Not reported' }}</span>
+            <span class="metar-hud__cond-label">{{ m.weatherLabel ? weatherText(m.weatherLabel) : ('Not reported' | t) }}</span>
           </div>
 
           <!-- Row 2: Temp / Dewpoint -->
@@ -266,7 +278,7 @@
               <span class="metar-hud__val">{{ m.temp }}&thinsp;°C</span>
             } @else { <span class="metar-hud__val">—</span> }
             @if (m.dewp != null) {
-              <span class="metar-hud__sub">dp&thinsp;{{ m.dewp }}&thinsp;°C</span>
+              <span class="metar-hud__sub">{{ 'dew point' | t }}&thinsp;{{ m.dewp }}&thinsp;°C</span>
             }
           </div>
 
@@ -274,11 +286,11 @@
           <div class="metar-hud__row">
             <span class="metar-hud__chip metar-hud__chip--teal">💨</span>
             @if (m.wdirVariable) {
-              <span class="metar-hud__val">VRB</span>
+              <span class="metar-hud__val">{{ 'VRB' | t }}</span>
             } @else if (m.wdir != null) {
               <span class="metar-hud__arrow"
                     [style.transform]="'rotate(' + windArrowDeg(m.wdir) + 'deg)'"
-                    title="Wind direction">↑</span>
+                    [title]="'Wind direction' | t">↑</span>
               <span class="metar-hud__val">{{ m.wdir }}°</span>
             }
             @if (m.wspd != null) {
@@ -321,13 +333,13 @@
           <!-- Row 7: Raw METAR (collapsible) -->
           @if (m.rawOb) {
             <details class="metar-hud__raw">
-              <summary>Raw METAR</summary>
+              <summary>{{ 'Raw METAR' | t }}</summary>
               <span>{{ m.rawOb }}</span>
             </details>
           }
         </div>
       } @else if (mode() === 'live' ? !metar.loading() : !history.loading()) {
-        <div class="metar-hud__empty">{{ mode() === 'live' ? 'No METAR from the last 90 minutes' : 'No METAR recorded for this day' }}</div>
+        <div class="metar-hud__empty">{{ (mode() === 'live' ? 'No METAR from the last 90 minutes' : 'No METAR recorded for this day') | t }}</div>
       }
       }
     </div>
@@ -336,7 +348,7 @@
     @if (isLoading() && !pointsFailed()) {
       <div class="map-overlay map-overlay--loading" role="status" aria-live="polite">
         <div class="spinner" aria-hidden="true"></div>
-        <span>Loading noise data…</span>
+        <span>{{ 'Loading noise data…' | t }}</span>
       </div>
     }
 
@@ -352,13 +364,13 @@
       <div class="map-overlay map-overlay--rate-limit" role="alert">
         <span class="rate-limit-text">
           @if (connectionLost()) {
-            <strong>The server does not answer</strong> — aircraft and noise levels are no longer updated.
+            <strong>{{ 'The server does not answer' | t }}</strong> — {{ 'aircraft and noise levels are no longer updated.' | t }}
           } @else {
-            <strong>The noise points could not be loaded.</strong>
+            <strong>{{ 'The noise points could not be loaded.' | t }}</strong>
           }
-          Trying again automatically.
+          {{ 'Trying again automatically.' | t }}
         </span>
-        <button type="button" class="map-overlay__retry" (click)="retryNow()">Retry now</button>
+        <button type="button" class="map-overlay__retry" (click)="retryNow()">{{ 'Retry now' | t }}</button>
       </div>
     }
 
@@ -367,8 +379,7 @@
       <div class="map-overlay map-overlay--rate-limit" role="alert" aria-live="assertive">
         <span class="rate-limit-icon">🚫</span>
         <span class="rate-limit-text">
-          <strong>No traffic data</strong> — every source has reached its limit.
-          Retrying at <strong>{{ until | date:'HH:mm:ss' : 'UTC' }} UTC</strong>
+          <strong>{{ 'No traffic data' | t }}</strong> — {{ 'every source has reached its limit. Retrying at' | t }} <strong>{{ until | date:'HH:mm:ss' : 'UTC' }} UTC</strong>
         </span>
       </div>
     }
@@ -1956,23 +1967,24 @@
     }
 
     <!-- Legend (bottom-right, above debug panel when open) -->
-    <div class="map-legend" appDraggable=".map-legend__header" [hidden]="mode() === 'tracks'" [class.is-closed]="!windows.shown('legend')" [class.above-replay]="mode() === 'replay' && windows.shown('replay')" [class.map-legend--collapsed]="legendCollapsed()" aria-label="Noise level legend">
+    <div class="map-legend" appDraggable=".map-legend__header" [hidden]="mode() === 'tracks'" [class.is-closed]="!windows.shown('legend')" [class.above-replay]="mode() === 'replay' && windows.shown('replay')" [class.map-legend--collapsed]="legendCollapsed()" role="region" [attr.aria-label]="'Legend' | t">
 
       <!-- Header -->
       <div class="map-legend__header">
-        <span class="drag-grip" title="Drag to move">⠿</span>
+        <span class="drag-grip" [title]="'Drag to move' | t">⠿</span>
         <span class="map-legend__header-icon">📊</span>
-        <h3 class="map-legend__title">Legend</h3>
+        <h3 class="map-legend__title">{{ 'Legend' | t }}</h3>
+        <app-help topic="legend"/>
         <!-- Collapse / expand toggle — always visible -->
         <button
           class="map-legend__collapse-btn"
           (click)="legendCollapsed.set(!legendCollapsed())"
-          [title]="legendCollapsed() ? 'Expand legend' : 'Collapse legend'"
+          [title]="(legendCollapsed() ? 'Expand legend' : 'Collapse legend') | t"
           [attr.aria-expanded]="!legendCollapsed()"
-          aria-label="Toggle legend">
+          [attr.aria-label]="'Toggle legend' | t">
           {{ legendCollapsed() ? '▲' : '▼' }}
         </button>
-        <button type="button" class="win-close" (click)="windows.close('legend')" title="Close: the View menu opens it again" aria-label="Close this window">✕</button>
+        <button type="button" class="win-close" (click)="windows.close('legend')" [title]="'Close: the View menu opens it again' | t" [attr.aria-label]="'Close this window' | t">✕</button>
       </div>
 
       <!-- Body — hidden when collapsed -->
@@ -1980,7 +1992,7 @@
       <div class="map-legend__body">
 
         <!-- Traffic -->
-        <p class="map-legend__section-label">Traffic@if (mode() === 'live') {, {{ delayS() }} s ago}</p>
+        <p class="map-legend__section-label">{{ mode() === 'live' ? ('Traffic, {0} s ago' | t:delayS()) : ('Traffic' | t) }}</p>
         <div class="map-legend__traffic-grid">
           @for (item of trafficLegend; track item.label) {
             <div class="map-legend__aircraft-row">
@@ -1993,7 +2005,7 @@
         <hr class="map-legend__divider"/>
 
         <!-- VNP sensor colour states — 2-column layout -->
-        <p class="map-legend__section-label">Aircraft noise at each sensor, in dB(A)</p>
+        <p class="map-legend__section-label">{{ 'Aircraft noise at each sensor, in dB(A)' | t }}</p>
 
         <div class="map-legend__states-grid">
 
@@ -2002,14 +2014,14 @@
             <span class="map-legend__vnp-icon">📡</span>
             <span class="map-legend__vnp-val">–</span>
           </div>
-          <span class="map-legend__state-desc">No data — no aircraft in the cone</span>
+          <span class="map-legend__state-desc">{{ 'No data — no aircraft in the cone' | t }}</span>
 
           <!-- Evaluating -->
           <div class="map-legend__vnp-pill map-legend__vnp-pill--computing">
             <span class="map-legend__vnp-icon">📡</span>
             <span class="map-legend__vnp-val">…</span>
           </div>
-          <span class="map-legend__state-desc">Evaluating — aircraft on screen, outside the cone or below threshold</span>
+          <span class="map-legend__state-desc">{{ 'Evaluating — aircraft on screen, outside the cone or below threshold' | t }}</span>
 
           <!-- Quiet -->
           <div class="map-legend__vnp-pill map-legend__vnp-pill--quiet">
@@ -2017,7 +2029,7 @@
             <span class="map-legend__vnp-val">42</span>
             <span class="map-legend__vnp-unit">dB(A)</span>
           </div>
-          <span class="map-legend__state-desc">Quiet — &lt; 45 dB(A)</span>
+          <span class="map-legend__state-desc">{{ 'Quiet' | t }} — &lt; 45 dB(A)</span>
 
           <!-- Moderate -->
           <div class="map-legend__vnp-pill map-legend__vnp-pill--moderate">
@@ -2025,7 +2037,7 @@
             <span class="map-legend__vnp-val">52</span>
             <span class="map-legend__vnp-unit">dB(A)</span>
           </div>
-          <span class="map-legend__state-desc">Moderate — 45–60 dB(A)</span>
+          <span class="map-legend__state-desc">{{ 'Moderate' | t }} — 45–60 dB(A)</span>
 
           <!-- Loud -->
           <div class="map-legend__vnp-pill map-legend__vnp-pill--loud">
@@ -2033,7 +2045,7 @@
             <span class="map-legend__vnp-val">67</span>
             <span class="map-legend__vnp-unit">dB(A)</span>
           </div>
-          <span class="map-legend__state-desc">Loud — 60–75 dB(A)</span>
+          <span class="map-legend__state-desc">{{ 'Loud' | t }} — 60–75 dB(A)</span>
 
           <!-- Intense -->
           <div class="map-legend__vnp-pill map-legend__vnp-pill--intense">
@@ -2041,23 +2053,20 @@
             <span class="map-legend__vnp-val">82</span>
             <span class="map-legend__vnp-unit">dB(A)</span>
           </div>
-          <span class="map-legend__state-desc">Intense — 75 dB(A) and above</span>
+          <span class="map-legend__state-desc">{{ 'Intense' | t }} — ≥ 75 dB(A)</span>
 
           <!-- Pulse ring -->
           <span class="map-legend__pulse-demo"></span>
-          <span class="map-legend__state-desc">Pulse ring — an aircraft is being heard</span>
+          <span class="map-legend__state-desc">{{ 'Pulse ring — an aircraft is being heard' | t }}</span>
 
         </div>
 
         <details class="map-legend__method">
-          <summary>What do these numbers mean?</summary>
-          <p>The level computed for the time shown on the map@if (mode() === 'live') {, {{ delayS() }} s ago}: the sum of the aircraft in the
-             listening cone of the sensor, without any other noise.</p>
-          <p>dB(A) is weighted the way the ear hears. It is a level at one instant, not an average over the
-             day such as Lden: do not compare it with the zones of a noise exposure plan.</p>
-          <p>The limits of 45, 60 and 75 are those of this map, not legal ones.</p>
-          <a href="https://github.com/prolice/noise2quite/blob/main/docs/review/ACOUSTIC_REVIEW.md"
-             target="_blank" rel="noopener">How the noise is computed (in French)</a>
+          <summary>{{ 'What do these numbers mean?' | t }}</summary>
+          <p>{{ 'The level computed for the time shown on the map: the sum of the aircraft in the listening cone of the sensor, without any other noise.' | t }}</p>
+          <p>{{ 'dB(A) is weighted the way the ear hears. It is a level at one instant, not an average over the day such as Lden: do not compare it with the zones of a noise exposure plan.' | t }}</p>
+          <p>{{ 'The limits of 45, 60 and 75 are those of this map, not legal ones.' | t }}</p>
+          <a href="#/docs/calculation" target="_blank" rel="noopener">{{ 'How the noise is calculated' | t }}</a>
         </details>
 
         <!-- Debug overlay entries — shown whenever debug is ON -->
@@ -2095,25 +2104,26 @@
     </div><!-- /.map-legend -->
 
     <!-- ── Disclaimer (bottom-left, collapsible) ─────────────────────────── -->
-    <div class="disclaimer" appDraggable=".disclaimer__header" [hidden]="mode() === 'tracks'" [class.is-closed]="!windows.shown('notice')" [class.above-replay]="mode() === 'replay' && windows.shown('replay')" [class.disclaimer--collapsed]="disclaimerCollapsed()" aria-label="Virtual station disclaimer">
+    <div class="disclaimer" appDraggable=".disclaimer__header" [hidden]="mode() === 'tracks'" [class.is-closed]="!windows.shown('notice')" [class.above-replay]="mode() === 'replay' && windows.shown('replay')" [class.disclaimer--collapsed]="disclaimerCollapsed()" [attr.aria-label]="'Virtual station disclaimer' | t">
 
       <!-- Always-visible header -->
       <div class="disclaimer__header">
-        <span class="drag-grip" title="Drag to move">⠿</span>
+        <span class="drag-grip" [title]="'Drag to move' | t">⠿</span>
         <span class="disclaimer__header-icon">📡</span>
         <div class="disclaimer__header-text">
-          <h3 class="disclaimer__title">Virtual Noise Stations</h3>
-          <span class="disclaimer__subtitle">Simulated · Not measured</span>
+          <h3 class="disclaimer__title">{{ 'Virtual Noise Stations' | t }}</h3>
+          <span class="disclaimer__subtitle">{{ 'Simulated · Not measured' | t }}</span>
         </div>
+        <app-help topic="notice"/>
         <button
           class="disclaimer__collapse-btn"
           (click)="disclaimerCollapsed.set(!disclaimerCollapsed())"
-          [title]="disclaimerCollapsed() ? 'Expand disclaimer' : 'Collapse disclaimer'"
+          [title]="(disclaimerCollapsed() ? 'Expand disclaimer' : 'Collapse disclaimer') | t"
           [attr.aria-expanded]="!disclaimerCollapsed()"
-          aria-label="Toggle disclaimer">
+          [attr.aria-label]="'Toggle disclaimer' | t">
           {{ disclaimerCollapsed() ? '▲' : '▼' }}
         </button>
-        <button type="button" class="win-close" (click)="windows.close('notice')" title="Close: the View menu opens it again" aria-label="Close this window">✕</button>
+        <button type="button" class="win-close" (click)="windows.close('notice')" [title]="'Close: the View menu opens it again' | t" [attr.aria-label]="'Close this window' | t">✕</button>
       </div>
 
       <!-- Body — hidden when collapsed -->
@@ -2121,38 +2131,34 @@
         <div class="disclaimer__body">
 
           <!-- What are virtual stations -->
-          <p class="disclaimer__intro">
-            A <strong>virtual station</strong> is a calculation point that <em>estimates</em>
-            the instantaneous noise contribution of nearby aircraft — not a physical microphone.
-          </p>
+          <p class="disclaimer__intro">{{ 'A virtual station is a point where the noise of nearby aircraft is calculated. There is no microphone.' | t }}</p>
 
           <!-- How dB is computed -->
-          <p class="disclaimer__section-label">How the dB level is computed</p>
+          <p class="disclaimer__section-label">{{ 'How the dB level is computed' | t }}</p>
           <ul class="disclaimer__list">
-            <li><span class="disclaimer__list-icon">📐</span> 3D distance between aircraft and point</li>
-            <li><span class="disclaimer__list-icon">🛫</span> Aircraft altitude, speed &amp; heading</li>
-            <li><span class="disclaimer__list-icon">🌡️</span> Air temperature &amp; humidity (from METAR)</li>
-            <li><span class="disclaimer__list-icon">🔊</span> Acoustic power based on aircraft type (noise DB)</li>
-            <li><span class="disclaimer__list-icon">👂</span> Result in dB(A): the level at this instant, whose highest value during a pass is the LAmax</li>
+            <li><span class="disclaimer__list-icon">📐</span> {{ '3D distance between aircraft and point' | t }}</li>
+            <li><span class="disclaimer__list-icon">🛫</span> {{ 'Aircraft altitude, speed & heading' | t }}</li>
+            <li><span class="disclaimer__list-icon">🌡️</span> {{ 'Air temperature & humidity (from METAR)' | t }}</li>
+            <li><span class="disclaimer__list-icon">🔊</span> {{ 'Acoustic power based on aircraft type (noise DB)' | t }}</li>
+            <li><span class="disclaimer__list-icon">👂</span> {{ 'Result in dB(A): the level at this instant, whose highest value during a pass is the LAmax' | t }}</li>
           </ul>
 
           <!-- Warning block -->
           <div class="disclaimer__warning" role="note">
             <span class="disclaimer__warning-icon">⚠</span>
             <div class="disclaimer__warning-body">
-              <strong class="disclaimer__warning-title">Does not include background noise</strong>
-              <span class="disclaimer__warning-text">
-                Road traffic, industrial activity and ambient environmental noise
-                are <em>not</em> modelled. Only the instantaneous aircraft contribution is shown.
-              </span>
+              <strong class="disclaimer__warning-title">{{ 'Does not include background noise' | t }}</strong>
+              <span class="disclaimer__warning-text">{{ 'Road traffic, industry and other sources are not calculated: only aircraft are.' | t }}</span>
             </div>
           </div>
 
+          <button type="button" class="disclaimer__more" (click)="reliability.show()">⚖ {{ 'How reliable are the levels?' | t }}</button>
+
           <!-- Tags -->
           <div class="disclaimer__tags">
-            <span class="disclaimer__tag disclaimer__tag--blue">⚡ Instant aircraft noise</span>
-            <span class="disclaimer__tag disclaimer__tag--amber">📐 Model-based estimate</span>
-            <span class="disclaimer__tag disclaimer__tag--gray">🚫 No background noise</span>
+            <span class="disclaimer__tag disclaimer__tag--blue">⚡ {{ 'Instant aircraft noise' | t }}</span>
+            <span class="disclaimer__tag disclaimer__tag--amber">📐 {{ 'Model-based estimate' | t }}</span>
+            <span class="disclaimer__tag disclaimer__tag--gray">🚫 {{ 'No background noise' | t }}</span>
           </div>
 
         </div>
@@ -2165,13 +2171,15 @@
       @defer (on immediate) {
         <app-map-3d (leave)="show3d(false)" (replayFlight)="replayFlight($event)" />
       } @loading {
-        <div class="map-3d-wait" role="status">Loading the 3D map…</div>
+        <div class="map-3d-wait" role="status">{{ 'Loading the 3D map…' | t }}</div>
       } @error {
-        <div class="map-3d-wait" role="alert">The 3D map could not be loaded. <button type="button" (click)="show3d(false)">Back to the 2D map</button></div>
+        <div class="map-3d-wait" role="alert">{{ 'The 3D map could not be loaded.' | t }} <button type="button" (click)="show3d(false)">{{ 'Back to the 2D map' | t }}</button></div>
       }
     }
 
+    @if (stationTable.open()) { <app-station-table appDraggable=".st__head" /> }
     @if (news.open()) { <app-whats-new /> }
+    @if (reliability.open()) { <app-reliability /> }
 
   </div><!-- /.map-container -->
 
@@ -2179,40 +2187,41 @@
   @if (vnpPlacing()) {
     <div class="vnp-place-bar">
       <span class="vnp-place-bar__dot"></span>
-      <span class="vnp-place-bar__text">Click anywhere on the map to place a new noise point</span>
-      <button class="vnp-place-bar__cancel" (click)="cancelPlace()">✕ Cancel</button>
+      <span class="vnp-place-bar__text">{{ 'Click anywhere on the map to place a new noise point' | t }}</span>
+      <button class="vnp-place-bar__cancel" (click)="cancelPlace()">✕ {{ 'Cancel' | t }}</button>
     </div>
   }
 
   <!-- ── VNP Configuration Modal (hidden while placing) ──────────────────── -->
   @if (vnpConfigOpen() && !vnpPlacing()) {
     @if (!vnpAside()) { <div class="vnp-modal-backdrop" (click)="closeVnpConfig()"></div> }
-    <div class="vnp-modal" [class.vnp-modal--aside]="vnpAside()" role="dialog" [attr.aria-modal]="!vnpAside()" aria-label="Noise point configuration">
+    <div class="vnp-modal" appModalFocus (escape)="closeVnpConfig()" [class.vnp-modal--aside]="vnpAside()" role="dialog" [attr.aria-modal]="!vnpAside()" [attr.aria-label]="'Noise point configuration' | t">
 
       <!-- Header -->
       <div class="vnp-modal__header">
         <span class="vnp-modal__icon">📡</span>
-        <span class="vnp-modal__title">Virtual Noise Points</span>
-        <span class="vnp-modal__subtitle">{{ vnpPoints().length }} point(s) configured</span>
-        <button class="vnp-modal__close" (click)="closeVnpConfig()" aria-label="Close">✕</button>
+        <span class="vnp-modal__title">{{ 'Virtual Noise Points' | t }}</span>
+        <span class="vnp-modal__subtitle">{{ '{0} point(s) configured' | t:vnpPoints().length }}</span>
+        <app-help topic="points"/>
+        <button class="vnp-modal__close" (click)="closeVnpConfig()" [attr.aria-label]="'Close' | t">✕</button>
       </div>
 
       <!-- New / edit form -->
       @if (vnpForm(); as f) {
         <div class="vnp-modal__form">
           <div class="vnp-modal__form-title">
-            {{ f.isNew ? '➕ New noise point' : '✏️ Edit — ' + (f.isPublic ? f.id : f.name) }}
+            {{ f.isNew ? ('➕ New noise point' | t) : ('✏️ Edit — {0}' | t:(f.isPublic ? f.id : f.name)) }}
           </div>
           <div class="vnp-modal__form-grid">
-            <span class="vnp-modal__label">Visible to</span>
+            <span class="vnp-modal__label">{{ 'Visible to' | t }}</span>
             @if (canManagePublicVnp()) {
               <label class="vnp-modal__check-row">
                 <input type="checkbox" [checked]="f.isPublic" [disabled]="!f.isNew && isPublicVnp(f.id)"
                        (change)="vnpFormPatch('isPublic', $any($event.target).checked)"/>
-                <span>Everybody{{ f.isPublic ? ' — this cannot be undone' : ' (now: you and the administrators)' }}</span>
+                <span>{{ (f.isPublic ? 'Everybody — this cannot be undone' : 'Everybody (now: you and the administrators)') | t }}</span>
               </label>
             } @else {
-              <span class="vnp-modal__check-row">{{ canKeepVnp() ? '🔒 Only you and the administrators' : '⏳ Only you and the administrators, until you sign out' }}</span>
+              <span class="vnp-modal__check-row">{{ (canKeepVnp() ? '🔒 Only you and the administrators' : '⏳ Only you and the administrators, until you sign out') | t }}</span>
             }
 
             @if (f.isPublic) {
@@ -2222,55 +2231,55 @@
                      placeholder="e.g. F120" [disabled]="!f.isNew"/>
             }
 
-            <label class="vnp-modal__label">Name <span class="vnp-modal__req">*</span></label>
+            <label class="vnp-modal__label">{{ 'Name' | t }} <span class="vnp-modal__req">*</span></label>
             <input class="vnp-modal__input" [value]="f.name"
                    (input)="vnpFormPatch('name', $any($event.target).value)"
-                   placeholder="e.g. South gate sensor"/>
+                   [placeholder]="'e.g. South gate sensor' | t"/>
 
-            <label class="vnp-modal__label">Latitude</label>
+            <label class="vnp-modal__label">{{ 'Latitude' | t }}</label>
             <div class="vnp-modal__coord-row">
-              <input class="vnp-modal__input vnp-modal__input--mono" [value]="f.lat | number:'1.6-6'"
+              <input [attr.aria-label]="'Latitude' | t" class="vnp-modal__input vnp-modal__input--mono" [value]="f.lat.toFixed(6)"
                      (input)="vnpFormPatch('lat', +$any($event.target).value)" type="number" step="0.000001"/>
-              <button class="vnp-modal__remap-btn" (click)="remapPlace()" title="Pick on map">📍</button>
+              <button class="vnp-modal__remap-btn" (click)="remapPlace()" [title]="'Pick on map' | t">📍</button>
             </div>
 
-            <label class="vnp-modal__label">Longitude</label>
-            <input class="vnp-modal__input vnp-modal__input--mono" [value]="f.lon | number:'1.6-6'"
+            <label class="vnp-modal__label">{{ 'Longitude' | t }}</label>
+            <input [attr.aria-label]="'Longitude' | t" class="vnp-modal__input vnp-modal__input--mono" [value]="f.lon.toFixed(6)"
                    (input)="vnpFormPatch('lon', +$any($event.target).value)" type="number" step="0.000001"/>
 
-            <label class="vnp-modal__label" for="vnp-cone-angle">Cone half-angle (°)</label>
+            <label class="vnp-modal__label" for="vnp-cone-angle">{{ 'Cone half-angle (°)' | t }}</label>
             <input class="vnp-modal__input vnp-modal__input--mono" id="vnp-cone-angle"
-                   [value]="f.coneHalfAngleDeg || ''" [placeholder]="defaultCone.halfAngleDeg + ' (default)'"
+                   [value]="f.coneHalfAngleDeg || ''" [placeholder]="'{0} (default)' | t:defaultCone.halfAngleDeg"
                    (input)="vnpFormPatch('coneHalfAngleDeg', +$any($event.target).value)"
-                   title="Angle between the vertical and the side of the cone. 90 is the whole sky."
+                   [title]="'Angle between the vertical and the side of the cone. 90 is the whole sky.' | t"
                    type="number" step="5" min="5" max="90"/>
 
-            <label class="vnp-modal__label" for="vnp-cone-length">Cone length (km)</label>
+            <label class="vnp-modal__label" for="vnp-cone-length">{{ 'Cone length (km)' | t }}</label>
             <input class="vnp-modal__input vnp-modal__input--mono" id="vnp-cone-length"
-                   [value]="f.influenceRadiusKm || ''" [placeholder]="defaultCone.lengthKm + ' (default)'"
+                   [value]="f.influenceRadiusKm || ''" [placeholder]="'{0} (default)' | t:defaultCone.lengthKm"
                    (input)="vnpFormPatch('influenceRadiusKm', +$any($event.target).value)"
-                   title="Longest straight-line distance to the aircraft."
+                   [title]="'Longest straight-line distance to the aircraft.' | t"
                    type="number" step="0.5" min="0.5" max="50"/>
 
-            <span class="vnp-modal__label">Listens to</span>
+            <span class="vnp-modal__label">{{ 'Listens to' | t }}</span>
             <app-listening-cone [halfAngleDeg]="f.coneHalfAngleDeg || defaultCone.halfAngleDeg"
                                 [lengthKm]="f.influenceRadiusKm || defaultCone.lengthKm"/>
 
-            <label class="vnp-modal__label">Enabled</label>
+            <label class="vnp-modal__label">{{ 'Enabled' | t }}</label>
             <label class="vnp-modal__check-row">
               <input type="checkbox" [checked]="f.enabled"
                      (change)="vnpFormPatch('enabled', $any($event.target).checked)"/>
-              <span>Active</span>
+              <span>{{ 'Active' | t }}</span>
             </label>
           </div>
           @if (vnpFormError()) {
             <div class="vnp-modal__error">⚠ {{ vnpFormError() }}</div>
           }
           <div class="vnp-modal__form-actions">
-            <button class="vnp-modal__btn vnp-modal__btn--ghost" (click)="vnpCancelForm()">Cancel</button>
+            <button class="vnp-modal__btn vnp-modal__btn--ghost" (click)="vnpCancelForm()">{{ 'Cancel' | t }}</button>
             <button class="vnp-modal__btn vnp-modal__btn--primary" [disabled]="vnpSaving()"
                     (click)="vnpSave()">
-              @if (vnpSaving()) { ⏳ Saving… } @else { {{ f.isNew ? 'Add point' : 'Save changes' }} }
+              @if (vnpSaving()) { ⏳ {{ 'Saving…' | t }} } @else { {{ (f.isNew ? 'Add point' : 'Save changes') | t }} }
             </button>
           </div>
         </div>
@@ -2280,14 +2289,14 @@
       <div class="vnp-modal__body">
         <div class="vnp-modal__toolbar">
           <span class="vnp-modal__count">
-            @if (canCreateVnp()) { 🔒 {{ vnpPrivateCount() }} of {{ vnpMaxPrivate() }} private point(s) used{{ canKeepVnp() ? '' : ' — they disappear when you sign out, or an hour after you close the site' }} }
-            @else { {{ vnpPoints().length }} point(s) }
+            @if (canCreateVnp()) { 🔒 {{ (canKeepVnp() ? '{0} of {1} private point(s) used' : '{0} of {1} private point(s) used — they disappear when you sign out, or an hour after you close the site') | t:vnpPrivateCount():vnpMaxPrivate() }} }
+            @else { {{ '{0} point(s)' | t:vnpPoints().length }} }
           </span>
           @if (canCreateVnp()) {
             <button class="vnp-modal__btn vnp-modal__btn--primary" (click)="startPlace()"
                     [disabled]="vnpLimitReached() && !canManagePublicVnp()"
-                    [title]="vnpLimitReached() && !canManagePublicVnp() ? 'Delete a private point first' : ''">
-              📍 Place on map
+                    [title]="vnpLimitReached() && !canManagePublicVnp() ? ('Delete a private point first' | t) : ''">
+              📍 {{ 'Place on map' | t }}
             </button>
           }
         </div>
@@ -2299,28 +2308,27 @@
               <span class="vnp-modal__row-icon">📡</span>
               <div class="vnp-modal__row-info">
                 <span class="vnp-modal__row-name">{{ p.name }}</span>
-                <span class="vnp-modal__row-id">{{ p.isPublic ? p.id : p.isTemporary ? '⏳ Private, until you sign out' : '🔒 Private' }}</span>
+                <span class="vnp-modal__row-id">{{ (p.isPublic ? p.id : p.isTemporary ? '⏳ Private, until you sign out' : '🔒 Private') | t }}</span>
                 <span class="vnp-modal__row-coords">
-                  {{ p.lat | number:'1.4-4' }}°, {{ p.lon | number:'1.4-4' }}°
-                  &nbsp;·&nbsp; cone {{ p.coneHalfAngleDeg || defaultCone.halfAngleDeg }}°, {{ p.influenceRadiusKm || defaultCone.lengthKm | number:'1.1-1' }} km
+                  {{ '{0}°, {1}° · cone {2}°, {3} km' | t:(p.lat | number:'1.4-4'):(p.lon | number:'1.4-4'):(p.coneHalfAngleDeg || defaultCone.halfAngleDeg):(p.influenceRadiusKm || defaultCone.lengthKm | number:'1.1-1') }}
                 </span>
               </div>
               <div class="vnp-modal__row-actions">
-                <button class="vnp-modal__icon-btn" title="Show on the map" [attr.aria-label]="'Show ' + p.name + ' on the map'" (click)="showVnp(p)">🎯</button>
+                <button class="vnp-modal__icon-btn" [title]="'Show on the map' | t" [attr.aria-label]="'Show {0} on the map' | t:p.name" (click)="showVnp(p)">🎯</button>
                 @if (canChangeVnp(p)) {
                   @if (canEditVnp()) {
-                    <button class="vnp-modal__icon-btn" title="Edit" (click)="vnpEdit(p)">✏️</button>
+                    <button class="vnp-modal__icon-btn" [title]="'Edit' | t" (click)="vnpEdit(p)">✏️</button>
                   }
                   @if (canDeleteVnp()) {
                     <button class="vnp-modal__icon-btn vnp-modal__icon-btn--danger"
-                            title="Delete" (click)="vnpDelete(p.id)">🗑</button>
+                            [title]="'Delete' | t" (click)="vnpDelete(p.id)">🗑</button>
                   }
                 }
               </div>
             </div>
           }
           @if (vnpPoints().length === 0) {
-            <div class="vnp-modal__empty">No noise points{{ canCreateVnp() ? ' — click "Place on map" to add one' : '' }}.</div>
+            <div class="vnp-modal__empty">{{ (canCreateVnp() ? 'No noise points — click "Place on map" to add one.' : 'No noise points.') | t }}</div>
           }
         </div>
       </div>
@@ -2333,27 +2341,27 @@
 <!-- ── Upload Layers Modal ──────────────────────────────────────────────────── -->
 @if (overlayPanelOpen()) {
   <div class="cfg-modal-backdrop" (click)="closeOverlayPanel()"></div>
-  <div class="cfg-modal cfg-modal--wide" role="dialog" aria-modal="true" aria-label="Upload Layers">
+  <div class="cfg-modal cfg-modal--wide" appModalFocus (escape)="closeOverlayPanel()" role="dialog" aria-modal="true" [attr.aria-label]="'Upload Layers' | t">
 
     <div class="cfg-modal__header">
       <span class="cfg-modal__header-icon">🗂</span>
-      <span class="cfg-modal__header-title">Upload Layers</span>
-      <button class="cfg-modal__close" (click)="closeOverlayPanel()" aria-label="Close">✕</button>
+      <span class="cfg-modal__header-title">{{ 'Upload Layers' | t }}</span>
+      <button class="cfg-modal__close" (click)="closeOverlayPanel()" [attr.aria-label]="'Close' | t">✕</button>
     </div>
 
     <div class="cfg-modal__body">
 
       <!-- ── Upload form ──────────────────────────────────────────────────── -->
       <div class="cfg-section">
-        <div class="cfg-section__label">📤 Upload GeoJSON / JSON</div>
+        <div class="cfg-section__label">📤 {{ 'Upload GeoJSON / JSON' | t }}</div>
 
         <div class="cfg-upload">
 
           <!-- Layer type -->
           <div class="cfg-upload__row">
-            <label class="cfg-upload__label">Layer type <span class="cfg-upload__req">*</span></label>
+            <label class="cfg-upload__label">{{ 'Layer type' | t }} <span class="cfg-upload__req">*</span></label>
             <div class="cfg-upload__select-wrap">
-              <select class="cfg-select cfg-upload__select"
+              <select class="cfg-select cfg-upload__select" [attr.aria-label]="'Layer type' | t"
                       [value]="uploadLayerType()"
                       (change)="uploadLayerType.set($any($event.target).value)">
                 @for (lt of overlayLayerTypes; track lt) {
@@ -2370,7 +2378,7 @@
           <!-- ICAO -->
           <div class="cfg-upload__row">
             <label class="cfg-upload__label">
-              ICAO <span class="cfg-upload__opt">(optional — 4 chars)</span>
+              ICAO <span class="cfg-upload__opt">{{ '(optional — 4 chars)' | t }}</span>
             </label>
             <div class="cfg-upload__field-wrap">
               <input class="cfg-upload__input"
@@ -2379,15 +2387,15 @@
                      placeholder="EBCI"
                      maxlength="4"
                      style="width:90px"/>
-              <span class="cfg-upload__field-hint">Leave empty for a global (airport-independent) layer</span>
+              <span class="cfg-upload__field-hint">{{ 'Leave empty for a global (airport-independent) layer' | t }}</span>
             </div>
           </div>
 
           <!-- File picker -->
           <div class="cfg-upload__row">
-            <label class="cfg-upload__label">File <span class="cfg-upload__req">*</span></label>
+            <label class="cfg-upload__label">{{ 'File' | t }} <span class="cfg-upload__req">*</span></label>
             <label class="cfg-upload__file-btn">
-              📂 {{ uploadFile()?.name ?? 'Choose .json / .geojson' }}
+              📂 {{ (uploadFile()?.name ?? 'Choose .json / .geojson') | t }}
               <input type="file" accept=".json,.geojson" style="display:none"
                      (change)="onOverlayFileChange($event)"/>
             </label>
@@ -2395,10 +2403,10 @@
 
           <!-- Status message -->
           @if (uploadProgress().state === 'uploading') {
-            <div class="cfg-upload__status cfg-upload__status--loading">⏳ Uploading…</div>
+            <div class="cfg-upload__status cfg-upload__status--loading">⏳ {{ 'Uploading…' | t }}</div>
           }
           @if (uploadProgress().state === 'success') {
-            <div class="cfg-upload__status cfg-upload__status--ok">✅ Upload successful — layer added to map.</div>
+            <div class="cfg-upload__status cfg-upload__status--ok">✅ {{ 'Upload successful — layer added to map.' | t }}</div>
           }
           @if (uploadProgress().state === 'error') {
             <div class="cfg-upload__status cfg-upload__status--err">⚠ {{ uploadProgress().error }}</div>
@@ -2409,26 +2417,26 @@
             <button class="cfg-btn"
                     [disabled]="!uploadFile() || uploadProgress().state === 'uploading'"
                     (click)="submitOverlayUpload()">
-              ⬆ Upload
+              ⬆ {{ 'Upload' | t }}
             </button>
-            <span class="cfg-upload__hint">Max 5 MB · .json or .geojson only · coordinates [lon, lat]</span>
+            <span class="cfg-upload__hint">{{ 'Max 5 MB · .json or .geojson only · coordinates [lon, lat]' | t }}</span>
           </div>
 
           <!-- ── Collapsible format reference ──────────────────────────── -->
           <details class="cfg-upload__format-ref">
             <summary class="cfg-upload__format-summary">
-              📖 Expected file format &amp; examples
+              📖 {{ 'Expected file format & examples' | t }}
             </summary>
             <div class="cfg-upload__format-body">
 
               <div class="cfg-upload__format-rule">
-                <strong>Root object</strong> must be a
-                <code>FeatureCollection</code> or a single <code>Feature</code>.
-                Coordinates must be <code>[longitude, latitude]</code> (WGS84).
+                <strong>{{ 'Root object' | t }}</strong> {{ 'must be a' | t }}
+                <code>FeatureCollection</code> {{ 'or a single' | t }} <code>Feature</code>.
+                {{ 'Coordinates must be' | t }} <code>[longitude, latitude]</code> {{ '(WGS84).' | t }}
               </div>
 
               <div class="cfg-upload__format-tabs">
-                <div class="cfg-upload__format-tab-label">FeatureCollection (recommended)</div>
+                <div class="cfg-upload__format-tab-label">{{ 'FeatureCollection (recommended)' | t }}</div>
                 <pre class="cfg-upload__code">{{'{'}}"type": "FeatureCollection",
   "features": [
     {{'{'}}
@@ -2444,7 +2452,7 @@
               </div>
 
               <div class="cfg-upload__format-tabs">
-                <div class="cfg-upload__format-tab-label">Single Feature</div>
+                <div class="cfg-upload__format-tab-label">{{ 'Single Feature' | t }}</div>
                 <pre class="cfg-upload__code">{{'{'}}"type": "Feature",
   "geometry": {{'{'}}
     "type": "Polygon",
@@ -2456,11 +2464,11 @@
               </div>
 
               <div class="cfg-upload__format-rule">
-                <strong>Accepted geometry types per layer:</strong>
+                <strong>{{ 'Accepted geometry types per layer:' | t }}</strong>
               </div>
               <table class="cfg-upload__geom-table">
                 <thead>
-                  <tr><th>Layer type</th><th>Expected geometries</th></tr>
+                  <tr><th>{{ 'Layer type' | t }}</th><th>{{ 'Expected geometries' | t }}</th></tr>
                 </thead>
                 <tbody>
                   @for (lt of overlayLayerTypes; track lt) {
@@ -2473,7 +2481,7 @@
               </table>
 
               <div class="cfg-upload__format-rule cfg-upload__format-rule--note">
-                💡 Tooltip-enabled properties: <code>name</code>, <code>ident</code>,
+                💡 {{ 'Tooltip-enabled properties:' | t }} <code>name</code>, <code>ident</code>,
                 <code>class</code>, <code>floor</code>/<code>ceiling</code>,
                 <code>freq</code>, <code>type</code>
               </div>
@@ -2487,10 +2495,10 @@
 
       <!-- ── Uploaded layers list ─────────────────────────────────────────── -->
       <div class="cfg-section">
-        <div class="cfg-section__label">📋 Uploaded Layers ({{ uploadedLayers().length }})</div>
+        <div class="cfg-section__label">📋 {{ 'Uploaded Layers ({0})' | t:uploadedLayers().length }}</div>
 
         @if (uploadedLayers().length === 0) {
-          <div class="cfg-upload__empty">No layers uploaded yet. Use the form above to add one.</div>
+          <div class="cfg-upload__empty">{{ 'No layers uploaded yet. Use the form above to add one.' | t }}</div>
         } @else {
           <div class="cfg-upload__list cfg-upload__list--full">
             @for (ul of uploadedLayers(); track ul.id) {
@@ -2502,20 +2510,19 @@
                   <span class="cfg-upload__list-meta">
                     <span class="cfg-upload__layer-badge">{{ overlayLayerLabels[ul.layerType] }}</span>
                     @if (ul.icao) { <span class="cfg-upload__icao-badge">{{ ul.icao }}</span> }
-                    · {{ ul.featureCount }} features
-                    · {{ ul.createdAtUtc | date:'short' }}
+                    · {{ '{0} features · {1}' | t:ul.featureCount:(ul.createdAtUtc | date:'short') }}
                   </span>
                 </div>
                 <div class="cfg-upload__list-actions">
                   <label class="cfg-toggle cfg-toggle--teal" [class.cfg-toggle--on]="ul.enabled"
-                         [title]="ul.enabled ? 'Hide layer' : 'Show layer'">
+                         [title]="(ul.enabled ? 'Hide layer' : 'Show layer') | t">
                     <input type="checkbox" [checked]="ul.enabled"
                            (change)="toggleOverlayEnabled(ul)"/>
                     <span class="cfg-toggle__track"><span class="cfg-toggle__thumb"></span></span>
                   </label>
-                  <button class="cfg-upload__icon-btn" title="Reload on map"
+                  <button class="cfg-upload__icon-btn" [title]="'Reload on map' | t"
                           (click)="reloadOverlayOnMap(ul)">🔄</button>
-                  <button class="cfg-upload__icon-btn cfg-upload__icon-btn--danger" title="Delete layer"
+                  <button class="cfg-upload__icon-btn cfg-upload__icon-btn--danger" [title]="'Delete layer' | t"
                           (click)="deleteOverlay(ul)">🗑</button>
                 </div>
               </div>
@@ -2531,28 +2538,28 @@
 <!-- ── Display Settings Modal ──────────────────────────────────────────────── -->
 @if (settingsOpen()) {
   <div class="cfg-modal-backdrop" (click)="closeSettings()"></div>
-  <div class="cfg-modal" role="dialog" aria-modal="true" aria-label="Display settings">
+  <div class="cfg-modal" appModalFocus (escape)="closeSettings()" role="dialog" aria-modal="true" [attr.aria-label]="'Display settings' | t">
 
     <!-- Header -->
     <div class="cfg-modal__header">
       <span class="cfg-modal__header-icon">⚙</span>
-      <span class="cfg-modal__header-title">Display Settings</span>
-      <button class="cfg-modal__close" (click)="closeSettings()" aria-label="Close">✕</button>
+      <span class="cfg-modal__header-title">{{ 'Display Settings' | t }}</span>
+      <button class="cfg-modal__close" (click)="closeSettings()" [attr.aria-label]="'Close' | t">✕</button>
     </div>
 
     <div class="cfg-modal__body">
 
       <!-- ── Traffic section ─────────────────────────────────────────────── -->
       <div class="cfg-section">
-        <div class="cfg-section__label">✈ Traffic</div>
+        <div class="cfg-section__label">✈ {{ 'Traffic' | t }}</div>
 
         <div class="cfg-row">
           <div class="cfg-row__info">
-            <span class="cfg-row__title">Show traffic</span>
-            <span class="cfg-row__desc">Fetch and display ADS-B aircraft positions on the map</span>
+            <span class="cfg-row__title">{{ 'Show traffic' | t }}</span>
+            <span class="cfg-row__desc">{{ 'Fetch and display ADS-B aircraft positions on the map' | t }}</span>
           </div>
           <label class="cfg-toggle" [class.cfg-toggle--on]="trafficEnabled()"
-                 title="Toggle traffic display">
+                 [title]="'Toggle traffic display' | t">
             <input type="checkbox" [checked]="trafficEnabled()"
                    (change)="toggleTraffic($any($event.target).checked)"/>
             <span class="cfg-toggle__track"><span class="cfg-toggle__thumb"></span></span>
@@ -2561,11 +2568,10 @@
 
         <div class="cfg-row">
           <div class="cfg-row__info">
-            <span class="cfg-row__title" id="track-level-title">Track level</span>
+            <span class="cfg-row__title" id="track-level-title">{{ 'Track level' | t }}</span>
             <span class="cfg-row__desc">
-              Positions used by the map and by every noise figure, for all visitors.
-              {{ canSetTrackLevel() ? '' : 'Only an administrator can change it.' }}
-              @if (trackLevelError()) { <span role="alert">The level could not be changed.</span> }
+              {{ 'Positions used by the map and by every noise figure, for all visitors.' | t }} {{ canSetTrackLevel() ? '' : ('Only an administrator can change it.' | t) }}
+              @if (trackLevelError()) { <span role="alert">{{ 'The level could not be changed.' | t }}</span> }
             </span>
           </div>
           <select class="cfg-select" aria-labelledby="track-level-title"
@@ -2580,10 +2586,9 @@
         <!-- Mandatory delay info row (read-only) -->
         <div class="cfg-row cfg-row--info">
           <div class="cfg-row__info">
-            <span class="cfg-row__title">Mandatory {{ delayS() }} s delay</span>
+            <span class="cfg-row__title">{{ 'Mandatory {0} s delay' | t:delayS() }}</span>
             <span class="cfg-row__desc">
-              All traffic is always delayed by {{ delayS() }} s from ADS-B real-time.
-              Live position display is not available.
+              {{ 'All traffic is always delayed by {0} s from ADS-B real-time. Live position display is not available.' | t:delayS() }}
             </span>
           </div>
           <span class="cfg-badge cfg-badge--amber">−{{ delayS() }} s</span>
@@ -2594,15 +2599,15 @@
 
       <!-- ── Area section ────────────────────────────────────────────────── -->
       <div class="cfg-section">
-        <div class="cfg-section__label">⬡ Monitoring Area</div>
+        <div class="cfg-section__label">⬡ {{ 'Monitoring Area' | t }}</div>
 
         <div class="cfg-row">
           <div class="cfg-row__info">
-            <span class="cfg-row__title">Show area overlay</span>
-            <span class="cfg-row__desc">Display the monitoring bounding box on the map</span>
+            <span class="cfg-row__title">{{ 'Show area overlay' | t }}</span>
+            <span class="cfg-row__desc">{{ 'Display the monitoring bounding box on the map' | t }}</span>
           </div>
           <label class="cfg-toggle cfg-toggle--violet" [class.cfg-toggle--on]="bboxEnabled()"
-                 title="Toggle area overlay">
+                 [title]="'Toggle area overlay' | t">
             <input type="checkbox" [checked]="bboxEnabled()"
                    (change)="toggleBbox($any($event.target).checked)"/>
             <span class="cfg-toggle__track"><span class="cfg-toggle__thumb"></span></span>
@@ -2614,15 +2619,15 @@
 
       <!-- ── Noise Sensors section ────────────────────────────────────────── -->
       <div class="cfg-section">
-        <div class="cfg-section__label">📡 Noise Sensors</div>
+        <div class="cfg-section__label">📡 {{ 'Noise Sensors' | t }}</div>
 
         <div class="cfg-row">
           <div class="cfg-row__info">
-            <span class="cfg-row__title">Show noise sensor markers</span>
-            <span class="cfg-row__desc">Display virtual noise point icons on the map</span>
+            <span class="cfg-row__title">{{ 'Show noise sensor markers' | t }}</span>
+            <span class="cfg-row__desc">{{ 'Display virtual noise point icons on the map' | t }}</span>
           </div>
           <label class="cfg-toggle cfg-toggle--teal" [class.cfg-toggle--on]="vnpMarkersVisible()"
-                 title="Toggle VNP marker visibility">
+                 [title]="'Toggle VNP marker visibility' | t">
             <input type="checkbox" [checked]="vnpMarkersVisible()"
                    (change)="toggleVnpMarkers($any($event.target).checked)"/>
             <span class="cfg-toggle__track"><span class="cfg-toggle__thumb"></span></span>
@@ -2631,11 +2636,11 @@
 
         <div class="cfg-row">
           <div class="cfg-row__info">
-            <span class="cfg-row__title">Show listening cones</span>
-            <span class="cfg-row__desc">Circle around each sensor: where it hears an aircraft at 600 m. Click a sensor for other heights.</span>
+            <span class="cfg-row__title">{{ 'Show listening cones' | t }}</span>
+            <span class="cfg-row__desc">{{ 'Circle around each sensor: where it hears an aircraft at 600 m. Click a sensor for other heights.' | t }}</span>
           </div>
           <label class="cfg-toggle cfg-toggle--teal" [class.cfg-toggle--on]="vnpCirclesVisible()"
-                 title="Toggle listening cones">
+                 [title]="'Toggle listening cones' | t">
             <input type="checkbox" [checked]="vnpCirclesVisible()"
                    (change)="toggleVnpCircles($any($event.target).checked)"/>
             <span class="cfg-toggle__track"><span class="cfg-toggle__thumb"></span></span>
@@ -2644,11 +2649,11 @@
 
         <div class="cfg-row">
           <div class="cfg-row__info">
-            <span class="cfg-row__title">Noise calculation</span>
-            <span class="cfg-row__desc">Run the 1 Hz acoustic model at each sensor (CPU intensive)</span>
+            <span class="cfg-row__title">{{ 'Noise calculation' | t }}</span>
+            <span class="cfg-row__desc">{{ 'Run the 1 Hz acoustic model at each sensor (CPU intensive)' | t }}</span>
           </div>
           <label class="cfg-toggle cfg-toggle--green" [class.cfg-toggle--on]="noiseCalcEnabled()"
-                 title="Toggle noise computation">
+                 [title]="'Toggle noise computation' | t">
             <input type="checkbox" [checked]="noiseCalcEnabled()"
                    (change)="toggleNoiseCalc($any($event.target).checked)"/>
             <span class="cfg-toggle__track"><span class="cfg-toggle__thumb"></span></span>
@@ -2660,13 +2665,13 @@
 
       <!-- ── Airport Layers section ───────────────────────────────────────── -->
       <div class="cfg-section">
-        <div class="cfg-section__label">🗂 Airport Layers</div>
+        <div class="cfg-section__label">🗂 {{ 'Airport Layers' | t }}</div>
 
         <!-- Upload form -->
         <div class="cfg-upload">
           <div class="cfg-upload__row">
-            <label class="cfg-upload__label">Layer type</label>
-            <select class="cfg-select cfg-upload__select"
+            <label class="cfg-upload__label">{{ 'Layer type' | t }}</label>
+            <select class="cfg-select cfg-upload__select" [attr.aria-label]="'Layer type' | t"
                     [value]="uploadLayerType()"
                     (change)="uploadLayerType.set($any($event.target).value)">
               @for (lt of overlayLayerTypes; track lt) {
@@ -2676,20 +2681,20 @@
           </div>
 
           <div class="cfg-upload__row">
-            <label class="cfg-upload__label">ICAO <span class="cfg-upload__opt">(optional)</span></label>
+            <label class="cfg-upload__label">ICAO <span class="cfg-upload__opt">{{ '(optional)' | t }}</span></label>
             <input class="cfg-upload__input"
                    [value]="uploadIcao()"
                    (input)="uploadIcao.set($any($event.target).value)"
-                   placeholder="e.g. EBCI"
+                   [placeholder]="'e.g. EBCI' | t"
                    maxlength="4"
                    style="width:80px;text-transform:uppercase"/>
           </div>
 
           <div class="cfg-upload__row">
-            <label class="cfg-upload__label">File <span class="cfg-upload__req">*</span></label>
+            <label class="cfg-upload__label">{{ 'File' | t }} <span class="cfg-upload__req">*</span></label>
             <div class="cfg-upload__file-wrap">
               <label class="cfg-upload__file-btn">
-                📂 {{ uploadFile()?.name ?? 'Choose .json / .geojson' }}
+                📂 {{ (uploadFile()?.name ?? 'Choose .json / .geojson') | t }}
                 <input type="file" accept=".json,.geojson" style="display:none"
                        (change)="onOverlayFileChange($event)"/>
               </label>
@@ -2698,10 +2703,10 @@
 
           <!-- Progress / result -->
           @if (uploadProgress().state === 'uploading') {
-            <div class="cfg-upload__status cfg-upload__status--loading">⏳ Uploading…</div>
+            <div class="cfg-upload__status cfg-upload__status--loading">⏳ {{ 'Uploading…' | t }}</div>
           }
           @if (uploadProgress().state === 'success') {
-            <div class="cfg-upload__status cfg-upload__status--ok">✅ Upload successful.</div>
+            <div class="cfg-upload__status cfg-upload__status--ok">✅ {{ 'Upload successful.' | t }}</div>
           }
           @if (uploadProgress().state === 'error') {
             <div class="cfg-upload__status cfg-upload__status--err">
@@ -2712,13 +2717,13 @@
           <button class="cfg-btn"
                   [disabled]="!uploadFile() || uploadProgress().state === 'uploading'"
                   (click)="submitOverlayUpload()">
-            Upload
+            {{ 'Upload' | t }}
           </button>
         </div>
 
         <!-- Uploaded layers list -->
         @if (uploadedLayers().length > 0) {
-          <div class="cfg-upload__list-title">Uploaded Layers ({{ uploadedLayers().length }})</div>
+          <div class="cfg-upload__list-title">{{ 'Uploaded Layers ({0})' | t:uploadedLayers().length }}</div>
           <div class="cfg-upload__list">
             @for (ul of uploadedLayers(); track ul.id) {
               <div class="cfg-upload__list-row" [class.cfg-upload__list-row--disabled]="!ul.enabled">
@@ -2729,43 +2734,43 @@
                   <span class="cfg-upload__list-meta">
                     {{ overlayLayerLabels[ul.layerType] }}
                     @if (ul.icao) { · {{ ul.icao }} }
-                    · {{ ul.featureCount }} features
+                    · {{ '{0} features' | t:ul.featureCount }}
                   </span>
                 </div>
                 <div class="cfg-upload__list-actions">
                   <label class="cfg-toggle cfg-toggle--teal" [class.cfg-toggle--on]="ul.enabled"
-                         [title]="ul.enabled ? 'Disable layer' : 'Enable layer'">
+                         [title]="(ul.enabled ? 'Disable layer' : 'Enable layer') | t">
                     <input type="checkbox" [checked]="ul.enabled"
                            (change)="toggleOverlayEnabled(ul)"/>
                     <span class="cfg-toggle__track"><span class="cfg-toggle__thumb"></span></span>
                   </label>
-                  <button class="cfg-upload__icon-btn" title="Reload on map"
+                  <button class="cfg-upload__icon-btn" [title]="'Reload on map' | t"
                           (click)="reloadOverlayOnMap(ul)">🔄</button>
-                  <button class="cfg-upload__icon-btn cfg-upload__icon-btn--danger" title="Delete"
+                  <button class="cfg-upload__icon-btn cfg-upload__icon-btn--danger" [title]="'Delete' | t"
                           (click)="deleteOverlay(ul)">🗑</button>
                 </div>
               </div>
             }
           </div>
         } @else {
-          <div class="cfg-upload__empty">No layers uploaded yet.</div>
+          <div class="cfg-upload__empty">{{ 'No layers uploaded yet.' | t }}</div>
         }
       </div>
 
       <div class="cfg-divider"></div>
       <div class="cfg-section">
-        <div class="cfg-section__label">🗺 Basemap</div>
+        <div class="cfg-section__label">🗺 {{ 'Basemap' | t }}</div>
 
         <!-- Current basemap (applied immediately) -->
         <div class="cfg-row cfg-row--select">
           <div class="cfg-row__info">
-            <span class="cfg-row__title">Basemap (current)</span>
-            <span class="cfg-row__desc">Switches tiles immediately — overlays unaffected</span>
+            <span class="cfg-row__title">{{ 'Basemap (current)' | t }}</span>
+            <span class="cfg-row__desc">{{ 'Switches tiles immediately — overlays unaffected' | t }}</span>
           </div>
           <select class="cfg-select"
                   [value]="basemapSvc.currentBasemapId()"
                   (change)="setCurrentBasemap($any($event.target).value)"
-                  title="Choose active basemap">
+                  [title]="'Choose active basemap' | t">
             @for (bm of basemapSvc.registry; track bm.id) {
               <option [value]="bm.id"
                       [selected]="bm.id === basemapSvc.currentBasemapId()">{{ bm.uiLabel }}</option>
@@ -2776,14 +2781,14 @@
         <!-- Default basemap (startup) -->
         <div class="cfg-row cfg-row--select">
           <div class="cfg-row__info">
-            <span class="cfg-row__title">Default basemap</span>
-            <span class="cfg-row__desc">Applied on next page load when no current is saved</span>
+            <span class="cfg-row__title">{{ 'Default basemap' | t }}</span>
+            <span class="cfg-row__desc">{{ 'Applied on next page load when no current is saved' | t }}</span>
           </div>
           <div class="cfg-select-group">
             <select class="cfg-select"
                     [value]="basemapSvc.defaultBasemapId()"
                     (change)="setDefaultBasemap($any($event.target).value)"
-                    title="Choose default basemap">
+                    [title]="'Choose default basemap' | t">
               @for (bm of basemapSvc.registry; track bm.id) {
                 <option [value]="bm.id"
                         [selected]="bm.id === basemapSvc.defaultBasemapId()">{{ bm.uiLabel }}</option>
@@ -2791,8 +2796,8 @@
             </select>
             <button class="cfg-btn cfg-btn--sm"
                     (click)="setCurrentAsDefault()"
-                    title="Use currently displayed basemap as the default">
-              Set current as default
+                    [title]="'Use currently displayed basemap as the default' | t">
+              {{ 'Set current as default' | t }}
             </button>
           </div>
         </div>
@@ -2800,13 +2805,13 @@
         <!-- Look: filters of the browser, for any basemap -->
         <div class="cfg-row cfg-row--select">
           <div class="cfg-row__info">
-            <span class="cfg-row__title">Appearance</span>
-            <span class="cfg-row__desc">Lighter, gray or darker, for any basemap — aircraft and stations unaffected</span>
+            <span class="cfg-row__title">{{ 'Appearance' | t }}</span>
+            <span class="cfg-row__desc">{{ 'Lighter, gray or darker, for any basemap — aircraft and stations unaffected' | t }}</span>
           </div>
           <select class="cfg-select"
                   [value]="basemapSvc.basemapLook()"
                   (change)="setBasemapLook($any($event.target).value)"
-                  title="Choose how the basemap looks">
+                  [title]="'Choose how the basemap looks' | t">
             @for (look of basemapSvc.looks; track look.id) {
               <option [value]="look.id" [selected]="look.id === basemapSvc.basemapLook()">{{ look.uiLabel }}</option>
             }
@@ -2816,8 +2821,8 @@
         <!-- Opacity slider -->
         <div class="cfg-row cfg-row--opacity">
           <div class="cfg-row__info">
-            <span class="cfg-row__title">Basemap opacity</span>
-            <span class="cfg-row__desc">Fade tiles without hiding overlays</span>
+            <span class="cfg-row__title">{{ 'Basemap opacity' | t }}</span>
+            <span class="cfg-row__desc">{{ 'Fade tiles without hiding overlays' | t }}</span>
           </div>
           <div class="cfg-opacity-group">
             <input type="range"
@@ -2825,7 +2830,7 @@
                    min="0.20" max="1.00" step="0.05"
                    [value]="basemapSvc.basemapOpacity()"
                    (input)="setBasemapOpacity(+$any($event.target).value)"
-                   title="Tile layer opacity" />
+                   [title]="'Tile layer opacity' | t" />
             <span class="cfg-opacity-label">{{ (basemapSvc.basemapOpacity() * 100).toFixed(0) }}%</span>
           </div>
         </div>
@@ -2833,13 +2838,13 @@
         <!-- Reset -->
         <div class="cfg-row cfg-row--action">
           <div class="cfg-row__info">
-            <span class="cfg-row__title">Reset basemap settings</span>
-            <span class="cfg-row__desc">Restore Standard (OpenStreetMap), normal appearance, opacity 100%</span>
+            <span class="cfg-row__title">{{ 'Reset basemap settings' | t }}</span>
+            <span class="cfg-row__desc">{{ 'Restore Standard (OpenStreetMap), normal appearance, opacity 100%' | t }}</span>
           </div>
           <button class="cfg-btn cfg-btn--sm cfg-btn--ghost"
                   (click)="resetBasemapSettings()"
-                  title="Reset to defaults">
-            Reset
+                  [title]="'Reset to defaults' | t">
+            {{ 'Reset' | t }}
           </button>
         </div>
       </div>
@@ -2849,15 +2854,15 @@
       <!-- ── Debug section ───────────────────────────────────────────────── -->
       @if (canUseDebug()) {
       <div class="cfg-section">
-        <div class="cfg-section__label">🔬 Developer</div>
+        <div class="cfg-section__label">🔬 {{ 'Developer' | t }}</div>
 
         <div class="cfg-row">
           <div class="cfg-row__info">
-            <span class="cfg-row__title">Debug console &amp; overlay</span>
-            <span class="cfg-row__desc">Show live log panel and target waypoint overlay</span>
+            <span class="cfg-row__title">{{ 'Debug console & overlay' | t }}</span>
+            <span class="cfg-row__desc">{{ 'Show live log panel and target waypoint overlay' | t }}</span>
           </div>
           <label class="cfg-toggle cfg-toggle--cyan" [class.cfg-toggle--on]="debugEnabled()"
-                 title="Toggle debug console">
+                 [title]="'Toggle debug console' | t">
             <input type="checkbox" [checked]="debugEnabled()"
                    (change)="toggleDebug()"/>
             <span class="cfg-toggle__track"><span class="cfg-toggle__thumb"></span></span>

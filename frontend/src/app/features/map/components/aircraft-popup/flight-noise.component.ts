@@ -9,6 +9,7 @@ import { airportTime } from '../../services/airport-time';
 import { NOISE_COLOURS, noiseCategory } from '../../services/noise-level';
 import { NoiseTickService } from '../../services/noise-tick.service';
 import { StationLocatorService, stationSign } from '../../services/station-locator';
+import { TextPipe, tr } from '../../../../core/i18n/i18n';
 
 export interface HeardRow { id: string; name: string; dB: number; at: number | null; state: 'done' | 'now' | 'next'; title: string }
 
@@ -17,14 +18,14 @@ export function pastRows(heard: FlightNoise[], utc: number | null): HeardRow[] {
   return heard.map(h => ({
     id: h.pointId, name: h.pointName, dB: h.lmax_dB, at: h.loudestUtc,
     state: utc === null || utc >= h.endUtc ? 'done' : utc >= h.startUtc ? 'now' : 'next',
-    title: `${h.pointName}: ${h.lmax_dB} dB(A) at its loudest, ${Math.round(h.distance_m)} m away. SEL ${h.sel_dB} dB.`,
+    title: tr('{0}: {1} dB(A) at its loudest, {2} m away. SEL {3} dB.', h.pointName, h.lmax_dB, Math.round(h.distance_m), h.sel_dB),
   }));
 }
 
 /** An aircraft of the live map: only what it does now is known. */
 export function liveRows(noise: Map<string, PointNoiseLiveItem>, icao24: string): HeardRow[] {
   return [...noise.values()].flatMap(p => (p.contributions ?? []).filter(c => c.icao24 === icao24).map(c =>
-    ({ id: p.pointId, name: '', dB: c.lp_dB, at: null, state: 'now' as const, title: `${Math.round(c.distance_m)} m away` })))
+    ({ id: p.pointId, name: '', dB: c.lp_dB, at: null, state: 'now' as const, title: tr('{0} m away', Math.round(c.distance_m)) })))
     .sort((a, b) => b.dB - a.dB);
 }
 
@@ -43,35 +44,35 @@ export function shortList(rows: HeardRow[]): HeardRow[] {
 @Component({
   selector: 'app-flight-noise',
   standalone: true,
-  imports: [DecimalPipe],
+  imports: [DecimalPipe, TextPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h3><button type="button" class="head" [attr.aria-expanded]="open()" (click)="toggled.emit()">
-      Stations <b>{{ rows().length ? reached() + (reached() < rows().length ? ' of ' + rows().length : '') : '' }}</b>
+      {{ 'Stations' | t }} <b>{{ rows().length ? reached() + (reached() < rows().length ? ' / ' + rows().length : '') : '' }}</b>
       @if (loudest(); as l) { <span>{{ sign(l).id || sign(l).name }}</span><strong [style.background]="colour(l.dB)">{{ l.dB | number:'1.0-0' }}<small> dB</small></strong> }
     </button></h3>
     @if (!open()) {
     } @else if (failed()) {
-      <p role="alert">The list could not be loaded. <button type="button" (click)="load()">Try again</button></p>
+      <p role="alert">{{ 'The list could not be loaded.' | t }} <button type="button" (click)="load()">{{ 'Try again' | t }}</button></p>
     } @else if (loading()) {
-      <p role="status">Computing the noise of this flight…</p>
+      <p role="status">{{ 'Computing the noise of this flight…' | t }}</p>
     } @else {
       <ul>
         @for (r of shown(); track r.id) {
           <li [class.next]="r.state === 'next'" [title]="r.title">
             <strong [style.background]="r.state === 'next' ? null : colour(r.dB)">{{ r.dB | number:'1.0-0' }}<small> dB</small></strong>
             @if (locator.known(r.id)) {
-              <button type="button" class="find" title="Show this station on the map" (click)="locator.locate(r.id)"><b>{{ sign(r).id }}</b> {{ sign(r).name }}<i aria-hidden="true">🎯</i></button>
+              <button type="button" class="find" [title]="'Show this station on the map' | t" (click)="locator.locate(r.id)"><b>{{ sign(r).id }}</b> {{ sign(r).name }}<i aria-hidden="true">🎯</i></button>
             } @else { <span><b>{{ sign(r).id }}</b> {{ sign(r).name }}</span> }
-            <em>@if (r.state === 'now' && start() !== null) { <i>now</i> } {{ r.at === null ? '' : time(r.at) }}</em>
+            <em>@if (r.state === 'now' && start() !== null) { <i>{{ 'now' | t }}</i> } {{ r.at === null ? '' : time(r.at) }}</em>
           </li>
-        } @empty { <li class="none">{{ start() === null ? 'No station hears this aircraft now.' : 'No station reached 45 dB(A) with this flight.' }}</li> }
+        } @empty { <li class="none">{{ (start() === null ? 'No station hears this aircraft now.' : 'No station reached 45 dB(A) with this flight.') | t }}</li> }
       </ul>
       @if (short().length < rows().length) {
-        <button type="button" class="all" (click)="all.set(!all())">{{ all() ? 'Show less' : 'Show all ' + rows().length + ' stations' }}</button>
+        <button type="button" class="all" (click)="all.set(!all())">{{ all() ? ('Show less' | t) : ('Show all {0} stations' | t:rows().length) }}</button>
       }
       @if (rows().length) {
-        <p>{{ start() === null ? 'Level now, this aircraft alone.' : 'Highest level of this flight alone, and when. Below 45 dB(A) is left out.' }}</p>
+        <p>{{ (start() === null ? 'Level now, this aircraft alone.' : 'Highest level of this flight alone, and when. Below 45 dB(A) is left out.') | t }}</p>
       }
     }
   `,

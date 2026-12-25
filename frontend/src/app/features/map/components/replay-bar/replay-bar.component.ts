@@ -12,11 +12,13 @@ import { TrackBundleLayer } from '../../services/track-bundle-layer';
 import { TrackTip } from '../../services/track-tip';
 import { TrackHistoryService } from '../../services/track-history.service';
 import { PeriodPickerComponent } from '../period-picker/period-picker.component';
+import { HelpComponent } from '../../../../core/help/help.component';
+import { TextPipe, tr } from '../../../../core/i18n/i18n';
 
 const HOUR = 3600;
 /** Width of the slider, and time between two of its marks. */
 export const SPANS = [
-  { label: 'All', seconds: Infinity, mark: 3 * HOUR }, { label: '6 h', seconds: 6 * HOUR, mark: HOUR }, { label: '1 h', seconds: HOUR, mark: 600 },
+  { label: tr('All'), seconds: Infinity, mark: 3 * HOUR }, { label: '6 h', seconds: 6 * HOUR, mark: HOUR }, { label: '1 h', seconds: HOUR, mark: 600 },
 ];
 const BARS = 120;
 const PICKER_WIDTH = 290;
@@ -25,7 +27,7 @@ const PICKER_WIDTH = 290;
 @Component({
   selector: 'app-replay-bar',
   standalone: true,
-  imports: [PeriodPickerComponent, DraggableDirective],
+  imports: [PeriodPickerComponent, DraggableDirective, HelpComponent, TextPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './replay-bar.component.html',
   styleUrl: './replay-bar.component.scss',

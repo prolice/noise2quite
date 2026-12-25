@@ -3,6 +3,7 @@ import { Injectable, effect, inject, signal, untracked } from '@angular/core';
 import { environment } from '../../environments/environment';
 import { AuthService } from './auth/auth.service';
 import { UserProfile } from './auth/auth.models';
+import { chooseLanguage, hasChosen, readLanguage } from './i18n/i18n';
 
 export type Theme = 'light' | 'dark';
 const KEY = 'n2q.theme';
@@ -34,7 +35,7 @@ function stored(): Theme | null {
   try { return readTheme(localStorage.getItem(KEY)); } catch { return null; }
 }
 
-/** The choice follows the account from one device to another. */
+/** The theme and the language follow the account from one device to another. */
 @Injectable({ providedIn: 'root' })
 export class ProfileThemeService {
   private readonly http  = inject(HttpClient);
@@ -58,6 +59,9 @@ export class ProfileThemeService {
       next: profile => {
         this.saved = readTheme(profile.theme);
         if (this.saved) this.theme.choose(this.saved);
+        // On a new device. A choice made in this browser stays.
+        const spoken = readLanguage(profile.preferredLanguage);
+        if (spoken && !hasChosen()) chooseLanguage(spoken);
       },
       error: () => { /* the choice of this browser stays */ },
     });

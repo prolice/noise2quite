@@ -6,8 +6,8 @@ import { BarMenuComponent, BarMenus } from './bar-menu.component';
 @Component({
   standalone: true, imports: [BarMenuComponent],
   template: `<header class="topbar">
-    <app-bar-menu name="a" label="First"><button role="menuitem" id="go">Go</button><button role="menuitemcheckbox" id="check">Check</button></app-bar-menu>
-    <app-bar-menu name="b" label="Second"><button role="menuitem">Other</button></app-bar-menu></header><p id="map"></p>`,
+    <app-bar-menu name="a" label="First"><button data-closes id="go">Go</button><button aria-pressed="false" id="check">Check</button></app-bar-menu>
+    <app-bar-menu name="b" label="Second"><button data-closes>Other</button></app-bar-menu></header><p id="map"></p>`,
 })
 class Host {}
 
