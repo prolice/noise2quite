@@ -24,6 +24,7 @@ import { TrackHistoryService } from '../services/track-history.service';
 import { CameraId, CameraRig, FOV, Shot } from './camera-rig';
 import { CITY, LOOKS, Light, Look, TRAFFIC_CREDIT, cityLights, lightMap, mapStyle } from './basemap-3d';
 import { LevelColumn } from './columns';
+import { MODELS_CREDIT } from './airliners';
 import { FlightPath } from './flight-path';
 import { exactly } from './glow';
 import { GROUND_M, Ground } from './ground';
@@ -194,7 +195,7 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
     ml.addProtocol(CITY, cityLights as ml.AddProtocolAction);
     this.map = new ml.Map({
       container: this.stage.nativeElement, style: mapStyle(), ...this.openingView(), maxPitch: MAX_PITCH, fadeDuration: 0,
-      attributionControl: { customAttribution: TRAFFIC_CREDIT }, canvasContextAttributes: { antialias: true },
+      attributionControl: { customAttribution: [TRAFFIC_CREDIT, MODELS_CREDIT] }, canvasContextAttributes: { antialias: true },
     });
     // A slow picture must not hold everything: the landscape fills in by itself.
     this.map.once('style.load', () => this.start());
@@ -311,7 +312,7 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
     const z    = path.at(utc)?.[2] ?? Math.max(ground, a.onGround ? ground : a.baroAltitude!);
     const { pitch, bank, climb } = path.attitude(utc, past ? past.kind === 'Arrival' : (a.verticalRate ?? 0) < 0);
     return {
-      icao24: a.icao24, kind: this.source.kindOf(a.icao24), x, y, z, heading: a.heading * Math.PI / 180, pitch, bank,
+      icao24: a.icao24, kind: this.source.kindOf(a.icao24), type: this.source.typeOf(a.icao24), callsign: a.callsign, x, y, z, heading: a.heading * Math.PI / 180, pitch, bank,
       speed: a.velocity ?? 0, climb: a.verticalRate ?? climb, onGround: a.onGround, height: z - ground,
     };
   }

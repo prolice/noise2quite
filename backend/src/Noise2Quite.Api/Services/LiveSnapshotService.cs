@@ -94,6 +94,7 @@ public sealed class LiveSnapshotService
         Icao24:           e.Icao24,
         Callsign:         _presence.GetCallsign(e.Icao24),
         Kind:             _kinds.Of(e.Icao24, e.OnGround),
+        Type:             _kinds.TypeOf(e.Icao24),
         Lat:              e.Position.Lat,
         Lon:              e.Position.Lon,
         Altitude:         e.Position.AltM,

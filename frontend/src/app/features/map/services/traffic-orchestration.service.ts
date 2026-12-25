@@ -62,6 +62,7 @@ export class TrafficOrchestrationService implements OnDestroy {
   readonly failures = signal(0);
 
   private _kinds = new Map<string, TrafficKind>();
+  private _types = new Map<string, string>();
 
   private _enabled  = false;
   private readonly _refresh$ = new Subject<void>();
@@ -74,6 +75,9 @@ export class TrafficOrchestrationService implements OnDestroy {
 
   /** What `icao24` is, for its picture: an aircraft unless the server says otherwise. */
   kindOf(icao24: string): TrafficKind { return this._kinds.get(icao24) ?? 'Jet'; }
+
+  /** Its ICAO type, such as B738; null when the server does not know it. */
+  typeOf(icao24: string): string | null { return this._types.get(icao24) ?? null; }
 
   // ── Lifecycle ──────────────────────────────────────────────────────────────
 
@@ -148,6 +152,7 @@ export class TrafficOrchestrationService implements OnDestroy {
         this._clockOffsetMs = Date.now() - Date.parse(view.serverNowUtc);
         this.interpolation.displayDelayMs.set(view.displayLagSeconds * 1000);
         this._kinds = new Map(view.aircraft.map(a => [a.icao24, a.kind]));
+        this._types = new Map(view.aircraft.flatMap(a => a.type ? [[a.icao24, a.type]] : []));
         this.view$.next(view);
 
         // Convert LiveAircraft → AircraftState for downstream consumers

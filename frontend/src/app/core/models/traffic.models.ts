@@ -119,6 +119,8 @@ export interface LiveAircraft {
   icao24:           string;
   callsign:         string | null;
   kind:             TrafficKind;
+  /** ICAO type, such as B738. */
+  type?:            string | null;
   lat:              number;
   lon:              number;
   altitude:         number | null;

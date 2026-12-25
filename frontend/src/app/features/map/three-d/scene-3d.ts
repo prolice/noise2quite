@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { TrafficKind } from '../../../core/models/traffic.models';
 import { TRAFFIC_KINDS } from '../components/map/traffic-icon';
 import { aircraftModel, lengthOf } from './aircraft-model';
+import { Airliners, airlinerOf } from './airliners';
+import { liveryOf } from './liveries';
 import type { Look } from './basemap-3d';
 import { FlightPath } from './flight-path';
 import { SharedUniforms, curtain, curtainGeometry, free, lamp, ribbon, ribbonGeometry, sharedUniforms, starField } from './glow';
@@ -12,6 +14,8 @@ import { LocalFrame } from './local-frame';
 /** One aircraft where the scene must draw it. Metres around the airport, angles in radians. */
 export interface Pose {
   icao24: string; kind: TrafficKind;
+  /** ICAO type, such as B738; null when it is not known. */
+  type: string | null; callsign: string | null;
   x: number; y: number; z: number;
   heading: number; pitch: number; bank: number;
   /** m/s; the climb too. */
@@ -28,7 +32,7 @@ export const TRAIL_S = 300;
 /** Smaller than this on screen, an aircraft would be lost: it is drawn larger than it is. */
 const SEEN_FROM_M = 1150;
 
-interface Plane { model: THREE.Group; kind: TrafficKind; strobe: ReturnType<typeof lamp>; landing: ReturnType<typeof lamp>; phase: number; }
+interface Plane { model: THREE.Group; is: string; /** Drawn until the real shape is there. */ drawn: THREE.Object3D | null; strobe: ReturnType<typeof lamp>; landing: ReturnType<typeof lamp>; phase: number; }
 
 /** What moves above the map: drawn by Three.js in the picture of MapLibre, with its depth, so that a hill hides what is behind it. */
 export class Scene3d implements CustomLayerInterface {
@@ -40,6 +44,7 @@ export class Scene3d implements CustomLayerInterface {
   private readonly ambient = new THREE.HemisphereLight('#dfe9ff', '#6a5a50', 1);
   private readonly sun     = new THREE.DirectionalLight('#ffffff', 2);
   private readonly planes  = new Map<string, Plane>();
+  private readonly airliners = new Airliners();
   private readonly trails   = new PathLayer(this.scene, ribbonGeometry, ({ colour, whole }) =>
     ribbon(this.shared, { colour: new THREE.Color(colour).multiplyScalar(whole ? .45 : 1), life: whole ? 1e9 : TRAIL_S, width: 7 }));
   private readonly curtains = new PathLayer(this.scene, path => curtainGeometry(path, (x, y) => this.ground.at(x, y)), ({ colour }) =>
@@ -61,6 +66,7 @@ export class Scene3d implements CustomLayerInterface {
 
   constructor() {
     this.sun.position.set(-.8, -.6, .5);
+    this.ambient.position.set(0, 0, 1);   // the sky is above, and here z goes up
     this.scene.add(this.ambient, this.sun, starField(this.shared));
   }
 
@@ -109,6 +115,7 @@ export class Scene3d implements CustomLayerInterface {
   onRemove(): void {
     this.clear();
     free(this.scene);
+    this.airliners.dispose();
     this.renderer?.dispose();
     this.renderer = undefined;
   }
@@ -139,9 +146,14 @@ export class Scene3d implements CustomLayerInterface {
     for (const p of poses) {
       seen.add(p.icao24);
       let plane = this.planes.get(p.icao24);
-      if (plane && plane.kind !== p.kind) { free(plane.model); plane = undefined; }
+      if (plane && plane.is !== whatIs(p)) { free(plane.model); plane = undefined; }
       if (!plane) this.planes.set(p.icao24, plane = this.build(p));
-      const { model } = plane;
+      const { model } = plane, shape = plane.drawn && this.airliners.get(p.type, liveryOf(p.callsign, p.type));
+      if (shape) {
+        free(plane.drawn!);
+        plane.drawn = null;
+        model.add(shape);
+      }
       // Like on the flat map, a small aircraft is drawn smaller than a large one, but not lost.
       const far = this.distanceTo(p) / SEEN_FROM_M * this.enlarge * (TRAFFIC_KINDS[p.kind].size / 42) * 38 / lengthOf(p.kind);
       model.scale.setScalar(Math.max(1.15, far));
@@ -155,23 +167,28 @@ export class Scene3d implements CustomLayerInterface {
   }
 
   private build(p: Pose): Plane {
-    const model = aircraftModel(p.kind), half = lengthOf(p.kind) / 2, up = half * .2;
+    const known = airlinerOf(p.type), kind = known ? 'NarrowBody' : p.kind, model = aircraftModel(kind, liveryOf(p.callsign, p.type));
+    const half  = lengthOf(kind) / 2, end = (known?.length ?? half * 2) / 2, up = half * .2, drawn = model.children[0];
     const at = (colour: string, radius: number, x: number, y: number, z: number) => {
       const light = lamp(colour, radius, this.shared);
       light.position.set(x, y, z);
       model.add(light);
       return light;
     };
-    at('#ff3030', 9, -half * .89, -half * .26, up);
-    at('#35ff6a', 9, half * .89, -half * .26, up);
-    const strobe = at('#ffffff', 26, 0, -half, up), landing = at('#fff3d0', 34, 0, half * .63, up * .4);
+    const [x, y, z] = known?.tip ?? [half * .89, -half * .26, up];
+    at('#ff3030', 9, -x, y, z);
+    at('#35ff6a', 9, x, y, z);
+    const strobe = at('#ffffff', 26, 0, -end, up), landing = at('#fff3d0', 34, 0, half * .63, up * .4);
     this.scene.add(model);
-    return { model, kind: p.kind, strobe, landing, phase: parseInt(p.icao24.slice(-2), 16) / 256 || 0 };
+    return { model, is: whatIs(p), drawn, strobe, landing, phase: parseInt(p.icao24.slice(-2), 16) / 256 || 0 };
   }
 
   showTrails(trails: readonly Trail[]): void { this.trails.show(trails); }
   showCurtains(trails: readonly Trail[]): void { this.curtains.show(trails); }
 }
+
+/** A new model is needed when this changes. The type and the callsign may come late in Live. */
+const whatIs = (p: Pose): string => `${p.kind} ${p.type} ${p.callsign?.slice(0, 4)}`;
 
 /** One drawing for each path, kept from one picture to the next. */
 class PathLayer {

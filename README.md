@@ -150,6 +150,7 @@ Create `features/my-feature/my-feature.routes.ts` and register it in `app.routes
 | Origin and destination | Usual route from the [Virtual Radar Server standing data](https://github.com/vradarserver/standing-data), kept only when the track agrees; otherwise OpenSky | CC0 1.0 |
 | 3D map: photos | [VersaTiles](https://versatiles.org/sources/) | Credits on the map |
 | 3D map: relief | [Mapterhorn](https://mapterhorn.com/attribution) | Credits on the map |
+| 3D map: Boeing 737 and Airbus A320 families | [amvlab/aircraft-models](https://github.com/amvlab/aircraft-models), changed: see `frontend/public/aircraft/README.md` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), credits on the map |
 | 3D map: night lights | NASA GIBS, VIIRS Black Marble | Public domain |
 | 3D map: buildings, roads | [OpenFreeMap](https://openfreemap.org), OpenStreetMap | ODbL |
 
