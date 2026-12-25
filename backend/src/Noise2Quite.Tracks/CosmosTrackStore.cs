@@ -37,7 +37,7 @@ public sealed class CosmosTrackStore(Container container, int keepDays, TimeProv
 
     public sealed record DayDocument(
         string Id, string Day, int Version, string Source, int TrackCount, IReadOnlyList<long> Starts,
-        IReadOnlyList<int> Snapshots, IReadOnlyList<WeatherReport> Weather, int Ttl, int Missing = 0);
+        IReadOnlyList<int> Snapshots, IReadOnlyList<WeatherReport> Weather, int Ttl, int Missing = 0, int? Rebuilt = null);
 
     public static string PartitionOf(string airport, DateOnly day) => $"{airport}_{day:yyyy-MM-dd}";
 
@@ -45,7 +45,7 @@ public sealed class CosmosTrackStore(Container container, int keepDays, TimeProv
         => await ReadDayAsync(airport, day, ct) is not null;
 
     public async Task<TrackDaySummary?> ReadSummaryAsync(string airport, DateOnly day, CancellationToken ct)
-        => await ReadDayAsync(airport, day, ct) is { } d ? new TrackDaySummary(day, d.Starts, d.Snapshots, d.Weather, d.Missing) : null;
+        => await ReadDayAsync(airport, day, ct) is { } d ? new TrackDaySummary(day, d.Starts, d.Snapshots, d.Weather, d.Missing, d.Rebuilt) : null;
 
     public async Task<TrackDay?> ReadAsync(string airport, DateOnly day, CancellationToken ct)
     {
@@ -62,7 +62,7 @@ public sealed class CosmosTrackStore(Container container, int keepDays, TimeProv
                 Airport = airport, Icao24 = t.Icao24, Callsign = t.Callsign, AircraftType = t.AircraftType, Registration = t.Registration,
                 Kind = t.Kind, StartUtc = t.StartUtc, EndUtc = t.EndUtc, MinHeightM = t.MinHeightM, PointCount = t.PointCount, Points = t.Points, Rebuilt = t.Rebuilt,
             }));
-        return new TrackDay(airport, day, d.Source, d.Snapshots, d.Weather, tracks.OrderBy(t => t.StartUtc).ToList(), d.Missing);
+        return new TrackDay(airport, day, d.Source, d.Snapshots, d.Weather, tracks.OrderBy(t => t.StartUtc).ToList(), d.Missing, d.Rebuilt);
     }
 
     private async Task<DayDocument?> ReadDayAsync(string airport, DateOnly day, CancellationToken ct)
@@ -83,7 +83,7 @@ public sealed class CosmosTrackStore(Container container, int keepDays, TimeProv
             await Write(new TrackDocument($"{t.StartUtc}_{t.Icao24}", partition, t.Icao24, t.Callsign, t.AircraftType, t.Registration,
                 t.Kind, t.StartUtc, t.EndUtc, t.MinHeightM, t.PointCount, t.Points, ttl, t.Rebuilt));
         await Write(new DayDocument(DayId, partition, Version, day.Source, day.Tracks.Count,
-            day.Tracks.Select(t => t.StartUtc).ToList(), day.Snapshots, day.Weather, ttl, day.Missing));
+            day.Tracks.Select(t => t.StartUtc).ToList(), day.Snapshots, day.Weather, ttl, day.Missing, day.Rebuilt));
 
         Task Write<T>(T document) => container.UpsertItemAsync(document, new PartitionKey(partition),
             new ItemRequestOptions { EnableContentResponseOnWrite = false }, ct);

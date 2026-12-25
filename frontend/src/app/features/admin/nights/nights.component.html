@@ -34,6 +34,11 @@
             @if (missing() === 0) { ✓ Every night is there: {{ o.stations.length }} stations over {{ o.days.length }} days. }
             @else { ⚠ {{ missing() }} station-day{{ missing() > 1 ? 's' : '' }} missing{{ daysWithoutFlights() ? ', ' + daysWithoutFlights() + ' day(s) without all their flights' : '' }}. }
           </p>
+          <p class="hero__say">
+            @if (tracks().days) { ⚠ Tracks missing on {{ tracks().days }} day{{ tracks().days > 1 ? 's' : '' }}: {{ tracks().aircraft }} aircraft{{ tracks().days > 1 ? ', the most on ' + (tracks().worst!.date | date:'d MMM') + ' (' + tracks().worst!.missing + ')' : ' on ' + (tracks().worst!.date | date:'d MMM') }}.
+              @if (tracks().old) { “Read flights again” rebuilds most of them. } }
+            @else if (daysWithoutFlights() < o.days.length) { ✓ Every aircraft seen has its track. }
+          </p>
         } @else if (!error()) { <p class="hero__say">Reading the nights…</p> }
         <div class="hero__do">
           @if (canAsk) {
@@ -57,7 +62,7 @@
             <dd class="sub">{{ l.run.endUtc | date:'d MMM HH:mm' }} · {{ lengthOf(l.run) }}</dd>
           } @else { <dd>–</dd><dd class="sub">no journal yet</dd> }
         </div>
-        <div><dt>Flights kept</dt><dd>{{ overview() ? (flights() | number) : '–' }}</dd><dd class="sub">over {{ period() }} days</dd></div>
+        <div><dt>Flights kept</dt><dd>{{ overview() ? (flights() | number) : '–' }}</dd><dd class="sub">over {{ period() }} days{{ tracks().rebuilt ? ' · ' + tracks().rebuilt + ' rebuilt' : '' }}</dd></div>
         <div><dt>Weather (METAR)</dt><dd>{{ overview() ? (metar().percent | number:'1.0-1') + ' %' : '–' }}</dd>
           <dd class="sub">{{ overview() ? (metar().whole | number) + ' of ' + (metar().expected | number) + ' half hours' : '' }}</dd></div>
         <div class="tiles__wide"><dt>Free Azure quota</dt><dd>{{ quota() * 100 | number:'1.0-1' }} %</dd>
@@ -116,6 +121,12 @@
               </tr>
             </thead>
             <tbody>
+              <tr class="tracks"><th scope="row"><span title="Aircraft seen near the airport without a track. Click a day to read its flights again."><b>Tracks</b> aircraft missing</span></th>
+                @for (d of o.days; track d.date; let i = $index) {
+                  <td><button type="button" class="cell" [class.cell--none]="d.missing || !d.saved" [class.tracks--all]="!d.missing && d.saved" [class.cell--on]="isChosen(i, null)"
+                      [title]="tracksOf(d)" [attr.aria-label]="tracksOf(d)" (click)="pick(i, null, $event)">{{ d.missing || (d.saved ? '✓' : '!') }}</button></td>
+                }
+              </tr>
               @for (s of stations(); track s.id; let r = $index) {
                 <tr><th scope="row"><button type="button" (click)="pickStation(s.id)" [title]="s.name"><b>{{ s.id }}</b> {{ s.name }}</button></th>
                   @for (c of s.days; track $index; let i = $index) {
@@ -141,7 +152,7 @@
             <strong>{{ c.station ? c.station.id + ' · ' + c.station.name : 'All stations' }}</strong>
             <span>{{ c.days === 1 ? (c.from | date:'EEEE d MMMM') : (c.from | date:'d MMM') + ' → ' + (c.to | date:'d MMM') + ' · ' + c.days + ' days' }}
               @if (c.cell; as v) { · {{ v.lden_dB === null ? 'no noise' : 'Lden ' + v.lden_dB + ' dB' }} · {{ v.passes }} passes }
-              @if (c.day; as d) { · {{ d.flights }} flights, {{ d.recorded * 100 | number:'1.0-0' }} % of the day recorded }</span>
+              @if (c.day; as d) { · {{ d.flights }} flights, {{ d.recorded * 100 | number:'1.0-0' }} % of the day recorded{{ d.missing ? ' · ' + d.missing + ' aircraft without a track' : '' }}{{ d.rebuilt ? ' · ' + d.rebuilt + ' rebuilt' : '' }} }</span>
             @if (sure()) { <em>⚠ This downloads the archives again (about 3.5 GB per day, {{ c.flightTime }}) and replaces the flights and the noise of all stations.</em> }
             @else if (!c.saved) { <em>⚠ Some flights are not saved: catch up, or read them again, before the noise.</em> }
           </div>
@@ -293,7 +304,7 @@
                 @if (full.steps.length) {
                   <table class="plain"><thead><tr><th>Step</th><th>Day</th><th>Result</th><th>Time</th></tr></thead><tbody>
                     @for (s of full.steps; track $index) { <tr><td>{{ s.kind }}</td><td>{{ s.date }}</td>
-                      <td>{{ s.state === 'Done' ? '✓ ' + s.count + (s.kind === 'Flights' ? ' flights' : ' stations') : (s.state === 'Failed' ? '✕ ' : '– ') + s.message }}</td><td>{{ lasting(s.seconds) }}</td></tr> }
+                      <td>{{ s.state === 'Done' ? '✓ ' + s.count + (s.kind === 'Flights' ? ' flights' : ' stations') + (s.message ? ' · ' + s.message : '') : (s.state === 'Failed' ? '✕ ' : '– ') + s.message }}</td><td>{{ lasting(s.seconds) }}</td></tr> }
                   </tbody></table>
                 }
                 <ol class="term" tabindex="0" aria-label="Journal of the run">@for (l of full.lines ?? []; track $index) {

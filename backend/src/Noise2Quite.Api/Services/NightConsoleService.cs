@@ -6,10 +6,11 @@ namespace Noise2Quite.Api.Services;
 
 /// <param name="Saved">The flights are all there; otherwise nothing can be computed.</param>
 /// <param name="Recorded">Share of the day with traffic data, 0 to 1.</param>
-/// <param name="Missing">Aircraft whose track is not in the source.</param>
+/// <param name="Missing">Aircraft without a track.</param>
+/// <param name="Rebuilt">Flights that the traces lacked and that the agent rebuilt. Null: saved before it did, and worth reading again.</param>
 /// <param name="Stations">With their noise, out of those of the site.</param>
 /// <param name="Metar">One sign for each half hour from <paramref name="FromUtc"/>, midnight at the airport: see <see cref="PastWeather.HalfHours"/>.</param>
-public sealed record NightDay(DateOnly Date, bool Saved, int Flights, double Recorded, int Missing, int Stations, bool Linked, long FromUtc, string Metar);
+public sealed record NightDay(DateOnly Date, bool Saved, int Flights, double Recorded, int Missing, int Stations, bool Linked, long FromUtc, string Metar, int? Rebuilt);
 
 /// <param name="Days">Same order as the days of the answer; null when it is not computed.</param>
 public sealed record NightStation(string Id, string Name, IReadOnlyList<NightCell?> Days);
@@ -93,7 +94,7 @@ public sealed class NightConsoleService(
             var (from, to) = TrackHistoryService.PeriodOf(airport, date);
             list.Add(new NightDay(date, await history.IsSavedAsync(airport, date, ct), day?.Tracks ?? 0, day?.Recorded ?? 0, day?.Missing ?? 0,
                 levels.Count(l => l.ContainsKey(date)), links.Any(l => l.Date == date),
-                from, PastWeather.HalfHours(await history.WeatherAsync(airport, from, to, ct), from, to)));
+                from, PastWeather.HalfHours(await history.WeatherAsync(airport, from, to, ct), from, to), day?.Rebuilt));
         }
         var all = list.Count * stations.Count;
         return _known.Set(key, new NightOverview(airport.Icao, airport.Timezone, all == 0 ? 0 : Math.Round(list.Sum(d => d.Stations) / (double)all, 4), list,

@@ -15,6 +15,8 @@ export interface HistoryDay {
   gaps:     HistoryGap[];
   /** Aircraft seen near the airport, without a track in the source nor enough positions to rebuild one. */
   missing:  number;
+  /** Flights rebuilt from fewer positions. Null: saved before this was done. */
+  rebuilt?: number | null;
 }
 
 export interface HistoryDays {
@@ -25,6 +27,12 @@ export interface HistoryDays {
   memberDays: number;
   maxHours:   number;
   days:       HistoryDay[];
+}
+
+/** What one flight alone did at one station. */
+export interface FlightNoise {
+  pointId: string; pointName: string; startUtc: number; loudestUtc: number; endUtc: number;
+  lmax_dB: number; sel_dB: number; distance_m: number;
 }
 
 export type PassageKind = 'Arrival' | 'Departure' | 'Overflight' | 'Local';

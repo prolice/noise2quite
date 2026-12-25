@@ -72,6 +72,23 @@ describe('AdminNightsComponent', () => {
   });
   afterEach(() => vi.useRealTimers());
 
+  it('says which days lack tracks, and what can be done', () => {
+    const text = (f: ReturnType<typeof make>) => (f.nativeElement as HTMLElement).textContent!.replace(/\s+/g, ' ');
+    expect(text(make())).toContain('Every aircraft seen has its track');
+    const o = overview();
+    Object.assign(o.days[1], { missing: 21, rebuilt: null });
+    Object.assign(o.days[3], { missing: 2, rebuilt: 13 });
+    api.getNights.mockReturnValue(of(o));
+    const f = make();
+    expect(text(f)).toContain('Tracks missing on 2 days: 23 aircraft, the most on 21 Dec (21). “Read flights again” rebuilds most of them.');
+    expect(text(f)).toContain('13 rebuilt');
+    const cells = [...(f.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>('.tracks .cell')];
+    expect(cells.map(c => c.textContent)).toEqual(['✓', '21', '✓', '2', '✓']);
+    cells[1].click(); f.detectChanges();
+    expect(f.componentInstance.chosen()).toMatchObject({ from: '2026-12-21', station: null, days: 1 });
+    expect(text(f)).toContain('21 aircraft without a track');
+  });
+
   it('shows the gaps and catches up over the period', () => {
     const f = make();
     expect(f.nativeElement.querySelectorAll('td .cell--none')).toHaveLength(1);
@@ -137,6 +154,6 @@ describe('AdminNightsComponent', () => {
     const f = make();
     expect(button(f, 'Catch up')).toBeUndefined();
     expect(f.nativeElement.textContent).toContain('not yet');
-    expect(f.nativeElement.querySelectorAll('td .cell')).toHaveLength(10);
+    expect(f.nativeElement.querySelectorAll('td .cell[data-cell]')).toHaveLength(10);
   });
 });

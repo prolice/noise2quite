@@ -210,7 +210,7 @@ public class TrackRecorderTests
     public async Task AircraftWithoutATrace_IsMissing_OnlyWhenItCannotBeRebuilt(int stepS, double kmAway, int missing, int rebuilt)
     {
         var day = (await Recorder(Web(Tar([.. Traces, .. Heatmaps, ("heatmap/22.bin.ttf", Approach(0x4cadc4, stepS, 400 / stepS, kmAway))]))).ReadAsync(Day, default))!;
-        (day.Missing, day.Tracks.Count(t => t.Rebuilt)).Should().Be((missing, rebuilt));
+        (day.Missing, day.Rebuilt, day.Tracks.Count(t => t.Rebuilt)).Should().Be((missing, rebuilt, rebuilt));
     }
 
     /// <summary>As 4d21ec on 24 December 2026: its trace is there, without two of its flights.</summary>

@@ -4,7 +4,7 @@ import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { NoiseMeasurementCollection, NoiseMeasurementFeature, PointNoiseResponse, NoiseIndicators, PointNoiseHistoryResponse, StationNoise, NoiseDebugRequest, NoiseDebugResult, PeriodNoise } from '../models/geo-json.models';
 import { TrackLevel, DelayedTrafficResponse, SmoothedTrafficResponse, LiveView, NoiseTimeline } from '../models/traffic.models';
-import { HistoryDays, HistoryTracks } from '../models/history.models';
+import { FlightNoise, HistoryDays, HistoryTracks } from '../models/history.models';
 import { NoiseDataResponse } from '../models/noise.models';
 import { AircraftTypeResponse, FlightRouteInfo } from '../models/aircraft.models';
 import { AirportDto, ActiveAirportDto, SetActiveAirportRequest } from '../models/airport.models';
@@ -157,6 +157,11 @@ export class ApiService {
   /** GET /api/history/footprint – of an aircraft at a past moment (Unix seconds). */
   getHistoryFootprint(icao24: string, at: number): Observable<FootprintProfileDto> {
     return this.http.get<FootprintProfileDto>(`${this.base}/api/history/footprint`, { params: { icao24, at } });
+  }
+
+  /** GET /api/history/flight/noise – the stations that a past flight made react, in the order it reached them. */
+  getHistoryFlightNoise(icao24: string, start: number): Observable<FlightNoise[]> {
+    return this.http.get<FlightNoise[]>(`${this.base}/api/history/flight/noise`, { params: { icao24, start } });
   }
 
   /** GET /api/history/route – origin and destination of a past flight. Null when unknown. */

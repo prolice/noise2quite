@@ -17,6 +17,10 @@ public sealed record StationNoise(
     string PointId, string PointName, long FromUtc, long ToUtc,
     IReadOnlyList<NoiseRun> Runs, IReadOnlyList<HistoryGap> Gaps, NoiseIndicators Levels);
 
+/// <summary>What one flight alone did at one station.</summary>
+public sealed record FlightNoise(
+    string PointId, string PointName, long StartUtc, long LoudestUtc, long EndUtc, double Lmax_dB, double Sel_dB, double Distance_m);
+
 /// <param name="Recorded">Share of the day with traffic data, 0 to 1.</param>
 public sealed record DayLevel(DateOnly Date, double? Lden_dB, int PassCount, double Recorded);
 
@@ -167,6 +171,39 @@ public sealed class PastNoiseService(
         return JsonSerializer.Deserialize<StationNoise>(brotli)!;
     }
 
+    /// <summary>
+    /// The stations that one flight made react (<see cref="NoisePassTracker.MinLmax_dB"/> or more), in the
+    /// order it reached them.
+    /// </summary>
+    public async Task<IReadOnlyList<FlightNoise>> FlightAsync(ActiveAirport airport, FlightTrack track, string? viewer, CancellationToken ct)
+    {
+        var seen   = points.VisibleTo(viewer).Where(p => p.Enabled).ToDictionary(p => p.Id);
+        var passes = await CachedAsync((airport.Icao, "flight", track.Icao24, track.StartUtc, computer.PointsKey(seen.Keys.ToList())), async () =>
+        {
+            var (flights, period) = await ReadAsync(airport, track.StartUtc, track.EndUtc, ct);
+            var flight = flights.First(f => f.Track.Icao24 == track.Icao24 && f.Track.StartUtc <= track.StartUtc && f.Track.EndUtc >= track.EndUtc);
+            var heard  = new NoisePassTracker();
+            var ended  = new List<(string Point, NoisePass Pass)>();
+            if (flight.Points.Count > 0)
+            {
+                var (first, last) = (Unix(flight.Points[0].TimestampUtc), Unix(flight.Points[^1].TimestampUtc) + 1);
+                for (var from = first; from < last; from += Slice)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    foreach (var frame in Frames([flight], period, from, (int)Math.Min(Slice, last - from), seen.Keys))
+                    {
+                        ended.AddRange(heard.Ended(frame.CapturedAtUtc));
+                        foreach (var item in frame.Items.Where(i => i.HasData)) heard.Add(item.PointId, item.PointId, frame.CapturedAtUtc, item.Contributions ?? []);
+                    }
+                }
+                ended.AddRange(heard.Ended(DateTime.MaxValue));
+            }
+            return (ended.OrderBy(e => e.Pass.StartUtc).ThenBy(e => e.Pass.LoudestUtc).ToList(), period.Gaps.Count == 0);
+        });
+        return passes.Select(e => new FlightNoise(e.Point, seen[e.Point].Name, Unix(e.Pass.StartUtc), Unix(e.Pass.LoudestUtc),
+            Unix(e.Pass.StartUtc) + e.Pass.DurationSeconds, e.Pass.Lmax_dB, e.Pass.Sel_dB, e.Pass.Distance_m)).ToList();
+    }
+
     /// <summary>One aircraft at one instant, with the weather of that time. Null when it is not there.</summary>
     public async Task<(AircraftState State, Acoustics.Meteo Weather)?> AircraftAsync(ActiveAirport airport, string icao24, long utc, CancellationToken ct)
     {
@@ -214,6 +251,7 @@ public sealed class PastNoiseService(
         });
     }
 
+    private static long Unix(DateTime utc) => (long)Math.Floor((utc - DateTime.UnixEpoch).TotalSeconds);
     private static DateTime Time(long utc) => DateTimeOffset.FromUnixTimeSeconds(utc).UtcDateTime;
 
     public void Dispose() => _known.Dispose();

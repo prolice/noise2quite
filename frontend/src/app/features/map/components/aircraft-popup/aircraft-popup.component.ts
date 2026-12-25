@@ -16,6 +16,7 @@ import { TRAFFIC_KINDS, isAircraft } from '../map/traffic-icon';
 import { countryFlag, getFlagImageUrl } from '../../../../core/utils/country-flag';
 import { environment } from '../../../../../environments/environment';
 import { NoiseFootprintLayerService } from '../../services/noise-footprint-layer.service';
+import { FlightNoiseComponent } from './flight-noise.component';
 
 // ── DMS helper ─────────────────────────────────────────────────────────────────
 function toDMS(deg: number, posDir: string, negDir: string): string {
@@ -31,10 +32,10 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
 @Component({
   selector: 'app-aircraft-popup',
   standalone: true,
-  imports: [CommonModule, DecimalPipe, DatePipe],
+  imports: [CommonModule, DecimalPipe, DatePipe, FlightNoiseComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="acp" [class.acp--compact]="compact()">
+    <div class="acp" [class.acp--replay]="_pastStart() !== null" [class.acp--compact]="compact()">
 
       <!-- ══ COMPACT VIEW ══════════════════════════════════════════════════ -->
       @if (compact()) {
@@ -587,6 +588,9 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
             </div>
           }
 
+          <app-flight-noise [icao24]="_aircraft().icao24" [start]="flightStart()" [utc]="passageInfo() ? null : _moment()?.utc ?? null" [timezone]="_passage()?.timezone ?? _moment()?.timezone ?? 'UTC'" />
+          <div class="acp__noise-divider"></div>
+
           <!-- Loading skeleton -->
           @if (noiseLoading()) {
             <div class="acp__noise-skeleton"><div class="acp__skeleton-shine"></div></div>
@@ -810,6 +814,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
     }
 
     /* The content decides the height: it scrolls only when the window is too low for it. */
+    .acp--replay { max-height: max(300px, calc(100dvh - 340px)); }   /* and less the bar of the replay */
     .acp__scroll { flex: 0 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #cbd5e1 transparent; }
     .acp__header, .acp__tabs { flex-shrink: 0; }
     .acp__header-buttons { display: flex; gap: 0.3rem; align-self: flex-start; }
@@ -1411,7 +1416,7 @@ export class AircraftPopupComponent implements OnInit {
 
   /** Set for a whole past flight: what depends on one position is then left out. */
   @Input() set passage(passage: { track: HistoryTrack; timezone: string } | null) { this._passage.set(passage); }
-  private readonly _passage = signal<{ track: HistoryTrack; timezone: string } | null>(null);
+  readonly _passage = signal<{ track: HistoryTrack; timezone: string } | null>(null);
   readonly passageInfo      = computed(() => {
     const p = this._passage();
     return p && {
@@ -1425,10 +1430,12 @@ export class AircraftPopupComponent implements OnInit {
   /** Set for an aircraft of the replay: when its flight started. Its route is then the one of that flight. */
   @Input() set pastStart(utc: number | null) { this._pastStart.set(utc); }
   readonly _pastStart = signal<number | null>(null);
+  /** Null on the live map. */
+  readonly flightStart = computed(() => this._passage()?.track.startUtc ?? this._pastStart());
 
   /** When the aircraft is where it is shown (Unix seconds), at an airport in this time zone. */
   setMoment(utc: number, timezone: string): void { this._moment.set({ utc: Math.floor(utc), timezone }); }
-  private readonly _moment = signal<{ utc: number; timezone: string } | null>(null, { equal: (a, b) => a?.utc === b?.utc && a?.timezone === b?.timezone });
+  readonly _moment = signal<{ utc: number; timezone: string } | null>(null, { equal: (a, b) => a?.utc === b?.utc && a?.timezone === b?.timezone });
   readonly positionTime = computed(() => {
     const m = this._moment();
     return m && { utc: fullTime(m.utc, 'UTC'), local: fullTime(m.utc, m.timezone), offset: offsetLabel(m.utc, m.timezone) };
@@ -1511,7 +1518,7 @@ export class AircraftPopupComponent implements OnInit {
         const callsign      = a.callsign?.trim()       || undefined;
         this.noiseQueried.set(typeHint ?? callsign ?? a.icao24);
 
-        const past = this._passage()?.track.startUtc ?? this._pastStart();
+        const past = this.flightStart();
         (past !== null ? this.noiseSvc.getEnrichedPast(a.icao24, past, typeHint)
               : this.noiseSvc.getEnriched(a.icao24, typeHint, callsign))
           .subscribe(enrich => {

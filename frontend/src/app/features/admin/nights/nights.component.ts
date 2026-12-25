@@ -2,7 +2,7 @@ import { DatePipe, DecimalPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../../../core/auth/auth.service';
-import { NightAsk, NightCell, NightOverview, NightRun, NightRuns, NoiseShare, RunRequest } from '../../../core/models/night.models';
+import { NightAsk, NightCell, NightDay, NightOverview, NightRun, NightRuns, NoiseShare, RunRequest } from '../../../core/models/night.models';
 import { AdminService } from '../../../core/services/admin.service';
 import { ThemeService } from '../../../core/theme.service';
 import { AirportReportComponent } from '../report/airport-report.component';
@@ -50,6 +50,23 @@ export class AdminNightsComponent {
     return c < 1 ? Math.min(99.9, Math.floor(c * 1000) / 10) : 100;       // never 100 % when something is missing
   });
   readonly flights = computed(() => this.overview()?.days.reduce((s, d) => s + d.flights, 0) ?? 0);
+
+  // ── Tracks ────────────────────────────────────────────────────────────────
+  readonly tracks = computed(() => {
+    const days = this.overview()?.days ?? [], short = days.filter(d => d.missing > 0);
+    return {
+      days: short.length, aircraft: short.reduce((s, d) => s + d.missing, 0), rebuilt: days.reduce((s, d) => s + (d.rebuilt ?? 0), 0),
+      worst: short.reduce<(typeof days)[number] | null>((w, d) => !w || d.missing >= w.missing ? d : w, null),
+      old: short.filter(d => d.rebuilt == null).length,
+    };
+  });
+  tracksOf(d: NightDay): string {
+    const all = [`${d.date}: ${d.flights} flights`];
+    if (!d.saved) all.push('not all saved');
+    if (d.missing) all.push(`${d.missing} aircraft without a track${d.rebuilt == null ? ': read the flights again to rebuild them' : ', too few positions to rebuild them'}`);
+    if (d.rebuilt) all.push(`${d.rebuilt} rebuilt`);
+    return all.join(' · ');
+  }
 
   // ── Runs ──────────────────────────────────────────────────────────────────
   readonly active  = computed(() => this.runs()?.runs.find(r => r.run.state === 'Running' && !r.cut)?.run ?? null);
@@ -204,7 +221,7 @@ export class AdminNightsComponent {
     this.choice.set({ station, from: 0, to: this.overview()!.days.length - 1 });
   }
   clear(): void { this.choice.set(null); this.sure.set(false); }
-  isChosen(day: number, station: string): boolean {
+  isChosen(day: number, station: string | null): boolean {
     const c = this.choice();
     return !!c && day >= c.from && day <= c.to && (!c.station || c.station === station);
   }

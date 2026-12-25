@@ -1,0 +1,115 @@
+import { DecimalPipe } from '@angular/common';
+import { ChangeDetectionStrategy, Component, Input, computed, effect, inject, signal, untracked } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { Subscription } from 'rxjs';
+import { PointNoiseLiveItem } from '../../../../core/models/geo-json.models';
+import { FlightNoise } from '../../../../core/models/history.models';
+import { ApiService } from '../../../../core/services/api.service';
+import { airportTime } from '../../services/airport-time';
+import { NOISE_COLOURS, noiseCategory } from '../../services/noise-level';
+import { NoiseTickService } from '../../services/noise-tick.service';
+
+export interface HeardRow { id: string; name: string; dB: number; at: number | null; state: 'done' | 'now' | 'next'; title: string }
+
+/** A past flight. At `utc`, some stations are still to come; without it, the whole flight is shown. */
+export function pastRows(heard: FlightNoise[], utc: number | null): HeardRow[] {
+  return heard.map(h => ({
+    id: h.pointId, name: h.pointName, dB: h.lmax_dB, at: h.loudestUtc,
+    state: utc === null || utc >= h.endUtc ? 'done' : utc >= h.startUtc ? 'now' : 'next',
+    title: `${h.pointName}: ${h.lmax_dB} dB(A) at its loudest, ${Math.round(h.distance_m)} m away. SEL ${h.sel_dB} dB.`,
+  }));
+}
+
+/** An aircraft of the live map: only what it does now is known. */
+export function liveRows(noise: Map<string, PointNoiseLiveItem>, icao24: string): HeardRow[] {
+  return [...noise.values()].flatMap(p => (p.contributions ?? []).filter(c => c.icao24 === icao24).map(c =>
+    ({ id: p.pointId, name: '', dB: c.lp_dB, at: null, state: 'now' as const, title: `${Math.round(c.distance_m)} m away` })))
+    .sort((a, b) => b.dB - a.dB);
+}
+
+/** Noise tab of the popup of an aircraft: the stations it made react. */
+@Component({
+  selector: 'app-flight-noise',
+  standalone: true,
+  imports: [DecimalPipe],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <h3>Stations triggered @if (rows().length) { <b>{{ reached() }}@if (reached() < rows().length) { of {{ rows().length }}}</b> }</h3>
+    @if (failed()) {
+      <p role="alert">The list could not be loaded. <button type="button" (click)="load()">Try again</button></p>
+    } @else if (loading()) {
+      <p role="status">Computing the noise of this flight…</p>
+    } @else {
+      <ul>
+        @for (r of rows(); track r.id) {
+          <li [class.next]="r.state === 'next'" [title]="r.title">
+            <strong [style.background]="r.state === 'next' ? null : colour(r.dB)">{{ r.dB | number:'1.0-0' }}<small> dB</small></strong>
+            <span><b>{{ r.id }}</b> {{ r.name }}</span>
+            <em>@if (r.state === 'now' && start() !== null) { <i>now</i> } {{ r.at === null ? '' : time(r.at) }}</em>
+          </li>
+        } @empty { <li class="none">{{ start() === null ? 'No station hears this aircraft now.' : 'No station reached 45 dB(A) with this flight.' }}</li> }
+      </ul>
+      @if (rows().length) {
+        <p>{{ start() === null ? 'Level now, this aircraft alone.' : 'Highest level of this flight alone, and when. Below 45 dB(A) is left out.' }}</p>
+      }
+    }
+  `,
+  styles: [`
+    :host { display: block; }
+    h3 { display: flex; justify-content: space-between; margin: 0 0 0.35rem; font-size: 0.6rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #64748b; }
+    ul { max-height: 190px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+    li { display: grid; grid-template-columns: 3.4rem minmax(0, 1fr) auto; align-items: center; gap: 0.5rem; padding: 0.22rem 0; border-bottom: 1px solid #f1f5f9; font-size: 0.72rem; color: #334155; }
+    li:last-child { border-bottom: 0; }
+    li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    strong { padding: 0.12rem 0; border-radius: 6px; background: #e2e8f0; color: #fff; text-align: center; font-size: 0.74rem; }
+    small { font-size: 0.58rem; font-weight: 600; }
+    em { font-style: normal; font-variant-numeric: tabular-nums; color: #64748b; }
+    i { margin-right: 0.2rem; padding: 0.05rem 0.3rem; border-radius: 9999px; background: #dbeafe; color: #1d4ed8; font-size: 0.6rem; font-style: normal; font-weight: 700; }
+    .next, .next strong { color: #64748b; }
+    .none { display: block; color: #64748b; }
+    p { margin: 0.35rem 0 0; font-size: 0.64rem; color: #64748b; }
+    button { border: 0; background: none; color: #1d4ed8; font: inherit; text-decoration: underline; cursor: pointer; }
+  `],
+})
+export class FlightNoiseComponent {
+  private readonly api  = inject(ApiService);
+  private readonly tick = toSignal(inject(NoiseTickService).data$);
+
+  @Input({ required: true }) set icao24(v: string) { this._icao24.set(v); }
+  private readonly _icao24 = signal('');
+  /** When the past flight started (Unix seconds). Null: the live map. */
+  @Input({ alias: 'start' }) set startUtc(v: number | null) { this.start.set(v); }
+  readonly start = signal<number | null>(null);
+  /** The time of the replay. Null: the whole flight. */
+  @Input() set utc(v: number | null) { this._utc.set(v); }
+  private readonly _utc = signal<number | null>(null);
+  @Input() timezone = 'UTC';
+
+  private readonly heard = signal<FlightNoise[]>([]);
+  readonly loading = signal(false);
+  readonly failed  = signal(false);
+  readonly rows    = computed(() => this.start() === null ? liveRows(this.tick() ?? new Map(), this._icao24()) : pastRows(this.heard(), this._utc()));
+  readonly reached = computed(() => this.rows().filter(r => r.state !== 'next').length);
+
+  constructor() {
+    effect(stop => {
+      const [icao24, start] = [this._icao24(), this.start()];
+      if (!icao24 || start === null) return;
+      untracked(() => this.load());
+      stop(() => this.asked?.unsubscribe());
+    });
+  }
+
+  private asked: Subscription | null = null;
+  load(): void {
+    this.asked?.unsubscribe();
+    this.loading.set(true); this.failed.set(false); this.heard.set([]);
+    this.asked = this.api.getHistoryFlightNoise(this._icao24(), this.start()!).subscribe({
+      next:  heard => { this.heard.set(heard); this.loading.set(false); },
+      error: () => { this.failed.set(true); this.loading.set(false); },
+    });
+  }
+
+  time(utc: number): string { return airportTime(utc, this.timezone); }
+  colour(dB: number): string { return NOISE_COLOURS[noiseCategory(dB)]; }
+}

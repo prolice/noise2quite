@@ -18,7 +18,7 @@ public sealed class FolderTrackStore(string folder) : ITrackStore, ITrackReader
 
     public async Task<TrackDaySummary?> ReadSummaryAsync(string airport, DateOnly day, CancellationToken ct)
         => await ReadAsync(airport, day, ct) is { } d
-            ? new TrackDaySummary(day, d.Tracks.Select(t => t.StartUtc).ToList(), d.Snapshots, d.Weather, d.Missing) : null;
+            ? new TrackDaySummary(day, d.Tracks.Select(t => t.StartUtc).ToList(), d.Snapshots, d.Weather, d.Missing, d.Rebuilt) : null;
 
     public async Task SaveAsync(TrackDay day, CancellationToken ct)
     {

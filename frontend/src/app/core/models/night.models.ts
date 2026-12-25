@@ -1,7 +1,9 @@
 /** Mirrors NightConsoleService and NightRuns of the backend. */
 export interface NightDay { date: string; saved: boolean; flights: number; recorded: number; missing: number; stations: number; linked: boolean;
   /** Midnight at the airport, then one sign per half hour: 2 a whole METAR, 1 one that lacks a figure, 0 none. */
-  fromUtc: number; metar: string }
+  fromUtc: number; metar: string;
+  /** Flights that the traces lacked and that were rebuilt. Null: saved before this was done. */
+  rebuilt?: number | null }
 export interface NightCell { lden_dB: number | null; passes: number }
 export interface NightStation { id: string; name: string; days: (NightCell | null)[] }
 export interface NoiseShare { name: string; flights: number; passes: number; energy: number; lmax_dB: number | null }

@@ -39,7 +39,13 @@ public sealed partial class TrackRecorder(HttpClient http, ILogger log, TrackedA
                 if (await ReadAsync(day, ct) is { } read)
                 {
                     await store.SaveAsync(read, ct);
-                    progress?.End(RunState.Done, read.Tracks.Count);
+                    progress?.End(RunState.Done, read.Tracks.Count, (read.Rebuilt, read.Missing) switch
+                    {
+                        (> 0, > 0) => $"{read.Rebuilt} rebuilt, {read.Missing} aircraft without a track",
+                        (> 0, _)   => $"{read.Rebuilt} rebuilt",
+                        (_, > 0)   => $"{read.Missing} aircraft without a track",
+                        _          => null,
+                    });
                     continue;
                 }
                 log.LogWarning("[Tracks] The archive of {Day:yyyy-MM-dd} is not published.", day);
@@ -99,7 +105,7 @@ public sealed partial class TrackRecorder(HttpClient http, ILogger log, TrackedA
         }
         log.LogInformation("[Tracks] {Day:yyyy-MM-dd}: {Tracks} passages of {Kept} aircraft; {Seen} aircraft looked at, {NoTrace} without a trace: {Rebuilt} passages rebuilt, {Missing} aircraft missing.",
             day, tracks.Count, tracks.Select(t => t.Icao24).Distinct().Count(), aircraft.Count, left.Count, rebuilt, missing);
-        return new TrackDay(airport.Icao, day, archive.Name, snapshots, weather, tracks.OrderBy(t => t.StartUtc).ToList(), missing);
+        return new TrackDay(airport.Icao, day, archive.Name, snapshots, weather, tracks.OrderBy(t => t.StartUtc).ToList(), missing, rebuilt);
     }
 
     [GeneratedRegex(@"traces/../trace_full_([0-9a-f]{6})\.json$")] private static partial Regex TraceName();

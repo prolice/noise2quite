@@ -126,6 +126,8 @@ button { font-family: inherit; }
   th:first-child { position: sticky; left: 0; z-index: 1; background: var(--card); text-align: left; }
   tbody th button { width: 170px; padding: .25rem .4rem; border-radius: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; background: none; color: inherit; b { color: var(--ink); } &:hover { background: var(--raised); } }
   td { padding: 0; }
+  .tracks { th span { display: block; padding: .25rem .4rem; } > * { padding-bottom: .35rem; } }
+  .tracks--all { color: var(--good); font-weight: 700; }
 }
 .cell {
   display: block; width: 100%; min-width: 26px; height: 26px; padding: 0; border-radius: 5px; font-variant-numeric: tabular-nums; animation: appear .35s backwards;
