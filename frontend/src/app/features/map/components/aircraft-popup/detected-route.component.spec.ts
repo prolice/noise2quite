@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { of, throwError } from 'rxjs';
-import { AuthService } from '../../../../core/auth/auth.service';
+import { RouteAccessService } from '../../../../core/services/route-access.service';
 import { RouteCheckFlight } from '../../../../core/models/route-check.models';
 import { ApiService } from '../../../../core/services/api.service';
 import { DetectedRouteComponent } from './detected-route.component';
@@ -15,7 +15,7 @@ describe('DetectedRouteComponent', () => {
   function show(answer: RouteCheckFlight | 'refused', start: number | null = 1000, permitted = true) {
     const asked = vi.fn(() => answer === 'refused' ? throwError(() => ({ status: 403 })) : of(answer));
     TestBed.configureTestingModule({
-      providers: [{ provide: ApiService, useValue: { getRouteCheckOfFlight: asked } }, { provide: AuthService, useValue: { hasPermission: () => permitted } }],
+      providers: [{ provide: ApiService, useValue: { getRouteCheckOfFlight: asked } }, { provide: RouteAccessService, useValue: { granted: () => permitted } }],
     });
     const fixture = TestBed.createComponent(DetectedRouteComponent);
     fixture.componentRef.setInput('icao24', 'abc');
@@ -47,7 +47,7 @@ describe('DetectedRouteComponent', () => {
     expect(show(flight({ verdict: 'NoRoute', reason: 'off-routes', assignment: null })).text).toBe('Detected route∅ Flew none of the published routes');
   });
 
-  it('shows nothing on the live map, without the permission, or when the server refuses', () => {
+  it('shows nothing on the live map, without the proof by charts, or when the server refuses', () => {
     const live = show(flight(), null);
     expect([live.text, live.asked.mock.calls.length]).toEqual(['', 0]);
     TestBed.resetTestingModule();

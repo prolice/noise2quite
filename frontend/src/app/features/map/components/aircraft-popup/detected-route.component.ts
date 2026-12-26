@@ -1,13 +1,13 @@
 import { ChangeDetectionStrategy, Component, Input, computed, effect, inject, signal } from '@angular/core';
 import { catchError, of } from 'rxjs';
-import { AuthService } from '../../../../core/auth/auth.service';
+import { RouteAccessService } from '../../../../core/services/route-access.service';
 import { TextPipe, locale, tr } from '../../../../core/i18n/i18n';
 import { RouteCheckFlight } from '../../../../core/models/route-check.models';
 import { ApiService } from '../../../../core/services/api.service';
 
 /**
  * The published route a past flight is taken to have flown, with how near it stayed and how sure that is.
- * Shows nothing on the live map, for an overflight, or to an account that has not handed in the official charts.
+ * Shows nothing, and asks nothing, on the live map or for an account that has not handed in the official charts.
  */
 @Component({
   selector: 'app-detected-route',
@@ -52,7 +52,7 @@ import { ApiService } from '../../../../core/services/api.service';
 })
 export class DetectedRouteComponent {
   private readonly api = inject(ApiService);
-  private readonly auth = inject(AuthService);
+  private readonly access = inject(RouteAccessService);
 
   @Input({ required: true }) set icao24(value: string) { this.aircraft.set(value); }
   /** When the flight started (Unix seconds). Null on the live map: nothing is asked. */
@@ -80,8 +80,8 @@ export class DetectedRouteComponent {
     effect(onCleanup => {
       const start = this.started(), icao24 = this.aircraft();
       this.check.set(null);
-      if (start === null || !icao24 || !this.auth.hasPermission('Feature.CheckAirportRoutes')) return;
-      // Refused without the proof by charts, not found for an overflight: nothing is shown then.
+      if (start === null || !icao24 || !this.access.granted()) return;
+      // Only for an account that handed in the official charts. Not found for an overflight: nothing is shown then.
       const asked = this.api.getRouteCheckOfFlight(icao24, start, false).pipe(catchError(() => of(null))).subscribe(c => this.check.set(c));
       onCleanup(() => asked.unsubscribe());
     });

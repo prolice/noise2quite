@@ -1,4 +1,4 @@
-import { RouteCheckFlight, RouteChecks } from '../models/route-check.models';
+import { RouteCheckFlight, RouteChecks, RouteCorridors } from '../models/route-check.models';
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
@@ -173,6 +173,11 @@ export class ApiService {
   /** GET /api/history/route-check – departures and arrivals of a period against the published routes. Only with the proof by charts. */
   getRouteChecks(from: number, to: number, paths = false): Observable<RouteChecks> {
     return this.http.get<RouteChecks>(`${this.base}/api/history/route-check`, { params: { from, to, paths } });
+  }
+
+  /** GET /api/history/route-check/corridors – the corridor of each departure route and approach, for the accounts with the proof. */
+  getRouteCorridors(): Observable<RouteCorridors> {
+    return this.http.get<RouteCorridors>(`${this.base}/api/history/route-check/corridors`);
   }
 
   /** GET /api/history/route-check/flight – one flight against its route; with its positions unless told otherwise. */

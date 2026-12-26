@@ -226,6 +226,37 @@ public sealed class RouteConformanceTests
     }
 
     [Fact]
+    public void TheCorridorDrawn_IsTheOneThatIsJudged()
+    {
+        var departure = RouteConformance.Shape(North, Airport, Settings);
+        Assert.Equal(("NORTH 1A", "SID", "27"), (departure.Id, departure.Kind, departure.Runway));
+        Assert.InRange(departure.LengthNm, 14, 15);                               // the whole route: shorter than the miles routes are told apart on
+        Assert.Equal(2 * departure.Axis.Count, departure.Ring.Count);
+        // Narrow at the runway, 1.15 NM each side further on.
+        double Width(int i) => RouteLine.NmPerDegree * Math.Abs(departure.Ring[i].Lat - departure.Ring[^(i + 1)].Lat);
+        Assert.InRange(Width(0), 0.86, 0.89);                                     // 2 × (0.25 + 0.15 × 0.25 + 0.15)
+        Assert.Equal(2.3, RouteLine.NmPerDegree * Math.Cos(Airport.Lat * Math.PI / 180) * Math.Abs(departure.Ring[departure.Axis.Count - 1].Lon - departure.Ring[departure.Axis.Count].Lon), 1);
+        // A flight judged inside is inside the outline: its limit is the half-width drawn.
+        Assert.Equal(1.15, RouteConformance.Limit(Settings, true, 10, 0), 3);
+
+        // In height: from the least climb to the ceiling of the check.
+        Assert.Equal(departure.Axis.Count, departure.LowFt.Count);
+        Assert.Equal(0, departure.LowFt[0]);
+        Assert.InRange(departure.LowFt[^1], 2800, 2900);                          // 200 ft per mile, less the slack; never above 2,900
+        Assert.All(departure.HighFt, h => Assert.Equal(5000, h));
+
+        var approach = RouteConformance.Shape(Approach, Airport, Settings);
+        // Around the 3° slope: 50 ft over the threshold, about 1,960 ft six miles out.
+        Assert.InRange(approach.HighFt[^1] - approach.LowFt[^1], 460, 480);
+        Assert.InRange((approach.HighFt[^1] + approach.LowFt[^1]) / 2, 1950, 1970);
+        Assert.True(approach.LowFt[0] < approach.LowFt[^1]);
+        Assert.Equal(6, approach.LengthNm);
+        // From the threshold outwards, on the axis of the runway.
+        Assert.True(approach.Axis[0].Lon < approach.Axis[^1].Lon);
+        Assert.All(approach.Axis, p => Assert.Equal(Airport.Lat, p.Lat, 4));
+    }
+
+    [Fact]
     public void WithoutARouteForTheMovement_NothingIsSaid()
     {
         Assert.Equal(RouteVerdict.NoRoute, RouteConformance.Check(Departure(), true, [Approach], Airport, Settings).Verdict);

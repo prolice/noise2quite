@@ -374,6 +374,8 @@ app-root {
 .aero-proc--star, .aero-arrow--star { stroke: var(--aero-star); color: var(--aero-star); }
 .aero-proc--app, .aero-arrow--app { stroke: var(--aero-app); color: var(--aero-app); }
 .aero-proc:hover { stroke-width: 4px; }
+.aero-corridor--sid { stroke: var(--aero-sid); fill: var(--aero-sid); }
+.aero-corridor--app { stroke: var(--aero-app); fill: var(--aero-app); }
 .aero-arrow svg { display: block; filter: drop-shadow(0 0 1.5px var(--aero-halo)); }
 .aero-mark {
   display: grid; place-items: center; color: var(--aero-ink); overflow: visible;

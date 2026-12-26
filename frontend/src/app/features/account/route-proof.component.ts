@@ -1,3 +1,4 @@
+import { RouteAccessService } from '../../core/services/route-access.service';
 import { DatePipe } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
@@ -116,6 +117,7 @@ import { MAX_CHART_BYTES, RouteProofState, looksLikePdf } from '../../core/model
 })
 export class RouteProofComponent {
   private readonly http = inject(HttpClient);
+  private readonly access = inject(RouteAccessService);
   private readonly path = `${environment.apiBaseUrl}/api/user/route-proof`;
 
   readonly state  = signal<RouteProofState | null>(null);
@@ -161,6 +163,7 @@ export class RouteProofComponent {
       const answer = await firstValueFrom(this.http.post<{ document: string; state: RouteProofState }>(
         this.path, content, { params: { name: file.name }, headers: { 'Content-Type': 'application/pdf' } }));
       this.state.set(answer.state);
+      this.access.refresh();
       const title = answer.state.documents.find(d => d.id === answer.document)?.title ?? answer.document;
       return { ok: true, text: tr('Recognised: {0}', title) };
     } catch (error) {
@@ -176,7 +179,7 @@ export class RouteProofComponent {
     if (this.busy() || !confirm(tr('Erase your receipts? Your access closes until you hand in the charts again.'))) return;
     this.busy.set(true);
     this.http.delete<void>(this.path).subscribe({
-      next: () => this.http.get<RouteProofState>(this.path).subscribe({ next: s => { this.state.set(s); this.report.set([]); this.busy.set(false); }, error: () => this.busy.set(false) }),
+      next: () => this.http.get<RouteProofState>(this.path).subscribe({ next: s => { this.state.set(s); this.access.refresh(); this.report.set([]); this.busy.set(false); }, error: () => this.busy.set(false) }),
       error: () => this.busy.set(false),
     });
   }

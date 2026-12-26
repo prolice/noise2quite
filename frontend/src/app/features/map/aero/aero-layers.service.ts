@@ -3,6 +3,8 @@ import { Injectable, computed, effect, inject, signal, untracked } from '@angula
 import * as L from 'leaflet';
 import { AERO_LAYERS, AeroData, AeroLayer, AeroRoutes, Fix, Navaid, PublicAeroData, RESTRICTED_AERO_LAYERS } from '../../../core/models/aero.models';
 import { AuthService } from '../../../core/auth/auth.service';
+import { RouteCorridor, RouteCorridors } from '../../../core/models/route-check.models';
+import { RouteAccessService } from '../../../core/services/route-access.service';
 import { environment } from '../../../../environments/environment';
 import { tr } from '../../../core/i18n/i18n';
 import { storage } from '../../../core/utils/safe-storage';
@@ -11,7 +13,7 @@ import { NAVAID_NAMES, fixSymbol, navaidSymbol } from './aero-symbols';
 
 const KEY = 'n2q.airport-layers';
 /** Behind the tracks, the stations and the aircraft: these are a background. */
-const PANES: Record<AeroLayer, number> = { airspace: 405, approach: 410, star: 412, sid: 414, runways: 418, fixes: 422, navaids: 424 };
+const PANES: Record<AeroLayer, number> = { airspace: 405, depCorridors: 407, appCorridors: 408, approach: 410, star: 412, sid: 414, runways: 418, fixes: 422, navaids: 424 };
 const FIRST: readonly AeroLayer[] = ['runways', 'navaids', 'sid', 'star'];
 /** Under this zoom the names would cover each other. */
 const NAMES_FROM_ZOOM = 10;
@@ -35,6 +37,9 @@ export class AeroLayersService {
   private readonly groups = new Map<AeroLayer, L.LayerGroup>();
   private readonly drawn = new Map<string, L.Layer[]>();
   private readonly auth = inject(AuthService);
+  readonly access = inject(RouteAccessService);
+  /** The corridors in which the flights are judged: for the accounts that handed in the official charts. */
+  readonly corridors = signal<RouteCorridor[]>([]);
   private asked = '';
   private readonly icao = signal('');
   private readonly open3d: { fly: ((at: [number, number]) => void) | null } = { fly: null };
@@ -78,6 +83,8 @@ export class AeroLayersService {
       ...d.fixes.map(f => ({ id: `fix-${f.id}`, layer: 'fixes' as const, title: f.id, about: roleName(f), at: [f.lat, f.lon] as [number, number], symbol: fixSymbol(f.role, f.flyOver, 16) })),
       ...d.procedures.map(p => ({ id: `proc-${p.id}`, layer: layerOf(p), title: p.id, about: [p.runway && tr('runway {0}', p.runway), p.via.join(' → ')].filter(Boolean).join(' · '),
         at: p.path[Math.floor(p.path.length / 2)], symbol: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 19 C8 19 9 6 21 5"/><path d="M16.5 3.5 21 5l-2.6 4"/></svg>' })),
+      ...this.corridors().map(c => ({ id: `cor-${c.id}`, layer: (c.kind === 'SID' ? 'depCorridors' : 'appCorridors') as AeroLayer, title: c.id, about: [c.kind === 'SID' ? tr('Departure') : tr('Approach'), c.runway && tr('runway {0}', c.runway), tr('{0} NM drawn', c.lengthNm)].filter(Boolean).join(' · '),
+        at: c.axis[Math.floor(c.axis.length / 2)], symbol: '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" fill-opacity=".15" stroke="currentColor" stroke-width="1.6" stroke-dasharray="3 2" aria-hidden="true"><path d="M3 10l18-5v14L3 14z"/></svg>' })),
       ...d.airspaces.map(a => ({ id: `air-${a.id}`, layer: 'airspace' as const, title: a.name, about: `${tr('Class {0}', a.airClass)} · ${a.lower} – ${a.upper}`,
         at: centre(a.ring), symbol: '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" fill-opacity=".12" stroke="currentColor" stroke-width="1.8" stroke-dasharray="3 2.4" aria-hidden="true"><path d="M4 7 12 3l8 5v9l-9 4-7-5z"/></svg>' })),
     ];
@@ -89,9 +96,10 @@ export class AeroLayersService {
   });
 
   constructor() {
-    effect(() => { this.data(); this.kept(); this.pointed(); const names = this.names() && this.zoom() >= NAMES_FROM_ZOOM; untracked(() => this.draw(names)); });
+    effect(() => { this.data(); this.corridors(); this.kept(); this.pointed(); const names = this.names() && this.zoom() >= NAMES_FROM_ZOOM; untracked(() => this.draw(names)); });
     effect(() => storage.setItem(KEY, JSON.stringify(this.kept())));
     effect(() => { const icao = this.icao(), allowed = this.allowed(); untracked(() => this.readRoutes(icao, allowed)); });
+    effect(() => { const icao = this.icao(), granted = this.access.granted(); untracked(() => this.readCorridors(icao, granted)); });
   }
 
   shown(layer: AeroLayer): boolean { return this.kept().shown.includes(layer); }
@@ -141,6 +149,15 @@ export class AeroLayersService {
     this.http.get<AeroRoutes>(this.proceduresUrl(icao)).subscribe({
       next:  r  => { if (this.icao() === icao && this.allowed()) { this.routes.set({ fixes: r.fixes ?? [], procedures: r.procedures ?? [] }); this.routesState.set('ready'); } },
       error: () => { if (this.icao() === icao) this.routesState.set('none'); },
+    });
+  }
+
+  private readCorridors(icao: string, granted: boolean): void {
+    this.corridors.set([]);
+    if (!icao || !granted) return;
+    this.http.get<RouteCorridors>(`${environment.apiBaseUrl}/api/history/route-check/corridors`).subscribe({
+      next:  c  => { if (this.icao() === icao && this.access.granted() && c.airport.toLowerCase() === icao) this.corridors.set(c.corridors); },
+      error: () => undefined,
     });
   }
 
@@ -210,6 +227,17 @@ export class AeroLayersService {
     }
 
     const only = this.runway();
+    // Routes that share their first miles have the same corridor there: each outline is drawn once.
+    const outlines = new Set<string>();
+    for (const c of this.corridors()) {
+      if (only && c.runway && c.runway !== only) continue;
+      const layer: AeroLayer = c.kind === 'SID' ? 'depCorridors' : 'appCorridors', pane = `aero-${layer}`, on = hot === `cor-${c.id}`, kind = c.kind === 'SID' ? 'sid' : 'app';
+      const tip = `<b>${esc(c.id)}</b> <i>${esc(tr('corridor'))}</i>${c.runway ? '<br>' + esc(tr('runway {0}', c.runway)) : ''}<br>${esc(c.kind === 'SID' ? tr('Drawn over the first {0} NM', c.lengthNm) : tr('Judged on the last {0} NM', c.lengthNm))}`;
+      const key = c.ring.map(p => p.join(',')).join(' ');
+      add(layer, L.polygon(c.ring, { pane, className: `aero-corridor aero-corridor--${kind}${on ? ' is-pointed' : ''}`, weight: on ? 2.8 : kind === 'app' ? 2 : 1.4, dashArray: kind === 'app' ? undefined : '6 5', fillOpacity: on ? 0.22 : outlines.has(key) ? 0 : kind === 'app' ? 0.22 : 0.03, opacity: outlines.has(key) && !on ? 0 : 1 })
+        .bindTooltip(tip, { sticky: true, className: 'aero-tip' }));
+      outlines.add(key);
+    }
     const labels = new Map<string, { layer: AeroLayer; kind: string; at: [number, number]; ids: string[] }>();
     for (const p of d.procedures) {
       if (only && p.runway && p.runway !== only) continue;
