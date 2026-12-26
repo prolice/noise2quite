@@ -96,6 +96,7 @@ export class TrackBundleComponent implements OnInit, OnDestroy {
         this.showPopup(track);
       });
     });
+    effect(() => { const corridors = this.aero.corridors(); untracked(() => this.history.corridors.set(corridors)); });
     effect(() => {
       const points = this.history.deviations(), zone = this.history.timezone(), corridors = this.aero.corridors(); this.drawn();
       untracked(() => this.layer?.mark(points, zone, route => corridors.find(c => c.id === route)));

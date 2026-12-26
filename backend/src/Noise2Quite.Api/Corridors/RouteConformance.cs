@@ -60,6 +60,10 @@ public sealed record CorridorSettings
     public double AssignNm { get; init; } = 30;
     /// <summary>Radius within which the corners of a route are rounded.</summary>
     public double TurnRadiusNm { get; init; } = 1.2;
+    /// <summary>A departure cannot start a turn sharper than this (degrees) before its point: it flies over the point, then turns.</summary>
+    public double FlyOverFromDeg { get; init; } = 120;
+    /// <summary>Radius of that turn (NM): about 220 kt with 25° of bank.</summary>
+    public double FlyOverRadiusNm { get; init; } = 1.7;
     /// <summary>Fewer positions inside the stretch judged: nothing can be said.</summary>
     public int MinPositions { get; init; } = 5;
 }
@@ -185,7 +189,7 @@ public static class RouteConformance
     {
         // A landing is followed backwards from the threshold: far out, on a downwind leg or over the airport, the nearest
         // point of the approach would be its end, long before the aircraft is on it.
-        var line = new RouteLine(departure ? route.Path : [.. route.Path.Reverse()], reference, s.TurnRadiusNm);
+        var line = new RouteLine(departure ? route.Path : [.. route.Path.Reverse()], reference, s.TurnRadiusNm, departure ? s.FlyOverRadiusNm : 0, s.FlyOverFromDeg);
         // The approach slope holds on the last leg only: before it, aircraft fly level to meet it from below.
         var last = route.Path.Count >= 2 ? new RouteLine([route.Path[^2], route.Path[^1]], reference, 0).LengthNm : 0;
         var slopeFromNm = Math.Min(s.ApproachNm, last);
@@ -279,12 +283,13 @@ public static class RouteConformance
     public static CorridorShape Shape(PublishedRoute route, (double Lat, double Lon) reference, CorridorSettings s)
     {
         var departure = route.Kind == "SID";
-        var line   = new RouteLine(departure ? route.Path : [.. route.Path.Reverse()], reference, s.TurnRadiusNm);
+        var line   = new RouteLine(departure ? route.Path : [.. route.Path.Reverse()], reference, s.TurnRadiusNm, departure ? s.FlyOverRadiusNm : 0, s.FlyOverFromDeg);
         var last   = route.Path.Count >= 2 ? new RouteLine([route.Path[^2], route.Path[^1]], reference, 0).LengthNm : 0;
         // A departure is judged up to the ceiling or to the end of its route: the whole route is drawn.
         var length = departure ? line.LengthNm : Math.Min(line.LengthNm, s.ApproachNm);
         var (axis, left, right) = (new List<(double, double)>(), new List<(double, double)>(), new List<(double, double)>());
         var (low, high) = (new List<double>(), new List<double>());
+        var halves = new List<double>();
         // Every quarter of a mile, and at each point where the route turns: there the outer wall goes round the point, as it is judged
         // (a flight is inside when its distance to the nearest point of the route is under the half-width).
         var places = new SortedSet<double> { s.SkipNm, length };
@@ -304,14 +309,47 @@ public static class RouteConformance
                 var around = Math.Abs(turned) < 1e-3 ? before : Turn(before, turned * k / steps);
                 var (toLeft, toRight) = (turned < 0 ? around : middle, turned > 0 ? around : middle);
                 axis.Add(RouteLine.Place(point, reference));
+                halves.Add(half);
                 left.Add(RouteLine.Place((point.X - toLeft.Y * half, point.Y + toLeft.X * half), reference));
                 right.Add(RouteLine.Place((point.X + toRight.Y * half, point.Y - toRight.X * half), reference));
                 var (from, to) = Heights(s, departure, nm);
                 low.Add(Math.Round(from)); high.Add(Math.Round(to));
             }
         }
+        // Inside a sharp turn the walls of the two legs cross: what lies inside the corridor is not a wall.
+        Unloop(left, axis, halves, reference); Unloop(right, axis, halves, reference);
         right.Reverse();
         return new CorridorShape(route.Id, route.Kind, route.Runway, Math.Round(length, 1), axis, [.. left, .. right], low, high);
+    }
+
+    /// <summary>
+    /// Takes the loops out of one side of the outline: a place nearer to the route than its half-width there is inside the corridor.
+    /// Each stretch like that is brought onto the place where the wall crosses itself, so that the side keeps one place per place of the axis.
+    /// </summary>
+    private static void Unloop(List<(double Lat, double Lon)> side, List<(double Lat, double Lon)> axis, List<double> halves, (double Lat, double Lon) reference)
+    {
+        var flat   = side.Select(p => RouteLine.Flat(p.Lat, p.Lon, reference)).ToArray();
+        var centre = axis.Select(p => RouteLine.Flat(p.Lat, p.Lon, reference)).ToArray();
+        var inside = new bool[flat.Length];
+        for (var i = 0; i < flat.Length; i++)
+            for (var j = 0; j < centre.Length && !inside[i]; j++)
+                inside[i] = Math.Sqrt(Math.Pow(flat[i].X - centre[j].X, 2) + Math.Pow(flat[i].Y - centre[j].Y, 2)) < halves[j] - 0.03;
+        for (var i = 0; i < flat.Length; i++)
+        {
+            if (!inside[i]) continue;
+            var to = i;
+            while (to + 1 < flat.Length && inside[to + 1]) to++;
+            if (i > 0 && to + 1 < flat.Length)
+            {
+                // Where the wall before the loop meets the wall after it; between the two ends when they do not cross.
+                var (a, b, c, d) = (flat[i - 1], flat[i], flat[to], flat[to + 1]);
+                double rx = b.X - a.X, ry = b.Y - a.Y, sx = d.X - c.X, sy = d.Y - c.Y, det = rx * sy - ry * sx;
+                var t = Math.Abs(det) < 1e-12 ? double.NaN : ((c.X - a.X) * sy - (c.Y - a.Y) * sx) / det;
+                var at = t is >= -0.5 and <= 1.5 ? (X: a.X + rx * t, Y: a.Y + ry * t) : (X: (a.X + d.X) / 2, Y: (a.Y + d.Y) / 2);
+                for (var k = i; k <= to; k++) side[k] = RouteLine.Place(at, reference);
+            }
+            i = to;
+        }
     }
 
     private static (double X, double Y) Turn((double X, double Y) d, double angle)

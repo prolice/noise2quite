@@ -290,6 +290,41 @@ public sealed class RouteConformanceTests
     }
 
     [Fact]
+    public void ATurnTooSharpToCut_IsFlownOverItsPoint_ThenRoundACircle()
+    {
+        // East for 6 NM, then back to a point far to the west-north-west: a turn of about 170° to the left.
+        (double Lat, double Lon)[] path = [At(0, 0), At(6, 0), At(-30, 6)];
+        var line = new RouteLine(path, Airport, 1.2, flyOverRadiusNm: 1.7);
+        // The route goes through its point, then east of it and round by the north.
+        Assert.Equal(0, line.Project((6, 0)).OffsetNm, 3);
+        Assert.Contains(line.Points, p => p.X > 7.6 && p.Y is > 1.2 and < 2.2);
+        Assert.InRange(line.Points.Max(p => p.X), 7.65, 7.71);
+        // Every place of the turn is on the circle centred 1.7 NM north of the point, and the line ends at the next point.
+        Assert.All(line.Points.Where(p => p.X > 6.001), p => Assert.Equal(1.7, Math.Sqrt(Math.Pow(p.X - 6, 2) + Math.Pow(p.Y - 1.7, 2)), 3));
+        Assert.Equal((-30.0, 6.0), (Math.Round(line.Points[^1].X, 3), Math.Round(line.Points[^1].Y, 3)));
+        // A turn of 90° is cut as before, and nothing changes without a radius.
+        Assert.DoesNotContain(new RouteLine([At(0, 0), At(-3, 0), At(-3, 12)], Airport, 1.2, flyOverRadiusNm: 1.7).Points, p => p.X < -3.001);
+        Assert.DoesNotContain(new RouteLine(path, Airport, 1.2).Points, p => p.X > 6.001);
+
+        // A departure that flies it that way follows its route; the walls drawn do not cross inside the turn.
+        var route  = new PublishedRoute("BACK 1A", "SID", "09", path);
+        var flight = new List<FlightSample>();
+        for (double t = 0, nm = 0; nm < 14; t += 2, nm += 0.1)
+        {
+            var (place, _) = line.At(nm);
+            var (lat, lon) = RouteLine.Place(place, Airport);
+            flight.Add(new FlightSample(1_000_000 + t, lat, lon, 35 + 500 * nm));
+        }
+        Assert.Equal(RouteVerdict.Followed, RouteConformance.Check(flight, true, [route], Airport, Settings).Verdict);
+        var shape = RouteConformance.Shape(route, Airport, Settings);
+        Assert.All(shape.Ring, wall =>
+        {
+            var (along, offset, beyond) = line.Project(RouteLine.Flat(wall.Lat, wall.Lon, Airport));
+            if (beyond == 0 && along > 0.5 && along < shape.LengthNm - 0.5) Assert.True(Math.Abs(offset) >= RouteConformance.Limit(Settings, true, along, 0) - 0.06, $"{along:0.00} {offset:0.00}");
+        });
+    }
+
+    [Fact]
     public void ARouteLine_GivesTheDistanceAlong_TheSide_AndWhatIsBeyondItsEnds()
     {
         var line = new RouteLine([At(0, 0), At(-3, 0), At(-3, 12)], Airport, turnRadiusNm: 0);

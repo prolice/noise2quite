@@ -1,5 +1,5 @@
-import { deviationFacts, deviationHtml, deviationPoints, surfaceOf } from '../../services/deviation-points';
-import { RouteCheckFlight, RouteVerdict } from '../../../../core/models/route-check.models';
+import { deviationFacts, deviationHtml, deviationPoints, onTrack, surfaceOf } from '../../services/deviation-points';
+import { RouteCheckFlight, RouteVerdict, RouteCorridor } from '../../../../core/models/route-check.models';
 import { keptByRoute } from '../../services/track-history.service';
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
@@ -163,6 +163,22 @@ describe('where a flight left its corridor', () => {
     expect(others).toEqual([]);                                     // too short to count, or kept before crossings were computed
     expect(p.line).toEqual([[50.012, 4], [50.02, 4], [50.03, 4], [50.034, 4]]);
     expect(deviationPoints([track], new Map([[track.id, flight('Followed', [out])]]))).toEqual([]);
+  });
+
+  it('puts the point on the line that is drawn, where it cuts the wall', () => {
+    // Judged on the positions recorded, a little east of the smoothed line that is drawn.
+    const aside = { ...out, entry: crossing(1012, 50.012, { lon: 4.002 }), exit: undefined };
+    const [alone] = deviationPoints([track], new Map([[track.id, flight('Deviated', [aside])]]));
+    expect(alone.entry.lon).toBeCloseTo(4, 6);
+    expect(alone.entry.lat).toBeCloseTo(50.012, 6);
+    // The wall drawn crosses the line a little farther: the point is there, on both.
+    const ring: [number, number][] = [[50.0135, 3.9], [50.0135, 4.1], [50.2, 4.1], [50.2, 3.9]];
+    const [cut] = deviationPoints([track], new Map([[track.id, flight('Deviated', [aside])]]), () => ({ ring }) as unknown as RouteCorridor);
+    expect([cut.entry.lat, cut.entry.lon].map(v => +v.toFixed(5))).toEqual([50.0135, 4]);
+    expect(cut.line[0]).toEqual([cut.entry.lat, cut.entry.lon]);
+    expect(cut.line[1]).toEqual([50.02, 4]);
+    // A line without a position around that time: the crossing stays where it was computed.
+    expect(onTrack({ ...track, points: [] } as unknown as HistoryTrack, aside.entry)).toEqual({ lat: 50.012, lon: 4.002, t: 12 });
   });
 
   it('says which limit was crossed, where and for how long', () => {

@@ -1,5 +1,5 @@
 import { HistoryTrack } from '../../../core/models/history.models';
-import { RouteCheckFlight, RouteCrossing, RouteExcursion } from '../../../core/models/route-check.models';
+import { RouteCheckFlight, RouteCorridor, RouteCrossing, RouteExcursion } from '../../../core/models/route-check.models';
 import { tr } from '../../../core/i18n/i18n';
 import { airportClock } from './airport-time';
 
@@ -18,20 +18,57 @@ export interface DeviationPoint {
 }
 
 /** The stays outside that count, of the flights shown. A day kept before the crossings were computed has none until it is judged again. */
-export function deviationPoints(tracks: readonly HistoryTrack[], checks: ReadonlyMap<string, RouteCheckFlight>): DeviationPoint[] {
+export function deviationPoints(tracks: readonly HistoryTrack[], checks: ReadonlyMap<string, RouteCheckFlight>,
+  corridorOf: (route: string) => RouteCorridor | undefined = () => undefined): DeviationPoint[] {
   const points: DeviationPoint[] = [];
   for (const track of tracks) {
     const check = checks.get(track.id);
     if (!check || check.verdict !== 'Deviated') continue;
     check.excursions.forEach((e, i) => {
       if (!e.kept || !e.entry) return;
-      const from = e.entry.utc - track.startUtc, to = (e.exit?.utc ?? e.toUtc) - track.startUtc;
-      const line: [number, number][] = [[e.entry.lat, e.entry.lon], ...track.points.filter(p => p[0] > from && p[0] < to).map(p => [p[1], p[2]] as [number, number])];
-      if (e.exit) line.push([e.exit.lat, e.exit.lon]);
-      points.push({ id: `${track.id}#${i}`, track, check, excursion: e, entry: e.entry, exit: e.exit ?? null, line });
+      // The flight is judged on its positions as they were recorded; the line drawn may be smoothed, a little aside.
+      // The point is put on the line that is drawn: where it goes through the wall, or else at its place nearest to the crossing.
+      const ring = e.vertical || !check.route ? undefined : corridorOf(check.route)?.ring;
+      const entry = onTrack(track, e.entry, ring), exit = e.exit ? onTrack(track, e.exit, ring) : null;
+      const from = entry.t, to = exit?.t ?? e.toUtc - track.startUtc;
+      const line: [number, number][] = [[entry.lat, entry.lon], ...track.points.filter(p => p[0] > from && p[0] < to).map(p => [p[1], p[2]] as [number, number])];
+      if (exit) line.push([exit.lat, exit.lon]);
+      points.push({ id: `${track.id}#${i}`, track, check, excursion: e, entry: { ...e.entry, lat: entry.lat, lon: entry.lon },
+        exit: e.exit && exit ? { ...e.exit, lat: exit.lat, lon: exit.lon } : null, line });
     });
   }
   return points;
+}
+
+/** Around the time of a crossing, the line drawn is searched this far (s). */
+const NEAR_S = 45;
+
+/**
+ * A crossing put on the line of the flight as it is drawn: where that line cuts the outline of the corridor, the cut nearest
+ * to the crossing; without one, the place of the line nearest to the crossing. The crossing itself when the line has no position around its time.
+ */
+export function onTrack(track: HistoryTrack, c: RouteCrossing, ring?: readonly [number, number][]): { lat: number; lon: number; t: number } {
+  const at = c.utc - track.startUtc, k = Math.cos(c.lat * Math.PI / 180);
+  const far = (lat: number, lon: number) => Math.hypot(lat - c.lat, (lon - c.lon) * k);
+  let cut: { lat: number; lon: number; t: number } | null = null, near: { lat: number; lon: number; t: number } | null = null;
+  for (let i = 1; i < track.points.length; i++) {
+    const a = track.points[i - 1], b = track.points[i];
+    if (b[0] < at - NEAR_S || a[0] > at + NEAR_S) continue;
+    const dy = b[1] - a[1], dx = (b[2] - a[2]) * k, length = dx * dx + dy * dy;
+    const s = length ? Math.min(1, Math.max(0, ((c.lat - a[1]) * dy + (c.lon - a[2]) * k * dx) / length)) : 0;
+    const here = { lat: a[1] + s * (b[1] - a[1]), lon: a[2] + s * (b[2] - a[2]), t: a[0] + s * (b[0] - a[0]) };
+    if (!near || far(here.lat, here.lon) < far(near.lat, near.lon)) near = here;
+    for (let j = 0; ring && j < ring.length; j++) {
+      const p = ring[j], q = ring[(j + 1) % ring.length];
+      const ry = q[0] - p[0], rx = q[1] - p[1], ty = b[1] - a[1], tx = b[2] - a[2], d = tx * ry - ty * rx;
+      if (!d) continue;
+      const u = ((p[1] - a[2]) * ry - (p[0] - a[1]) * rx) / d, v = ((p[1] - a[2]) * ty - (p[0] - a[1]) * tx) / d;
+      if (u < 0 || u > 1 || v < 0 || v > 1) continue;
+      const found = { lat: a[1] + u * ty, lon: a[2] + u * tx, t: a[0] + u * (b[0] - a[0]) };
+      if (!cut || far(found.lat, found.lon) < far(cut.lat, cut.lon)) cut = found;
+    }
+  }
+  return cut ?? near ?? { lat: c.lat, lon: c.lon, t: at };
 }
 
 /** Which limit of the corridor was gone through: floor, ceiling, or the wall named by the side of the route it stands on. */

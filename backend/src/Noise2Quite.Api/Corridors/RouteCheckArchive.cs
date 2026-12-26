@@ -42,8 +42,8 @@ public sealed class RouteCheckArchive(AppDbContext db, RouteCheckService checks,
     RouteCheckDailyState state, IOptions<JsonOptions> json)
 {
     private static string Id(DateOnly date) => $"{date:yyyy-MM-dd}";
-    /// <summary>A setting that came with the crossings: the days kept before it do not have them.</summary>
-    private const string Since = "\"backNm\"";
+    /// <summary>A setting that came with the crossings and the turns flown over a point: the days kept before it do not have them.</summary>
+    private const string Since = "\"flyOverRadiusNm\"";
 
     /// <summary>Of the routes and of the corridor: stored days computed with another one followed other rules.</summary>
     public string Fingerprint(IReadOnlyList<PublishedRoute> routes)
@@ -157,7 +157,8 @@ public sealed class RouteCheckArchive(AppDbContext db, RouteCheckService checks,
         var airport = airports.Current;
         if (await checks.RoutesAsync(airport, ct) is null) { state.LastNote = "No route is loaded for this airport."; return 0; }
         var today = TrackHistoryService.DateAt(airport, history.Now);
-        // Days kept by the first version of the check, which did not say where a flight goes through the limit of its corridor: judged again, once.
+        // Days kept by the first version of the check, which did not say where a flight goes through the limit of its corridor
+        // and judged sharp turns as cut corners: judged again, once.
         var kept  = (await ListAsync(today.AddDays(-RouteCheckDailyState.Days), ct)).Where(d => d.Settings.Contains(Since)).Select(d => d.Date).ToHashSet();
         var stored = 0;
         for (var date = today.AddDays(-1); date >= today.AddDays(-RouteCheckDailyState.Days); date = date.AddDays(-1))

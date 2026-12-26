@@ -124,3 +124,13 @@ $narrow: 900px;   // also in bar-menu.component.ts
 .bar-item .aero-dot { width: 12px; height: 12px; margin: 0 5px; border-radius: 3px; background: #bcd4ff;
   &--sid { background: #5eead4; } &--star { background: #fbbf24; } &--approach { background: #c4b5fd; } &--runways { background: #e2e8f0; }
   &--airspace { background: none; border: 2px dashed #93c5fd; } &--depCorridors { background: rgba(94, 234, 212, .25); border: 2px dashed #5eead4; } &--appCorridors { background: rgba(196, 181, 253, .25); border: 2px dashed #c4b5fd; } &--fixes { rotate: 45deg; border-radius: 2px; } }
+
+// The corridors of the Airport menu, chosen one by one.
+.bar-split { display: flex; align-items: stretch; .bar-item { flex: 1; min-width: 0; } }
+.bar-more { flex: none; width: 40px; border: 0; border-radius: 8px; background: none; color: #c7d5ee; font: inherit; cursor: pointer; transition: transform .2s;
+  &:hover { background: rgba(255, 255, 255, .1); } &:focus-visible { outline: 2px solid #fff; outline-offset: -2px; } &[aria-expanded='true'] { transform: rotate(180deg); } }
+.bar-sub { margin: 0 .5rem .4rem 2.1rem; padding: .3rem .4rem; max-height: 240px; overflow: auto; scrollbar-width: thin; border-left: 2px solid rgba(255, 255, 255, .18);
+  label { display: flex; align-items: center; gap: .5rem; min-height: 32px; padding: 0 .3rem; border-radius: 6px; color: #e8eefb; font-size: .82rem; cursor: pointer; &:hover { background: rgba(255, 255, 255, .08); } }
+  input { width: 16px; height: 16px; accent-color: #60a5fa; } b { font: 600 .8rem ui-monospace, Menlo, Consolas, monospace; } small { margin-left: auto; color: #a3b3cc; font-size: .72rem; }
+  &__all { display: flex; gap: 6px; margin-bottom: .3rem; button { min-height: 26px; padding: 0 .7rem; border: 1px solid rgba(255, 255, 255, .3); border-radius: 999px; background: none; color: #e8eefb; font: 600 .72rem inherit; cursor: pointer; &:hover { background: rgba(255, 255, 255, .12); } } } }
+@media (prefers-reduced-motion: reduce) { .bar-more { transition: none; } }

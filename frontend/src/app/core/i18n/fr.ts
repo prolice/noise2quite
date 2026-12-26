@@ -1057,4 +1057,8 @@ export const FR: Texts = {
   'West wall of the corridor': 'Paroi ouest du couloir',
   'Beyond the limit': 'Au-delà de la limite',
   'crossed at {0}': 'franchie à {0}',
+  'None': 'Aucun',
+  'Choose the routes': 'Choisir les routes',
+  'Choose the routes: {0}': 'Choisir les routes : {0}',
+  'Show the corridor {0}': 'Afficher le couloir {0}',
 };
