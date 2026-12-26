@@ -1,0 +1,274 @@
+namespace Noise2Quite.Api.Corridors;
+
+/// <summary>The corridor given to a published route, and what counts as leaving it. Distances in nautical miles, heights in feet.</summary>
+public sealed record CorridorSettings
+{
+    public const string Section = "RouteCorridors";
+
+    /// <summary>Greatest half-width of the corridor. 1 NM: what RNP 1 asks of the aircraft.</summary>
+    public double HalfWidthNm { get; init; } = 1;
+    /// <summary>Added on each side for what our own tracks are worth: spaced positions, rebuilt turns.</summary>
+    public double MarginNm { get; init; } = 0.15;
+    /// <summary>A shorter stay outside is not kept: one position does not make a deviation.</summary>
+    public double MinSeconds { get; init; } = 10;
+    /// <summary>A departure is judged up to this height above the runway, or to the end of its route: higher, radar vectors are the rule.</summary>
+    public double CeilingFt { get; init; } = 5000;
+    /// <summary>
+    /// An approach is judged from this distance before the threshold. Further out, radar vectors bring the aircraft to
+    /// the axis from the side: on a day of December 2026 they joined it 7 to 9 NM out, and judging from 10 NM marked
+    /// three landings in four.
+    /// </summary>
+    public double ApproachNm { get; init; } = 6;
+
+    /// <summary>Departure: half-width at the end of the runway, and how much it opens per mile.</summary>
+    public double StartHalfWidthNm { get; init; } = 0.25;
+    public double Splay { get; init; } = 0.15;
+    /// <summary>Approach: half-angle of the cone around the axis, and its half-width at the threshold.</summary>
+    public double ConeDeg { get; init; } = 3;
+    public double ConeBaseNm { get; init; } = 0.08;
+
+    /// <summary>Departure: the least climb allowed, 3.3 %, from 35 ft over the end of the runway; and what the altitude we have is worth.</summary>
+    public double FloorFtPerNm { get; init; } = 200;
+    public double FloorStartFt { get; init; } = 35;
+    /// <summary>The floor is a gradient for the first climb: it is no longer judged once it has reached this height, where aircraft are often held level.</summary>
+    public double FloorUntilFt { get; init; } = 3000;
+    public double FloorSlackFt { get; init; } = 100;
+    /// <summary>Approach: the slope, the height over the threshold, and the tolerance around it (the larger of the two).</summary>
+    public double SlopeDeg { get; init; } = 3;
+    public double ThresholdHeightFt { get; init; } = 50;
+    public double SlopeToleranceFt { get; init; } = 150;
+    public double SlopeToleranceShare { get; init; } = 0.12;
+    /// <summary>The last stretch before the threshold is the flare, and the first one after lift-off is over the runway: not judged.</summary>
+    public double SkipNm { get; init; } = 0.25;
+
+    /// <summary>No position for longer than this: that stretch is not judged.</summary>
+    public double GapSeconds { get; init; } = 20;
+    /// <summary>More than this share of the stretch judged without a position: the flight cannot be assessed.</summary>
+    public double GapShare { get; init; } = 0.25;
+    /// <summary>Routes whose mean distance to the flight differs by less cannot be told apart.</summary>
+    public double SameRouteNm { get; init; } = 0.15;
+    /// <summary>A flight this far from every route, on average, follows none: it is compared with none.</summary>
+    public double AssignFarNm { get; init; } = 3;
+    /// <summary>One position counts for this much at most in the mean distance, so that a late direct does not hide a route followed until then.</summary>
+    public double AssignCapNm { get; init; } = 5;
+    /// <summary>Departure routes are told apart over the first miles flown, this many: further, most flights are sent direct.</summary>
+    public double AssignNm { get; init; } = 30;
+    /// <summary>Radius within which the corners of a route are rounded.</summary>
+    public double TurnRadiusNm { get; init; } = 1.2;
+    /// <summary>Fewer positions inside the stretch judged: nothing can be said.</summary>
+    public int MinPositions { get; init; } = 5;
+}
+
+/// <param name="Kind">SID or APP.</param>
+public sealed record PublishedRoute(string Id, string Kind, string Runway, IReadOnlyList<(double Lat, double Lon)> Path);
+
+/// <param name="HeightFt">Above the runway.</param>
+public readonly record struct FlightSample(double Utc, double Lat, double Lon, double HeightFt);
+
+public enum RouteVerdict
+{
+    /// <summary>Inside the corridor wherever it was judged.</summary>
+    Followed,
+    /// <summary>Outside for long enough, at least once. A fact, not a fault: air traffic control often gives another heading.</summary>
+    Deviated,
+    /// <summary>Too much of the stretch has no position.</summary>
+    NotAssessable,
+    /// <summary>No published route to compare this movement with.</summary>
+    NoRoute,
+}
+
+/// <summary>One stay outside the corridor.</summary>
+/// <param name="Vertical">False: to the side of the route. True: under the climb floor, or off the approach slope.</param>
+/// <param name="Max">Farthest from the axis (NM), or from the floor or the slope (ft).</param>
+/// <param name="Over">How far beyond the limit, in the same unit.</param>
+/// <param name="Side">To the side: +1 right, −1 left. Vertical: +1 above, −1 below.</param>
+/// <param name="Kept">Long enough to count.</param>
+public sealed record Excursion(bool Vertical, double FromUtc, double ToUtc, double Seconds, double FromNm, double ToNm,
+    double Max, double Over, int Side, double HeightFt, double Lat, double Lon, bool Kept);
+
+public sealed record DataGap(double FromUtc, double ToUtc, double FromNm, double ToNm);
+
+/// <summary>One position against the corridor. AlongNm: from the end of the runway (departure) or to the threshold (approach).</summary>
+public readonly record struct JudgedPosition(double Utc, double Lat, double Lon, double HeightFt, double AlongNm, double OffsetNm,
+    double LimitNm, double? VerticalFt, double? VerticalLimitFt, bool Outside);
+
+/// <param name="MeanOffsetNm">Mean distance to the axis over the stretch that is judged.</param>
+/// <param name="TrackOffsetNm">The same over everything recorded along the route, above the ceiling too: what tells routes apart.</param>
+/// <param name="TrackNm">How far along the route the recorded flight goes.</param>
+public sealed record RouteCandidate(string Id, string Runway, double MeanOffsetNm, int Positions, double TrackOffsetNm = 0, int TrackPositions = 0, double TrackNm = 0);
+
+/// <summary>
+/// The route a flight is taken to have flown: the nearest over everything recorded. The clearance is not public, so this
+/// is a deduction, given with what it rests on.
+/// </summary>
+/// <param name="OffsetNm">Mean distance to its axis.</param>
+/// <param name="Confidence">0 to 1: near the route, and far from the next one.</param>
+/// <param name="Same">Other routes that cannot be told from it on what was recorded.</param>
+/// <param name="NextId">The nearest route that differs, with its mean distance.</param>
+public sealed record RouteAssignment(string RouteId, string Runway, double OffsetNm, double Confidence, IReadOnlyList<string> Same,
+    string? NextId, double? NextOffsetNm, double TrackNm, int Positions);
+
+public sealed record RouteCheck(RouteVerdict Verdict, string? RouteId, string? Runway, IReadOnlyList<RouteCandidate> Candidates,
+    IReadOnlyList<Excursion> Excursions, IReadOnlyList<DataGap> Gaps, double GapShare, IReadOnlyList<JudgedPosition> Positions)
+{
+    public RouteAssignment? Assignment { get; init; }
+    /// <summary>The verdict comes from another route than the assigned one: the flight left that one, and stayed inside this one.</summary>
+    public bool BenefitOfDoubt { get; init; }
+    public static readonly RouteCheck None = new(RouteVerdict.NoRoute, null, null, [], [], [], 0, []);
+}
+
+/// <summary>
+/// Compares a flight with the published routes: each route gets a corridor, and the flight is followed position by
+/// position inside the nearest one. The route the aircraft was cleared for is not public, so the nearest is taken,
+/// which is to the advantage of the aircraft.
+/// </summary>
+public static class RouteConformance
+{
+    /// <param name="departure">True: against the departure routes (SID). False: against the approaches (APP), which end at the threshold.</param>
+    /// <param name="reference">A point of the airport: centre of the flat map.</param>
+    public static RouteCheck Check(IReadOnlyList<FlightSample> flight, bool departure, IEnumerable<PublishedRoute> routes,
+        (double Lat, double Lon) reference, CorridorSettings s)
+    {
+        var checks = routes.Where(r => r.Kind == (departure ? "SID" : "APP") && r.Path.Count >= 2)
+            .Select(r => Against(flight, departure, r, reference, s)).Where(c => c.Positions.Count >= s.MinPositions).ToList();
+        if (checks.Count == 0) return RouteCheck.None;
+
+        // A route that the flight only brushes must not win on a handful of positions.
+        var most = checks.Max(c => c.Positions.Count);
+        // Departure routes share their first miles: only what follows, above the ceiling too, tells them apart.
+        var candidates = checks.Where(c => c.Positions.Count >= most * 0.6)
+            .OrderBy(c => Math.Round(c.Candidates[0].TrackOffsetNm, 2)).ThenBy(c => c.Candidates[0].MeanOffsetNm).ToList();
+        var all    = candidates.Select(c => c.Candidates[0]).ToList();
+        var chosen = candidates[0];
+        var best   = all[0];
+        var same   = all.Skip(1).Where(c => c.TrackOffsetNm - best.TrackOffsetNm < s.SameRouteNm).ToList();
+        var next   = all.Skip(1).FirstOrDefault(c => !same.Contains(c));
+        // Circuits, a visual approach, a training flight: this far from every route, it flew none of them.
+        if (best.TrackOffsetNm >= s.AssignFarNm) return RouteCheck.None with { Candidates = all };
+        // Near the route, and far from the next: half-way to the next one is no better than a toss.
+        var near       = Math.Clamp(1 - best.TrackOffsetNm / s.AssignFarNm, 0, 1);
+        var apart      = next is null ? 1 : Math.Clamp(1 - (best.TrackOffsetNm + s.SameRouteNm) / (next.TrackOffsetNm + s.SameRouteNm), 0, 1);
+        var assignment = new RouteAssignment(best.Id, best.Runway, best.TrackOffsetNm, near * apart, [.. same.Select(c => c.Id)],
+            next?.Id, next?.TrackOffsetNm, best.TrackNm, best.TrackPositions);
+
+        // The clearance is not known: a flight that stayed inside the corridor of a route that looks the same is not marked.
+        var doubt = chosen.Verdict == RouteVerdict.Deviated
+            ? candidates.FirstOrDefault(c => c.Verdict == RouteVerdict.Followed && same.Any(x => x.Id == c.RouteId)) : null;
+        return (doubt ?? chosen) with { Candidates = all, Assignment = assignment, BenefitOfDoubt = doubt is not null };
+    }
+
+    private static RouteCheck Against(IReadOnlyList<FlightSample> flight, bool departure, PublishedRoute route, (double Lat, double Lon) reference, CorridorSettings s)
+    {
+        // A landing is followed backwards from the threshold: far out, on a downwind leg or over the airport, the nearest
+        // point of the approach would be its end, long before the aircraft is on it.
+        var line = new RouteLine(departure ? route.Path : [.. route.Path.Reverse()], reference, s.TurnRadiusNm);
+        // The approach slope holds on the last leg only: before it, aircraft fly level to meet it from below.
+        var last = route.Path.Count >= 2 ? new RouteLine([route.Path[^2], route.Path[^1]], reference, 0).LengthNm : 0;
+        var slopeFromNm = Math.Min(s.ApproachNm, last);
+
+        var judged = new List<JudgedPosition>();
+        var (reached, above) = (0.0, false);
+        // Every route is measured on the same positions: the first miles the aircraft flew, whatever the route does there.
+        var (trackSum, trackCount, trackNm, flown) = (0.0, 0, 0.0, 0.0);
+        (double X, double Y)? before = null;
+        foreach (var p in departure ? flight : flight.Reverse())
+        {
+            var place = RouteLine.Flat(p.Lat, p.Lon, reference);
+            if (before is { } b) flown += Math.Sqrt((place.X - b.X) * (place.X - b.X) + (place.Y - b.Y) * (place.Y - b.Y));
+            before = place;
+            var (along, offset, beyond) = line.Project(place, reached - 0.05);
+            reached = Math.Max(reached, along);
+            // Past the end of a route, the aircraft is no longer on it.
+            if (departure && beyond > 0 && flown <= s.AssignNm) { trackSum += s.AssignCapNm; trackCount++; }
+            if (beyond != 0) continue;
+            var toGo = along;                       // of an approach: its line starts at the threshold
+            if (departure ? along >= s.SkipNm && flown <= s.AssignNm : toGo <= s.ApproachNm && toGo >= s.SkipNm)
+            {
+                trackSum += Math.Min(Math.Abs(offset), s.AssignCapNm);
+                trackCount++;
+                trackNm = Math.Max(trackNm, along);
+            }
+            if (departure)
+            {
+                above |= p.HeightFt > s.CeilingFt;
+                if (above || along < s.SkipNm) continue;
+            }
+            else
+            {
+                if (toGo > s.ApproachNm) break;
+                if (toGo < s.SkipNm) continue;
+                offset = -offset;                   // right and left as the pilot sees them
+            }
+
+            var limit = s.MarginNm + (departure
+                ? Math.Min(s.HalfWidthNm, s.StartHalfWidthNm + s.Splay * along)
+                : toGo > last ? s.HalfWidthNm                                   // before the last leg: a route like any other
+                : Math.Clamp(toGo * Math.Tan(s.ConeDeg * Math.PI / 180) + s.ConeBaseNm, 0.1, s.HalfWidthNm));
+            double? vertical = null, verticalLimit = null;
+            var outside = Math.Abs(offset) > limit;
+            if (departure && s.FloorStartFt + s.FloorFtPerNm * along <= s.FloorUntilFt)
+            {
+                vertical      = p.HeightFt - (s.FloorStartFt + s.FloorFtPerNm * along);
+                verticalLimit = s.FloorSlackFt;
+            }
+            else if (!departure && toGo <= slopeFromNm && !outside)     // the slope means something only on the axis
+            {
+                var nominal   = s.ThresholdHeightFt + Math.Tan(s.SlopeDeg * Math.PI / 180) * toGo * RouteLine.FeetPerNm;
+                vertical      = p.HeightFt - nominal;
+                verticalLimit = Math.Max(s.SlopeToleranceFt, s.SlopeToleranceShare * nominal);
+            }
+            judged.Add(new JudgedPosition(p.Utc, p.Lat, p.Lon, p.HeightFt, along, offset, limit, vertical, verticalLimit, outside));
+        }
+        if (!departure) judged.Reverse();
+
+        var excursions = new List<Excursion>();
+        excursions.AddRange(Runs(judged, false, p => Math.Abs(p.OffsetNm) > p.LimitNm, p => p.OffsetNm, p => p.LimitNm, s));
+        excursions.AddRange(Runs(judged, true,
+            p => p.VerticalFt is { } v && (departure ? v < -p.VerticalLimitFt : Math.Abs(v) > p.VerticalLimitFt),
+            p => p.VerticalFt ?? 0, p => p.VerticalLimitFt ?? 0, s));
+        var kept = excursions.Where(e => e.Kept).ToList();
+        for (var i = 0; i < judged.Count; i++)
+            judged[i] = judged[i] with { Outside = kept.Any(e => judged[i].Utc >= e.FromUtc && judged[i].Utc <= e.ToUtc) };
+
+        var gaps = new List<DataGap>();
+        for (var i = 1; i < judged.Count; i++)
+            if (judged[i].Utc - judged[i - 1].Utc > s.GapSeconds)
+                gaps.Add(new DataGap(judged[i - 1].Utc, judged[i].Utc, judged[i - 1].AlongNm, judged[i].AlongNm));
+        var span     = judged.Count > 1 ? Math.Abs(judged[^1].AlongNm - judged[0].AlongNm) : 0;
+        var gapShare = span > 0 ? gaps.Sum(g => Math.Abs(g.ToNm - g.FromNm)) / span : 0;
+
+        var verdict = kept.Count > 0 ? RouteVerdict.Deviated : gapShare > s.GapShare ? RouteVerdict.NotAssessable : RouteVerdict.Followed;
+        var mean    = judged.Count > 0 ? judged.Average(p => Math.Abs(p.OffsetNm)) : 0;
+        return new RouteCheck(verdict, route.Id, route.Runway, [new RouteCandidate(route.Id, route.Runway, mean, judged.Count, trackCount > 0 ? trackSum / trackCount : mean, trackCount, trackNm)], excursions, gaps, gapShare, judged);
+    }
+
+    /// <summary>Positions outside that follow one another make one excursion; a hole in the data ends it.</summary>
+    private static IEnumerable<Excursion> Runs(List<JudgedPosition> judged, bool vertical, Func<JudgedPosition, bool> outside,
+        Func<JudgedPosition, double> value, Func<JudgedPosition, double> limit, CorridorSettings s)
+    {
+        var start = -1;
+        for (var i = 0; i <= judged.Count; i++)
+        {
+            var open  = i < judged.Count && outside(judged[i]);
+            var broke = i > 0 && i < judged.Count && judged[i].Utc - judged[i - 1].Utc > s.GapSeconds;
+            if (start >= 0 && (!open || broke))
+            {
+                yield return Excursion(judged, start, i - 1, vertical, value, limit, s);
+                start = -1;
+            }
+            if (open && start < 0) start = i;
+        }
+    }
+
+    private static Excursion Excursion(List<JudgedPosition> judged, int from, int to, bool vertical,
+        Func<JudgedPosition, double> value, Func<JudgedPosition, double> limit, CorridorSettings s)
+    {
+        var worst = judged[from];
+        for (var i = from; i <= to; i++) if (Math.Abs(value(judged[i])) > Math.Abs(value(worst))) worst = judged[i];
+        // A position stands for the time until the next one: the last one outside counts up to the first one back inside.
+        var until   = to + 1 < judged.Count && judged[to + 1].Utc - judged[to].Utc <= s.GapSeconds ? judged[to + 1].Utc : judged[to].Utc;
+        var seconds = until - judged[from].Utc;
+        return new Excursion(vertical, judged[from].Utc, judged[to].Utc, seconds, judged[from].AlongNm, judged[to].AlongNm,
+            Math.Abs(value(worst)), Math.Abs(value(worst)) - limit(worst), Math.Sign(value(worst)), worst.HeightFt, worst.Lat, worst.Lon, seconds >= s.MinSeconds);
+    }
+}

@@ -6,6 +6,14 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.15.0-alpha', date: '2026-12-26', title: 'The routes flown, checked flight by flight',
+    changes: [
+      { kind: 'new', text: 'Every archived departure and arrival is compared with the published routes: it is given the route it is nearest to, then followed inside a corridor around it. Leaving the corridor for 10 seconds or more is a deviation: a fact, not a fault.' },
+      { kind: 'new', text: 'Replay and past days, for the accounts that handed in the official charts: the window of an aircraft shows the route detected, how near the flight stayed, how sure that is, and whether it left the corridor.' },
+      { kind: 'new', text: 'Administration, new tab "Route check": the day at a glance, each deviation in words, what could not be judged and why, figures per route, hour, operator and type, and one flight position by position.' },
+    ],
+  },
+  {
     version: '0.14.1-alpha', date: '2026-12-26', title: 'Noise analysis: a measure with a hole is no longer compared',
     changes: [
       { kind: 'fixed', text: 'When a meter sends nothing for 4 seconds or more near the maximum of a pass, the pass is marked "measure incomplete": the level shown is the highest received (≥), and its gap is not counted in the summary.' },

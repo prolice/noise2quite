@@ -35,6 +35,7 @@ import { AccessLevelDto, PermissionDto } from '../../../core/models/admin.models
           <a class="admin-topbar__nav-link" routerLink="/admin/measures">Measures</a>
           <a class="admin-topbar__nav-link" routerLink="/admin/analysis">Noise analysis</a>
           <a class="admin-topbar__nav-link" routerLink="/admin/charts">Route charts</a>
+          <a class="admin-topbar__nav-link" routerLink="/admin/route-check">Route check</a>
         </div>
         <span class="admin-topbar__spacer"></span>
         <a class="admin-topbar__back" routerLink="/map">← Map</a>

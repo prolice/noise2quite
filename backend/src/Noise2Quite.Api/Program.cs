@@ -253,6 +253,8 @@ builder.Services.AddHostedService<SessionCleanupService>();
 builder.Services.AddScoped<PermissionService>();
 builder.Services.AddScoped<AirportProceduresService>();
 builder.Services.AddScoped<RouteProofService>();
+builder.Services.Configure<Noise2Quite.Api.Corridors.CorridorSettings>(builder.Configuration.GetSection(Noise2Quite.Api.Corridors.CorridorSettings.Section));
+builder.Services.AddScoped<Noise2Quite.Api.Corridors.RouteCheckService>();
 builder.Services.AddScoped<MeasureStore>();
 builder.Services.AddScoped<AdminGuard>();
 builder.Services.Configure<EmailSettings>(builder.Configuration.GetSection(EmailSettings.Section));
@@ -586,6 +588,7 @@ app.MapUserEndpoints();       // /api/user/...
 app.MapAdminEndpoints();
 app.MapMeasureEndpoints();    // /api/measures (collectors), /api/admin/measures
 app.MapStationEndpoints();    // /api/admin/stations
+app.MapRouteCheckEndpoints(); // /api/history/route-check
 app.MapRouteProofEndpoints(); // /api/user/route-proof, /api/admin/route-documents
 app.MapNightEndpoints();      // /api/admin/...
 app.MapAcousticEndpoints();
