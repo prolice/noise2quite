@@ -26,7 +26,6 @@ cd frontend
 npm start              # Dev server on http://localhost:4200 (proxies /api to :5000)
 npm run build:prod     # Production build
 ng test                # Unit tests (Vitest)
-ng lint                # Lint
 ```
 
 Run backend first, then frontend. The frontend dev proxy (`proxy.conf.json`) forwards `/api` requests to `localhost:5000`.

@@ -67,10 +67,6 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Lint
-        run: npx ng lint
-        continue-on-error: true
-
       - name: Test (Vitest, headless)
         run: npx vitest run --reporter=default
 
