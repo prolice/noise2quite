@@ -21,6 +21,7 @@ import { AirportReportDay, AirportReportHead, NightAsk, NightOverview, NightRun,
 /**
  * AdminService – wraps all /api/admin endpoints for the admin panel.
  */
+import { RouteDocument, RouteDocumentsAsked } from '../models/route-proof.models';
 @Injectable({ providedIn: 'root' })
 export class AdminService {
   private readonly http = inject(HttpClient);
@@ -50,6 +51,13 @@ export class AdminService {
   askNightRun(ask: NightAsk): Observable<void> { return this.http.post<void>(`${this.base}/nights/runs`, ask); }
 
   // ── Stations ────────────────────────────────────────────────────────────────
+
+  // ── Charts an account hands in to open the check of the routes flown ───────
+  getRouteDocuments(): Observable<RouteDocumentsAsked> { return this.http.get<RouteDocumentsAsked>(`${this.base}/route-documents`); }
+  setRouteDocuments(sourcePage: string | null, documents: RouteDocument[]): Observable<{ accounts: number }> {
+    return this.http.put<{ accounts: number }>(`${this.base}/route-documents`, { sourcePage, documents });
+  }
+  removeRouteDocuments(): Observable<void> { return this.http.delete<void>(`${this.base}/route-documents`); }
 
   // ── Measured levels ───────────────────────────────────────────────────────
   getMeasures(): Observable<MeasureOverview> { return this.http.get<MeasureOverview>(`${this.base}/measures`); }

@@ -31,6 +31,7 @@ import {
           <a class="admin-topbar__nav-link" routerLink="/admin/stations">Stations</a>
           <a class="admin-topbar__nav-link" routerLink="/admin/measures">Measures</a>
           <a class="admin-topbar__nav-link" routerLink="/admin/analysis">Noise analysis</a>
+          <a class="admin-topbar__nav-link" routerLink="/admin/charts">Route charts</a>
         </div>
         <span class="admin-topbar__spacer"></span>
         <a class="admin-topbar__back" routerLink="/map">← Map</a>

@@ -6,6 +6,14 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.14.0-alpha', date: '2026-12-26', title: 'Opening the check of the routes flown',
+    changes: [
+      { kind: 'new', text: 'Profile, Premium accounts and above: a card "Routes flown" lists the official charts of the airport with a link to each at its publisher. Handing them in, exactly as downloaded, opens the coming check of how the flights follow the published routes.' },
+      { kind: 'new', text: 'The files are only compared with the charts in force and are not kept: a receipt is (which chart, when). A new version of a chart is asked for again.' },
+      { kind: 'new', text: 'Administration, new tab "Route charts": which charts are asked for, where they are downloaded, and how many accounts handed them in.' },
+    ],
+  },
+  {
     version: '0.13.0-alpha', date: '2026-12-26', title: 'A console to compare measured and computed noise',
     changes: [
       { kind: 'new', text: 'Administration, new tab "Noise analysis": the level of a real sound level meter and the level computed at the same place on one time axis, to zoom in down to the second.' },

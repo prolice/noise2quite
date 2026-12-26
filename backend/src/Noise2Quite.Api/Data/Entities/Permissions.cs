@@ -50,6 +50,8 @@ public static class PermissionCodes
     public const string UseAddressSearch      = "Feature.UseAddressSearch";
     /// <summary>Named points, departure and arrival routes and approaches of the airport: their publisher restricts who may receive them.</summary>
     public const string ViewAirportProcedures = "Feature.ViewAirportProcedures";
+    /// <summary>See how the flights followed the published routes, once the official charts were handed in (<c>RouteProofService</c>).</summary>
+    public const string CheckAirportRoutes    = "Feature.CheckAirportRoutes";
 
     // ── Developer ────────────────────────────────────────────────────────────
     public const string DebugMode             = "Feature.DebugMode";
