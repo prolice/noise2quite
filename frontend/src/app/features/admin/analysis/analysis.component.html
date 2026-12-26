@@ -71,7 +71,7 @@
             <span class="hud__fig"><i class="mark mark--virtual"></i>{{ p.virtualMax | number: '1.1-1' }}</span>
             <span class="hud__fig"><i class="mark mark--measured"></i>{{ p.measuredMax == null ? '–' : (p.measuredMax | number: '1.1-1') }}</span>
             @if (p.state === 'clear') { <span class="hud__gap">{{ signed(p.gap) }} <small>dB</small></span> }
-            @else { <span class="state" [attr.data-state]="p.state">{{ p.state === 'masked' ? '≈ lost in the local noise' : '∅ not measured' }}</span> }
+            @else { <span class="state" [attr.data-state]="p.state">{{ p.state === 'masked' ? '≈ lost in the local noise' : p.state === 'incomplete' ? '◌ measure incomplete' : '∅ not measured' }}</span> }
             <span class="hud__zone">{{ lasting(p.leave - p.enter) }} in the zone</span>
             <button type="button" class="b" (click)="step(1)" aria-label="Next aircraft" title="Next aircraft (N)">→</button>
             <button type="button" class="b b--quiet" (click)="pick(null)" aria-label="Unpick the aircraft" title="Unpick (Esc)">✕</button>
@@ -109,18 +109,19 @@
           <section class="card one" aria-labelledby="one-title">
             <div class="one__head">
               <h2 id="one-title">{{ p.callsign }}@if (p.type) { <small>{{ p.type }}</small> }@if (p.kind) { <small>{{ p.kind }}</small> }</h2>
-              <span class="state" [attr.data-state]="p.state">{{ p.state === 'clear' ? '✓ Stands out' : p.state === 'masked' ? '≈ Local noise' : '∅ Not measured' }}</span>
+              <span class="state" [attr.data-state]="p.state">{{ p.state === 'clear' ? '✓ Stands out' : p.state === 'masked' ? '≈ Local noise' : p.state === 'incomplete' ? '◌ Measure incomplete' : '∅ Not measured' }}</span>
             </div>
             <dl class="facts2">
               <div><dt>▶ Enters the zone</dt><dd>{{ clock(p.enter) }}</dd></div>
               <div><dt>Leaves the zone ◀</dt><dd>{{ clock(p.leave) }}</dd></div>
               <div><dt><i class="mark mark--virtual"></i>Virtual LAmax</dt><dd>{{ p.virtualMax | number: '1.1-1' }} <small>at {{ clock(p.loudest) }}</small></dd></div>
-              <div><dt><i class="mark mark--measured"></i>Measured max</dt><dd>@if (p.measuredMax != null) { {{ p.measuredMax | number: '1.1-1' }} <small>at {{ clock(p.measuredAt!) }}</small> } @else { – }</dd></div>
+              <div><dt><i class="mark mark--measured"></i>Measured max</dt><dd>@if (p.measuredMax != null) { {{ p.state === 'incomplete' ? '≥ ' : '' }}{{ p.measuredMax | number: '1.1-1' }} <small>at {{ clock(p.measuredAt!) }}</small> } @else { – }</dd></div>
               <div><dt>Gap, virtual − measured</dt><dd>{{ signed(p.gap) }} <small>dB</small></dd></div>
               <div><dt>Peak shift</dt><dd>{{ p.lag == null ? '–' : signed(p.lag, 0) + ' s' }}</dd></div>
               <div><dt>Distance at its loudest</dt><dd>{{ p.distanceM | number: '1.0-0' }} <small>m</small></dd></div>
               <div><dt>Around the pass</dt><dd>@if (p.background != null) { {{ p.background | number: '1.1-1' }} <small>dB(A)</small> } @else { – }</dd></div>
             </dl>
+            @if (p.state === 'incomplete') { <p class="hint">The meter sent nothing for {{ p.hole }} seconds in a row near the maximum. The real maximum may sit in that hole: the level shown is the highest received, and the gap is not counted.</p> }
             @if (p.state === 'masked') { <p class="hint">The meter rises less than 10 dB above what it hears around the pass: its maximum may come from something else, and the gap is not counted.</p> }
           </section>
         }
@@ -151,7 +152,7 @@
                     <span class="passes__when">{{ clock(r.enter) }}<small>→ {{ clock(r.leave) }}</small></span>
                     <span class="passes__who"><b>{{ r.callsign }}</b><small>{{ r.type ?? '' }} {{ r.kind ?? '' }}</small></span>
                     <span class="passes__fig" [attr.data-state]="r.state">
-                      <b>{{ r.state === 'clear' ? signed(r.gap) : r.state === 'masked' ? '≈ local noise' : '∅ no measure' }}</b>
+                      <b>{{ r.state === 'clear' ? signed(r.gap) : r.state === 'masked' ? '≈ local noise' : r.state === 'incomplete' ? '◌ incomplete' : '∅ no measure' }}</b>
                       <small>{{ r.virtualMax | number: '1.1-1' }} / {{ r.measuredMax == null ? '–' : (r.measuredMax | number: '1.1-1') }}</small>
                     </span>
                   </button>

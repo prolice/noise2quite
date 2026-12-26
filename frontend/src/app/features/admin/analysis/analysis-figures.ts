@@ -83,15 +83,39 @@ function median(values: number[]): number | null {
   return values[values.length >> 1];
 }
 
-export type PassState = 'clear' | 'masked' | 'unmeasured';
+/**
+ * Seconds without a measure in a row, near the maximum, from which the measured maximum is not known: the real
+ * one may sit in the hole. Meters lose a second or two now and then; a link that drops loses many in a row.
+ */
+export const HOLE_S = 4;
+/** How far on each side of the two maxima, computed and measured, a hole counts. */
+const NEAR_PEAK = 10;
+
+/** Longest run of seconds without a measure that touches `from`…`to`, counted whole even where it goes beyond. */
+export function longestHole(series: Series, from: number, to: number): number {
+  const missing = (i: number) => i >= 0 && i < series.length && series[i] !== series[i];
+  let start = Math.max(0, from), longest = 0, run = 0;
+  while (missing(start) && missing(start - 1)) start--;
+  for (let i = start; i < series.length && (i <= to || run > 0); i++) {
+    run = missing(i) ? run + 1 : 0;
+    if (run > longest) longest = run;
+  }
+  return longest;
+}
+
+/** `incomplete`: measured, but with a hole near the maximum, so that the value read is only a floor. */
+export type PassState = 'clear' | 'masked' | 'incomplete' | 'unmeasured';
 /** One aircraft inside the listening zone of the station. Times in seconds after the start of the period. */
 export interface PassRow {
   icao24: string; callsign: string; type: string | null; kind: string | null;
   /** It enters the zone, is loudest (computed), and leaves the zone. */
   enter: number; loudest: number; leave: number;
   distanceM: number; virtualMax: number; virtualSel: number;
+  /** When the measure is incomplete, the highest level received: the real maximum is that or more. */
   measuredMax: number | null; measuredAt: number | null; background: number | null;
-  /** Computed minus measured. */
+  /** Longest run of seconds without a measure near the maximum. */
+  hole: number;
+  /** Computed minus measured. Not given when the measure is incomplete. */
   gap: number | null;
   /** Seconds from the computed peak to the measured one. */
   lag: number | null;
@@ -106,13 +130,16 @@ export function passRow(pass: NoisePass, start: number, measured: Series): PassR
   for (const [a, b] of [[enter - AROUND[1], enter - AROUND[0]], [leave + AROUND[0], leave + AROUND[1]]])
     for (let i = Math.max(0, a); i < Math.min(measured.length, b); i++) if (measured[i] === measured[i]) around.push(measured[i]);
   const background = median(around);
-  const state: PassState = !top ? 'unmeasured' : background != null && top.level >= background + CLEAR_DB ? 'clear' : 'masked';
+  const hole = top ? longestHole(measured, Math.min(loudest, top.at) - NEAR_PEAK, Math.max(loudest, top.at) + NEAR_PEAK) : 0;
+  const state: PassState = !top ? 'unmeasured' : hole >= HOLE_S ? 'incomplete'
+    : background != null && top.level >= background + CLEAR_DB ? 'clear' : 'masked';
+  const whole = top && state !== 'incomplete';
   const tenth = (v: number) => Math.round(v * 10) / 10;
   return {
     icao24: pass.icao24, callsign: pass.callsign?.trim() || pass.icao24, type: null, kind: null,
     enter, loudest, leave, distanceM: pass.distance_m, virtualMax: pass.lmax_dB, virtualSel: pass.sel_dB,
     measuredMax: top ? tenth(top.level) : null, measuredAt: top?.at ?? null, background: background == null ? null : tenth(background),
-    gap: top ? tenth(pass.lmax_dB - top.level) : null, lag: top ? top.at - loudest : null, state,
+    hole, gap: whole ? tenth(pass.lmax_dB - top.level) : null, lag: whole ? top.at - loudest : null, state,
   };
 }
 
