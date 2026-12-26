@@ -59,8 +59,15 @@ export function chooseLanguage(id: Language): void {
  * The English text in the language of the visitor. {0}, {1}… take the values. When one English word has two
  * meanings, "Light|theme" tells which: what follows the bar is never shown.
  */
+let plain = false;
+/** Runs this with every text left in English: for the documents of the administration, which are not translated. */
+export function inEnglish<T>(work: () => T): T {
+  plain = true;
+  try { return work(); } finally { plain = false; }
+}
+
 export function tr(english: string, ...values: unknown[]): string {
-  const text = texts[english] ?? english.split('|')[0];
+  const text = (plain ? undefined : texts[english]) ?? english.split('|')[0];
   return values.length ? text.replace(/\{(\d)\}/g, (_, i) => String(values[+i] ?? '')) : text;
 }
 

@@ -6,6 +6,13 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.20.0-alpha', date: '2026-12-26', title: 'The station report, in your language and with a map',
+    changes: [
+      { kind: 'new', text: 'Noise report of a station (PDF): it now has the look of the site and is written in the language you chose, English, French, Dutch or German, formulas and method included. The list of references stays in the language of each document.' },
+      { kind: 'new', text: 'The report shows on a map the station, the area it listens to and the tracks of the ten loudest passes, with the place where each aircraft was at its loudest and its number in the table.' },
+    ],
+  },
+  {
     version: '0.19.0-alpha', date: '2026-12-26', title: 'A report of the route check',
     changes: [
       { kind: 'new', text: 'Administration, Route check: a day can be downloaded as a PDF report, beside the CSV file. It has the look of the site and is written in the language chosen for the site (English, French, Dutch or German).' },
