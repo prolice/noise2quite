@@ -6,6 +6,13 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.19.0-alpha', date: '2026-12-26', title: 'A report of the route check',
+    changes: [
+      { kind: 'new', text: 'Administration, Route check: a day can be downloaded as a PDF report, beside the CSV file. It has the look of the site and is written in the language chosen for the site (English, French, Dutch or German).' },
+      { kind: 'new', text: 'The report shows on a map where each flight left its corridor: the corridors, the tracks, what was flown outside in red, and a numbered point for each crossing, the same number as in the table of deviations. It also gives the figures of the day, the flights by hour and by route, what could not be judged and why, and how flights are judged.' },
+    ],
+  },
+  {
     version: '0.18.0-alpha', date: '2026-12-26', title: 'Where a flight left its corridor',
     changes: [
       { kind: 'new', text: 'Tracks of a day, for the accounts that handed in the official charts: a red point marks the exact place where a flight went through the wall, the floor or the ceiling of its corridor. What it flew outside is drawn in red, and a ring marks where it came back inside.' },
