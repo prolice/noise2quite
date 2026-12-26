@@ -179,7 +179,7 @@ describe('AdminNightsComponent', () => {
     o.days[1].metar = '0' + '2'.repeat(47);
     api.getNights.mockReturnValue(of(o));
     const f = make(), el = f.nativeElement as HTMLElement;
-    expect([...el.querySelectorAll('[role=tab]')].map(b => b.textContent!.replace(/\s+/g, ' ').trim())).toEqual(['Overview⚠ 90 %', 'Tracks✓ complete', 'Weather⚠ 1 day', 'Noise⚠ 1 day', 'Journal✓ last run', 'Agentversion not known']);
+    expect([...el.querySelectorAll('[role=tab]')].map(b => b.textContent!.replace(/\s+/g, ' ').trim())).toEqual(['Overview⚠ 90 %', 'Tracks✓ complete', 'Weather⚠ 1 day', 'Noise⚠ 1 day', 'Routes…', 'Journal✓ last run', 'Agentversion not known']);
     expect(el.querySelectorAll('.ray')).toHaveLength(5);
     expect(el.querySelector('.day h2')!.textContent).toContain('24 December');
     expect(el.querySelectorAll('.look-at > li')).toHaveLength(2);

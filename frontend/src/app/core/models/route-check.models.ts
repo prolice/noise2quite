@@ -55,6 +55,8 @@ export interface RouteChecks {
   overflights: number; local: number;
   departureRoutes: number; approachRoutes: number;
   flights: RouteCheckFlight[];
+  /** Read as the daily check judged it: when, and whether the routes and the corridor are still those of today. Null: computed for this answer. */
+  stored?: { computedAtUtc: number; current: boolean } | null;
 }
 
 /** The corridor of a route as it is judged: its axis from the runway outwards, and its outline. Places are [lat, lon]. */
@@ -62,3 +64,22 @@ export interface RouteCorridor { id: string; kind: 'SID' | 'APP'; runway: string
   /** At each place of the axis: the heights above the airport (ft) between which a flight is inside. */
   lowFt: number[]; highFt: number[]; }
 export interface RouteCorridors { airport: string; settings: CorridorSettings; corridors: RouteCorridor[]; }
+
+/** One past day in the daily route check. The figures are null when the day is not kept. */
+export interface RouteCheckDayState {
+  date: string;
+  /** Its flights are saved by the agent. */
+  saved: boolean;
+  /** It is judged, and kept. */
+  stored: boolean;
+  /** Kept with the routes and the corridor of today. */
+  current: boolean;
+  computedAtUtc: number | null; by: string | null; millis: number | null;
+  flights: number | null; followed: number | null; deviated: number | null; notAssessable: number | null; noRoute: number | null; overflights: number | null; local: number | null;
+}
+export interface RouteCheckDays {
+  airport: string; timezone: string; routesLoaded: boolean; departureRoutes: number; approachRoutes: number; fingerprint: string | null;
+  everyMinutes: number; keepDays: number; lastPassUtc: string | null; lastError: string | null; lastNote: string | null; lastStored: number; running: string | null;
+  /** The latest first. */
+  days: RouteCheckDayState[];
+}

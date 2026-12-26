@@ -116,6 +116,61 @@ public class TrackHistoryTests
 
     private static string Tracks(long from, long to) => $"/api/history/tracks?from={from}&to={to}";
 
+    /// <summary>The daily route check: a past day is judged once, kept, and read as it was judged until an administrator asks again.</summary>
+    [Fact]
+    public async Task RouteCheckOfADay_IsKept_AndStaysAsJudged()
+    {
+        var noon = Midnight(1) + 43200;
+        using var history = new History([Fly(noon, -39, -1, 9000, 900)]);
+        var admin = await history.Api.SignInAsync("admin", "Admin123!");
+        async Task<JsonElement> Get(string path) => await admin.GetFromJsonAsync<JsonElement>(path);
+        async Task<JsonElement> Day() => (await Get("/api/admin/nights/route-check")).GetProperty("days").EnumerateArray().First();
+        string yesterday = $"{Today.AddDays(-1):yyyy-MM-dd}", period = $"/api/history/route-check?from={Midnight(1)}&to={Midnight(0)}";
+        object Routes(double offset) => new
+        {
+            fixes = Array.Empty<object>(),
+            procedures = new[] { new { id = "TEST 1A", kind = "APP", runway = "06", via = Array.Empty<string>(), path = new[] { new[] { Lat + offset, Lon - 0.4 }, new[] { Lat + offset, Lon } } } },
+        };
+
+        // Without routes nothing is judged.
+        (await Get("/api/admin/nights/route-check")).GetProperty("routesLoaded").GetBoolean().Should().BeFalse();
+        (await admin.PostAsJsonAsync("/api/admin/nights/route-check", new { from = yesterday, to = yesterday })).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        (await admin.PutAsJsonAsync("/api/airports/EBCI/procedures", Routes(0))).EnsureSuccessStatusCode();
+        var before = await Day();
+        (before.GetProperty("date").GetString(), before.GetProperty("saved").GetBoolean(), before.GetProperty("stored").GetBoolean()).Should().Be((yesterday, true, false));
+        (await Get(period)).GetProperty("stored").ValueKind.Should().Be(JsonValueKind.Null);
+
+        var asked = await (await admin.PostAsJsonAsync("/api/admin/nights/route-check", new { from = yesterday, to = $"{Today:yyyy-MM-dd}" })).Content.ReadFromJsonAsync<JsonElement>();
+        (asked.GetProperty("done").GetArrayLength(), asked.GetProperty("skipped").GetArrayLength()).Should().Be((1, 1));   // today is not over
+        var kept = await Day();
+        (kept.GetProperty("stored").GetBoolean(), kept.GetProperty("current").GetBoolean(), kept.GetProperty("flights").GetInt32(), kept.GetProperty("by").GetString()).Should().Be((true, true, 1, "admin"));
+
+        // The same answer as a fresh computation, and the flight alone is read from it too.
+        var (read, fresh) = (await Get(period), await Get(period + "&fresh=true"));
+        read.GetProperty("stored").GetProperty("current").GetBoolean().Should().BeTrue();
+        fresh.GetProperty("stored").ValueKind.Should().Be(JsonValueKind.Null);
+        read.GetProperty("flights").GetRawText().Should().Be(fresh.GetProperty("flights").GetRawText());
+        var flight = read.GetProperty("flights")[0];
+        flight.GetProperty("route").GetString().Should().Be("TEST 1A");
+        (await Get($"/api/history/route-check/flight?icao24=4ca24e&start={flight.GetProperty("startUtc").GetInt64()}&positions=false")).GetRawText().Should().Be(flight.GetRawText());
+
+        // Other routes: the day stays as it was judged, and says that the rules changed. Asked again, it follows them.
+        (await admin.PutAsJsonAsync("/api/airports/EBCI/procedures", Routes(0.2))).EnsureSuccessStatusCode();
+        (await Day()).GetProperty("current").GetBoolean().Should().BeFalse();
+        var old = await Get(period);
+        old.GetProperty("stored").GetProperty("current").GetBoolean().Should().BeFalse();
+        old.GetProperty("flights")[0].GetProperty("verdict").GetString().Should().Be(flight.GetProperty("verdict").GetString());
+        (await Get(period + "&fresh=true")).GetProperty("flights")[0].GetProperty("verdict").GetString().Should().Be("NoRoute");
+        (await admin.PostAsJsonAsync("/api/admin/nights/route-check", new { from = yesterday, to = yesterday })).EnsureSuccessStatusCode();
+        (await Get(period)).GetProperty("flights")[0].GetProperty("verdict").GetString().Should().Be("NoRoute");
+        (await Day()).GetProperty("current").GetBoolean().Should().BeTrue();
+
+        // Not for the members.
+        var member = history.Api.CreateClient();
+        (await member.GetAsync("/api/admin/nights/route-check")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
     [Fact]
     public async Task FlightAcrossMidnightUtc_IsOneTrack()
     {

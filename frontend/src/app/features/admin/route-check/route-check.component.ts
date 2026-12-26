@@ -230,7 +230,9 @@ export class AdminRouteCheckComponent {
         this.days.set(days);
         // The last day that is over: its night run has archived every track.
         const now = Date.now() / 1000;
-        days.length ? this.choose((days.find(x => x.toUtc <= now) ?? days[0]).date) : this.loading.set(false);
+        // A day asked for in the address (from the night runs) comes first.
+        const asked = new URLSearchParams(location.hash.split('?')[1] ?? '').get('day');
+        days.length ? this.choose((days.find(x => x.date === asked) ?? days.find(x => x.toUtc <= now) ?? days[0]).date) : this.loading.set(false);
       },
       error: e => { this.error.set(refusalMessage(e, 'The days could not be read.')); this.loading.set(false); },
     });

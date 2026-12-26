@@ -1141,6 +1141,81 @@ namespace Noise2Quite.Api.Data.Migrations
                     b.ToTable("RefreshTokens");
                 });
 
+            modelBuilder.Entity("Noise2Quite.Api.Data.Entities.RouteCheckDay", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Airport")
+                        .IsRequired()
+                        .HasMaxLength(4)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ApproachRoutes")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("By")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("ComputedAtUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Date")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("DepartureRoutes")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<byte[]>("Detail")
+                        .IsRequired()
+                        .HasColumnType("BLOB");
+
+                    b.Property<int>("Deviated")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Fingerprint")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Flights")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Followed")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Local")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Millis")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("NoRoute")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("NotAssessable")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Overflights")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Settings")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Airport", "Date")
+                        .IsUnique();
+
+                    b.ToTable("RouteCheckDays");
+                });
+
             modelBuilder.Entity("Noise2Quite.Api.Data.Entities.RouteProof", b =>
                 {
                     b.Property<int>("Id")

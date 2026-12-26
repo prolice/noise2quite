@@ -1,3 +1,6 @@
+import { ApiService } from '../../../core/services/api.service';
+import { RouteCheckDays } from '../../../core/models/route-check.models';
+import { RouteCheckDaysComponent, routeCheckBadge } from './route-check-days.component';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -19,15 +22,15 @@ const STATION_DAY_S = 1.3, FLIGHT_DAY_S = 300;
 const MAX_FLIGHT_DAYS = 3;
 /** Rings of the dial, from the centre. That of the tracks grows with the flights of the day. */
 const RINGS: Record<Source, [number, number]> = { noise: [88, 112], weather: [116, 140], tracks: [144, 194] };
-type Tab = 'overview' | Source | 'journal' | 'agent';
-const TABS: { id: Tab; name: string }[] = [{ id: 'overview', name: 'Overview' }, { id: 'tracks', name: 'Tracks' }, { id: 'weather', name: 'Weather' }, { id: 'noise', name: 'Noise' }, { id: 'journal', name: 'Journal' }, { id: 'agent', name: 'Agent' }];
+type Tab = 'overview' | Source | 'routes' | 'journal' | 'agent';
+const TABS: { id: Tab; name: string }[] = [{ id: 'overview', name: 'Overview' }, { id: 'tracks', name: 'Tracks' }, { id: 'weather', name: 'Weather' }, { id: 'noise', name: 'Noise' }, { id: 'routes', name: 'Routes' }, { id: 'journal', name: 'Journal' }, { id: 'agent', name: 'Agent' }];
 const PLOT = { w: 520, h: 350, left: 42, right: 14, top: 14, bottom: 34 };
 
 /** Console of the work done every night by the agent on Azure: what is there, what made the noise, and what to run again. */
 @Component({
   selector: 'app-admin-nights',
   standalone: true,
-  imports: [AirportReportComponent, DatePipe, DecimalPipe, ReleaseListComponent, RouterLink],
+  imports: [RouteCheckDaysComponent, AirportReportComponent, DatePipe, DecimalPipe, ReleaseListComponent, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './nights.component.html',
   styleUrls: ['../_admin-shared.scss', './nights.component.scss'],
@@ -35,6 +38,7 @@ const PLOT = { w: 520, h: 350, left: 42, right: 14, top: 14, bottom: 34 };
 })
 export class AdminNightsComponent {
   private readonly api  = inject(AdminService);
+  private readonly site = inject(ApiService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly router = inject(Router);
   private readonly route  = inject(ActivatedRoute);
@@ -81,6 +85,13 @@ export class AdminNightsComponent {
 
   // ── Tabs ──────────────────────────────────────────────────────────────────
   readonly tab  = signal<Tab>('overview');
+  /** The daily route check, shown in its own tab. */
+  readonly routeDays = signal<RouteCheckDays | null>(null);
+  readonly routeDaysFailed = signal(false);
+  readRouteDays(): void {
+    this.site.getRouteCheckDays().subscribe({ next: d => { this.routeDays.set(d); this.routeDaysFailed.set(false); }, error: () => this.routeDaysFailed.set(true) });
+  }
+
   readonly tabs = computed(() => {
     const o = this.overview(), sources = this.sources();
     const of = (id: Tab): { state: 'ok' | 'bad' | 'run' | 'none'; say: string } => {
@@ -88,6 +99,7 @@ export class AdminNightsComponent {
         const last = this.last();
         return this.busy() ? { state: 'run', say: 'running' } : last ? { state: last.run.state === 'Failed' ? 'bad' : 'ok', say: last.run.state === 'Failed' ? 'errors' : 'last run' } : { state: 'none', say: '–' };
       }
+      if (id === 'routes') return routeCheckBadge(this.routeDays());
       if (id === 'agent') { const a = this.agent(); return a.version ? { state: a.late ? 'bad' : 'ok', say: a.version } : { state: 'none', say: 'version not known' }; }
       if (!o) return { state: 'none', say: '…' };
       if (id === 'overview') return { state: this.toLook().length ? 'bad' : 'ok', say: `${this.percent()} %` };
@@ -270,6 +282,7 @@ export class AdminNightsComponent {
   constructor() {
     const clock = setInterval(() => this.now.set(Date.now()), 1000);
     inject(DestroyRef).onDestroy(() => { this.gone = true; clearInterval(clock); clearTimeout(this.timer); });
+    this.readRouteDays();
     this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe(p => this.tab.set(TABS.find(t => t.id === p.get('tab'))?.id ?? 'overview'));
     this.follow();
     this.load();

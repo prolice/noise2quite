@@ -1,4 +1,4 @@
-import { RouteCheckFlight, RouteChecks, RouteCorridors } from '../models/route-check.models';
+import { RouteCheckDays, RouteCheckFlight, RouteChecks, RouteCorridors } from '../models/route-check.models';
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
@@ -178,6 +178,16 @@ export class ApiService {
   /** GET /api/history/route-check/corridors – the corridor of each departure route and approach, for the accounts with the proof. */
   getRouteCorridors(): Observable<RouteCorridors> {
     return this.http.get<RouteCorridors>(`${this.base}/api/history/route-check/corridors`);
+  }
+
+  /** GET /api/admin/nights/route-check – the daily route check: each past day, judged and kept or not. */
+  getRouteCheckDays(): Observable<RouteCheckDays> {
+    return this.http.get<RouteCheckDays>(`${this.base}/api/admin/nights/route-check`);
+  }
+
+  /** POST /api/admin/nights/route-check – judge these days again with today's routes and corridor. */
+  computeRouteCheckDays(from: string, to: string): Observable<{ done: string[]; skipped: string[] }> {
+    return this.http.post<{ done: string[]; skipped: string[] }>(`${this.base}/api/admin/nights/route-check`, { from, to });
   }
 
   /** GET /api/history/route-check/flight – one flight against its route; with its positions unless told otherwise. */

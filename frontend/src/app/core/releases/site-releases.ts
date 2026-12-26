@@ -6,6 +6,14 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.17.0-alpha', date: '2026-12-26', title: 'Daily route check',
+    changes: [
+      { kind: 'new', text: 'Each past day is now judged against the published routes by itself, once its flights are saved, and the verdicts are kept for a year. The map and the aircraft window read them: a day, once judged, stays as it was judged.' },
+      { kind: 'new', text: 'Administration, Night runs: a tab "Routes" shows each day (judged or not, with which rules, how many deviations), what the last look did, and lets days be judged again.' },
+      { kind: 'better', text: 'Tracks of a day and aircraft window: the route flown and its verdict come at once for a past day, instead of being computed at each visit.' },
+    ],
+  },
+  {
     version: '0.16.0-alpha', date: '2026-12-26', title: 'Corridors on the map, flights picked by route',
     changes: [
       { kind: 'new', text: 'Airport layers, for the accounts that handed in the official charts: two layers, "Departure corridors" and "Approach corridors", each in its own colour, draw the corridor in which a flight is taken to follow its route.' },
