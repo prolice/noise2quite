@@ -1,6 +1,8 @@
 import { DecimalPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, LOCALE_ID, afterNextRender, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { firstValueFrom } from 'rxjs';
+import { LANGUAGES, language } from '../../../core/i18n/i18n';
 import { HistoryDay } from '../../../core/models/history.models';
 import { CorridorSettings, RouteCheckFlight, RouteChecks, RouteVerdict } from '../../../core/models/route-check.models';
 import { ApiService } from '../../../core/services/api.service';
@@ -16,6 +18,8 @@ type Kind = 'all' | 'Departure' | 'Arrival';
 interface Box { w: number; h: number; l: number; r: number; t: number; b: number; }
 const LATERAL: Box = { w: 760, h: 230, l: 46, r: 14, t: 16, b: 30 }, VERTICAL: Box = { w: 760, h: 200, l: 46, r: 14, t: 14, b: 30 }, PLAN = { w: 360, h: 330, pad: 26 };
 /** Offsets beyond this are drawn at the edge of the day picture. */
+/** The map of the report draws this many flights at most: each one is read from the server. */
+const MAP_FLIGHTS = 60;
 const FAN_NM = 2.5;
 
 /** Half-width of the corridor at a distance, margin included: the same rule as the server, for the picture of the day. */
@@ -267,7 +271,7 @@ export class AdminRouteCheckComponent {
     const day = this.days().find(d => d.date === date);
     if (!day) return;
     const asked = ++this.asked;
-    this.date.set(date); this.loading.set(true); this.error.set(''); this.pick(null);
+    this.date.set(date); this.loading.set(true); this.error.set(''); this.reportNote.set(null); this.pick(null);
     this.api.getRouteChecks(day.fromUtc, day.toUtc, true).subscribe({
       next: d => {
         if (asked !== this.asked) return;
@@ -305,6 +309,53 @@ export class AdminRouteCheckComponent {
     let best = 0;
     c.rows.forEach((row, i) => { if (Math.abs(c.xOf(row) - v) < Math.abs(c.xOf(c.rows[best]) - v)) best = i; });
     this.hover.set(best);
+  }
+
+  /** The report is written in the language the reader chose for the site; this page itself is in English. */
+  readonly reportLanguage = LANGUAGES.find(l => l.id === language())?.name ?? 'English';
+  readonly reporting  = signal(false);
+  readonly reportNote = signal<{ text: string; bad: boolean } | null>(null);
+  readonly reportStep = signal('');
+
+  /**
+   * The day as a document to hand over, in the language of the reader: figures, the deviations on a map and in a table,
+   * what was not judged, and the method. The flights that deviated are read one by one for their positions.
+   */
+  async report(): Promise<void> {
+    const d = this.data(), date = this.date();
+    if (!d || !date || this.reporting()) return;
+    this.reporting.set(true); this.reportNote.set(null); this.reportStep.set('Preparing…');
+    try {
+      // The library, the letters and the report itself are only loaded when one is asked for.
+      const [{ newSitePdf }, { writeRouteCheckReport, staysOf }, { drawReportMap, mapDataOf }] =
+        await Promise.all([import('../../../core/report/site-report'), import('./route-check-report-pdf'), import('./route-check-map')]);
+      const stays = staysOf(d.flights), wanted = [...new Map(stays.map(x => [x.flight.id, x.flight])).values()].slice(0, MAP_FLIGHTS);
+      let map: Awaited<ReturnType<typeof drawReportMap>> = null, shown = 0;
+      try {
+        const [corridors, points] = await Promise.all([firstValueFrom(this.api.getRouteCorridors()), firstValueFrom(this.api.getPoints())]);
+        const read: RouteCheckFlight[] = [];
+        // One after the other: the server is small.
+        for (const f of wanted) {
+          this.reportStep.set(`Reading the tracks… ${read.length + 1} / ${wanted.length}`);
+          read.push(await firstValueFrom(this.api.getRouteCheckOfFlight(f.icao24, f.startUtc)));
+        }
+        this.reportStep.set('Drawing the map…');
+        const stations = points.features.filter(p => p.properties.enabled !== false).map(p => ({ id: p.properties.id, lat: p.geometry.coordinates[1], lon: p.geometry.coordinates[0] }));
+        // A flight read alone has its own id: the stays keep the numbers of the day, flight by flight and in order.
+        const numbers = new Map<string, number>();
+        read.forEach((f, i) => { const mine = stays.filter(x => x.flight.id === wanted[i].id); f.excursions.forEach((e, k) => { const same = mine.find(x => x.id.endsWith(`#${k}`)); if (e.kept && same) numbers.set(`${f.id}#${k}`, same.number); }); });
+        map = await drawReportMap(mapDataOf(read, numbers, corridors.corridors, stations));
+        shown = read.length;
+      } catch (error) { console.warn('[RouteCheckReport] no map', error); }
+      this.reportStep.set('Writing the report…');
+      const pdf = await newSitePdf();
+      await writeRouteCheckReport(pdf, d, date, Date.now() / 1000, map ? { ...map, shown } : null);
+      pdf.save(`route-check-report_${d.airport}_${date}_${language()}.pdf`);
+      this.reportNote.set({ text: map || !stays.length ? '✓ Report downloaded.' : '✓ Report downloaded, without its map: the tracks or the map tiles could not be read.', bad: false });
+    } catch (error) {
+      console.error('[RouteCheckReport]', error);
+      this.reportNote.set({ text: 'The report could not be made. Try again in a moment.', bad: true });
+    } finally { this.reporting.set(false); }
   }
 
   download(): void {

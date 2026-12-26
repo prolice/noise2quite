@@ -21,6 +21,7 @@
 
   <main class="admin-content rc">
     @if (error()) { <div class="note note--bad" role="alert">⚠ {{ error() }}</div> }
+    @if (reportNote(); as n) { <div class="note" [class.note--bad]="n.bad" [attr.role]="n.bad ? 'alert' : 'status'">{{ n.text }}</div> }
 
     <header class="head rc__head">
       <div>
@@ -35,6 +36,7 @@
           </select>
         </label>
         <button type="button" class="b" (click)="download()" [disabled]="!flights().length">Download CSV</button>
+        <button type="button" class="b b--main" (click)="report()" [disabled]="!flights().length || reporting()" [attr.aria-busy]="reporting()">{{ reporting() ? reportStep() : 'PDF report (' + reportLanguage + ')' }}</button>
       </div>
     </header>
 
