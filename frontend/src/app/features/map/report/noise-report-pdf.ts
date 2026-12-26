@@ -10,13 +10,10 @@ import { NoiseReport, PERIODS, Period, profile } from './noise-report';
 
 const passLevel = (r: NoiseReport): number => (r.station.settings ?? DEFAULT_SETTINGS).passLevelDb;
 
-export const LEFT = 20, RIGHT = 190, WIDTH = RIGHT - LEFT, TOP = 22, BOTTOM = 276;
-export const INK = '#1f2937', SOFT = '#64748b', NAVY = '#1e3a8a', BLUE = '#2a78d6', RULE = '#cbd5e1', NIGHT = '#e8edf6', UNKNOWN = '#d5d9e0';
+const UNKNOWN = '#d5d9e0';
 /** In the list of a long period; the statistics always count every pass. */
 const MOST_PASSES = 400;
 
-export const dB = (x: number | null): string => x === null ? '–' : x.toFixed(1);
-export const percent = (x: number | null): string => x === null ? '–' : `${(Math.floor(x * 1000) / 10).toFixed(1)} %`;
 
 export const REFERENCES = [
   'Directive 2002/49/EC of the European Parliament and of the Council of 25 June 2002 relating to the assessment and management of environmental noise, OJ L 189, 18.7.2002, p. 12. Annex I: noise indicators; Annex VI: data to be sent to the Commission. https://eur-lex.europa.eu/eli/dir/2002/49/oj',
@@ -49,96 +46,6 @@ export const EQUATIONS = {
   air:   'A_{atm}(d) = −10 lg \\sum{k}{} w_{k} · 10^{−α_{k}(T, h_{r}) d / 10}',
 } as const;
 
-/** Writes from top to bottom, and starts a page when the next piece does not fit. */
-export class Page {
-  y = TOP;
-  /** Number of the last one written. */
-  equation = 0;
-  constructor(readonly pdf: jsPDF) {}
-
-  room(height: number): void { if (this.y + height > BOTTOM) { this.pdf.addPage(); this.y = TOP; } }
-  font(size: number, colour = INK, style: 'normal' | 'bold' | 'italic' = 'normal'): void { this.pdf.setFont('report', style).setFontSize(size).setTextColor(colour); }
-
-  heading(text: string): void {
-    this.y += 4; this.room(24);
-    this.font(13, NAVY, 'bold'); this.pdf.text(text, LEFT, this.y + 4);
-    this.pdf.setDrawColor(NAVY).setLineWidth(0.3).line(LEFT, this.y + 6, RIGHT, this.y + 6);
-    this.y += 11;
-  }
-  title(number: number, text: string): void { this.heading(`${number}. ${text}`); }
-  sub(text: string): void { this.y += 1.5; this.room(16); this.font(10, INK, 'bold'); this.pdf.text(text, LEFT, this.y + 3); this.y += 6.5; }
-
-  text(text: string, size = 9.2, colour = INK, left = LEFT, width = RIGHT - left): void {
-    this.font(size, colour);
-    const step = size * 0.49, lines = this.pdf.splitTextToSize(text, width) as string[];
-    // What introduces a formula stays with it; a short paragraph is not cut.
-    if (text.endsWith(':')) this.room(lines.length * step + 26);
-    else if (lines.length <= 3) this.room(lines.length * step);
-    for (const line of lines) {
-      this.room(step); this.font(size, colour);
-      this.pdf.text(line, left, this.y + step * 0.75);
-      this.y += step;
-    }
-    this.y += 1.8;
-  }
-  bullets(items: readonly string[]): void {
-    for (const item of items) { this.room(6); this.font(9.2); this.pdf.text('•', LEFT + 1, this.y + 3.4); this.text(item, 9.2, INK, LEFT + 5); this.y -= 0.8; }
-    this.y += 1.5;
-  }
-
-  formula(source: string, where?: string): void {
-    this.pdf.setTextColor(INK).setDrawColor(INK);
-    const box = layout(this.pdf, source, 10.5), height = box.up + box.down + 4;
-    if (box.width > WIDTH - 14) throw new Error(`Too wide: ${source}`);
-    this.room(height + (where ? 9 : 0));
-    this.pdf.setTextColor(INK).setDrawColor(INK);
-    const base = this.y + 1.5 + box.up;
-    box.draw(LEFT + 8, base);
-    this.font(9.2); this.pdf.text(`(${++this.equation})`, RIGHT, base, { align: 'right' });
-    this.y += height;
-    if (where) this.text(where, 8.6, SOFT, LEFT + 8);
-  }
-
-  caption(text: string): void { this.text(text, 8.2, SOFT); this.y += 1.5; }
-
-  /** The header comes back on every page. The first column is on the left, the others where `align` says. */
-  table(head: string[], rows: string[][], widths: number[], align: ('left' | 'right')[], bold: (row: number) => boolean = () => false): void {
-    const total = widths.reduce((a, b) => a + b, 0), scale = WIDTH / total, row = 5;
-    const write = (cells: string[], style: 'normal' | 'bold', colour: string) => {
-      this.font(8.4, colour, style);
-      let x = LEFT;
-      cells.forEach((cell, i) => {
-        const w = widths[i] * scale;
-        this.pdf.text(cell, align[i] === 'right' ? x + w - 1.5 : x + 1, this.y + 3.5, { align: align[i] });
-        x += w;
-      });
-      this.y += row;
-    };
-    const header = () => { this.pdf.setFillColor('#eef2f9').rect(LEFT, this.y, WIDTH, row, 'F'); write(head, 'bold', NAVY); };
-    this.room(row * Math.min(4, rows.length + 1));
-    header();
-    rows.forEach((cells, i) => {
-      if (this.y + row > BOTTOM) { this.pdf.addPage(); this.y = TOP; header(); }
-      write(cells, bold(i) ? 'bold' : 'normal', INK);
-      this.pdf.setDrawColor('#e5e7eb').setLineWidth(0.1).line(LEFT, this.y, RIGHT, this.y);
-    });
-    this.y += 3;
-  }
-
-  /** Axes of a graph. Returns where a level goes. */
-  frame(height: number, low: number, high: number, step: number, unit: string): { top: number; y: (v: number) => number } {
-    this.room(height + 22);
-    const top = this.y + 4, y = (v: number) => top + height * (1 - (Math.min(high, Math.max(low, v)) - low) / (high - low));
-    this.font(7.5, SOFT); this.pdf.text(unit, LEFT, this.y + 1.5);
-    for (let v = low; v <= high; v += step) {
-      this.pdf.setDrawColor(v === low ? SOFT : '#e2e8f0').setLineWidth(0.15).line(LEFT + 9, y(v), RIGHT, y(v));
-      this.pdf.text(String(v), LEFT + 7.5, y(v) + 1, { align: 'right' });
-    }
-    this.y = top + height + 7;
-    return { top, y };
-  }
-}
-
 /** What the model cannot say, in every report. */
 export const limits = (): string[] => [
   tr('No comparison with sound level meters around this airport has been made. The uncertainty of the results is therefore not established, and no confidence interval is given.'),
@@ -152,7 +59,7 @@ export const limits = (): string[] => [
   tr('Tracks have a position every few seconds to minutes. Between them the path is interpolated, and near the runway the missing ends are estimated. When the source has no track of a flight, it is rebuilt from positions 10 to 30 s apart: on the day tried, Lden changed by 0.5 dB at most. Aircraft without ADS-B are absent.'),
 ];
 
-/** What the two sections of the method are written on: the serif page of the administration, or the page with the look of the site. */
+/** What the two sections of the method are written on. */
 export interface MethodWriter {
   /** Number of the last equation written. */
   equation: number;
@@ -204,45 +111,16 @@ export function writeMethod(p: MethodWriter, first: number): void {
   p.text(tr('The wind is left out, as in [5].'));
 }
 
-export function writeReferences(p: Page, list: readonly string[]): void {
-  list.forEach((text, i) => {
-    p.font(8.6); const height = (p.pdf.splitTextToSize(text, WIDTH - 9) as string[]).length * 4.2;
-    p.room(height); p.font(8.6); p.pdf.text(`[${i + 1}]`, LEFT, p.y + 3.15);
-    p.text(text, 8.6, INK, LEFT + 9); p.y -= 0.6;
-  });
-}
-
-export function writeFooter(p: Page, warning: string, what: string): void {
-  // Said on every page: one can be shown without the others.
-  const { pdf } = p, pages = pdf.getNumberOfPages();
-  for (let i = 1; i <= pages; i++) {
-    pdf.setPage(i);
-    pdf.setDrawColor(RULE).setLineWidth(0.2).line(LEFT, 283, RIGHT, 283);
-    p.font(7.5, '#9a3412', 'bold'); pdf.text(warning, LEFT, 287.5);
-    p.font(7.5, SOFT); pdf.text(`${what}    ${i} / ${pages}`, RIGHT, 287.5, { align: 'right' });
-  }
-}
-
-/** What must be read before any figure. */
-export function writeNotice(p: Page, title: string, notice: string): void {
-  const { pdf } = p;
-  p.font(9.2); const lines = pdf.splitTextToSize(notice, WIDTH - 10) as string[];
-  pdf.setFillColor('#fff7ed').setDrawColor('#c2410c').setLineWidth(0.4).roundedRect(LEFT, p.y, WIDTH, 10 + lines.length * 4.5, 1.5, 1.5, 'FD');
-  p.font(10.5, '#9a3412', 'bold'); pdf.text(title, LEFT + 5, p.y + 6.5);
-  p.font(9.2); pdf.text(lines, LEFT + 5, p.y + 12, { lineHeightFactor: 1.38 });
-  p.y += 14 + lines.length * 4.5;
-}
-
 // ── The report of one station, with the look of the site and in the language of the reader ──────────────────────────
 
-const lv = (x: number | null): string => x === null ? '–' : tenth(x);
-const share = (x: number | null): string => x === null ? '–' : tr('{0} %', tenth(Math.floor(x * 1000) / 10));
-const whole = (x: number): string => Math.round(x).toLocaleString(locale());
+export const lv = (x: number | null): string => x === null ? '–' : tenth(x);
+export const share = (x: number | null): string => x === null ? '–' : tr('{0} %', tenth(Math.floor(x * 1000) / 10));
+export const whole = (x: number): string => Math.round(x).toLocaleString(locale());
 const hms = (s: number): string => tr('{0} h {1} min', Math.floor(s / 3600), String(Math.floor(s % 3600 / 60)).padStart(2, '0'));
 const periodName = (key: Period): string => key === 'day' ? tr('Day') : key === 'evening' ? tr('Evening') : tr('Night');
 
 /** What this station does not have like the others, in the language of the reader. */
-function ownText(s: StationSettings): string {
+export function ownText(s: StationSettings): string {
   const d = DEFAULT_SETTINGS;
   return [
     s.micHeightM !== d.micHeightM && tr('receiver at {0} m', s.micHeightM),
@@ -253,9 +131,9 @@ function ownText(s: StationSettings): string {
 }
 
 /** The page of the site, with numbered formulas. */
-class StationSheet extends Sheet implements MethodWriter {
+export class StationSheet extends Sheet implements MethodWriter {
   equation = 0;
-  title(number: number, text: string): void { this.section(number, text); }
+  title(number: number, text: string): void { this.section(number, text, 50); }
   /** A title of the method is followed by a sentence and its formula: they stay together. */
   override sub(title: string, with_ = 44): void { super.sub(title, with_); }
   /** What introduces a formula stays with it. */
@@ -424,12 +302,6 @@ const PASS_WIDTHS = [38, 24, 24, 24, 22, 20, 20];
 const PASS_ALIGN: ('left' | 'right')[] = ['left', 'left', 'left', 'right', 'right', 'right', 'right'];
 const passRow = (q: NoisePass, tz: string): string[] => [fullTime(Date.parse(q.loudestUtc) / 1000, tz), q.callsign?.trim() || '–', q.icao24.toUpperCase(),
   lv(q.lmax_dB), lv(q.sel_dB), whole(q.durationSeconds), whole(q.distance_m)];
-
-/** The library and the fonts are only loaded for the first report. */
-export async function newPdf(readFont: (style: string) => Promise<ArrayBuffer> = fetchFont): Promise<jsPDF> {
-  const { jsPDF } = await import('jspdf');
-  return addFormulaFonts(new jsPDF({ unit: 'mm', format: 'a4', compress: true }), readFont);
-}
 
 /** The serif letters, which the formulas are written with in every report. */
 export async function addFormulaFonts(pdf: jsPDF, readFont: (style: string) => Promise<ArrayBuffer> = fetchFont): Promise<jsPDF> {
