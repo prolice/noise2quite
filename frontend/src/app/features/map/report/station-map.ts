@@ -1,6 +1,6 @@
 import { NoisePass } from '../../../core/models/geo-json.models';
 import { HistoryTrack } from '../../../core/models/history.models';
-import { ReportMap, sketch } from '../../../core/report/map-picture';
+import { ReportMap, Sketch, sketch } from '../../../core/report/map-picture';
 import { ReportStation } from './noise-report';
 
 /** The picture of the loudest passes around a station, for its PDF report. Places are [lat, lon]. */
@@ -9,9 +9,10 @@ export interface StationMapData {
   /** Edge of what the station listens to, on the ground. */
   reach: [number, number][];
   others: { id: string; lat: number; lon: number }[];
-  /** `number`: the rank of the pass in the table. `loudest`: where the aircraft was then. */
-  passes: { number: number; line: [number, number][]; loudest: [number, number] }[];
+  passes: DrawnPass[];
 }
+/** `number`: the rank of the pass in the table. `loudest`: where the aircraft was then. */
+export interface DrawnPass { number: number; line: [number, number][]; loudest: [number, number] }
 
 /** Seconds of track drawn on each side of the loudest moment. */
 const AROUND_S = 150;
@@ -31,7 +32,12 @@ export function stationMapData(station: ReportStation, others: StationMapData['o
   // The cone is given from the vertical: on the ground it is a circle.
   const radiusM = station.lengthKm * 1000 * Math.sin(station.halfAngleDeg * Math.PI / 180), dLat = radiusM / 111_320, dLon = dLat / Math.cos(station.lat * Math.PI / 180);
   const reach = Array.from({ length: 73 }, (_, i): [number, number] => [station.lat + dLat * Math.cos(i * Math.PI / 36), station.lon + dLon * Math.sin(i * Math.PI / 36)]);
-  const passes: StationMapData['passes'] = [];
+  return { station: { id: station.id, lat: station.lat, lon: station.lon }, reach, others: others.filter(o => o.id !== station.id), passes: drawnPasses(ranked, tracks) };
+}
+
+/** The piece of track of each pass that has one, numbered as in the table. */
+export function drawnPasses(ranked: readonly { icao24: string; loudestUtc: string }[], tracks: readonly HistoryTrack[][]): DrawnPass[] {
+  const passes: DrawnPass[] = [];
   ranked.forEach((pass, i) => {
     const utc = Date.parse(pass.loudestUtc) / 1000;
     for (const track of tracks[i] ?? []) {
@@ -42,7 +48,7 @@ export function stationMapData(station: ReportStation, others: StationMapData['o
       break;
     }
   });
-  return { station: { id: station.id, lat: station.lat, lon: station.lon }, reach, others: others.filter(o => o.id !== station.id), passes };
+  return passes;
 }
 
 /** Where to look: the station, what it listens to, and where the aircraft were at their loudest. */
@@ -66,15 +72,24 @@ export async function drawStationMap(data: StationMapData): Promise<ReportMap | 
   const { c, at, path } = map;
   path(data.reach, true); c.fillStyle = 'rgba(30, 58, 138, .07)'; c.fill();
   c.setLineDash([7, 5]); c.lineWidth = 1.5; c.strokeStyle = 'rgba(30, 58, 138, .85)'; c.stroke(); c.setLineDash([]);
-  for (const pass of data.passes) { path(pass.line); c.lineWidth = 4.5; c.strokeStyle = 'rgba(255, 255, 255, .9)'; c.stroke(); path(pass.line); c.lineWidth = 2; c.strokeStyle = 'rgba(29, 78, 216, .85)'; c.stroke(); }
+  drawTracks(map, data.passes);
   map.stations(data.others);
   const [sx, sy] = at([data.station.lat, data.station.lon]);
   c.beginPath(); c.arc(sx, sy, 8, 0, 2 * Math.PI); c.fillStyle = '#1e3a8a'; c.fill(); c.lineWidth = 2.5; c.strokeStyle = '#ffffff'; c.stroke();
   c.font = '700 12px sans-serif'; c.textAlign = 'left'; c.textBaseline = 'middle';
   c.lineWidth = 4; c.strokeStyle = 'rgba(255, 255, 255, .95)'; c.strokeText(data.station.id, sx + 12, sy + 1); c.fillStyle = '#1e3a8a'; c.fillText(data.station.id, sx + 12, sy + 1);
+  drawNumbers(map, data.passes);
+  return map.done();
+}
+
+export function drawTracks({ c, path }: Sketch, passes: readonly DrawnPass[]): void {
+  for (const pass of passes) { path(pass.line); c.lineWidth = 4.5; c.strokeStyle = 'rgba(255, 255, 255, .9)'; c.stroke(); path(pass.line); c.lineWidth = 2; c.strokeStyle = 'rgba(29, 78, 216, .85)'; c.stroke(); }
+}
+
+export function drawNumbers({ c, at }: Sketch, passes: readonly DrawnPass[]): void {
   // Aircraft on the same route are loudest at the same place: their numbers share one label, above that place.
   const groups: { x: number; y: number; numbers: number[] }[] = [];
-  for (const pass of data.passes) {
+  for (const pass of passes) {
     const [x, y] = at(pass.loudest), near = groups.find(g => Math.hypot(g.x - x, g.y - y) < 16);
     if (near) near.numbers.push(pass.number); else groups.push({ x, y, numbers: [pass.number] });
   }
@@ -86,5 +101,4 @@ export async function drawStationMap(data: StationMapData): Promise<ReportMap | 
     c.beginPath(); c.roundRect(g.x - wide / 2, top, wide, 18, 9); c.fillStyle = '#0f766e'; c.fill(); c.lineWidth = 1.8; c.strokeStyle = '#ffffff'; c.stroke();
     c.fillStyle = '#ffffff'; c.fillText(text, g.x, top + 9.5);
   }
-  return map.done();
 }

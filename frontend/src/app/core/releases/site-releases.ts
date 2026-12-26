@@ -6,6 +6,14 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.21.0-alpha', date: '2026-12-27', title: 'The airport report, in your language and with maps',
+    changes: [
+      { kind: 'new', text: 'Airport noise report of the administration (PDF): it now has the look of the site and is written in the language you chose, like the report of a station.' },
+      { kind: 'new', text: 'It shows the Lden of every station on a map, and on a second map the tracks of the ten loudest flights, each with its number in the table.' },
+      { kind: 'fixed', text: 'In German, the passes of aircraft are called "Vorbeiflüge" everywhere; "Überflug" is kept for an aircraft that crosses the area without landing.' },
+    ],
+  },
+  {
     version: '0.20.0-alpha', date: '2026-12-26', title: 'The station report, in your language and with a map',
     changes: [
       { kind: 'new', text: 'Noise report of a station (PDF): it now has the look of the site and is written in the language you chose, English, French, Dutch or German, formulas and method included. The list of references stays in the language of each document.' },

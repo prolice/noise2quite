@@ -1,4 +1,5 @@
 import type { jsPDF } from 'jspdf';
+import { locale } from '../i18n/i18n';
 
 /**
  * The look of the site on paper: its blue header, its cards, its tables and its sans-serif letters. Every PDF report of
@@ -214,7 +215,7 @@ export class Sheet {
     this.font(7.2, SITE.soft); pdf.text(unit, L, this.y + 1.8);
     for (let v = low; v <= high; v += step) {
       pdf.setDrawColor(v === low ? SITE.faint : SITE.rule).setLineWidth(0.15).line(x0, y(v), R, y(v));
-      this.font(7.2, SITE.soft); pdf.text(String(v), x0 - 1.5, y(v) + 0.9, { align: 'right' });
+      this.font(7.2, SITE.soft); pdf.text(v.toLocaleString(locale()), x0 - 1.5, y(v) + 0.9, { align: 'right' });
     }
     this.y = top + height + 7;
     return { top, x0, plot: R - x0, y };

@@ -2,18 +2,24 @@ import { ChangeDetectionStrategy, Component, OnDestroy, computed, inject, signal
 import { firstValueFrom } from 'rxjs';
 import { AirportReportDay, AirportReportHead } from '../../../core/models/night.models';
 import { AdminService } from '../../../core/services/admin.service';
-import { newPdf } from '../../map/report/noise-report-pdf';
-import { buildAirportReport } from './airport-report';
-import { writeAirportReport } from './airport-report-pdf';
+import { LANGUAGES, language } from '../../../core/i18n/i18n';
+import { ReportMap } from '../../../core/report/map-picture';
+import { newSitePdf } from '../../../core/report/site-report';
+import { ApiService } from '../../../core/services/api.service';
+import { addFormulaFonts } from '../../map/report/noise-report-pdf';
+import { drawnPasses } from '../../map/report/station-map';
+import { AirportPlaces, drawFlightMap, drawLevelMap } from './airport-map';
+import { AirportReport, buildAirportReport } from './airport-report';
+import { DRAWN, loudestFlights, writeAirportReport } from './airport-report-pdf';
 
-/** Asks for whole days, the last 30 at first, and makes the PDF report of all the stations. */
+/** Asks for whole days, the last 30 at first, and makes the PDF report of all the stations, in the language of the reader. */
 @Component({
   selector: 'app-airport-report',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h2>Airport noise report (PDF)</h2>
-    <p>All public stations together: map, levels, every day, traffic, loudest flights, formulas of the model, ISO and scientific references.</p>
+    <p>All public stations together: maps, levels, every day, traffic, loudest flights, formulas of the model, ISO and scientific references. This page is in English; the report is written in the language you chose for the site.</p>
     @if (head(); as h) {
       <div class="ar__row">
         <div class="ar__quick" role="group" aria-label="Period">
@@ -21,7 +27,7 @@ import { writeAirportReport } from './airport-report-pdf';
         </div>
         <label>From <input type="date" [value]="from()" [min]="h.days[0]" [max]="h.days[h.days.length - 1]" [disabled]="busy()" (change)="from.set($any($event.target).value)"></label>
         <label>To <input type="date" [value]="to()" [min]="h.days[0]" [max]="h.days[h.days.length - 1]" [disabled]="busy()" (change)="to.set($any($event.target).value)"></label>
-        <button type="button" class="ar__main" [disabled]="busy() || !!problem()" (click)="make()">{{ busy() ? step() : '📄 Download the PDF' }}</button>
+        <button type="button" class="ar__main" [disabled]="busy() || !!problem()" (click)="make()">{{ busy() ? step() : 'PDF report (' + reportLanguage + ')' }}</button>
         @if (busy()) { <button type="button" class="ar__cancel" (click)="cancel()">Cancel</button> }
       </div>
       @if (busy()) { <progress [value]="done()" [max]="asked().length" aria-label="Days read"></progress> }
@@ -45,6 +51,8 @@ import { writeAirportReport } from './airport-report-pdf';
 })
 export class AirportReportComponent implements OnDestroy {
   private readonly api = inject(AdminService);
+  private readonly tracks = inject(ApiService);
+  readonly reportLanguage = LANGUAGES.find(l => l.id === language())?.name ?? 'English';
 
   readonly quick = [{ name: 'Yesterday', days: 1 }, { name: '7 days', days: 7 }, { name: '30 days', days: 30 }];
   readonly head  = signal<AirportReportHead | null>(null);
@@ -52,12 +60,12 @@ export class AirportReportComponent implements OnDestroy {
   readonly to    = signal('');
   readonly busy  = signal(false);
   readonly done  = signal(0);
-  readonly writing = signal(false);
+  readonly writing = signal('');
   readonly failure = signal('');
   readonly note    = signal('');
   readonly asked   = computed(() => (this.head()?.days ?? []).filter(d => d >= this.from() && d <= this.to()));
   readonly problem = computed(() => this.head() && !this.asked().length ? 'Choose a period within the days available.' : '');
-  readonly step    = computed(() => this.writing() ? 'Writing the PDF…' : `Reading day ${Math.min(this.done() + 1, this.asked().length)} of ${this.asked().length}…`);
+  readonly step    = computed(() => this.writing() || `Reading day ${Math.min(this.done() + 1, this.asked().length)} of ${this.asked().length}…`);
   private run = 0;
 
   constructor() { this.load(); }
@@ -73,7 +81,7 @@ export class AirportReportComponent implements OnDestroy {
 
   async make(): Promise<void> {
     const run = ++this.run, head = this.head()!, dates = this.asked(), parts: AirportReportDay[] = [];
-    this.busy.set(true); this.writing.set(false); this.done.set(0); this.failure.set(''); this.note.set('');
+    this.busy.set(true); this.writing.set(''); this.done.set(0); this.failure.set(''); this.note.set('');
     try {
       // One after the other: the server is small.
       for (const date of dates) {
@@ -83,15 +91,42 @@ export class AirportReportComponent implements OnDestroy {
       }
       const report = buildAirportReport(head, parts);
       if (report.missing === dates.length * head.stations.length) { this.failure.set('Nothing is computed for this period: catch up first.'); return; }
-      this.writing.set(true);
-      const pdf = await newPdf();
-      await writeAirportReport(pdf, report, Date.now() / 1000);
+      this.writing.set('Reading the tracks…');
+      const places: AirportPlaces = {
+        runways: head.runways.map(w => [[w[0], w[1]], [w[2], w[3]]]),
+        stations: report.stations.map(s => ({ id: s.station.id, lat: s.station.lat, lon: s.station.lon, lden: s.levels.lden })),
+      };
+      const flights = await this.flightMap(report, places, run);
       if (run !== this.run) return;
-      pdf.save(`airport-noise-report_${head.airport}_${report.from}_${report.to}.pdf`);
+      this.writing.set('Drawing the map…');
+      const levels = await drawLevelMap(places).catch(() => null);
+      if (run !== this.run) return;
+      this.writing.set('Writing the PDF…');
+      const pdf = await addFormulaFonts(await newSitePdf());
+      await writeAirportReport(pdf, report, Date.now() / 1000, { levels, flights });
+      if (run !== this.run) return;
+      pdf.save(`airport-noise-report_${head.airport}_${report.from}_${report.to}_${language()}.pdf`);
       this.note.set(`✓ Report downloaded.${report.missing ? ` ${report.missing} days of a station are missing, and the report says so: catch up to complete it.` : ''}`);
     } catch (error) {
       console.error('[AirportReport]', error);
       if (run === this.run) this.failure.set('The report could not be made. Try again in a moment.');
     } finally { if (run === this.run) this.busy.set(false); }
+  }
+
+  /** The loudest flights on the map: a few minutes of track around each, one after the other. Without them the report is still made. */
+  private async flightMap(report: AirportReport, places: AirportPlaces, run: number): Promise<ReportMap | null> {
+    const ranked = loudestFlights(report.events, DRAWN);
+    try {
+      const around = [];
+      for (const flight of ranked) {
+        const utc = Math.floor(Date.parse(flight.loudestUtc) / 1000);
+        around.push((await firstValueFrom(this.tracks.getHistoryTracks(utc - 240, utc + 240))).tracks);
+        if (run !== this.run) return null;
+      }
+      return await drawFlightMap(places, drawnPasses(ranked, around));
+    } catch (error) {
+      console.warn('[AirportReport] no map of the flights', error);
+      return null;
+    }
   }
 }

@@ -9,7 +9,7 @@ import { newSitePdf } from '../../../core/report/site-report';
 import { NoisePass, StationNoise } from '../../../core/models/geo-json.models';
 import { layout } from './formula';
 import { NoiseReport, buildReport, joinPasses, profile, requests } from './noise-report';
-import { EQUATIONS, REFERENCES, addFormulaFonts, limits, loudestPasses, newPdf, writeReport } from './noise-report-pdf';
+import { EQUATIONS, REFERENCES, addFormulaFonts, limits, loudestPasses, writeReport } from './noise-report-pdf';
 import { numbersLabel, placeAt, placesOf, stationMapData } from './station-map';
 
 const ZONE = 'Europe/Brussels', at = (iso: string) => Date.parse(iso) / 1000;
@@ -22,9 +22,9 @@ const noise = (from: string, to: string, extra: Partial<StationNoise> = {}, pass
 const minute = (from: string, iso: string, dB: number) => ({ first: at(iso) - at(from), lp_dB: Array<number>(60).fill(dB) });
 const START = '2026-12-21T23:00Z', END = '2026-12-22T23:00Z';   // 22 December in Brussels
 const runs = [minute(START, '2026-12-22T01:00Z', 60), minute(START, '2026-12-22T11:00Z', 80), minute(START, '2026-12-22T19:00Z', 70)];
-const text = (pdf: Awaited<ReturnType<typeof newPdf>>) => pdf.output();
 const siteFont = async (style: string) => { const b = readFileSync(`public/fonts/site-${style}.ttf`); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer; };
 const font = async (style: string) => { const b = readFileSync(`public/fonts/report-${style}.ttf`); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer; };
+const newPdf = async (read: typeof font) => addFormulaFonts(await newSitePdf(siteFont), read);
 
 describe('the figures of the noise report', () => {
   it('follows the formula of the Directive', () => {
@@ -85,7 +85,7 @@ describe('the PDF', () => {
   it('says on every page that the station is virtual', async () => {
     const parts = [noise(START, END, { runs }, Array.from({ length: 130 }, () => pass('2026-12-22T11:00:00Z')))];
     const { pdf, written } = await make(buildReport(station, 'EBCI', ZONE, parts), parts);
-    expect(text(pdf).startsWith('%PDF')).toBe(true);
+    expect(pdf.output().startsWith('%PDF')).toBe(true);
     expect(pdf.getNumberOfPages()).toBeGreaterThan(5);
     expect(written.split('Virtual noise station: computed, not measured')).toHaveLength(pdf.getNumberOfPages() + 1);
     expect(written).toContain('There is no microphone at this place');
