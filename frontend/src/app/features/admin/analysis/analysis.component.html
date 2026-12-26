@@ -1,0 +1,167 @@
+<div class="admin-page measures analysis">
+  <nav class="admin-topbar" role="navigation" aria-label="Admin navigation">
+    <a class="admin-topbar__brand" routerLink="/map" title="Noise2Quite — back to map">🎧 Noise2Quite</a>
+    <span class="admin-topbar__sep"></span>
+    <span class="admin-topbar__section">Admin</span>
+    <div class="admin-topbar__nav">
+      <a class="admin-topbar__nav-link" routerLink="/admin">Users</a>
+      <a class="admin-topbar__nav-link" routerLink="/admin/access-levels">Roles</a>
+      <a class="admin-topbar__nav-link" routerLink="/admin/nights">Night runs</a>
+      <a class="admin-topbar__nav-link" routerLink="/admin/stations">Stations</a>
+      <a class="admin-topbar__nav-link" routerLink="/admin/measures">Measures</a>
+      <a class="admin-topbar__nav-link admin-topbar__nav-link--active" routerLink="/admin/analysis" aria-current="page">Noise analysis</a>
+    </div>
+    <span class="admin-topbar__spacer"></span>
+    <button type="button" class="admin-topbar__back look" (click)="theme.toggle()"
+            [attr.aria-label]="theme.theme() === 'dark' ? 'Light theme' : 'Dark theme'">{{ theme.theme() === 'dark' ? '☀' : '☾' }}</button>
+    <a class="admin-topbar__back" routerLink="/map">← Map</a>
+  </nav>
+
+  <main class="admin-content desk">
+    @if (error()) { <div class="note note--bad" role="alert">⚠ {{ error() }} <button type="button" class="b" (click)="load()">Try again</button></div> }
+
+    <header class="head bar">
+      <div>
+        <h1>Noise analysis</h1>
+        <p>A real sound level meter against the level computed at the same place, second by second. Pick an aircraft to follow it from its entry in the listening zone of the station to its exit.</p>
+      </div>
+      <div class="choose">
+        <label>Day
+          <select class="pick" [value]="date()" (change)="choose($any($event.target).value, station())" [disabled]="!days().length">
+            @for (d of days(); track d.date) { <option [value]="d.date" [selected]="d.date === date()">{{ dayName(d.date) }}{{ d.complete ? '' : ' · partly measured' }}</option> }
+          </select>
+        </label>
+        <label>Station
+          <select class="pick" [value]="station()" (change)="choose(date(), +$any($event.target).value)" [disabled]="!stations().length">
+            @for (s of stations(); track s.id) { <option [value]="s.id" [selected]="s.id === station()">{{ s.id }} · {{ s.name ?? 'no virtual station' }}</option> }
+          </select>
+        </label>
+      </div>
+    </header>
+
+    @if (overview() && !days().length) { <p class="card empty">No measure is stored yet. The collectors send them: see the Measures tab.</p> }
+
+    <div class="desk__grid">
+      <section #scope class="scope" aria-labelledby="scope-title" [attr.aria-busy]="loading()" [class.scope--full]="full()">
+        <div class="scope__head">
+          <h2 id="scope-title"><b>{{ station() }}</b> {{ stationName() || 'Meter' }}@if (date(); as d) { <small>{{ dayName(d) }}</small> }</h2>
+          <div class="legend2" role="group" aria-label="Curves shown">
+            <button type="button" [attr.aria-pressed]="showMeasured()" (click)="showMeasured.set(!showMeasured())"><i class="mark mark--measured"></i>Measured<small>meter {{ station() }}</small></button>
+            <button type="button" [attr.aria-pressed]="showVirtual()" (click)="showVirtual.set(!showVirtual())" [disabled]="!virtual()"><i class="mark mark--virtual"></i>Virtual<small>computed</small></button>
+            <span class="key2"><i class="mark mark--zone"></i>Aircraft in the listening zone</span>
+          </div>
+          <div class="tools">
+            <div class="seg" role="group" aria-label="Span shown">
+              @for (s of spans; track s.name) { <button type="button" [attr.aria-pressed]="s.seconds ? span() === s.seconds : whole()" (click)="showSpan(s.seconds)">{{ s.name }}</button> }
+            </div>
+            <button type="button" class="b" (click)="zoomBy(1.6)" aria-label="Zoom out" title="Zoom out (−)">−</button>
+            <button type="button" class="b" (click)="zoomBy(1 / 1.6)" aria-label="Zoom in" title="Zoom in (+)">+</button>
+            <button type="button" class="b" (click)="move(-.5)" aria-label="Earlier" title="Earlier (←)">←</button>
+            <button type="button" class="b" (click)="move(.5)" aria-label="Later" title="Later (→)">→</button>
+            <button type="button" class="b" (click)="toggleFull()" [attr.aria-pressed]="full()" title="Full screen (F)">{{ full() ? 'Leave full screen' : 'Full screen' }}</button>
+          </div>
+        </div>
+
+        @if (picked(); as p) {
+          <div class="hud" role="status">
+            <button type="button" class="b" (click)="step(-1)" aria-label="Previous aircraft" title="Previous aircraft (P)">←</button>
+            <b class="hud__who">{{ p.callsign }}</b>
+            <span>{{ p.type ?? '' }} {{ p.kind ?? '' }}</span>
+            <span class="hud__fig"><i class="mark mark--virtual"></i>{{ p.virtualMax | number: '1.1-1' }}</span>
+            <span class="hud__fig"><i class="mark mark--measured"></i>{{ p.measuredMax == null ? '–' : (p.measuredMax | number: '1.1-1') }}</span>
+            @if (p.state === 'clear') { <span class="hud__gap">{{ signed(p.gap) }} <small>dB</small></span> }
+            @else { <span class="state" [attr.data-state]="p.state">{{ p.state === 'masked' ? '≈ lost in the local noise' : '∅ not measured' }}</span> }
+            <span class="hud__zone">{{ lasting(p.leave - p.enter) }} in the zone</span>
+            <button type="button" class="b" (click)="step(1)" aria-label="Next aircraft" title="Next aircraft (N)">→</button>
+            <button type="button" class="b b--quiet" (click)="pick(null)" aria-label="Unpick the aircraft" title="Unpick (Esc)">✕</button>
+          </div>
+        }
+        @if (noVirtual()) { <p class="note" role="status">ⓘ {{ noVirtual() }} Only the measured level is shown.</p> }
+
+        <div class="scope__plot">
+          <canvas #chart tabindex="0" role="img"
+                  [attr.aria-label]="'Measured and computed level of station ' + station() + ' from ' + clock(view().from) + ' to ' + clock(view().to) + '. The list beside it has every aircraft.'"
+                  (pointerdown)="down($event)" (pointermove)="over($event)" (pointerup)="up($event)" (pointerleave)="hover.set(null); pointer.set(null)"
+                  (dblclick)="showSpan(0)" (keydown)="key($event)"></canvas>
+          @if (readout(); as r) {
+            @if (pointer(); as at) {
+              <div class="tip2" aria-hidden="true" [style.left.px]="at.left ? null : at.x + 16" [style.right]="at.left ? 'calc(100% - ' + (at.x - 16) + 'px)' : null">
+                <b>{{ r.time }}</b>
+                <span><i class="mark mark--measured"></i>{{ r.measured == null ? 'no measure' : (r.measured | number: '1.1-1') }}</span>
+                <span><i class="mark mark--virtual"></i>{{ r.virtual == null ? 'no aircraft' : (r.virtual | number: '1.1-1') }}</span>
+                @if (r.gap != null) { <em>{{ signed(r.gap) }} dB</em> }
+              </div>
+            }
+          }
+          @if (loading()) { <p class="scope__wait" role="status"><i></i>Loading the day…</p> }
+        </div>
+        <canvas #strip class="scope__strip" aria-hidden="true" (pointerdown)="stripTo($event)" (pointermove)="stripTo($event)"></canvas>
+
+        <div class="scope__foot">
+          <p class="hint">Wheel: zoom · drag: move · double click: whole day · click a shaded zone: pick its aircraft · keys ← → + − N P F</p>
+          <p class="hint"><b>{{ clock(view().from) }} → {{ clock(view().to) }}</b> · {{ spanText() }}</p>
+        </div>
+      </section>
+
+      <aside class="side" aria-labelledby="list-title">
+        @if (picked(); as p) {
+          <section class="card one" aria-labelledby="one-title">
+            <div class="one__head">
+              <h2 id="one-title">{{ p.callsign }}@if (p.type) { <small>{{ p.type }}</small> }@if (p.kind) { <small>{{ p.kind }}</small> }</h2>
+              <span class="state" [attr.data-state]="p.state">{{ p.state === 'clear' ? '✓ Stands out' : p.state === 'masked' ? '≈ Local noise' : '∅ Not measured' }}</span>
+            </div>
+            <dl class="facts2">
+              <div><dt>▶ Enters the zone</dt><dd>{{ clock(p.enter) }}</dd></div>
+              <div><dt>Leaves the zone ◀</dt><dd>{{ clock(p.leave) }}</dd></div>
+              <div><dt><i class="mark mark--virtual"></i>Virtual LAmax</dt><dd>{{ p.virtualMax | number: '1.1-1' }} <small>at {{ clock(p.loudest) }}</small></dd></div>
+              <div><dt><i class="mark mark--measured"></i>Measured max</dt><dd>@if (p.measuredMax != null) { {{ p.measuredMax | number: '1.1-1' }} <small>at {{ clock(p.measuredAt!) }}</small> } @else { – }</dd></div>
+              <div><dt>Gap, virtual − measured</dt><dd>{{ signed(p.gap) }} <small>dB</small></dd></div>
+              <div><dt>Peak shift</dt><dd>{{ p.lag == null ? '–' : signed(p.lag, 0) + ' s' }}</dd></div>
+              <div><dt>Distance at its loudest</dt><dd>{{ p.distanceM | number: '1.0-0' }} <small>m</small></dd></div>
+              <div><dt>Around the pass</dt><dd>@if (p.background != null) { {{ p.background | number: '1.1-1' }} <small>dB(A)</small> } @else { – }</dd></div>
+            </dl>
+            @if (p.state === 'masked') { <p class="hint">The meter rises less than 10 dB above what it hears around the pass: its maximum may come from something else, and the gap is not counted.</p> }
+          </section>
+        }
+
+        <section class="card roll">
+          <div class="list__head">
+            <h2 id="list-title">Aircraft in the listening zone <small>{{ rows().length }}</small></h2>
+            <button type="button" class="b" (click)="download()" [disabled]="!rows().length">CSV</button>
+          </div>
+          @if (listening(); as l) { <p class="hint">Zone: {{ l.influenceRadiusKm | number: '1.0-1' }} km around the station, {{ l.coneHalfAngleDeg | number: '1.0-0' }}° from the vertical. Each aircraft is listed from the first to the last second it is heard there.</p> }
+
+          @if (sum().clear; as n) {
+            <ul class="tiles2">
+              <li><b>{{ signed(sum().mean) }}<small> dB</small></b><span>mean gap</span></li>
+              <li><b>{{ sum().absolute | number: '1.1-1' }}<small> dB</small></b><span>mean absolute gap</span></li>
+              <li><b>{{ sum().within3 }}<small> / {{ n }}</small></b><span>within 3 dB</span></li>
+            </ul>
+            <p class="hint">Over the {{ n }} of {{ rows().length }} that stand out of the local noise.</p>
+          }
+          <label class="check"><input type="checkbox" [checked]="onlyClear()" (change)="onlyClear.set($any($event.target).checked)"> Only those that stand out</label>
+
+          @if (shown().length) {
+            <p class="passes__cols" aria-hidden="true"><span>Enters → leaves</span><span>Aircraft</span><span>Gap · virtual / measured</span></p>
+            <ul class="passes">
+              @for (r of shown(); track r.icao24 + r.enter) {
+                <li>
+                  <button type="button" [class.on]="r === picked()" [attr.aria-pressed]="r === picked()" [attr.data-pass]="r.enter" (click)="pick(r)">
+                    <span class="passes__when">{{ clock(r.enter) }}<small>→ {{ clock(r.leave) }}</small></span>
+                    <span class="passes__who"><b>{{ r.callsign }}</b><small>{{ r.type ?? '' }} {{ r.kind ?? '' }}</small></span>
+                    <span class="passes__fig" [attr.data-state]="r.state">
+                      <b>{{ r.state === 'clear' ? signed(r.gap) : r.state === 'masked' ? '≈ local noise' : '∅ no measure' }}</b>
+                      <small>{{ r.virtualMax | number: '1.1-1' }} / {{ r.measuredMax == null ? '–' : (r.measuredMax | number: '1.1-1') }}</small>
+                    </span>
+                  </button>
+                </li>
+              }
+            </ul>
+          } @else if (!loading()) {
+            <p class="empty">{{ rows().length ? 'No aircraft stands out of the local noise at this station.' : 'No aircraft entered the listening zone of this station that day.' }}</p>
+          }
+        </section>
+      </aside>
+    </div>
+  </main>
+</div>

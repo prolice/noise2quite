@@ -36,4 +36,9 @@ export const ADMIN_ROUTES: Routes = [
     path: 'measures',
     loadComponent: () => import('./measures/measures.component').then(m => m.AdminMeasuresComponent),
   },
+  {
+    // Seen by every administrator: the measured and the computed level of a station on one time axis.
+    path: 'analysis',
+    loadComponent: () => import('./analysis/analysis.component').then(m => m.AdminAnalysisComponent),
+  },
 ];
