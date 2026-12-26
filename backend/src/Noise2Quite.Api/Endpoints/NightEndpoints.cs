@@ -2,6 +2,7 @@ using System.Net;
 using System.Security.Claims;
 using Microsoft.Azure.Cosmos;
 using Microsoft.Extensions.Options;
+using Noise2Quite.Api.Corridors;
 using Noise2Quite.Api.Data.Entities;
 using Noise2Quite.Api.Services;
 using Noise2Quite.Api.Services.Identity;
@@ -44,6 +45,8 @@ public static class NightEndpoints
                 => await report.DayAsync(date, ct) is { } day ? Results.Ok(day) : Results.Problem("This day is not past, or no longer kept.", statusCode: 400))
             .WithName("AdminAirportReportDay").WithSummary("One day of the report of the whole airport: every station, every flight heard.");
 
+        MapRouteCheck(group);
+
         group.MapPost("runs", async (NightAsk ask, NightConsoleService nights, AdminGuard guard, ClaimsPrincipal user, CancellationToken ct) =>
             {
                 try
@@ -62,6 +65,51 @@ public static class NightEndpoints
             })
             .WithName("AdminAskNightRun").RequireAuthorization(Policies.ManagePublicVnp).RequireRateLimiting(RateLimits.Expensive)
             .WithSummary("Compute past days again, with or without reading their flights again.");
+    }
+
+    /// <summary>What an administrator asks of the daily route check: these days judged again, with today's routes and corridor.</summary>
+    public sealed record RouteCheckAsk(DateOnly From, DateOnly To);
+
+    private static void MapRouteCheck(RouteGroupBuilder group)
+    {
+        group.MapGet("route-check", async (RouteCheckArchive archive, RouteCheckService checks, RouteCheckDailyState state, TrackHistoryService history, AirportSwitchService airports, CancellationToken ct) =>
+            {
+                var airport = airports.Current;
+                var routes  = await checks.RoutesAsync(airport, ct);
+                var today   = TrackHistoryService.DateAt(airport, history.Now);
+                var from    = today.AddDays(-RouteCheckDailyState.Days);
+                var kept    = (await archive.ListAsync(from, ct)).ToDictionary(d => d.Date);
+                var print   = routes is null ? null : archive.Fingerprint(routes);
+                var days    = new List<object>();
+                for (var date = today.AddDays(-1); date >= from; date = date.AddDays(-1))
+                {
+                    var d = kept.GetValueOrDefault($"{date:yyyy-MM-dd}");
+                    days.Add(new
+                    {
+                        Date = date, Saved = await history.IsSavedAsync(airport, date, ct), Stored = d is not null, Current = d is not null && d.Fingerprint == print,
+                        d?.ComputedAtUtc, d?.By, d?.Millis, d?.Flights, d?.Followed, d?.Deviated, d?.NotAssessable, d?.NoRoute, d?.Overflights, d?.Local,
+                    });
+                }
+                return Results.Ok(new
+                {
+                    Airport = airport.Icao, airport.Timezone, RoutesLoaded = routes is not null, DepartureRoutes = routes?.Count(r => r.Kind == "SID") ?? 0, ApproachRoutes = routes?.Count(r => r.Kind == "APP") ?? 0,
+                    Fingerprint = print, RouteCheckDailyState.EveryMinutes, RouteCheckDailyState.KeepDays, state.LastPassUtc, state.LastError, state.LastNote, state.LastStored, state.Running, Days = days,
+                });
+            })
+            .WithName("AdminRouteCheckDays").WithSummary("The daily route check: each past day, whether it is judged and kept, with which rules, and what the last pass did.");
+
+        group.MapPost("route-check", async (RouteCheckAsk ask, RouteCheckArchive archive, RouteCheckService checks, AirportSwitchService airports, AdminGuard guard, ClaimsPrincipal user, CancellationToken ct) =>
+            {
+                if (ask.To < ask.From || ask.To.DayNumber - ask.From.DayNumber >= RouteCheckDailyState.Days) return Results.Problem($"Ask for {RouteCheckDailyState.Days} days at most.", statusCode: 400);
+                if (await checks.RoutesAsync(airports.Current, ct) is null) return Results.Problem("No route is loaded for this airport.", statusCode: 404);
+                var (done, skipped) = (new List<DateOnly>(), new List<DateOnly>());
+                for (var date = ask.From; date <= ask.To; date = date.AddDays(1))
+                    (await archive.StoreAsync(date, user.FindFirstValue("username") ?? "administrator", ct) is null ? skipped : done).Add(date);
+                if (done.Count > 0) guard.Done("ComputeRouteCheck", "route-check", $"{ask.From:yyyy-MM-dd} to {ask.To:yyyy-MM-dd}: {done.Count} days judged again");
+                return Results.Ok(new { Done = done, Skipped = skipped });
+            })
+            .WithName("AdminComputeRouteCheck").RequireRateLimiting(RateLimits.Expensive)
+            .WithSummary("Judge past days again with today's routes and corridor, and replace what was kept. Days that are not past, or whose flights are not saved, are skipped.");
     }
 
     /// <summary>The container of the requests, or the right to write in it, is made by infra/tracks.bicep and infra/main.bicep.</summary>

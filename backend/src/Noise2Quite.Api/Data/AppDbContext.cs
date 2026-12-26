@@ -25,6 +25,7 @@ public sealed class AppDbContext : IdentityDbContext<AppUser>
     public DbSet<AppSetting>            AppSettings            => Set<AppSetting>();
     public DbSet<MeasureHour>           MeasureHours           => Set<MeasureHour>();
     public DbSet<RouteProof>            RouteProofs            => Set<RouteProof>();
+    public DbSet<RouteCheckDay>         RouteCheckDays         => Set<RouteCheckDay>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -112,6 +113,17 @@ public sealed class AppDbContext : IdentityDbContext<AppUser>
             e.HasOne(v => v.User)
              .WithMany(u => u.SavedVnps)
              .HasForeignKey(v => v.UserId);
+        });
+
+        // ── RouteCheckDay ────────────────────────────────────────────
+        b.Entity<RouteCheckDay>(e =>
+        {
+            e.HasKey(d => d.Id);
+            e.HasIndex(d => new { d.Airport, d.Date }).IsUnique();
+            e.Property(d => d.Airport).HasMaxLength(4);
+            e.Property(d => d.Date).HasMaxLength(10);
+            e.Property(d => d.By).HasMaxLength(64);
+            e.Property(d => d.Fingerprint).HasMaxLength(16);
         });
 
         // ── RouteProof ───────────────────────────────────────────────

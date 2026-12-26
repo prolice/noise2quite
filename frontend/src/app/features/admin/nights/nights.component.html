@@ -409,6 +409,10 @@
     </section>
     }
 
+    @if (tab() === 'routes') {
+      <app-route-check-days [state]="routeDays()" [unread]="routeDaysFailed()" (again)="readRouteDays()" />
+    }
+
     @if (tab() === 'agent') {
     <!-- ── Agent ─────────────────────────────────────────────────────────── -->
     @let a = agent();
