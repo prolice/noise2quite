@@ -340,6 +340,11 @@ namespace Noise2Quite.Api.Data.Migrations
                         },
                         new
                         {
+                            AccessLevelId = 3,
+                            PermissionId = 22
+                        },
+                        new
+                        {
                             AccessLevelId = 4,
                             PermissionId = 1
                         },
@@ -407,6 +412,11 @@ namespace Noise2Quite.Api.Data.Migrations
                         {
                             AccessLevelId = 4,
                             PermissionId = 21
+                        },
+                        new
+                        {
+                            AccessLevelId = 4,
+                            PermissionId = 22
                         },
                         new
                         {
@@ -515,6 +525,11 @@ namespace Noise2Quite.Api.Data.Migrations
                         },
                         new
                         {
+                            AccessLevelId = 5,
+                            PermissionId = 22
+                        },
+                        new
+                        {
                             AccessLevelId = 6,
                             PermissionId = 1
                         },
@@ -617,6 +632,11 @@ namespace Noise2Quite.Api.Data.Migrations
                         {
                             AccessLevelId = 6,
                             PermissionId = 21
+                        },
+                        new
+                        {
+                            AccessLevelId = 6,
+                            PermissionId = 22
                         });
                 });
 
@@ -995,6 +1015,14 @@ namespace Noise2Quite.Api.Data.Migrations
                         },
                         new
                         {
+                            Id = 22,
+                            Category = "Premium",
+                            Code = "Feature.CheckAirportRoutes",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            DisplayName = "Check Routes Flown"
+                        },
+                        new
+                        {
                             Id = 10,
                             Category = "Admin",
                             Code = "Feature.ViewAdminPanel",
@@ -1111,6 +1139,50 @@ namespace Noise2Quite.Api.Data.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("RefreshTokens");
+                });
+
+            modelBuilder.Entity("Noise2Quite.Api.Data.Entities.RouteProof", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("Bytes")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("DocumentId")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Icao")
+                        .IsRequired()
+                        .HasMaxLength(4)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("ReceivedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Sha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "Icao", "DocumentId")
+                        .IsUnique();
+
+                    b.ToTable("RouteProofs");
                 });
 
             modelBuilder.Entity("Noise2Quite.Api.Data.Entities.UserPermissionDeny", b =>
@@ -1320,6 +1392,15 @@ namespace Noise2Quite.Api.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Noise2Quite.Api.Data.Entities.RouteProof", b =>
+                {
+                    b.HasOne("Noise2Quite.Api.Data.Entities.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Noise2Quite.Api.Data.Entities.UserPermissionDeny", b =>

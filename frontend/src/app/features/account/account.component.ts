@@ -9,12 +9,13 @@ import { UserProfile, ChangePasswordRequest, TokenResponse, UpdateProfileRequest
 import { HasPermissionDirective } from '../../shared/directives/has-permission.directive';
 import { environment } from '../../../environments/environment';
 import { refusalMessage } from '../../core/services/refusal-message';
+import { RouteProofComponent } from './route-proof.component';
 import { ACCESS_LEVEL_WORDS, LANGUAGES, TextPipe, chooseLanguage, language, readLanguage, tr } from '../../core/i18n/i18n';
 
 @Component({
   selector: 'app-account',
   standalone: true,
-  imports: [CommonModule, FormsModule, HasPermissionDirective, TextPipe],
+  imports: [CommonModule, FormsModule, HasPermissionDirective, RouteProofComponent, TextPipe],
   template: `
     <div class="account-page">
       <div class="account-card">
@@ -153,6 +154,9 @@ import { ACCESS_LEVEL_WORDS, LANGUAGES, TextPipe, chooseLanguage, language, read
           }
 
           <hr class="account-card__divider"/>
+
+          <!-- Charts handed in to open the check of the routes flown: draws nothing for the accounts that may not open it -->
+          <app-route-proof />
 
           <!-- Change password -->
           <h2 class="account-card__section">{{ 'Change Password' | t }}</h2>

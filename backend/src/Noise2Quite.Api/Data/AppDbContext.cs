@@ -24,6 +24,7 @@ public sealed class AppDbContext : IdentityDbContext<AppUser>
     public DbSet<NoisePoint>            NoisePoints            => Set<NoisePoint>();
     public DbSet<AppSetting>            AppSettings            => Set<AppSetting>();
     public DbSet<MeasureHour>           MeasureHours           => Set<MeasureHour>();
+    public DbSet<RouteProof>            RouteProofs            => Set<RouteProof>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -113,6 +114,19 @@ public sealed class AppDbContext : IdentityDbContext<AppUser>
              .HasForeignKey(v => v.UserId);
         });
 
+        // ── RouteProof ───────────────────────────────────────────────
+        b.Entity<RouteProof>(e =>
+        {
+            e.HasKey(p => p.Id);
+            e.HasIndex(p => new { p.UserId, p.Icao, p.DocumentId }).IsUnique();
+            e.Property(p => p.Icao).HasMaxLength(4);
+            e.Property(p => p.DocumentId).HasMaxLength(24);
+            e.Property(p => p.Sha256).HasMaxLength(64);
+            e.Property(p => p.FileName).HasMaxLength(120);
+            // The receipts go with the account.
+            e.HasOne<AppUser>().WithMany().HasForeignKey(p => p.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
         // ── RefreshToken ──────────────────────────────────────────────────────
         b.Entity<RefreshToken>(e =>
         {
@@ -196,6 +210,7 @@ public sealed class AppDbContext : IdentityDbContext<AppUser>
             new Permission { Id =  8, Code = PermissionCodes.ExportData,            DisplayName = "Export Data",             Category = "Data" },
             // Premium
             new Permission { Id =  9, Code = PermissionCodes.AccessPremiumFeatureX, DisplayName = "Access Premium Feature X",Category = "Premium" },
+            new Permission { Id = 22, Code = PermissionCodes.CheckAirportRoutes,    DisplayName = "Check Routes Flown",      Category = "Premium" },
             // Admin
             new Permission { Id = 10, Code = PermissionCodes.ViewAdminPanel,        DisplayName = "View Admin Panel",        Category = "Admin" },
             new Permission { Id = 11, Code = PermissionCodes.ManageUsers,           DisplayName = "Manage Users",            Category = "Admin" },
@@ -244,7 +259,8 @@ public sealed class AppDbContext : IdentityDbContext<AppUser>
             new { AccessLevelId = 3, PermissionId = 9 },   // PremiumFeatureX
             new { AccessLevelId = 3, PermissionId = 14 },
             new { AccessLevelId = 3, PermissionId = 18 },  // UseAddressSearch
-            new { AccessLevelId = 3, PermissionId = 20 }   // KeepVnp
+            new { AccessLevelId = 3, PermissionId = 20 },  // KeepVnp
+            new { AccessLevelId = 3, PermissionId = 22 }   // CheckAirportRoutes, once the charts are handed in
         );
 
         // PowerUser: premium + upload overlay, manage shared config, address search, routes of the airport
@@ -262,17 +278,18 @@ public sealed class AppDbContext : IdentityDbContext<AppUser>
             new { AccessLevelId = 4, PermissionId = 15 },  // UploadOverlay
             new { AccessLevelId = 4, PermissionId = 18 },  // UseAddressSearch
             new { AccessLevelId = 4, PermissionId = 20 },  // KeepVnp
-            new { AccessLevelId = 4, PermissionId = 21 }   // ViewAirportProcedures
+            new { AccessLevelId = 4, PermissionId = 21 },  // ViewAirportProcedures
+            new { AccessLevelId = 4, PermissionId = 22 }   // CheckAirportRoutes
         );
 
-        // Admin: everything (permissions 1-21)
-        var adminPerms = Enumerable.Range(1, 21)
+        // Admin: everything (permissions 1-22)
+        var adminPerms = Enumerable.Range(1, 22)
             .Select(pid => new { AccessLevelId = 5, PermissionId = pid })
             .ToArray();
         b.Entity<AccessLevelPermission>().HasData(adminPerms);
 
-        // SuperAdmin: everything (permissions 1-21)
-        var superPerms = Enumerable.Range(1, 21)
+        // SuperAdmin: everything (permissions 1-22)
+        var superPerms = Enumerable.Range(1, 22)
             .Select(pid => new { AccessLevelId = 6, PermissionId = pid })
             .ToArray();
         b.Entity<AccessLevelPermission>().HasData(superPerms);

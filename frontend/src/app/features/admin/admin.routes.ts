@@ -41,4 +41,9 @@ export const ADMIN_ROUTES: Routes = [
     path: 'analysis',
     loadComponent: () => import('./analysis/analysis.component').then(m => m.AdminAnalysisComponent),
   },
+  {
+    // The official charts an account hands in to see how the flights followed the published routes.
+    path: 'charts',
+    loadComponent: () => import('./charts/charts.component').then(m => m.AdminChartsComponent),
+  },
 ];

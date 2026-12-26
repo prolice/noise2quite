@@ -86,6 +86,7 @@ Permission-based, not role-based. Defined in `AppDbContext.cs` seed data:
 - **Backend:** custom `PermissionAuthorizationHandler` checks claims; policies defined in `Program.cs`
 - **Hierarchy:** every route of `AdminEndpoints` that changes something asks `AdminGuard` first — nobody acts on an account or level above their own, gives a permission they lack, or removes the last active super administrator — and calls `guard.Done(...)`, which writes the audit log (`Noise2Quite.Audit`)
 - **Frontend:** `permissionGuard` on routes, `auth.interceptor.ts` attaches JWT
+- **Routes flown:** the published routes may not be handed out. `Feature.CheckAirportRoutes` (from Premium) opens nothing alone: `RouteProofService.GrantedAsync` also asks that the account handed in the official charts listed by an administrator (`/admin/charts`), each recognised by its SHA-256; only a receipt is kept (`RouteProof`), never the file. Accounts with `Feature.ViewAirportProcedures` hand in nothing. The fingerprints and addresses live in AppSettings (`route-documents:<ICAO>`), not in the repository
 - **`AccountStatus`** enum controls lifecycle: `Pending → Active → Disabled → Locked`
 
 ### API Patterns
@@ -194,6 +195,7 @@ Each file in `backend/src/Noise2Quite.Api/Endpoints/` registers routes as extens
 - `TracksEndpoints` — live trajectory data for map display
 - `AcousticEndpoints` — noise computations on demand, `DebugMode` only
 - `OverlayEndpoints` — map image overlay upload (200 MB limit)
+- `RouteProofEndpoints` — charts an account hands in (`/api/user/route-proof`) and those asked for (`/api/admin/route-documents`)
 - `MetarEndpoints` — weather data proxy
 - `AdminEndpoints` — user/role/permission management
 - `HistoryEndpoints` — past days, their tracks and the route of one past flight, limited by account

@@ -42,6 +42,7 @@ public class AuthorizationPolicyTests
         "Feature.ManagePublicVnp",
         "Feature.KeepVnp",
         "Feature.ViewAirportProcedures",
+        "Feature.CheckAirportRoutes",
         "Feature.SavePersonalConfig",
         "Feature.ManageSharedConfig",
         "Feature.ExportData",
@@ -180,12 +181,12 @@ public class AuthorizationPolicyTests
     // ── Catalog completeness ──────────────────────────────────────────────────
 
     [Fact]
-    public void PermissionCatalog_Contains21Permissions()
+    public void PermissionCatalog_Contains22Permissions()
     {
-        // The seed data defines exactly 21 permissions (IDs 1-21).
+        // The seed data defines exactly 22 permissions (IDs 1-22).
         // If a permission is added, this test will remind the developer to also
         // add a policy and update the frontend permission constants.
-        Assert.Equal(21, ExpectedPermissionCodes.Length);
+        Assert.Equal(22, ExpectedPermissionCodes.Length);
     }
 
     // ── Access level / permission membership ─────────────────────────────────
