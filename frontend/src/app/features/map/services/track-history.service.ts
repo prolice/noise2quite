@@ -9,6 +9,8 @@ import { MetarObservation } from '../../../core/models/metar.models';
 import { airportUtc, dayLabel } from './airport-time';
 import { smoothTrack } from './smooth-track';
 import { TrackSelectionService, matches } from './track-selection.service';
+import { RouteCheckFlight, RouteVerdict } from '../../../core/models/route-check.models';
+import { RouteAccessService } from '../../../core/services/route-access.service';
 
 export const PASSAGES: Record<PassageKind, { label: string; plural: string; colour: string; sign: string }> = {
   Arrival:    { label: tr('Arrival'),      plural: tr('Arrivals'),      colour: '#c2410c', sign: '↘' },
@@ -18,6 +20,18 @@ export const PASSAGES: Record<PassageKind, { label: string; plural: string; colo
 };
 export const PASSAGE_KINDS = Object.keys(PASSAGES) as PassageKind[];
 
+/** How a flight followed its route. A verdict is never shown by its colour alone: its sign goes with it. */
+export const ROUTE_VERDICTS: Record<RouteVerdict, { label: string; colour: string; sign: string }> = {
+  Followed:      { label: tr('Route followed'),  colour: '#1d6fd0', sign: '✓' },
+  Deviated:      { label: tr('Deviation'),       colour: '#e8590c', sign: '▲' },
+  NotAssessable: { label: tr('Not assessable'),  colour: '#64748b', sign: '◌' },
+  NoRoute:       { label: tr('No route flown'),  colour: '#94a3b8', sign: '∅' },
+};
+export const ROUTE_VERDICT_KINDS = Object.keys(ROUTE_VERDICTS) as RouteVerdict[];
+/** A flight that is compared with no route: an overflight, a local flight. */
+export const NO_VERDICT_COLOUR = '#cbd5e1';
+export type TrackColour = 'kind' | 'altitude' | 'verdict';
+
 export interface HistoryPeriod { date: string; from: string; to: string; }
 export const WHOLE_DAY = { from: '00:00', to: '23:59' };
 
@@ -26,7 +40,9 @@ export const WHOLE_DAY = { from: '00:00', to: '23:59' };
 export class TrackHistoryService {
   private readonly api = inject(ApiService);
   private readonly selection = inject(TrackSelectionService);
+  readonly access = inject(RouteAccessService);
   private request?: Subscription;
+  private checkRequest?: Subscription;
 
   readonly days     = signal<HistoryDays | null>(null);
   readonly period   = signal<HistoryPeriod | null>(null);
@@ -50,7 +66,27 @@ export class TrackHistoryService {
 
   readonly kinds    = signal<ReadonlySet<PassageKind>>(new Set(PASSAGE_KINDS));
   readonly query    = signal('');
-  readonly colourBy = signal<'kind' | 'altitude'>('kind');
+  readonly colourBy = signal<TrackColour>('kind');
+
+  /** How each departure and arrival followed its route, by flight. Empty without the proof by charts. */
+  readonly checks = signal<ReadonlyMap<string, RouteCheckFlight>>(new Map());
+  /** Verdicts kept. All of them: this filter is off, and the flights compared with no route stay shown. */
+  readonly verdicts = signal<ReadonlySet<RouteVerdict>>(new Set(ROUTE_VERDICT_KINDS));
+  /** Detected routes kept. Empty: all of them. */
+  readonly routes = signal<ReadonlySet<string>>(new Set());
+  /** The routes detected in this period, the most flown first. */
+  readonly routeCounts = computed(() => {
+    const count = new Map<string, number>();
+    for (const c of this.checks().values()) if (c.assignment) count.set(c.assignment.route, (count.get(c.assignment.route) ?? 0) + 1);
+    return [...count].map(([route, flights]) => ({ route, flights })).sort((a, b) => b.flights - a.flights || a.route.localeCompare(b.route));
+  });
+  readonly verdictCounts = computed(() => {
+    const count: Record<RouteVerdict, number> = { Followed: 0, Deviated: 0, NotAssessable: 0, NoRoute: 0 };
+    for (const c of this.checks().values()) count[c.verdict]++;
+    return count;
+  });
+  /** A filter on the route flown is set. */
+  readonly byRoute = computed(() => this.checks().size > 0 && (this.verdicts().size < ROUTE_VERDICT_KINDS.length || this.routes().size > 0));
   readonly selectedId = signal<string | null>(null);
 
   readonly label    = computed(() => {
@@ -69,7 +105,9 @@ export class TrackHistoryService {
     if (this.selection.onlyKept()) return this.flights().filter(t => this.selection.kept().has(t.id));
     const criteria = this.selection.criteria(), zones = this.selection.zones(), asked = this.selection.active() > 0;
     const query = this.query().trim().toLowerCase();
+    const checks = this.checks(), byRoute = this.byRoute(), verdicts = this.verdicts(), routes = this.routes();
     return this.flights().filter(t => this.kinds().has(t.kind)
+      && (!byRoute || keptByRoute(checks.get(t.id), verdicts, routes))
       && (!query || [t.callsign, t.registration, t.aircraftType, t.icao24].some(v => v?.toLowerCase().includes(query)))
       && (!asked || matches(t, criteria, zones, this.timezone())));
   });
@@ -125,10 +163,37 @@ export class TrackHistoryService {
         if (!(this.weatherAt() >= from && this.weatherAt() < to)) this.weatherAt.set((from + to) / 2);
         this.range.set({ from, to });
         this.loading.set(false);
+        this.readChecks(from, to);
       },
       error: err => this.fail(err),
     });
   }
+
+  /** For the accounts that handed in the official charts: the flights can then be picked by route and by verdict. */
+  private readChecks(from: number, to: number): void {
+    this.checkRequest?.unsubscribe();
+    this.checks.set(new Map());
+    this.routes.set(new Set());
+    if (!this.access.granted()) { if (this.colourBy() === 'verdict') this.colourBy.set('kind'); return; }
+    this.checkRequest = this.api.getRouteChecks(from, to).subscribe({
+      next: answer => { if (this.range()?.from === from) this.checks.set(new Map(answer.flights.map(f => [f.id, f]))); },
+      error: () => undefined,   // the flights stay shown without this
+    });
+  }
+
+  toggleVerdict(verdict: RouteVerdict): void {
+    const verdicts = new Set(this.verdicts());
+    if (!verdicts.delete(verdict)) verdicts.add(verdict);
+    this.verdicts.set(verdicts);
+  }
+  toggleRoute(route: string): void {
+    const routes = new Set(this.routes());
+    if (!routes.delete(route)) routes.add(route);
+    this.routes.set(routes);
+  }
+  clearRouteFilters(): void { this.verdicts.set(new Set(ROUTE_VERDICT_KINDS)); this.routes.set(new Set()); }
+  /** The colour of a flight when they are coloured by verdict. */
+  verdictColour(id: string): string { const c = this.checks().get(id); return c ? ROUTE_VERDICTS[c.verdict].colour : NO_VERDICT_COLOUR; }
 
   toggleKind(kind: PassageKind): void {
     const kinds = new Set(this.kinds());
@@ -139,6 +204,8 @@ export class TrackHistoryService {
   /** Forgets the flights: they take several MB. */
   stop(): void {
     this.request?.unsubscribe();
+    this.checkRequest?.unsubscribe();
+    this.checks.set(new Map());
     this.loading.set(false);
     this.waiting.set(false);
     this.error.set(null);
@@ -178,4 +245,16 @@ export class TrackHistoryService {
       : status === 503 ? tr('Past flights are not available on this server.')
       : tr('The flights could not be loaded.'));
   }
+}
+
+/**
+ * Does a flight pass the filters on the route flown? One that is compared with no route (an overflight) does not:
+ * asking for the flights of a route, or for the deviations, is asking for departures and arrivals.
+ * A route also keeps the flights on the routes that cannot be told from it.
+ */
+export function keptByRoute(check: RouteCheckFlight | undefined, verdicts: ReadonlySet<RouteVerdict>, routes: ReadonlySet<string>): boolean {
+  if (!check || !verdicts.has(check.verdict)) return false;
+  if (!routes.size) return true;
+  const a = check.assignment;
+  return !!a && (routes.has(a.route) || a.same.some(r => routes.has(r)));
 }

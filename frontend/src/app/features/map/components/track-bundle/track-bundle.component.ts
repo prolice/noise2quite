@@ -1,3 +1,4 @@
+import { RouterLink } from '@angular/router';
 import {
   ApplicationRef, ChangeDetectionStrategy, Component, ComponentRef, ElementRef, EnvironmentInjector, OnDestroy, OnInit,
   computed, createComponent, effect, inject, input, output, signal, untracked,
@@ -9,7 +10,7 @@ import { InterpolatedAircraft } from '../../services/aircraft-interpolation.serv
 import { MapWindowsService } from '../../services/map-windows';
 import { keepPopupFitted } from '../../services/popup-fit';
 import { ALTITUDE_BANDS, TrackBundleLayer } from '../../services/track-bundle-layer';
-import { PASSAGES, PASSAGE_KINDS, TrackHistoryService } from '../../services/track-history.service';
+import { PASSAGES, ROUTE_VERDICTS, ROUTE_VERDICT_KINDS, PASSAGE_KINDS, TrackHistoryService } from '../../services/track-history.service';
 import { TrackSelectionService } from '../../services/track-selection.service';
 import { TrackTip } from '../../services/track-tip';
 import { AircraftPopupComponent } from '../aircraft-popup/aircraft-popup.component';
@@ -24,7 +25,7 @@ const MAX_CHOICES = 8;
 @Component({
   selector: 'app-track-bundle',
   standalone: true,
-  imports: [PeriodPickerComponent, HelpComponent, TextPipe],
+  imports: [PeriodPickerComponent, HelpComponent, TextPipe, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './track-bundle.component.html',
   styleUrl: './track-bundle.component.scss',
@@ -46,6 +47,8 @@ export class TrackBundleComponent implements OnInit, OnDestroy {
   private readonly host     = inject<ElementRef<HTMLElement>>(ElementRef);
 
   readonly passages = PASSAGES;
+  readonly verdicts = ROUTE_VERDICTS;
+  readonly verdictKinds = ROUTE_VERDICT_KINDS;
   readonly kinds    = PASSAGE_KINDS;
   readonly bands    = ALTITUDE_BANDS;
 
@@ -72,14 +75,15 @@ export class TrackBundleComponent implements OnInit, OnDestroy {
   constructor() {
     effect(() => {
       const selected = this.history.selected();
+      this.history.checks();   // coloured by verdict: drawn again when the verdicts arrive
       this.layer?.draw(this.history.shown(), this.history.colourBy(), selected !== null || (this.selection.kept().size > 0 && !this.selection.onlyKept()),
-        this.selection.kept());
+        this.selection.kept(), id => this.history.verdictColour(id));
     });
     effect(() => {
       const id = this.hovered();
       // The one under the mouse first: it is the one that a click opens.
       const track = this.history.shown().find(t => t.id === id) ?? this.history.selected();
-      this.layer?.highlight(track, this.history.colourBy());
+      this.layer?.highlight(track, this.history.colourBy(), id => this.history.verdictColour(id));
     });
     effect(() => {
       const track = this.history.selected();

@@ -25,11 +25,11 @@ export interface AeroData {
   runways: Runway[]; navaids: Navaid[]; fixes: Fix[]; procedures: Procedure[]; airspaces: Airspace[];
 }
 
-export type AeroLayer = 'runways' | 'navaids' | 'fixes' | 'sid' | 'star' | 'approach' | 'airspace';
-export const AERO_LAYERS: readonly AeroLayer[] = ['runways', 'navaids', 'fixes', 'sid', 'star', 'approach', 'airspace'];
+export type AeroLayer = 'runways' | 'navaids' | 'fixes' | 'sid' | 'star' | 'approach' | 'depCorridors' | 'appCorridors' | 'airspace';
+export const AERO_LAYERS: readonly AeroLayer[] = ['runways', 'navaids', 'fixes', 'sid', 'star', 'approach', 'depCorridors', 'appCorridors', 'airspace'];
 
 /** What everybody receives, in a file of the site. */
 export type PublicAeroData = Omit<AeroData, 'fixes' | 'procedures'>;
 /** What the server sends to the accounts allowed only: the publisher restricts its redistribution. */
 export interface AeroRoutes { fixes: Fix[]; procedures: Procedure[]; airac?: string }
-export const RESTRICTED_AERO_LAYERS: readonly AeroLayer[] = ['fixes', 'sid', 'star', 'approach'];
+export const RESTRICTED_AERO_LAYERS: readonly AeroLayer[] = ['fixes', 'sid', 'star', 'approach', 'depCorridors', 'appCorridors'];

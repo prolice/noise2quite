@@ -1,3 +1,4 @@
+import { RouterLink } from '@angular/router';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { HelpComponent } from '../../../../core/help/help.component';
@@ -12,7 +13,7 @@ interface Row { id: AeroLayer; name: string; about: string }
 @Component({
   selector: 'app-airport-layers',
   standalone: true,
-  imports: [HelpComponent, TextPipe],
+  imports: [HelpComponent, TextPipe, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section aria-labelledby="al-title">
@@ -35,7 +36,16 @@ interface Row { id: AeroLayer; name: string; about: string }
               <button type="button" (click)="aero.showAll(false)">{{ 'Hide all' | t }}</button>
             </div>
             @for (row of rows; track row.id) {
-              @if (restricted.includes(row.id) && !aero.counts()[row.id]) {
+              @if ((row.id === 'depCorridors' || row.id === 'appCorridors') && !aero.counts()[row.id]) {
+                @if (row.id === 'depCorridors' && aero.access.offered()) {
+                  <div class="al__locked">
+                    <span aria-hidden="true">🔓</span>
+                    <p><b>{{ 'Departure and approach corridors' | t }}</b>
+                      {{ 'Hand in the official charts of the airport in your profile: the corridors of its routes are then drawn here, and each past flight says whether it stayed inside.' | t }}
+                      <a routerLink="/account">{{ 'Open my profile' | t }}</a></p>
+                  </div>
+                }
+              } @else if (restricted.includes(row.id) && !aero.counts()[row.id]) {
                 @if (row.id === 'fixes') {
                   <div class="al__locked">
                     <span aria-hidden="true">🔒</span>
@@ -54,7 +64,7 @@ interface Row { id: AeroLayer; name: string; about: string }
                   </button>
                 </div>
                 @if (unfolded() === row.id) {
-                  @if ((row.id === 'sid' || row.id === 'star' || row.id === 'approach') && aero.runways().length > 1) {
+                  @if ((row.id === 'sid' || row.id === 'star' || row.id === 'approach' || row.id === 'depCorridors' || row.id === 'appCorridors') && aero.runways().length > 1) {
                     <div class="al__chips" role="group" [attr.aria-label]="'Runway' | t">
                       <button type="button" [attr.aria-pressed]="aero.runway() === null" (click)="aero.setRunway(null)">{{ 'All runways' | t }}</button>
                       @for (r of aero.runways(); track r) { <button type="button" [attr.aria-pressed]="aero.runway() === r" (click)="aero.setRunway(r)">{{ r }}</button> }
@@ -138,7 +148,7 @@ interface Row { id: AeroLayer; name: string; about: string }
     .al__caret { color: #64748b; transition: transform .2s; } [aria-expanded='true'] > .al__caret { transform: rotate(180deg); }
     .al__dot { flex: none; width: 12px; height: 12px; border-radius: 3px; background: var(--ink); }
     .al__dot--sid { background: var(--sid); } .al__dot--star { background: var(--star); } .al__dot--approach { background: var(--app); }
-    .al__dot--airspace { background: none; border: 2px dashed var(--ctr); } .al__dot--runways { background: #334155; } .al__dot--fixes { border-radius: 50%; transform: rotate(45deg); border-radius: 2px; }
+    .al__dot--depCorridors { background: color-mix(in srgb, var(--sid) 25%, transparent); border: 2px dashed var(--sid); } .al__dot--appCorridors { background: color-mix(in srgb, var(--app) 25%, transparent); border: 2px dashed var(--app); } .al__dot--airspace { background: none; border: 2px dashed var(--ctr); } .al__dot--runways { background: #334155; } .al__dot--fixes { border-radius: 50%; transform: rotate(45deg); border-radius: 2px; }
     .al__items { margin: 0 0 .5rem 2.9rem; padding: 0; list-style: none; max-height: 220px; overflow: auto; scrollbar-width: thin; border-left: 2px solid #e2e8f0; }
     .al__items button { display: flex; align-items: center; gap: .5rem; width: 100%; min-height: 36px; padding: 2px .4rem; border: 0; border-radius: 6px; background: none; text-align: left; }
     .al__items button:hover { background: #eff6ff; } .al__items i { flex: none; display: grid; place-items: center; width: 22px; color: var(--ink); } .al__items button > span:nth-child(2) { flex: 1; min-width: 0; }
@@ -173,6 +183,8 @@ export class AirportLayersComponent {
     ['sid',      tr('Departure routes'),     tr('SID: from the runway to the airways')],
     ['star',     tr('Arrival routes'),       tr('STAR: from the airways to the approach')],
     ['approach', tr('Approaches'),           tr('The last miles to the runway')],
+    ['depCorridors', tr('Departure corridors'), tr('Where a departure is taken to follow its route')],
+    ['appCorridors', tr('Approach corridors'),  tr('Where a landing is taken to follow its approach')],
     ['airspace', tr('Controlled airspace'),  tr('Where the tower and the approach give orders')],
   ] as const).map(([id, name, about]) => ({ id, name, about }));
 

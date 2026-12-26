@@ -166,11 +166,14 @@ public sealed class RouteProofTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Forbidden, (await _member.GetAsync(check)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await _premium.GetAsync(check)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await _premium.GetAsync("/api/history/route-check/flight?icao24=abc123&start=1798239600")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await _premium.GetAsync("/api/history/route-check/corridors")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await _member.GetAsync("/api/history/route-check/corridors")).StatusCode);
 
         foreach (var file in new[] { Sid1, Sid2, Iac1 }) await SendAsync(_premium, file);
         // Let in: no route is loaded on the test server, which is what it then says.
         Assert.Equal(HttpStatusCode.NotFound, (await _premium.GetAsync(check)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await _power.GetAsync(check)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _premium.GetAsync("/api/history/route-check/corridors")).StatusCode);
     }
 
     [Fact]

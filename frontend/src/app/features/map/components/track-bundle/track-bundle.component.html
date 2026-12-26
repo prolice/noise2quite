@@ -38,6 +38,28 @@
           }
         </div>
 
+        @if (history.checks().size) {
+          <h2 class="tbp__label" id="tbp-route">{{ 'Route flown' | t }}
+            @if (history.byRoute()) { <button type="button" class="tbp__reset" (click)="history.clearRouteFilters()">{{ 'Show all' | t }}</button> }</h2>
+          <div class="tbp__kinds" role="group" aria-labelledby="tbp-route">
+            @for (v of verdictKinds; track v) {
+              @if (history.verdictCounts()[v]) {
+                <label class="tbp__kind"><input type="checkbox" [checked]="history.verdicts().has(v)" (change)="history.toggleVerdict(v)">
+                  <i [style.background]="verdicts[v].colour"></i>{{ verdicts[v].sign }} {{ verdicts[v].label }}<span>{{ history.verdictCounts()[v] }}</span></label>
+              }
+            }
+          </div>
+          <div class="tbp__routes" role="group" [attr.aria-label]="'Detected route' | t">
+            @for (r of history.routeCounts(); track r.route) {
+              <button type="button" [attr.aria-pressed]="history.routes().has(r.route)" (click)="history.toggleRoute(r.route)">{{ r.route }}<span>{{ r.flights }}</span></button>
+            }
+          </div>
+          <p class="tbp__note">{{ 'A route also keeps the flights on the routes that follow the same line. Overflights are compared with no route.' | t }}</p>
+        } @else if (history.access.offered()) {
+          <p class="tbp__note tbp__offer">🔓 {{ 'Hand in the official charts of the airport in your profile to pick the flights by route and by whether they stayed inside its corridor.' | t }}
+            <a routerLink="/account">{{ 'Open my profile' | t }}</a></p>
+        }
+
         <h2 class="tbp__label" id="tbp-lines">{{ 'Positions' | t }}</h2>
         <div class="tbp__switch" role="group" aria-labelledby="tbp-lines">
           <button type="button" [attr.aria-pressed]="history.smooth()" (click)="history.smooth.set(true)">{{ 'Smoothed' | t }}</button>
@@ -49,6 +71,7 @@
         <div class="tbp__switch" role="group" aria-labelledby="tbp-colour">
           <button type="button" [attr.aria-pressed]="history.colourBy() === 'kind'" (click)="history.colourBy.set('kind')">{{ 'Arrival or departure' | t }}</button>
           <button type="button" [attr.aria-pressed]="history.colourBy() === 'altitude'" (click)="history.colourBy.set('altitude')">{{ 'Altitude' | t }}</button>
+          @if (history.checks().size) { <button type="button" [attr.aria-pressed]="history.colourBy() === 'verdict'" (click)="history.colourBy.set('verdict')">{{ 'Route flown' | t }}</button> }
         </div>
         @if (history.colourBy() === 'altitude') {
           <div class="tbp__bands">
@@ -64,7 +87,7 @@
                     (click)="onListClick($event, t.id)">
               <b>{{ time(t.startUtc) }}</b>
               <span>{{ name(t) }}<small>{{ t.aircraftType }} {{ t.registration }}@if (t.rebuilt) { <i [title]="'The source has no track of this flight. It is made from positions 10 to 30 seconds apart.' | t"> · {{ 'estimated track' | t }}</i> }</small></span>
-              <em [style.color]="passages[t.kind].colour" [title]="passages[t.kind].label">{{ passages[t.kind].sign }}</em>
+              <em [style.color]="passages[t.kind].colour" [title]="passages[t.kind].label">@if (history.checks().get(t.id); as c) { <span class="tbp__verdict" [title]="verdicts[c.verdict].label + (c.assignment ? ' · ' + c.assignment.route : '')">{{ verdicts[c.verdict].sign }}</span> }{{ passages[t.kind].sign }}</em>
             </button>
           } @empty { <p class="tbp__hint">{{ 'No flight matches.' | t }}</p> }
         </div>

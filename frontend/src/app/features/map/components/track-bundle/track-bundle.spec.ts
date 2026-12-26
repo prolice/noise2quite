@@ -1,3 +1,5 @@
+import { RouteCheckFlight, RouteVerdict } from '../../../../core/models/route-check.models';
+import { keptByRoute } from '../../services/track-history.service';
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import * as L from 'leaflet';
@@ -125,5 +127,26 @@ describe('the lines of the flights', () => {
       expect(layer.at(L.latLng(50.45, 4.60))).toEqual([]);
     }
     layer.remove();
+  });
+});
+
+describe('picking flights by the route flown', () => {
+  const check = (verdict: RouteVerdict, route: string | null, same: string[] = []) =>
+    ({ verdict, assignment: route ? { route, same } : null }) as unknown as RouteCheckFlight;
+  const all = new Set<RouteVerdict>(['Followed', 'Deviated', 'NotAssessable', 'NoRoute']);
+
+  it('keeps the verdicts asked for, and never a flight that is compared with no route', () => {
+    expect(keptByRoute(check('Deviated', 'ALFA 1A'), new Set<RouteVerdict>(['Deviated']), new Set())).toBe(true);
+    expect(keptByRoute(check('Followed', 'ALFA 1A'), new Set<RouteVerdict>(['Deviated']), new Set())).toBe(false);
+    expect(keptByRoute(undefined, new Set<RouteVerdict>(['Deviated']), new Set())).toBe(false);
+  });
+
+  it('keeps the flights of a route, and of the routes that cannot be told from it', () => {
+    const routes = new Set(['BRAVO 2B']);
+    expect(keptByRoute(check('Followed', 'BRAVO 2B'), all, routes)).toBe(true);
+    expect(keptByRoute(check('Followed', 'ALFA 1A', ['BRAVO 2B']), all, routes)).toBe(true);
+    expect(keptByRoute(check('Followed', 'ALFA 1A'), all, routes)).toBe(false);
+    expect(keptByRoute(check('NoRoute', null), all, routes)).toBe(false);
+    expect(keptByRoute(check('Deviated', 'BRAVO 2B'), new Set<RouteVerdict>(['Followed']), routes)).toBe(false);
   });
 });

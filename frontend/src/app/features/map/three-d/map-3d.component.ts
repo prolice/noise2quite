@@ -4,6 +4,7 @@ import {
 import * as L from 'leaflet';
 import * as ml from 'maplibre-gl';
 import { Aero3d } from '../aero/aero-3d';
+import { CorridorVolumes } from './corridor-volumes';
 import { AeroLayersService, aeroCredit } from '../aero/aero-layers.service';
 import { Subscription } from 'rxjs';
 import { NoiseMeasurementFeature, PointNoiseLiveItem } from '../../../core/models/geo-json.models';
@@ -158,6 +159,9 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
   private readonly carpet = new NoiseCarpet(this.scene.scene, this.scene.shared);
   private readonly weather = new WeatherLayer(this.scene.scene, this.scene.shared);
   private readonly day     = new WholeDay(this.scene.scene, this.scene.shared);
+  private readonly volumes = new CorridorVolumes(this.scene.scene, this.scene.shared);
+  /** Counts the grounds received: what stands on the airport is placed again. */
+  private readonly groundSet = signal(0);
   private readonly sound   = new MadeUpSound();
   private look: Look = LOOKS.day;
   private cloudLight = exactly(LOOKS.day.clouds);
@@ -195,11 +199,16 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
     effect(() => { this.light(); this.shown(); if (!this.loading()) untracked(() => this.paintSky(this.shownUtc())); });
     effect(() => { this.wholeDay(); if (!this.loading()) untracked(() => this.changeMode()); });
     effect(() => {
-      this.history.shown(); this.history.colourBy(); this.history.selected();
+      this.history.shown(); this.history.colourBy(); this.history.checks(); this.history.selected();
       if (this.wholeDay() && !this.loading()) untracked(() => this.drawDay());
     });
     effect(() => { if (this.shown().sound) this.sound.start(); else this.sound.stop(); });
     effect(() => { const d = this.aero.data(), view = this.aero.view(); if (!this.loading()) untracked(() => this.aero3d?.show(d, { ...view, shown: l => view.shown.includes(l) })); });
+    effect(() => {
+      this.groundSet();
+      const view = this.aero.view(), corridors = this.aero.corridors().filter(c => view.shown.includes(c.kind === 'SID' ? 'depCorridors' : 'appCorridors') && !(view.runway && c.runway && c.runway !== view.runway));
+      if (!this.loading()) untracked(() => this.volumes.show(corridors, c => c.kind === 'SID' ? '#2dd4bf' : '#a78bfa', (lat, lon) => this.frame.toLocal(lat, lon), this.ground.at(0, 0), view.strength));
+    });
     effect(() => {
       const visibility = this.shown().buildings ? 'visible' : 'none';
       if (!this.loading()) this.map?.setLayoutProperty('buildings', 'visibility', visibility);
@@ -247,6 +256,7 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
     this.carpet.dispose();
     this.weather.dispose();
     this.day.clear();
+    this.volumes.clear();
     this.unlight();
     this.sound.stop();
     this.footprints.clear();
@@ -291,6 +301,7 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
   }
 
   private setGround(ground: Ground): void {
+    this.groundSet.update(n => n + 1);
     this.ground    = this.scene.ground = ground;
     this.carpet.setGround(ground);
     this.report = undefined;
@@ -474,12 +485,12 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
   }
 
   private drawDay(): void {
-    const range = this.history.range(), selected = this.history.selected()?.id, byAltitude = this.history.colourBy() === 'altitude';
+    const range = this.history.range(), selected = this.history.selected()?.id, byAltitude = this.history.colourBy() === 'altitude', byVerdict = this.history.colourBy() === 'verdict';
     if (!range) return this.day.clear();
     if (selected) this.dayRuns.set(false);   // seen at once, not when its hour comes
     this.day.draw(this.history.shown().map(t => ({
       path: this.pathOf(t), strong: !selected || t.id === selected,
-      colour: byAltitude ? (z: number) => bandColour(z * FEET) : () => TRAIL_COLOURS[t.kind],
+      colour: byAltitude ? (z: number) => bandColour(z * FEET) : byVerdict ? () => this.history.verdictColour(t.id) : () => TRAIL_COLOURS[t.kind],
     })), range.from);
   }
 

@@ -9,7 +9,8 @@ namespace Noise2Quite.Api.Endpoints;
 
 /// <summary>
 /// How the archived departures and arrivals followed the published routes. Only for the accounts that
-/// <see cref="RouteProofService"/> lets in. The routes themselves are never sent: only what the flights did.
+/// <see cref="RouteProofService"/> lets in: they proved that they hold the official charts, so the corridors of the
+/// departure routes and approaches are drawn for them too. Named points and arrival routes stay with <c>Feature.ViewAirportProcedures</c>.
 /// </summary>
 public static class RouteCheckEndpoints
 {
@@ -47,6 +48,22 @@ public static class RouteCheckEndpoints
         })
         .WithName("GetRouteChecks")
         .WithSummary("Every departure and arrival of a period against the published routes: route taken as the nearest, verdict, and each stay outside its corridor. With paths=true, each flight also has its line along the route: distance, offset to the side, limit.");
+
+        group.MapGet("corridors", async (RouteCheckService checks, AirportSwitchService airports, HttpContext http, CancellationToken ct) =>
+        {
+            var airport = airports.Current;
+            if (await checks.RoutesAsync(airport, ct) is not { } routes) return Results.Problem("No route is loaded for this airport.", statusCode: 404);
+            double[] Place((double Lat, double Lon) p) => [Math.Round(p.Lat, 5), Math.Round(p.Lon, 5)];
+            http.Response.Headers.CacheControl = "private, no-store";
+            return Results.Ok(new
+            {
+                Airport = airport.Icao, Settings = checks.Settings,
+                Corridors = routes.Select(r => RouteConformance.Shape(r, (airport.Lat, airport.Lon), checks.Settings))
+                    .Select(c => new { c.Id, c.Kind, c.Runway, c.LengthNm, Axis = c.Axis.Select(Place), Ring = c.Ring.Select(Place), c.LowFt, c.HighFt }),
+            });
+        })
+        .WithName("GetRouteCorridors")
+        .WithSummary("The corridor of each departure route and approach as it is judged: axis and outline. An account that handed in the charts has them already.");
 
         group.MapGet("flight", async (string icao24, long start, bool? positions, RouteCheckService checks, TrackHistoryService history, AirportSwitchService airports, HttpContext http, CancellationToken ct) =>
         {

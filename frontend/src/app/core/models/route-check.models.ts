@@ -56,3 +56,9 @@ export interface RouteChecks {
   departureRoutes: number; approachRoutes: number;
   flights: RouteCheckFlight[];
 }
+
+/** The corridor of a route as it is judged: its axis from the runway outwards, and its outline. Places are [lat, lon]. */
+export interface RouteCorridor { id: string; kind: 'SID' | 'APP'; runway: string; lengthNm: number; axis: [number, number][]; ring: [number, number][];
+  /** At each place of the axis: the heights above the airport (ft) between which a flight is inside. */
+  lowFt: number[]; highFt: number[]; }
+export interface RouteCorridors { airport: string; settings: CorridorSettings; corridors: RouteCorridor[]; }

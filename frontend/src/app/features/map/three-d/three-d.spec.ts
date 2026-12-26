@@ -1,3 +1,5 @@
+import { RouteCorridor } from '../../../core/models/route-check.models';
+import { volumeGeometry } from './corridor-volumes';
 import { describe, expect, it, vi } from 'vitest';
 import { haversineM } from '../../../core/geo/geo';
 import { HistoryPoint, HistoryTrack } from '../../../core/models/history.models';
@@ -131,5 +133,18 @@ describe('look of the 3D map', () => {
   it('names the authors of the pictures', () => {
     const credits = JSON.stringify(mapStyle().sources);
     for (const name of ['VersaTiles', 'Mapterhorn', 'NASA GIBS']) expect(credits).toContain(name);
+  });
+});
+
+describe('corridor volumes', () => {
+  it('stands each corridor between its floor and its lid, counted from the airport', () => {
+    const corridor = { id: 'ALFA 1A', kind: 'SID', runway: '27', lengthNm: 1, axis: [[50, 4], [50, 4.02]], ring: [[50.01, 4], [50.01, 4.02], [49.99, 4.02], [49.99, 4]], lowFt: [0, 100], highFt: [5000, 5000] } as RouteCorridor;
+    const g = volumeGeometry(corridor, (lat, lon) => [(lon - 4) * 1000, (lat - 50) * 1000], 180);
+    const at = g.getAttribute('position'), heights = new Set(Array.from({ length: at.count }, (_, i) => Math.round(at.getZ(i) * 100) / 100));
+    expect([...heights].sort((a, b) => a - b)).toEqual([180, 210.48, 1704]);
+    expect(at.count).toBe(4 * 4 + 2 * 4);          // four faces of two places, two ends
+    expect(g.getIndex()!.count).toBe(6 * 6);
+    const xs = Array.from({ length: at.count }, (_, i) => at.getX(i)), ys = Array.from({ length: at.count }, (_, i) => at.getY(i));
+    expect([Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)].map(v => Math.round(v))).toEqual([0, 20, -10, 10]);
   });
 });

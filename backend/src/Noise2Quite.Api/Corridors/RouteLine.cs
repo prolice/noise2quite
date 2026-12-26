@@ -36,6 +36,20 @@ public sealed class RouteLine
         for (var i = 1; i < _points.Length; i++) _along[i] = _along[i - 1] + Distance(_points[i], _points[i - 1]);
     }
 
+    /// <summary>The point of the route at this distance from its start, with the direction of the route there (unit vector).</summary>
+    public ((double X, double Y) Point, (double X, double Y) Direction) At(double alongNm)
+    {
+        var i = 1;
+        while (i < _points.Length - 1 && _along[i] < alongNm) i++;
+        var (a, b) = (_points[i - 1], _points[i]);
+        double length = _along[i] - _along[i - 1], t = Math.Clamp((alongNm - _along[i - 1]) / length, 0, 1);
+        return ((a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t), ((b.X - a.X) / length, (b.Y - a.Y) / length));
+    }
+
+    /// <summary>Back from the flat map to latitude and longitude.</summary>
+    public static (double Lat, double Lon) Place((double X, double Y) p, (double Lat, double Lon) reference)
+        => (reference.Lat + p.Y / NmPerDegree, reference.Lon + p.X / (NmPerDegree * Math.Cos(reference.Lat * Math.PI / 180)));
+
     public static (double X, double Y) Flat(double lat, double lon, (double Lat, double Lon) reference)
         => ((lon - reference.Lon) * NmPerDegree * Math.Cos(reference.Lat * Math.PI / 180), (lat - reference.Lat) * NmPerDegree);
 

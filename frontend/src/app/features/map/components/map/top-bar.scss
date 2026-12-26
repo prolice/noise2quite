@@ -123,4 +123,4 @@ $narrow: 900px;   // also in bar-menu.component.ts
 // Layers of the airport: the colour each one has on the map
 .bar-item .aero-dot { width: 12px; height: 12px; margin: 0 5px; border-radius: 3px; background: #bcd4ff;
   &--sid { background: #5eead4; } &--star { background: #fbbf24; } &--approach { background: #c4b5fd; } &--runways { background: #e2e8f0; }
-  &--airspace { background: none; border: 2px dashed #93c5fd; } &--fixes { rotate: 45deg; border-radius: 2px; } }
+  &--airspace { background: none; border: 2px dashed #93c5fd; } &--depCorridors { background: rgba(94, 234, 212, .25); border: 2px dashed #5eead4; } &--appCorridors { background: rgba(196, 181, 253, .25); border: 2px dashed #c4b5fd; } &--fixes { rotate: 45deg; border-radius: 2px; } }

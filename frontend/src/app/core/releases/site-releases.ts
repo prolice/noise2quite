@@ -6,6 +6,15 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.16.0-alpha', date: '2026-12-26', title: 'Corridors on the map, flights picked by route',
+    changes: [
+      { kind: 'new', text: 'Airport layers, for the accounts that handed in the official charts: two layers, "Departure corridors" and "Approach corridors", each in its own colour, draw the corridor in which a flight is taken to follow its route.' },
+      { kind: 'new', text: '3D view: the same corridors stand as volumes of light, from the least climb to the ceiling of the check for a departure, around the 3° slope for an approach, with a line every 1,000 ft and every mile.' },
+      { kind: 'new', text: 'Tracks of a day, same accounts: the flights can be picked by detected route and by verdict (route followed, deviation, not assessable, no route flown), and coloured by verdict.' },
+      { kind: 'better', text: 'A Premium account that has not handed in the charts yet is told where to do it. Whether a flight followed its route is shown, and asked from the server, only once the charts are handed in.' },
+    ],
+  },
+  {
     version: '0.15.0-alpha', date: '2026-12-26', title: 'The routes flown, checked flight by flight',
     changes: [
       { kind: 'new', text: 'Every archived departure and arrival is compared with the published routes: it is given the route it is nearest to, then followed inside a corridor around it. Leaving the corridor for 10 seconds or more is a deviation: a fact, not a fault.' },

@@ -65,6 +65,13 @@ public sealed record PublishedRoute(string Id, string Kind, string Runway, IRead
 /// <param name="HeightFt">Above the runway.</param>
 public readonly record struct FlightSample(double Utc, double Lat, double Lon, double HeightFt);
 
+/// <summary>
+/// What is drawn of a corridor: places as latitude and longitude. Axis: from the runway outwards.
+/// LowFt, HighFt: at each place of the axis, the heights above the airport between which a flight is inside.
+/// </summary>
+public sealed record CorridorShape(string Id, string Kind, string Runway, double LengthNm, IReadOnlyList<(double Lat, double Lon)> Axis, IReadOnlyList<(double Lat, double Lon)> Ring,
+    IReadOnlyList<double> LowFt, IReadOnlyList<double> HighFt);
+
 public enum RouteVerdict
 {
     /// <summary>Inside the corridor wherever it was judged.</summary>
@@ -200,10 +207,7 @@ public static class RouteConformance
                 offset = -offset;                   // right and left as the pilot sees them
             }
 
-            var limit = s.MarginNm + (departure
-                ? Math.Min(s.HalfWidthNm, s.StartHalfWidthNm + s.Splay * along)
-                : toGo > last ? s.HalfWidthNm                                   // before the last leg: a route like any other
-                : Math.Clamp(toGo * Math.Tan(s.ConeDeg * Math.PI / 180) + s.ConeBaseNm, 0.1, s.HalfWidthNm));
+            var limit = Limit(s, departure, along, last);
             double? vertical = null, verticalLimit = null;
             var outside = Math.Abs(offset) > limit;
             if (departure && s.FloorStartFt + s.FloorFtPerNm * along <= s.FloorUntilFt)
@@ -240,6 +244,53 @@ public static class RouteConformance
         var verdict = kept.Count > 0 ? RouteVerdict.Deviated : gapShare > s.GapShare ? RouteVerdict.NotAssessable : RouteVerdict.Followed;
         var mean    = judged.Count > 0 ? judged.Average(p => Math.Abs(p.OffsetNm)) : 0;
         return new RouteCheck(verdict, route.Id, route.Runway, [new RouteCandidate(route.Id, route.Runway, mean, judged.Count, trackCount > 0 ? trackSum / trackCount : mean, trackCount, trackNm)], excursions, gaps, gapShare, judged);
+    }
+
+    /// <summary>How far to the side a flight may be, margin included, at a distance from the runway end (departure) or before the threshold.</summary>
+    /// <param name="lastLegNm">Length of the last leg of an approach, where the corridor is a cone.</param>
+    public static double Limit(CorridorSettings s, bool departure, double nm, double lastLegNm) => s.MarginNm + (departure
+        ? Math.Min(s.HalfWidthNm, s.StartHalfWidthNm + s.Splay * nm)
+        : nm > lastLegNm ? s.HalfWidthNm                                        // before the last leg: a route like any other
+        : Math.Clamp(nm * Math.Tan(s.ConeDeg * Math.PI / 180) + s.ConeBaseNm, 0.1, s.HalfWidthNm));
+
+    /// <summary>
+    /// The corridor of a route as it is judged, to draw it: its axis with rounded corners, and its outline. A departure is
+    /// drawn over the miles where routes are told apart; an approach over the miles that are judged.
+    /// </summary>
+    public static CorridorShape Shape(PublishedRoute route, (double Lat, double Lon) reference, CorridorSettings s)
+    {
+        var departure = route.Kind == "SID";
+        var line   = new RouteLine(departure ? route.Path : [.. route.Path.Reverse()], reference, s.TurnRadiusNm);
+        var last   = route.Path.Count >= 2 ? new RouteLine([route.Path[^2], route.Path[^1]], reference, 0).LengthNm : 0;
+        var length = Math.Min(line.LengthNm, departure ? s.AssignNm : s.ApproachNm);
+        var (axis, left, right) = (new List<(double, double)>(), new List<(double, double)>(), new List<(double, double)>());
+        var (low, high) = (new List<double>(), new List<double>());
+        for (var nm = s.SkipNm; ; nm = Math.Min(length, nm + 0.25))
+        {
+            var (point, direction) = line.At(nm);
+            var half = Limit(s, departure, nm, last);
+            axis.Add(RouteLine.Place(point, reference));
+            var (from, to) = Heights(s, departure, nm);
+            low.Add(Math.Round(from)); high.Add(Math.Round(to));
+            left.Add(RouteLine.Place((point.X - direction.Y * half, point.Y + direction.X * half), reference));
+            right.Add(RouteLine.Place((point.X + direction.Y * half, point.Y - direction.X * half), reference));
+            if (nm >= length) break;
+        }
+        right.Reverse();
+        return new CorridorShape(route.Id, route.Kind, route.Runway, Math.Round(length, 1), axis, [.. left, .. right], low, high);
+    }
+
+    /// <summary>
+    /// The heights above the airport between which a flight is inside, this far along. A departure: above the least climb,
+    /// which is asked up to a height only (drawn level from there), and under the ceiling of the check. An approach: around the slope.
+    /// </summary>
+    public static (double LowFt, double HighFt) Heights(CorridorSettings s, bool departure, double nm)
+    {
+        if (departure)
+            return (Math.Max(0, Math.Min(s.FloorStartFt + s.FloorFtPerNm * nm, s.FloorUntilFt) - s.FloorSlackFt), s.CeilingFt);
+        var nominal = s.ThresholdHeightFt + Math.Tan(s.SlopeDeg * Math.PI / 180) * nm * RouteLine.FeetPerNm;
+        var limit   = Math.Max(s.SlopeToleranceFt, s.SlopeToleranceShare * nominal);
+        return (Math.Max(0, nominal - limit), nominal + limit);
     }
 
     /// <summary>Positions outside that follow one another make one excursion; a hole in the data ends it.</summary>

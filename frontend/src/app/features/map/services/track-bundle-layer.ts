@@ -1,6 +1,6 @@
 import * as L from 'leaflet';
 import { HistoryPoint, HistoryTrack, altitudeFt } from '../../../core/models/history.models';
-import { PASSAGES } from './track-history.service';
+import { PASSAGES, TrackColour } from './track-history.service';
 
 /** Colours of the altitudes, the lowest first: warm near the ground. */
 export const ALTITUDE_BANDS = [
@@ -58,33 +58,36 @@ export class TrackBundleLayer {
     this.front    = L.layerGroup().addTo(map);
   }
 
-  draw(tracks: readonly HistoryTrack[], colourBy: 'kind' | 'altitude', faded: boolean, kept: ReadonlySet<string> = new Set()): void {
+  /** @param colourOf The colour of a flight when they are not coloured by kind nor by altitude. */
+  draw(tracks: readonly HistoryTrack[], colourBy: TrackColour, faded: boolean, kept: ReadonlySet<string> = new Set(), colourOf: (id: string) => string = () => UNKNOWN): void {
     this.bundle.clearLayers();
     this.lines.clear();
     // The kept ones last: above the others.
     for (const track of [...tracks].sort((a, b) => +kept.has(a.id) - +kept.has(b.id))) {
       const mine = kept.has(track.id), opacity = mine ? 0.95 : faded ? 0.2 : 0.5, weight = mine ? 3 : 1.5;
       const byAltitude = colourBy === 'altitude';
-      const line = this.line(track.points.map(p => [p[1], p[2]]), PASSAGES[track.kind].colour, weight, byAltitude ? 0 : opacity);
+      const own = colourBy === 'verdict' ? colourOf(track.id) : PASSAGES[track.kind].colour;
+      const line = this.line(track.points.map(p => [p[1], p[2]]), own, weight, byAltitude ? 0 : opacity);
       this.lines.set(track.id, line);
       this.bundle.addLayer(line);
-      for (const end of estimated(track)) this.bundle.addLayer(this.line(end, byAltitude ? UNKNOWN : PASSAGES[track.kind].colour, 1, opacity * 0.6, '3 4'));
+      for (const end of estimated(track)) this.bundle.addLayer(this.line(end, byAltitude ? UNKNOWN : own, 1, opacity * 0.6, '3 4'));
       if (byAltitude)
         for (const part of altitudeParts(track)) this.bundle.addLayer(this.line(part.line, part.colour, weight, opacity));
     }
   }
 
   /** The selected flight, or the one under the mouse, above the others. */
-  highlight(track: HistoryTrack | null, colourBy: 'kind' | 'altitude'): void {
+  highlight(track: HistoryTrack | null, colourBy: TrackColour, colourOf: (id: string) => string = () => UNKNOWN): void {
     this.front.clearLayers();
     if (!track) return;
+    const own = colourBy === 'verdict' ? colourOf(track.id) : PASSAGES[track.kind].colour;
     this.front.addLayer(this.line(track.points.map(p => [p[1], p[2]]), '#ffffff', 8, 0.9));
     for (const end of estimated(track)) {
       this.front.addLayer(this.line(end, '#ffffff', 6, 0.9));
-      this.front.addLayer(this.line(end, colourBy === 'altitude' ? UNKNOWN : PASSAGES[track.kind].colour, 3, 1, '6 6'));
+      this.front.addLayer(this.line(end, colourBy === 'altitude' ? UNKNOWN : own, 3, 1, '6 6'));
     }
     const parts = colourBy === 'altitude' ? altitudeParts(track)
-      : [{ colour: PASSAGES[track.kind].colour, line: track.points.map(p => [p[1], p[2]] as L.LatLngTuple) }];
+      : [{ colour: own, line: track.points.map(p => [p[1], p[2]] as L.LatLngTuple) }];
     for (const part of parts) this.front.addLayer(this.line(part.line, part.colour, 4, 1));
   }
 

@@ -75,3 +75,14 @@ button { cursor: pointer; }
 @media (max-width: 640px) {
   :host { top: auto; bottom: 26px; left: 8px; right: 8px; width: auto; max-height: 55%; }
 }
+
+// Picking the flights by the route they flew and by whether they stayed inside its corridor.
+.tbp__reset { margin-left: .5rem; padding: 0; border: 0; background: none; color: #1d4ed8; font: inherit; font-size: .72rem; font-weight: 600; text-transform: none; letter-spacing: 0; text-decoration: underline; cursor: pointer; }
+.tbp__routes { display: flex; flex-wrap: wrap; gap: .3rem; margin: .35rem 0; padding: 0 .7rem;
+  button { display: inline-flex; align-items: center; gap: .35rem; padding: .18rem .5rem; border: 1px solid #cbd5e1; border-radius: 99px; background: #fff; color: #0f172a; font: inherit; font-size: .72rem; font-weight: 600; cursor: pointer;
+    span { color: #526077; font-weight: 500; font-variant-numeric: tabular-nums; }
+    &:hover { background: #f1f5f9; }
+    &[aria-pressed='true'] { background: #0f172a; border-color: #0f172a; color: #fff; span { color: #cbd5e1; } }
+    &:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 2px; } } }
+.tbp__offer a { margin-left: .3rem; font-weight: 600; }
+.tbp__verdict { margin-right: .3rem; color: #334155; }
