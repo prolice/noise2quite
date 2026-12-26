@@ -7,7 +7,7 @@ export const DOCS_FR: DocsText = {
   fly: 'C’est vous qui pilotez : promenez-vous sur le paysage.', pause: 'Pause', play: 'Lecture',
   back: 'Vers la carte', contents: 'Chapitres', search: 'Chercher dans la documentation', nothing: 'Rien trouvé.',
   example: 'Exemple avec un Boeing 737-800, d’après la seule table de la directive européenne : sans la météo ni l’effet du sol. Ce n’est pas le niveau d’un lieu réel.',
-  replay: 'Ouvrir le replay', tracks: 'Ouvrir les trajectoires', method: 'La revue complète du modèle',
+  replay: 'Ouvrir le replay', guide: 'Le guide en cinq pages', tracks: 'Ouvrir les trajectoires', method: 'La revue complète du modèle',
   chapters: {
     start: {
       title: 'Se repérer', lead: 'La carte rejoue de vrais vols et montre, à chaque station au sol, le bruit qu’ils y ont fait.',

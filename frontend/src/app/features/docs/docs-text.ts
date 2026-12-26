@@ -12,7 +12,7 @@ export interface DocsText {
   back: string; contents: string; search: string; nothing: string; example: string;
   chapters: Record<Chapter, ChapterText>;
   /** Drawings and what one can try. */
-  replay: string; tracks: string; method: string;
+  replay: string; tracks: string; method: string; guide: string;
   scale: readonly [string, string, string, string];
   sum: { count: string; result: string; one: string; more: string };
   lab: { height: string; side: string; departure: string; arrival: string; distance: string; delay: string; heard: string; outside: string; angle: string; far: string; drawing: string };

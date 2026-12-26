@@ -7,7 +7,7 @@ export const DOCS_NL: DocsText = {
   fly: 'U bent de piloot: beweeg over het landschap.', pause: 'Pauze', play: 'Afspelen',
   back: 'Naar de kaart', contents: 'Hoofdstukken', search: 'Zoeken in de documentatie', nothing: 'Niets gevonden.',
   example: 'Voorbeeld met een Boeing 737-800, alleen volgens de tabel van de Europese richtlijn: zonder het weer of het effect van de grond. Dit is niet het niveau op een echte plaats.',
-  replay: 'Herhaling openen', tracks: 'Trajecten openen', method: 'De volledige beoordeling van het model (in het Frans)',
+  replay: 'Herhaling openen', guide: 'De gids in vijf pagina’s', tracks: 'Trajecten openen', method: 'De volledige beoordeling van het model (in het Frans)',
   chapters: {
     start: {
       title: 'Uw weg vinden', lead: 'De kaart speelt echte vluchten opnieuw af en toont bij elk station op de grond hoeveel geluid ze er maakten.',

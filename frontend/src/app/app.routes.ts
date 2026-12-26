@@ -4,9 +4,18 @@ import { permissionGuard } from './core/auth/permission.guard';
 
 export const routes: Routes = [
   {
+    // Public: what the site is, and the airport to look at. Its texts are read before, in the language of the visitor.
     path: '',
     pathMatch: 'full',
-    redirectTo: 'map',
+    resolve: { guide: () => import('./features/guide/guide-text').then((m) => m.loadGuide()) },
+    loadComponent: () => import('./features/welcome/welcome.component').then((m) => m.WelcomeComponent),
+  },
+  // Public: the guide for everyone, one page for each subject.
+  { path: 'guide', pathMatch: 'full', redirectTo: 'guide/journey' },
+  {
+    path: 'guide/:page',
+    resolve: { guide: () => import('./features/guide/guide-text').then((m) => m.loadGuide()) },
+    loadComponent: () => import('./features/guide/guide.component').then((m) => m.GuideComponent),
   },
   {
     // Public: lazy-load the map feature (no authentication required)

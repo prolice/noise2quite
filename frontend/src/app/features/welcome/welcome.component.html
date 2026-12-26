@@ -1,0 +1,92 @@
+<header class="top">
+  <span class="top__brand"><app-icon name="headset"/> Noise2Quite</span>
+  <div class="top__set" role="group" [attr.aria-label]="'Language' | t">
+    @for (l of languages; track l.id) {
+      <button type="button" [attr.lang]="l.id" [attr.aria-pressed]="l.id === language" [attr.aria-label]="l.name" [title]="l.name" (click)="chooseLanguage(l.id)"><app-flag [language]="l.id"/></button>
+    }
+  </div>
+  <button type="button" class="top__theme" (click)="theme.toggle()" [attr.aria-label]="(theme.theme() === 'dark' ? 'Light window' : 'Dark window') | t" [title]="(theme.theme() === 'dark' ? 'Light window' : 'Dark window') | t">{{ theme.theme() === 'dark' ? '☀' : '☾' }}</button>
+  <a [routerLink]="auth.isLoggedIn() ? '/account' : '/login'" class="top__in"><app-icon name="user"/><span>{{ auth.isLoggedIn() ? home.account : home.signIn }}</span></a>
+</header>
+
+<main>
+<section class="hero" aria-labelledby="welcome-title" (pointermove)="lead($event)" (pointerleave)="fly?.lead(null)">
+  <canvas #land aria-hidden="true"></canvas>
+  <div class="hero__text">
+    <h1 id="welcome-title">{{ home.title }}</h1>
+    <p>{{ home.lead }}</p>
+    <p class="hero__go">
+      <button type="button" class="go go--main" (click)="toAirports()">{{ home.choose }} <span aria-hidden="true">↓</span></button>
+      <a class="go" [routerLink]="['/guide', pages[0]]">{{ home.how }}</a>
+    </p>
+  </div>
+  <div class="hero__foot">
+    <button type="button" (click)="toggleFlight()"><app-icon [name]="flying() ? 'pause' : 'play'"/> {{ flying() ? home.pause : home.play }}</button>
+    <p>{{ home.fly }}</p>
+  </div>
+</section>
+
+<ul class="facts">
+  @for (f of home.facts; track f; let i = $index) { <li><b>{{ facts()[i] }}</b><span>{{ f }}</span></li> }
+</ul>
+
+<section class="block" #choice id="airports" tabindex="-1" aria-labelledby="airports-title">
+  <h2 id="airports-title">{{ home.airportsTitle }}</h2>
+  <p class="block__lead">{{ home.airportsLead }}</p>
+  <div class="airports">
+    @for (a of airports; track a.icao) {
+      <article class="airport">
+        <svg viewBox="0 0 300 300" role="img" [attr.aria-label]="say(home.mapOf, a.city)">
+          <circle class="far" cx="150" cy="150" r="130"/><circle class="far" cx="150" cy="150" r="65"/>
+          @for (s of a.map.stations; track $index) { <g class="st" [style.--i]="$index"><circle class="st__ring" [attr.cx]="s.x" [attr.cy]="s.y" r="14"/><circle class="st__dot" [attr.cx]="s.x" [attr.cy]="s.y" r="4.5"/></g> }
+          <line class="rw" [attr.x1]="a.map.ends[0].x" [attr.y1]="a.map.ends[0].y" [attr.x2]="a.map.ends[1].x" [attr.y2]="a.map.ends[1].y"/>
+          <text x="150" y="20">N</text>
+        </svg>
+        <div class="airport__text">
+          <p class="airport__code"><b>{{ a.iata }}</b> {{ a.icao }}</p>
+          <h3>{{ a.city }}</h3>
+          <p class="airport__name">{{ a.name }}</p>
+          <ul class="chips"><li>{{ say(home.stations, a.stations.length) }}</li><li>{{ say(home.runway, a.runway.id, a.runway.lengthM) }}</li></ul>
+          @if (lastDay(a); as day) { <p class="airport__day">{{ day.text }}</p> }
+          <p class="airport__go">
+            <a class="go go--main" routerLink="/map">{{ home.open }} <span aria-hidden="true">→</span></a>
+            <a class="go" routerLink="/map" [queryParams]="{ mode: 'replay' }"><app-icon name="play"/> {{ home.replay }}</a>
+            <a class="go" routerLink="/map" [queryParams]="{ mode: 'tracks' }">{{ home.tracks }}</a>
+          </p>
+        </div>
+      </article>
+    }
+    <article class="airport airport--soon"><span><app-icon name="plus"/></span><h3>{{ home.soon }}</h3><p>{{ home.soonText }}</p></article>
+  </div>
+</section>
+
+<section class="block" aria-labelledby="ways-title">
+  <h2 id="ways-title">{{ home.waysTitle }}</h2>
+  <ul class="cards cards--3">
+    @for (w of home.ways; track w[0]; let i = $index) {
+      <li><a routerLink="/map" [queryParams]="ways[i].query"><i><app-icon [name]="ways[i].icon"/></i><h3>{{ w[0] }}</h3><p>{{ w[1] }}</p></a></li>
+    }
+  </ul>
+</section>
+
+<section class="block" aria-labelledby="guides-title">
+  <h2 id="guides-title">{{ home.guidesTitle }}</h2>
+  <p class="block__lead">{{ home.guidesLead }}</p>
+  <ol class="cards cards--guide">
+    @for (p of pages; track p; let i = $index) {
+      <li><a [routerLink]="['/guide', p]" [attr.data-page]="p"><b aria-hidden="true">{{ i + 1 }}</b><h3>{{ guide.pages[p].title }}</h3><p>{{ guide.pages[p].card }}</p><span>{{ guide.common.read }} →</span></a></li>
+    }
+    <li><a routerLink="/docs/top" data-page="docs"><b><app-icon name="book"/></b><h3>{{ home.docs }}</h3><p>{{ home.docsText }}</p><span>{{ guide.common.read }} →</span></a></li>
+  </ol>
+</section>
+
+<section class="block block--limits" aria-labelledby="limits-title">
+  <h2 id="limits-title">{{ home.limitsTitle }}</h2>
+  <dl>@for (l of home.limits; track l[0]) { <div><dt>{{ l[0] }}</dt><dd>{{ l[1] }}</dd></div> }</dl>
+</section>
+</main>
+
+<footer class="foot">
+  <p>{{ home.foot }}</p>
+  <p><a routerLink="/docs/references">{{ home.references }}</a> · <a routerLink="/docs/top">{{ guide.common.docs }}</a> · <a routerLink="/map">{{ guide.common.map }}</a></p>
+</footer>

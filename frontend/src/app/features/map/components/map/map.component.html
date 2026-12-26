@@ -11,7 +11,7 @@
       <button type="button" class="topbar__burger" (click)="menus.open.set(null); menus.all.set(!menus.all())"
               [attr.aria-expanded]="menus.all()" aria-controls="topbar-menus" [attr.aria-label]="'Menus' | t"><i></i><i></i><i></i></button>
 
-      <a class="topbar__brand" (click)="$event.stopPropagation()" href="/map" [title]="'Noise2Quite — back to map' | t">
+      <a class="topbar__brand" (click)="$event.stopPropagation()" href="#/" [title]="'Noise2Quite — home page' | t">
         <img class="topbar__logo" [src]="imageUrl.logoTransparentUrl" alt="Noise2Quite" (error)="$any($event.target).style.display = 'none'" />
         <span class="topbar__brand-name">Noise2Quite</span>
       </a>
@@ -89,6 +89,8 @@
               <i>⬡</i><span>{{ 'Monitoring area' | t }}</span></button>
           }
           <h3 class="bar-title">{{ 'This site' | t }}</h3>
+          <a class="bar-item" data-closes href="#/"><i>🏠</i><span>{{ 'Home page' | t }}<small>{{ 'What this site is, and the choice of the airport' | t }}</small></span></a>
+          <a class="bar-item" data-closes href="#/guide/journey" target="_blank" rel="noopener"><i>💡</i><span>{{ 'Guide' | t }}<small>{{ 'Five short pages to understand, with drawings' | t }}</small></span></a>
           <a class="bar-item" data-closes href="#/docs/top" target="_blank" rel="noopener"><i>📖</i><span>{{ 'Documentation' | t }}<small>{{ 'Understand the noise and this site' | t }}</small></span></a>
           <button type="button" class="bar-item" data-closes (click)="reliability.show()"><i>⚖</i><span>{{ 'How reliable are the levels?' | t }}</span></button>
           <button type="button" class="bar-item" data-closes (click)="news.show()"><i>✨</i><span>{{ 'What’s new' | t }}<small>{{ 'Version {0}' | t:news.version }}</small></span></button>
