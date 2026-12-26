@@ -1,0 +1,80 @@
+// A desk as wide and as high as the window: the chart on the left, the aircraft on the right.
+// Two series: blue for the meter, orange for the computed level, as on the Measures tab. Their marks differ in shape too.
+.desk { max-width: none; padding: .9rem 1.2rem 1.2rem; gap: .8rem; }
+.bar { display: flex; flex-wrap: wrap; gap: .6rem 2rem; align-items: end; justify-content: space-between; h1 { font-size: 1.35rem; } > div:first-child { flex: 1 1 24rem; max-width: 54rem; } }
+.choose { display: flex; flex-wrap: wrap; gap: .8rem; label { display: grid; gap: .2rem; color: var(--soft); font-size: .74rem; font-weight: 600; } .pick { margin: 0; min-width: 12rem; background: var(--card); color: var(--ink); font-size: .84rem; } }
+h2 small { margin-left: .5rem; color: var(--soft); font-size: .78rem; font-weight: 500; }
+.desk__grid { display: grid; gap: .8rem; grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 1180px) {
+  .desk__grid { grid-template-columns: minmax(0, 1fr) 23.5rem; align-items: stretch; }
+  .side { height: 0; min-height: 100%; }   // as high as the chart, whatever the list holds
+}
+
+.mark { display: inline-block; flex: none; width: 1rem; margin-right: .35rem; vertical-align: middle;
+  &--measured { height: .55rem; border-top: 2px solid var(--noise); background: linear-gradient(color-mix(in srgb, var(--noise) 45%, transparent), transparent); }
+  &--virtual { height: 3px; border-radius: 2px; background: var(--second); }
+  &--zone { height: .7rem; border-inline: 1.5px solid var(--ink); background: color-mix(in srgb, var(--noise) 22%, transparent); } }
+
+// The chart has a surface of its own, tinted with the blue of the application: light in the light look, dark in the dark one.
+.scope {
+  --card: #f7faff; --ink: #0f172a; --soft: #4f5f7a; --grid: #dbe5f4; --raised: #e4edfb; --line: #c6d5ee; --noise: #1f6fd0; --second: #dd5a17; --on: #fff;
+  --glass: rgba(255, 255, 255, .7); --veil: rgba(247, 250, 255, .78); --top: #d5e4ff; --mid: #eaf1ff; --shade: rgba(30, 64, 130, .35);
+  position: relative; display: flex; flex-direction: column; gap: .55rem; min-width: 0; padding: .9rem 1rem .7rem; border: 1px solid var(--line); border-radius: 16px; color: var(--ink);
+  background: radial-gradient(120% 90% at 85% -10%, var(--top) 0%, var(--mid) 38%, var(--card) 100%);
+  box-shadow: 0 30px 60px -38px var(--shade), inset 0 1px 0 rgba(255, 255, 255, .5);
+  &__head { display: flex; flex-wrap: wrap; gap: .5rem 1.2rem; align-items: center; h2 { margin-right: auto; font-size: 1.05rem; b { margin-right: .3rem; padding: .1rem .45rem; border-radius: 6px; background: var(--noise); color: var(--on); } } }
+  &__plot { position: relative; min-width: 0; height: max(300px, calc(100vh - 25.5rem)); }
+  canvas { display: block; width: 100%; touch-action: pan-y; }
+  canvas[tabindex] { height: 100%; cursor: crosshair; border-radius: 8px; &:active { cursor: grabbing; } &:focus-visible { outline: 2px solid var(--noise); outline-offset: 2px; } }
+  &__strip { height: 46px; cursor: pointer; border-radius: 8px; background: var(--glass); }
+  &__wait { position: absolute; inset: 0; display: flex; gap: .7rem; align-items: center; justify-content: center; border-radius: 8px; background: var(--veil); color: var(--ink); font-size: .9rem;
+    i { width: 1.1rem; height: 1.1rem; border: 2px solid var(--line); border-top-color: var(--noise); border-radius: 50%; animation: turn .8s linear infinite; } }
+  &__foot { display: flex; flex-wrap: wrap; gap: .3rem 1.5rem; justify-content: space-between; align-items: baseline; b { color: var(--ink); font-variant-numeric: tabular-nums; } }
+  .note { background: var(--raised); color: var(--ink); border-color: var(--line); }
+  .seg button[aria-pressed='true'] { background: var(--noise); color: var(--on); }
+  .b { background: var(--glass); }
+  &--full, &:fullscreen { border-radius: 0; padding: 1.2rem 1.5rem; .scope__plot { flex: 1; height: auto; min-height: 0; } }
+}
+:host([data-look='dark']) .scope {
+  --card: #0a1222; --ink: #eaf1ff; --soft: #93a4c3; --grid: #1a2742; --raised: #16223c; --line: #2a3a5e; --noise: #5aa8ff; --second: #ff9a4d; --on: #06101f;
+  --glass: rgba(255, 255, 255, .05); --veil: rgba(10, 18, 34, .9); --top: #1b3a78; --mid: #0f1c38; --shade: rgba(0, 0, 0, .9);
+  box-shadow: 0 30px 60px -34px rgba(8, 16, 40, .8), inset 0 1px 0 rgba(255, 255, 255, .06);
+}
+@keyframes turn { to { transform: rotate(360deg); } }
+.legend2 { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; font-size: .78rem;
+  button { display: inline-flex; align-items: center; padding: .3rem .6rem; border: 1px solid var(--line); border-radius: 99px; background: var(--glass); color: var(--ink); font-size: inherit; font-weight: 600; cursor: pointer;
+    small { margin-left: .4rem; color: var(--soft); font-weight: 500; } &[aria-pressed='false'] { opacity: .5; text-decoration: line-through; } &:disabled { cursor: not-allowed; } }
+  .key2 { display: inline-flex; align-items: center; margin-left: .4rem; color: var(--soft); } }
+.tools { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; .b { min-width: 2.1rem; padding-inline: .6rem; } }
+
+// The aircraft picked, read at a glance above the chart.
+.hud { display: flex; flex-wrap: wrap; gap: .4rem 1rem; align-items: center; padding: .4rem .5rem; border: 1px solid var(--line); border-radius: 12px; background: var(--glass); font-size: .84rem; font-variant-numeric: tabular-nums; animation: drop .35s ease-out;
+  .b { min-width: 2rem; padding: .3rem .55rem; }
+  &__who { font-size: 1.15rem; letter-spacing: .02em; } &__fig { display: inline-flex; align-items: center; font-weight: 700; }
+  &__gap { padding: .1rem .7rem; border-radius: 99px; background: var(--ink); color: var(--card); font-size: 1.1rem; font-weight: 800; small { font-size: .7rem; font-weight: 600; } }
+  &__zone { margin-right: auto; color: var(--soft); } }
+@keyframes drop { from { opacity: 0; transform: translateY(-6px); } }
+.tip2 { position: absolute; top: 2.6rem; z-index: 2; display: grid; gap: .15rem; min-width: 8.5rem; padding: .5rem .65rem; border: 1px solid var(--line); border-radius: 10px; background: var(--veil); box-shadow: 0 12px 30px -14px var(--shade); color: var(--ink); font-size: .8rem; font-variant-numeric: tabular-nums; pointer-events: none; backdrop-filter: blur(6px);
+  b { font-size: .86rem; } span { display: flex; align-items: center; font-weight: 600; } em { margin-top: .15rem; padding-top: .25rem; border-top: 1px solid var(--line); color: var(--soft); font-style: normal; } }
+
+.side { display: flex; flex-direction: column; gap: .8rem; min-width: 0; }
+.one { display: grid; gap: .6rem; flex: none;
+  &__head { display: flex; flex-wrap: wrap; gap: .4rem .8rem; align-items: center; justify-content: space-between; h2 { font-size: 1.05rem; } } }
+.facts2 { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem;
+  div { padding: .4rem .6rem; border-radius: 8px; background: var(--raised); }
+  dt { color: var(--soft); font-size: .68rem; font-weight: 600; white-space: nowrap; } dd { font-size: .95rem; font-weight: 700; font-variant-numeric: tabular-nums; small { color: var(--soft); font-size: .68rem; font-weight: 500; } } }
+.state { padding: .15rem .55rem; border: 1px solid var(--line); border-radius: 99px; font-size: .74rem; font-weight: 600; white-space: nowrap;
+  &[data-state='clear'] { color: var(--good); border-color: currentColor; } &[data-state='masked'] { color: var(--warn); border-color: currentColor; } &[data-state='unmeasured'] { color: var(--soft); } }
+
+.roll { display: flex; flex-direction: column; gap: .55rem; flex: 1; min-height: 16rem; overflow: hidden; }
+.list__head { display: flex; gap: .6rem; justify-content: space-between; align-items: center; }
+.check { display: inline-flex; align-items: center; gap: .4rem; font-size: .8rem; cursor: pointer; input { accent-color: var(--noise); } }
+.tiles2 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem;
+  li { padding: .45rem .6rem; border-radius: 8px; background: var(--raised); } b { display: block; font-size: 1.15rem; font-variant-numeric: tabular-nums; small { font-size: .7rem; color: var(--soft); font-weight: 500; } } span { color: var(--soft); font-size: .7rem; } }
+.passes__cols { display: grid; grid-template-columns: 5.2rem minmax(0, 1fr) auto; gap: .6rem; padding: 0 .6rem; color: var(--soft); font-size: .68rem; font-weight: 600; span:last-child { text-align: right; } }
+.passes { flex: 1; min-height: 0; overflow: auto; margin: 0 -.3rem; padding: 0 .3rem; scrollbar-width: thin;
+  button { display: grid; grid-template-columns: 5.2rem minmax(0, 1fr) auto; gap: .6rem; align-items: center; width: 100%; padding: .4rem .6rem; border: 0; border-radius: 9px; background: none; color: var(--ink); font-size: .82rem; font-variant-numeric: tabular-nums; text-align: left; cursor: pointer; transition: background .15s, transform .15s;
+    &:hover { background: var(--raised); transform: translateX(2px); } &.on { background: color-mix(in srgb, var(--noise) 18%, transparent); box-shadow: inset 3px 0 0 var(--noise); } }
+  span { display: grid; min-width: 0; } small { color: var(--soft); font-size: .7rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  &__when { font-weight: 600; } &__fig { text-align: right; b { font-size: .92rem; } &:not([data-state='clear']) b { color: var(--soft); font-size: .74rem; font-weight: 600; } } }
+@media (prefers-reduced-motion: reduce) { .hud, .scope__wait i { animation: none; } .passes button { transition: none; } }

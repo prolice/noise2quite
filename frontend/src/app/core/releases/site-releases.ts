@@ -6,6 +6,14 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.13.0-alpha', date: '2026-12-26', title: 'A console to compare measured and computed noise',
+    changes: [
+      { kind: 'new', text: 'Administration, new tab "Noise analysis": the level of a real sound level meter and the level computed at the same place on one time axis, to zoom in down to the second.' },
+      { kind: 'new', text: 'Every aircraft that entered the listening zone of the station is listed; picking one shows it in both curves, with a mark where it enters the zone and one where it leaves.' },
+      { kind: 'new', text: 'For each aircraft: computed and measured maximum, their gap, and whether the meter really heard it above the local noise. The list can be downloaded.' },
+    ],
+  },
+  {
     version: '0.12.0-alpha', date: '2026-12-26', title: 'A welcome page and a guide for everyone',
     changes: [
       { kind: 'new',    text: 'The site now opens on a welcome page: what it does, the airport to look at (Charleroi for now), and three ways to look at a day.' },
