@@ -64,7 +64,7 @@ h2 small { margin-left: .5rem; color: var(--soft); font-size: .78rem; font-weigh
   div { padding: .4rem .6rem; border-radius: 8px; background: var(--raised); }
   dt { color: var(--soft); font-size: .68rem; font-weight: 600; white-space: nowrap; } dd { font-size: .95rem; font-weight: 700; font-variant-numeric: tabular-nums; small { color: var(--soft); font-size: .68rem; font-weight: 500; } } }
 .state { padding: .15rem .55rem; border: 1px solid var(--line); border-radius: 99px; font-size: .74rem; font-weight: 600; white-space: nowrap;
-  &[data-state='clear'] { color: var(--good); border-color: currentColor; } &[data-state='masked'] { color: var(--warn); border-color: currentColor; } &[data-state='unmeasured'] { color: var(--soft); } }
+  &[data-state='clear'] { color: var(--good); border-color: currentColor; } &[data-state='masked'], &[data-state='incomplete'] { color: var(--warn); border-color: currentColor; } &[data-state='unmeasured'] { color: var(--soft); } }
 
 .roll { display: flex; flex-direction: column; gap: .55rem; flex: 1; min-height: 16rem; overflow: hidden; }
 .list__head { display: flex; gap: .6rem; justify-content: space-between; align-items: center; }

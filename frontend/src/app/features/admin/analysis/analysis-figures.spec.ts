@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { NoisePass } from '../../../core/models/geo-json.models';
-import { lasting, axisOf, columns, empty, fit, flightOf, fromHours, fromRuns, leq, pan, passRow, signed, summary, timeStep, zoom } from './analysis-figures';
+import { lasting, axisOf, columns, empty, fit, flightOf, fromHours, fromRuns, leq, pan, passRow, signed, summary, timeStep, zoom, longestHole } from './analysis-figures';
 
 const START = 1_798_228_800;   // a whole hour
 const utc = (s: number) => new Date((START + s) * 1000).toISOString();
@@ -74,6 +74,27 @@ describe('passes', () => {
   });
   it('says when the aircraft does not stand out of the local noise', () => {
     expect(passRow(pass(1000, 80, 1040, 52), START, meter(3600, 48, { at: 1040, top: 54 })).state).toBe('masked');
+  });
+  it('says when the measure has a hole near the maximum: the level read is only a floor', () => {
+    // The link of the meter drops while the level rises, as at station 106 on 26 December 2026.
+    const cut = meter(3600, 40, { at: 1040, top: 80 });
+    for (let i = 1036; i < 1053; i++) cut[i] = NaN;
+    const row = passRow(pass(1000, 80, 1040, 78), START, cut);
+    expect(row).toMatchObject({ state: 'incomplete', hole: 17, gap: null, lag: null });
+    expect(row.measuredMax).toBeLessThan(80);
+    expect(summary([row]).clear).toBe(0);
+  });
+  it('keeps a pass that lost a second or two, or whose hole is far from the maximum', () => {
+    const near = meter(3600, 40, { at: 1040, top: 75 }), far = meter(3600, 40, { at: 1040, top: 75 });
+    near[1037] = near[1038] = near[1044] = NaN;
+    for (let i = 1065; i < 1080; i++) far[i] = NaN;
+    expect(passRow(pass(1000, 80, 1040, 72), START, near)).toMatchObject({ state: 'clear', hole: 2, gap: -3 });
+    expect(passRow(pass(1000, 80, 1040, 72), START, far)).toMatchObject({ state: 'clear', hole: 0 });
+  });
+  it('measures the longest hole', () => {
+    const s = meter(100, 40, { at: 50, top: 41 });
+    for (const i of [10, 11, 12, 20, 21, 22, 23, 24, 99]) s[i] = NaN;
+    expect([longestHole(s, 0, 99), longestHole(s, 0, 15), longestHole(s, 22, 500), longestHole(s, 30, 60), longestHole(s, 9, 10)]).toEqual([5, 3, 5, 0, 3]);
   });
   it('says when the meter recorded nothing', () => {
     const row = passRow(pass(1000, 80, 1040, 60), START, empty(3600));

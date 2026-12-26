@@ -268,8 +268,8 @@ export class AdminAnalysisComponent {
 
   download(): void {
     const p = this.period(); if (!p) return;
-    const lines = ['enter_local,leave_local,seconds,callsign,icao24,type,movement,distance_m,virtual_lamax,measured_max,background,gap_db,lag_s,state',
-      ...this.rows().map(r => [this.clock(r.enter), this.clock(r.leave), r.leave - r.enter, r.callsign, r.icao24, r.type ?? '', r.kind ?? '', r.distanceM, r.virtualMax, r.measuredMax ?? '', r.background ?? '', r.gap ?? '', r.lag ?? '', r.state].join(','))];
+    const lines = ['enter_local,leave_local,seconds,callsign,icao24,type,movement,distance_m,virtual_lamax,measured_max,background,gap_db,lag_s,state,longest_hole_s',
+      ...this.rows().map(r => [this.clock(r.enter), this.clock(r.leave), r.leave - r.enter, r.callsign, r.icao24, r.type ?? '', r.kind ?? '', r.distanceM, r.virtualMax, r.measuredMax ?? '', r.background ?? '', r.gap ?? '', r.lag ?? '', r.state, r.hole].join(','))];
     const link = document.createElement('a');
     link.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
     link.download = `passes-${p.station}-${p.date}.csv`;

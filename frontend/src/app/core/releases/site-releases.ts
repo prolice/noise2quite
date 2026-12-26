@@ -6,6 +6,12 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.14.1-alpha', date: '2026-12-26', title: 'Noise analysis: a measure with a hole is no longer compared',
+    changes: [
+      { kind: 'fixed', text: 'When a meter sends nothing for 4 seconds or more near the maximum of a pass, the pass is marked "measure incomplete": the level shown is the highest received (≥), and its gap is not counted in the summary.' },
+    ],
+  },
+  {
     version: '0.14.0-alpha', date: '2026-12-26', title: 'Opening the check of the routes flown',
     changes: [
       { kind: 'new', text: 'Profile, Premium accounts and above: a card "Routes flown" lists the official charts of the airport with a link to each at its publisher. Handing them in, exactly as downloaded, opens the coming check of how the flights follow the published routes.' },
