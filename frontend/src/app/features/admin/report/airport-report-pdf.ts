@@ -1,6 +1,7 @@
+import { inEnglish } from '../../../core/i18n/i18n';
 import type { jsPDF } from 'jspdf';
 import { PERIODS, THRESHOLDS } from '../../map/report/noise-report';
-import { INK, LEFT, LIMITS, NAVY, NIGHT, Page, REFERENCES, RIGHT, RULE, SOFT, BLUE, WIDTH, dB, percent, writeFooter, writeMethod, writeNotice, writeReferences } from '../../map/report/noise-report-pdf';
+import { INK, LEFT, NAVY, NIGHT, Page, REFERENCES, RIGHT, RULE, SOFT, BLUE, WIDTH, dB, percent, limits, writeFooter, writeMethod, writeNotice, writeReferences } from '../../map/report/noise-report-pdf';
 import { ownSettings } from '../../../core/models/station.models';
 import { fullTime } from '../../map/services/airport-time';
 import { LDEN_STEPS, barsOf, stepOf, strength } from '../nights/night-figures';
@@ -206,7 +207,8 @@ export async function writeAirportReport(pdf: jsPDF, r: AirportReport, generated
   p.formula(AIRPORT_EQUATIONS.sd, 'Lm: arithmetic mean of the daily Lden, in dB. It describes how the days differ. It is not the uncertainty of the model.');
   p.text('Correlation between the passes and the level of the days, by the coefficient of Pearson:');
   p.formula(AIRPORT_EQUATIONS.r, 'x: passes of the day, all stations; y: energy mean of the daily Lden; m: arithmetic mean. From five days on.');
-  writeMethod(p, 6);
+  // This report is not translated.
+  inEnglish(() => writeMethod(p, 6));
 
   // ── Reading ───────────────────────────────────────────────────────────────
   p.heading('8. European framework');
@@ -228,7 +230,7 @@ export async function writeAirportReport(pdf: jsPDF, r: AirportReport, generated
     ...(usual.length > 1 ? [`The stations do not listen with the same cone: ${usual[0][0]}° from the vertical for ${usual[0][1].length} of ${r.stations.length}, ${usual.slice(1).map(([angle, ids]) => `${angle}° for ${ids.sort().join(', ')}`).join('; ')}. A wider cone counts more aircraft, so these stations are not strictly comparable.`] : []),
     ...(special.length ? [`These stations have settings of their own, which replace the usual ones given in this report: ${special.join('; ')}. They are not strictly comparable with the others.`] : []),
     'The days of a station that are missing are left out. Stations with a different share of data are not strictly comparable.',
-    ...LIMITS,
+    ...inEnglish(limits),
   ]);
 
   p.heading('10. References');

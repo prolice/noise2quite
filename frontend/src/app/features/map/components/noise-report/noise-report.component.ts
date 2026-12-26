@@ -2,10 +2,13 @@ import { ChangeDetectionStrategy, Component, Input, OnDestroy, OnInit, computed,
 import { firstValueFrom } from 'rxjs';
 import { ApiService } from '../../../../core/services/api.service';
 import { HistoryDays } from '../../../../core/models/history.models';
-import { StationNoise } from '../../../../core/models/geo-json.models';
+import { NoisePass, StationNoise } from '../../../../core/models/geo-json.models';
 import { airportUtc, fullTime } from '../../services/airport-time';
 import { MAX_DAYS, ReportStation, buildReport, requests } from '../../report/noise-report';
-import { newPdf, writeReport } from '../../report/noise-report-pdf';
+import { ReportMap } from '../../../../core/report/map-picture';
+import { newSitePdf } from '../../../../core/report/site-report';
+import { addFormulaFonts, loudestPasses, writeReport } from '../../report/noise-report-pdf';
+import { drawStationMap, stationMapData } from '../../report/station-map';
 import { TextPipe, tr } from '../../../../core/i18n/i18n';
 
 /** Asks for a period, yesterday at first, and makes the PDF report of one station. */
@@ -109,15 +112,37 @@ export class NoiseReportComponent implements OnInit, OnDestroy {
         parts.push(await firstValueFrom(this.api.getHistoryPointNoise(this.station.id, r.from, r.to)));
         if (run !== this.run) return;
       }
+      const report = buildReport(this.station, airport, timezone, parts);
+      this.progress.set(tr('Drawing the map…'));
+      const map = await this.map(loudestPasses(report.passes));
+      if (run !== this.run) return;
       this.progress.set(tr('Writing the PDF…'));
-      const pdf = await newPdf();
-      await writeReport(pdf, buildReport(this.station, airport, timezone, parts), parts, Date.now() / 1000);
+      const pdf = await addFormulaFonts(await newSitePdf());
+      await writeReport(pdf, report, parts, Date.now() / 1000, map);
       if (run === this.run) pdf.save(`noise-report_${this.station.id}_${this.from().slice(0, 10)}_${this.to().slice(0, 10)}.pdf`);
     } catch (error) {
       console.error('[NoiseReport]', error);
       if (run === this.run) this.failure.set(tr('The report could not be made. Try again in a moment.'));
     } finally {
       if (run === this.run) this.busy.set(false);
+    }
+  }
+
+  /** The loudest passes around the station. The report is made without it when the tracks or the map cannot be read. */
+  private async map(ranked: NoisePass[]): Promise<ReportMap | null> {
+    if (!ranked.length) return null;
+    try {
+      const points = await firstValueFrom(this.api.getPoints()), tracks = [];
+      // A few minutes around each pass, one after the other: the server is small.
+      for (const pass of ranked) {
+        const utc = Math.floor(Date.parse(pass.loudestUtc) / 1000);
+        tracks.push((await firstValueFrom(this.api.getHistoryTracks(utc - 240, utc + 240))).tracks);
+      }
+      const others = points.features.filter(p => p.properties.enabled !== false).map(p => ({ id: p.properties.id, lat: p.geometry.coordinates[1], lon: p.geometry.coordinates[0] }));
+      return await drawStationMap(stationMapData(this.station, others, ranked, tracks));
+    } catch (error) {
+      console.warn('[NoiseReport] no map', error);
+      return null;
     }
   }
 

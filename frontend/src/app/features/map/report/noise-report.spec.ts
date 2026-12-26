@@ -1,9 +1,16 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { DE } from '../../../core/i18n/de';
+import { FR } from '../../../core/i18n/fr';
+import { useLanguage } from '../../../core/i18n/i18n';
+import { NL } from '../../../core/i18n/nl';
+import { HistoryTrack } from '../../../core/models/history.models';
+import { newSitePdf } from '../../../core/report/site-report';
 import { NoisePass, StationNoise } from '../../../core/models/geo-json.models';
 import { layout } from './formula';
 import { NoiseReport, buildReport, joinPasses, profile, requests } from './noise-report';
-import { EQUATIONS, REFERENCES, newPdf, writeReport } from './noise-report-pdf';
+import { EQUATIONS, REFERENCES, addFormulaFonts, limits, loudestPasses, newPdf, writeReport } from './noise-report-pdf';
+import { numbersLabel, placeAt, placesOf, stationMapData } from './station-map';
 
 const ZONE = 'Europe/Brussels', at = (iso: string) => Date.parse(iso) / 1000;
 const station = { id: 'P1', name: 'Jumet', lat: 50.45, lon: 4.43, halfAngleDeg: 70, lengthKm: 5 };
@@ -16,6 +23,7 @@ const minute = (from: string, iso: string, dB: number) => ({ first: at(iso) - at
 const START = '2026-12-21T23:00Z', END = '2026-12-22T23:00Z';   // 22 December in Brussels
 const runs = [minute(START, '2026-12-22T01:00Z', 60), minute(START, '2026-12-22T11:00Z', 80), minute(START, '2026-12-22T19:00Z', 70)];
 const text = (pdf: Awaited<ReturnType<typeof newPdf>>) => pdf.output();
+const siteFont = async (style: string) => { const b = readFileSync(`public/fonts/site-${style}.ttf`); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer; };
 const font = async (style: string) => { const b = readFileSync(`public/fonts/report-${style}.ttf`); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer; };
 
 describe('the figures of the noise report', () => {
@@ -66,11 +74,12 @@ describe('the figures of the noise report', () => {
 });
 
 describe('the PDF', () => {
-  const make = async (report: NoiseReport, parts: StationNoise[]) => {
-    const pdf = await newPdf(font), written: string[] = [], original = pdf.text.bind(pdf);
+  afterEach(() => useLanguage('en', {}));
+  const make = async (report: NoiseReport, parts: StationNoise[], map: Parameters<typeof writeReport>[4] = null) => {
+    const pdf = await addFormulaFonts(await newSitePdf(siteFont), font), written: string[] = [], original = pdf.text.bind(pdf);
     pdf.text = ((t: string | string[], ...rest: never[]) => { written.push([t].flat().join(' ')); return original(t as string, ...(rest as unknown as [number, number])); }) as typeof pdf.text;
-    await writeReport(pdf, report, parts, at('2026-12-23T08:00Z'));
-    return { pdf, written: written.join(' ') };
+    await writeReport(pdf, report, parts, at('2026-12-23T08:00Z'), map);
+    return { pdf, written: written.join(' ').replace(/\s+/g, ' ') };
   };
 
   it('says on every page that the station is virtual', async () => {
@@ -80,7 +89,9 @@ describe('the PDF', () => {
     expect(pdf.getNumberOfPages()).toBeGreaterThan(5);
     expect(written.split('Virtual noise station: computed, not measured')).toHaveLength(pdf.getNumberOfPages() + 1);
     expect(written).toContain('There is no microphone at this place');
-    expect(written).toContain('2026-12-22 00:00 to 2026-12-23 00:00');
+    expect(written).toContain('2026-12-22 00:00 → 2026-12-23 00:00');
+    expect(written).toContain(`${pdf.getNumberOfPages()} / ${pdf.getNumberOfPages()}`);
+    expect(written).toContain('The map could not be drawn in this browser');
   });
 
   it('gives one line per day for a longer period', async () => {
@@ -89,7 +100,7 @@ describe('the PDF', () => {
     expect(report.days.map(d => [d.date, d.known, d.passes])).toEqual([['2026-12-22', 1, 1], ['2026-12-23', 0, 0]]);
     expect(report.levels.lden).toBeCloseTo(report.days[0].levels.lden!, 6);   // the day without data changes nothing
     expect(written).toContain('Day by day');
-    expect(written).toContain('Without traffic data: 2026-12-23 00:00 to 2026-12-24 00:00.');
+    expect(written).toContain('Without traffic data: 2026-12-23 00:00 → 2026-12-24 00:00.');
   });
 
   it('gives the settings of a station that is not like the others', async () => {
@@ -111,6 +122,53 @@ describe('the PDF', () => {
     const { written } = await make(buildReport(station, 'EBCI', ZONE, parts), parts);
     expect(written).toContain('No aircraft reached 45 dB(A)');
     expect(written).not.toMatch(/NaN|Infinity|undefined/);
+  });
+
+  it('is written in the language of the reader', async () => {
+    useLanguage('fr', FR);
+    const parts = [noise(START, END, { runs }, [pass('2026-12-22T11:00:00Z', { lmax_dB: 72.5 })])], { written } = await make(buildReport(station, 'EBCI', ZONE, parts), parts);
+    expect(written).toContain('Rapport de bruit des avions');
+    expect(written).toContain('STATION DE BRUIT VIRTUELLE : CALCULÉ, NON MESURÉ');
+    expect(written).toContain('Il n’y a pas de microphone à cet endroit');
+    expect(written).toContain('72,5');
+    expect(written).toContain('Modèle acoustique');
+    expect(written).toContain('Cadre européen');
+    expect(written).not.toContain('Acoustic model');
+  });
+
+  it('shows the map of the loudest passes when there is one, numbered as in the table', async () => {
+    const image = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=';
+    const parts = [noise(START, END, { runs }, [pass('2026-12-22T11:00:00Z')])], { written } = await make(buildReport(station, 'EBCI', ZONE, parts), parts, { image, width: 1800, height: 1160 });
+    expect(written).toContain('Where the aircraft was at its loudest, with its number in the table');
+    expect(written).toContain('© OpenStreetMap contributors');
+    expect(written).not.toContain('The map could not be drawn');
+  });
+
+  it('puts each of the loudest passes on the map where the aircraft was then', () => {
+    const quiet = pass('2026-12-22T11:00:00Z', { icao24: 'b', lmax_dB: 60 }), loud = pass('2026-12-22T12:00:00Z', { icao24: 'c', lmax_dB: 85 }), lost = pass('2026-12-22T13:00:00Z', { icao24: 'd', lmax_dB: 70 });
+    const ranked = loudestPasses([quiet, loud, lost]);
+    expect(ranked.map(q => q.icao24)).toEqual(['c', 'd', 'b']);
+    const track = (icao24: string, iso: string) => ({ icao24, startUtc: at(iso) - 100, points: [[0, 50.40, 4.40], [100, 50.45, 4.45], [200, 50.50, 4.50], [900, 50.9, 4.9]] }) as unknown as HistoryTrack;
+    expect(placeAt(track('c', '2026-12-22T12:00:00Z'), at('2026-12-22T12:00:50Z'))).toEqual([50.475, 4.475]);
+    expect(placeAt(track('c', '2026-12-22T12:00:00Z'), at('2026-12-22T13:00:00Z'))).toBeNull();
+    // The second pass has no recorded track: it keeps its rank, and is not drawn.
+    const data = stationMapData(station, [{ id: 'P1', lat: 50.45, lon: 4.43 }, { id: 'P2', lat: 50.5, lon: 4.5 }], ranked, [[track('x', '2026-12-22T12:00:00Z'), track('c', '2026-12-22T12:00:00Z')], [], [track('b', '2026-12-22T11:00:00Z')]]);
+    expect(data.passes.map(q => [q.number, q.loudest, q.line.length])).toEqual([[1, [50.45, 4.45], 3], [3, [50.45, 4.45], 3]]);
+    expect(data.others.map(o => o.id)).toEqual(['P2']);
+    // On the ground, a cone of 70° and 5 km reaches 4.7 km.
+    expect((data.reach[0][0] - station.lat) * 111_320).toBeCloseTo(4698.5, 0);
+    expect(placesOf(data)).toContainEqual([station.lat, station.lon]);
+    expect([numbersLabel([3, 1, 2, 7]), numbersLabel([5]), numbersLabel([2, 1, 9, 4])]).toEqual(['1–3, 7', '5', '1, 2, 4, 9']);
+  });
+
+  it('uses only signs that its letters have, in every language', async () => {
+    const pdf = await newSitePdf(siteFont);
+    pdf.setFont('site', 'normal');
+    const known = (pdf.getFont() as unknown as { metadata: { cmap: { unicode: { codeMap: Record<number, number> } } } }).metadata.cmap.unicode.codeMap;
+    const source = readFileSync('src/app/features/map/report/noise-report-pdf.ts', 'utf8'), english = [...source.matchAll(/tr\('((?:[^'\\]|\\.)*)'/g)].map(m => m[1]);
+    expect(english.length).toBeGreaterThan(110);
+    const texts = english.join('') + english.map(e => `${FR[e] ?? ''}${NL[e] ?? ''}${DE[e] ?? ''}`).join('') + limits().join('') + REFERENCES.join('') + '–·…→\u202f\u00a0';
+    expect([...new Set(texts)].filter(c => c.codePointAt(0)! > 126 && !known[c.codePointAt(0)!])).toEqual([]);
   });
 
   it('cites references that exist, and has every sign of its formulas', async () => {
