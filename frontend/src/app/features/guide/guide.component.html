@@ -1,0 +1,59 @@
+<header class="top">
+  <a routerLink="/" class="top__home"><span aria-hidden="true">←</span> <b>Noise2Quite</b></a>
+  <span class="top__name">{{ guide.common.guide }}</span>
+  <div class="top__set" role="group" [attr.aria-label]="'Language' | t">
+    @for (l of languages; track l.id) {
+      <button type="button" [attr.lang]="l.id" [attr.aria-pressed]="l.id === language" [attr.aria-label]="l.name" [title]="l.name" (click)="chooseLanguage(l.id)"><app-flag [language]="l.id"/></button>
+    }
+  </div>
+  <button type="button" class="top__theme" (click)="theme.toggle()" [attr.aria-label]="(theme.theme() === 'dark' ? 'Light window' : 'Dark window') | t" [title]="(theme.theme() === 'dark' ? 'Light window' : 'Dark window') | t">{{ theme.theme() === 'dark' ? '☀' : '☾' }}</button>
+  <a routerLink="/map" class="top__map"><app-icon name="map"/><span>{{ guide.common.map }}</span></a>
+</header>
+
+<section class="hero" [attr.data-page]="page()" aria-labelledby="guide-title">
+  <div class="hero__sky" aria-hidden="true"><i></i><i></i><i></i><b><app-icon name="plane"/></b></div>
+  <div class="hero__text">
+    <p class="hero__kicker">{{ guide.common.guide }} · {{ at() + 1 }} / {{ pages.length }}</p>
+    <h1 id="guide-title">{{ text().title }}</h1>
+    <p>{{ text().lead }}</p>
+  </div>
+</section>
+
+<nav class="tabs" [attr.aria-label]="guide.common.pages">
+  <ol>@for (p of pages; track p; let i = $index) {
+    <li><a [routerLink]="['/guide', p]" [attr.aria-current]="p === page() ? 'page' : null"><b>{{ i + 1 }}</b>{{ guide.pages[p].title }}</a></li>
+  }</ol>
+</nav>
+
+<main>
+  @for (part of text().parts; track part[0]; let i = $index) {
+    <section class="part" [attr.aria-labelledby]="'part-' + i">
+      <h2 [id]="'part-' + i"><span aria-hidden="true">{{ i + 1 }}</span>{{ part[0] }}</h2>
+      <p>{{ part[1] }}</p>
+      @if (labs()[i]; as lab) {
+        <div class="card">
+          @switch (lab) {
+            @case ('pipe')     { <app-guide-pipe [guide]="guide"/> }
+            @case ('track')    { <app-guide-track [guide]="guide"/> }
+            @case ('distance') { <app-guide-distance [guide]="guide"/> }
+            @case ('wind')     { <app-guide-wind [guide]="guide"/> }
+            @case ('pressure') { <app-guide-pressure [guide]="guide"/> }
+            @case ('pass')     { <app-guide-pass [guide]="guide"/> }
+            @case ('leq')      { <app-guide-leq [guide]="guide"/> }
+            @case ('day')      { <app-docs-day [docs]="guide"/> }
+            @case ('annoy')    { <app-guide-annoy [guide]="guide" [(lden)]="lden"/> }
+            @case ('zones')    { <app-guide-zones [guide]="guide" [(lden)]="lden"/> }
+          }
+        </div>
+      }
+    </section>
+  }
+  <p class="note">{{ text().note }}</p>
+
+  <nav class="turn">
+    @if (previous(); as p) { <a [routerLink]="['/guide', p]" class="turn__back"><small>← {{ guide.common.previous }}</small><b>{{ guide.pages[p].title }}</b></a> } @else { <span></span> }
+    @if (next(); as n) { <a [routerLink]="['/guide', n]" class="turn__next"><small>{{ guide.common.next }} →</small><b>{{ guide.pages[n].title }}</b></a> }
+    @else { <a routerLink="/map" class="turn__next turn__next--map"><small>→</small><b>{{ guide.common.map }}</b></a> }
+  </nav>
+  <p class="more"><a routerLink="/docs/top">{{ guide.common.docs }}</a></p>
+</main>

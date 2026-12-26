@@ -46,7 +46,8 @@ const spot = (hour: number, r: number) => `${(150 + r * Math.cos(turn(hour))).to
     @media (prefers-reduced-motion: reduce) { .mark { animation: none; } }`,
 })
 export class DayDialComponent {
-  @Input({ required: true }) docs!: DocsText;
+  /** The guide gives its own text of the same shape. */
+  @Input({ required: true }) docs!: Pick<DocsText, 'day'>;
   readonly periods = PERIODS;
   readonly flights = signal<Record<Period, number>>({ day: 60, evening: 14, night: 8 });
   readonly lden    = computed(() => ldenOf(this.flights(), SEL));

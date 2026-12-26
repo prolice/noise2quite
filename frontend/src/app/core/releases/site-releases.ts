@@ -6,6 +6,15 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.12.0-alpha', date: '2026-12-26', title: 'A welcome page and a guide for everyone',
+    changes: [
+      { kind: 'new',    text: 'The site now opens on a welcome page: what it does, the airport to look at (Charleroi for now), and three ways to look at a day.' },
+      { kind: 'new',    text: 'A guide in five short pages, each with a drawing to play with: from the radio signal to the decibels, the route of an aircraft, how sound travels, the weather, and the noise of an airport in figures.' },
+      { kind: 'new',    text: 'Airport noise in figures: LAmax, SEL, LAeq, Lden and Lnight, the share of people highly annoyed or kept from sleeping (Directive (EU) 2020/367), and the zones of the Walloon noise exposure plan.' },
+      { kind: 'better', text: 'The name of the site, on the map, leads to the welcome page; the menu of the map and the documentation lead to the guide.' },
+    ],
+  },
+  {
     version: '0.11.0-alpha', date: '2026-12-25', title: 'Measuring campaigns with a stop time',
     changes: [
       { kind: 'new',    text: 'Administration, Measures: a campaign has a stop date and time, in the time of the airport. It can be changed while the campaign runs, the campaign can be stopped at once, and a new one is started from the same place.' },

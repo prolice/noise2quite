@@ -7,7 +7,7 @@ export const DOCS_EN: DocsText = {
   fly: 'You are the pilot: move over the landscape.', pause: 'Pause', play: 'Play',
   back: 'To the map', contents: 'Chapters', search: 'Search the documentation', nothing: 'Nothing found.',
   example: 'Example with a Boeing 737-800, from the table of the European directive only: no weather, no effect of the ground. It is not the level at a real place.',
-  replay: 'Open the replay', tracks: 'Open the tracks', method: 'The full review of the model (in French)',
+  replay: 'Open the replay', guide: 'The guide in five pages', tracks: 'Open the tracks', method: 'The full review of the model (in French)',
   chapters: {
     start: {
       title: 'Getting around', lead: 'The map plays real flights again and shows, at each station on the ground, the noise that they made.',

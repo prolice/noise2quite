@@ -99,7 +99,7 @@ Permission-based, not role-based. Defined in `AppDbContext.cs` seed data:
 ### Frontend Structure
 - **Features** (`frontend/src/app/features/`): `map/`, `auth/`, `admin/`, `account/` — lazy-loaded
 - **Core** (`frontend/src/app/core/`): auth service + guards, API service, shared models
-- Routes in `app.routes.ts`: `/map` (public), `/admin/*` (requires `Feature.ViewAdminPanel`), `/account` (requires login)
+- Routes in `app.routes.ts`: `/` (public welcome page with the choice of the airport, `features/welcome/`), `/guide/:page` (public guide in five pages with interactive drawings, `features/guide/`; its texts and those of the welcome page are in `guide/text-<language>.ts`, loaded apart from the map), `/docs/:chapter` (public reference documentation), `/map` (public), `/admin/*` (requires `Feature.ViewAdminPanel`), `/account` (requires login)
 
 ### 3D map (`features/map/three-d/`)
 Same aircraft, moment and levels as the flat map: both read `MapSceneService`. MapLibre draws the landscape, Three.js (`scene-3d.ts`) what moves, in one WebGL picture. Loaded with `@defer` on the first click. Addresses of the pictures: `basemap-3d.ts`, each also in `connect-src` of `staticwebapp.config.json`. The MapLibre worker is copied from the package (`angular.json`), as the policy allows no blob script. No noise is computed there. Light: real position of the sun (`sun.ts`); clouds, fog and rain: recorded METAR (`weather-3d.ts`). In Tracks mode it shows the whole day (`whole-day.ts`). 737 and A320 families: models of `public/aircraft` (`airliners.ts`), others: `aircraft-model.ts`. Colours of the airline from the callsign, no logo (`liveries.ts`).

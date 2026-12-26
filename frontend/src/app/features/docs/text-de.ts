@@ -7,7 +7,7 @@ export const DOCS_DE: DocsText = {
   fly: 'Sie fliegen selbst: Bewegen Sie sich über die Landschaft.', pause: 'Pause', play: 'Abspielen',
   back: 'Zur Karte', contents: 'Kapitel', search: 'Dokumentation durchsuchen', nothing: 'Nichts gefunden.',
   example: 'Beispiel mit einer Boeing 737-800, nur nach der Tabelle der europäischen Richtlinie: ohne Wetter und ohne Wirkung des Bodens. Das ist nicht der Pegel an einem wirklichen Ort.',
-  replay: 'Replay öffnen', tracks: 'Flugspuren öffnen', method: 'Die vollständige Prüfung des Modells (auf Französisch)',
+  replay: 'Replay öffnen', guide: 'Der Leitfaden in fünf Seiten', tracks: 'Flugspuren öffnen', method: 'Die vollständige Prüfung des Modells (auf Französisch)',
   chapters: {
     start: {
       title: 'Sich zurechtfinden', lead: 'Die Karte spielt echte Flüge noch einmal ab und zeigt an jeder Station am Boden den Lärm, den sie dort verursacht haben.',

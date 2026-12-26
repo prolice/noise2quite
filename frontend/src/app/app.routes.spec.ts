@@ -9,9 +9,18 @@ import { Route } from '@angular/router';
 describe('Application Routes', () => {
   const flatPaths = extractPaths(routes);
 
-  it('should have a default redirect to /map', () => {
-    const defaultRoute = routes.find(r => r.path === '' && r.redirectTo === 'map');
-    expect(defaultRoute).toBeTruthy();
+  it('opens on the welcome page, without a login', () => {
+    const first = routes.find(r => r.path === '');
+    expect(first?.loadComponent).toBeTruthy();
+    expect(first?.redirectTo).toBeUndefined();
+    expect(first?.canActivate).toBeUndefined();
+  });
+
+  it('has the guide, open to everyone, and sends /guide to its first page', () => {
+    expect(routes.find(r => r.path === 'guide')?.redirectTo).toBe('guide/journey');
+    const page = routes.find(r => r.path === 'guide/:page');
+    expect(page?.loadComponent).toBeTruthy();
+    expect(page?.canActivate).toBeUndefined();
   });
 
   it('should have /map route', () => {

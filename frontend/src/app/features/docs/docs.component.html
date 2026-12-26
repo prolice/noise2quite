@@ -80,7 +80,7 @@
         @if (c.note) { <p class="note">{{ c.note }}</p> }
 
         @switch (id) {
-          @case ('start') { <p class="go"><a routerLink="/map" [queryParams]="{ mode: 'replay' }">{{ docs.replay }}</a><a routerLink="/map" [queryParams]="{ mode: 'tracks' }">{{ docs.tracks }}</a></p> }
+          @case ('start') { <p class="go"><a routerLink="/map" [queryParams]="{ mode: 'replay' }">{{ docs.replay }}</a><a routerLink="/map" [queryParams]="{ mode: 'tracks' }">{{ docs.tracks }}</a><a routerLink="/guide/journey">{{ docs.guide }}</a></p> }
           @case ('reliability') { <p class="go"><a [href]="method" target="_blank" rel="noopener">{{ docs.method }} ↗</a></p> }
         }
       </section>
