@@ -6,6 +6,16 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.18.0-alpha', date: '2026-12-26', title: 'Where a flight left its corridor',
+    changes: [
+      { kind: 'new', text: 'Tracks of a day, for the accounts that handed in the official charts: a red point marks the exact place where a flight went through the wall, the floor or the ceiling of its corridor. What it flew outside is drawn in red, and a ring marks where it came back inside.' },
+      { kind: 'new', text: 'Airport menu: the departure and approach corridors can be shown one route at a time.' },
+      { kind: 'fixed', text: 'A departure whose route turns back sharply flies over its point and turns wide after it, as its chart says: it was judged as if it cut the corner, and flights that flew it normally were counted as deviations. The kept days are judged again.' },
+      { kind: 'better', text: 'In a turn, the distance of a flight to its route is now measured to the nearest point of the route: the limit that is judged is exactly the wall that is drawn. Departure corridors are drawn over their whole route.' },
+      { kind: 'new', text: 'A click on the red point draws the corridor of the route and says which limit was crossed (north, east, south or west wall, floor or ceiling), when, at what height and distance along the route, the width of the corridor there, how far the flight went beyond and for how long.' },
+    ],
+  },
+  {
     version: '0.17.0-alpha', date: '2026-12-26', title: 'Daily route check',
     changes: [
       { kind: 'new', text: 'Each past day is now judged against the published routes by itself, once its flights are saved, and the verdicts are kept for a year. The map and the aircraft window read them: a day, once judged, stays as it was judged.' },

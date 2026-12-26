@@ -18,7 +18,9 @@ const FIRST: readonly AeroLayer[] = ['runways', 'navaids', 'sid', 'star'];
 /** Under this zoom the names would cover each other. */
 const NAMES_FROM_ZOOM = 10;
 
-interface Kept { shown: AeroLayer[]; names: boolean; strength: number; runway: string | null }
+interface Kept { shown: AeroLayer[]; names: boolean; strength: number; runway: string | null;
+  /** The corridors left out, by the name of their route: a new route is shown. */
+  hidden: string[] }
 export interface AeroItem { id: string; layer: AeroLayer; title: string; about: string; at: [number, number]; symbol: string }
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
@@ -67,6 +69,8 @@ export class AeroLayersService {
   readonly names    = computed(() => this.kept().names);
   readonly strength = computed(() => this.kept().strength);
   readonly runway   = computed(() => this.kept().runway);
+  /** The corridors to draw, flat and in relief: those of the runway chosen, less the ones left out one by one. */
+  readonly keptCorridors = computed(() => { const k = this.kept(); return this.corridors().filter(c => !k.hidden.includes(c.id) && !(k.runway && c.runway && c.runway !== k.runway)); });
   /** The one pointed at in the window: drawn stronger. */
   readonly pointed  = signal<string | null>(null);
   private readonly zoom = signal(11);
@@ -108,6 +112,18 @@ export class AeroLayersService {
   setNames(names: boolean): void { this.kept.update(k => ({ ...k, names })); }
   setStrength(strength: number): void { this.kept.update(k => ({ ...k, strength: Math.min(1, Math.max(0.2, strength)) })); }
   setRunway(runway: string | null): void { this.kept.update(k => ({ ...k, runway })); }
+  /** The corridors of a layer, for the list where they are chosen one by one. */
+  corridorsOf(layer: AeroLayer): RouteCorridor[] { return this.corridors().filter(c => (c.kind === 'SID' ? 'depCorridors' : 'appCorridors') === layer); }
+  corridorOn(id: string): boolean { return !this.kept().hidden.includes(id); }
+  /** Showing one turns its layer on. */
+  toggleCorridor(id: string): void {
+    const c = this.corridors().find(x => x.id === id), layer: AeroLayer = c?.kind === 'SID' ? 'depCorridors' : 'appCorridors', on = this.corridorOn(id);
+    this.kept.update(k => ({ ...k, hidden: on ? [...k.hidden, id] : k.hidden.filter(h => h !== id), shown: on || k.shown.includes(layer) ? k.shown : [...k.shown, layer] }));
+  }
+  setCorridors(layer: AeroLayer, on: boolean): void {
+    const ids = this.corridorsOf(layer).map(c => c.id);
+    this.kept.update(k => ({ ...k, hidden: [...k.hidden.filter(h => !ids.includes(h)), ...(on ? [] : ids)], shown: !on || k.shown.includes(layer) ? k.shown : [...k.shown, layer] }));
+  }
 
   /** The map of this visit of the page. */
   attach(map: L.Map): void {
@@ -178,6 +194,7 @@ export class AeroLayersService {
 
   /** Brings it to the middle of the map, shown if its layer was off. */
   locate(item: AeroItem): void {
+    if (item.id.startsWith('cor-') && !this.corridorOn(item.id.slice(4))) this.toggleCorridor(item.id.slice(4));
     if (!this.shown(item.layer)) this.toggle(item.layer);
     this.open3d.fly?.(item.at);
     this.map?.flyTo(item.at, Math.max(this.map.getZoom(), item.layer === 'runways' ? 13 : 11), { duration: 0.8 });
@@ -229,10 +246,9 @@ export class AeroLayersService {
     const only = this.runway();
     // Routes that share their first miles have the same corridor there: each outline is drawn once.
     const outlines = new Set<string>();
-    for (const c of this.corridors()) {
-      if (only && c.runway && c.runway !== only) continue;
+    for (const c of this.keptCorridors()) {
       const layer: AeroLayer = c.kind === 'SID' ? 'depCorridors' : 'appCorridors', pane = `aero-${layer}`, on = hot === `cor-${c.id}`, kind = c.kind === 'SID' ? 'sid' : 'app';
-      const tip = `<b>${esc(c.id)}</b> <i>${esc(tr('corridor'))}</i>${c.runway ? '<br>' + esc(tr('runway {0}', c.runway)) : ''}<br>${esc(c.kind === 'SID' ? tr('Drawn over the first {0} NM', c.lengthNm) : tr('Judged on the last {0} NM', c.lengthNm))}`;
+      const tip = `<b>${esc(c.id)}</b> <i>${esc(tr('corridor'))}</i>${c.runway ? '<br>' + esc(tr('runway {0}', c.runway)) : ''}<br>${esc(c.kind === 'SID' ? tr('{0} NM drawn', c.lengthNm) : tr('Judged on the last {0} NM', c.lengthNm))}`;
       const key = c.ring.map(p => p.join(',')).join(' ');
       add(layer, L.polygon(c.ring, { pane, className: `aero-corridor aero-corridor--${kind}${on ? ' is-pointed' : ''}`, weight: on ? 2.8 : kind === 'app' ? 2 : 1.4, dashArray: kind === 'app' ? undefined : '6 5', fillOpacity: on ? 0.22 : outlines.has(key) ? 0 : kind === 'app' ? 0.22 : 0.03, opacity: outlines.has(key) && !on ? 0 : 1 })
         .bindTooltip(tip, { sticky: true, className: 'aero-tip' }));
@@ -242,7 +258,8 @@ export class AeroLayersService {
     for (const p of d.procedures) {
       if (only && p.runway && p.runway !== only) continue;
       const layer = layerOf(p), pane = `aero-${layer}`, on = hot === `proc-${p.id}`, kind = p.kind.toLowerCase();
-      const line = rounded(p.path);
+      // A departure is drawn as it is judged, turns included, when its corridor is known.
+      const axis = p.kind === 'SID' ? this.corridors().find(c => c.id === p.id)?.axis : undefined, line = axis ? [p.path[0], ...axis] : rounded(p.path);
       const tip = `<b>${esc(p.id)}</b> <i>${p.kind}</i>${p.runway ? '<br>' + esc(tr('runway {0}', p.runway)) : ''}${p.via.length ? '<br>' + esc(p.via.join(' → ')) : ''}${p.approximate ? '<br><em>' + esc(tr('Line drawn from the text of the procedure')) + '</em>' : ''}`;
       add(layer,
         L.polyline(line, { pane, className: 'aero-proc-halo', weight: on ? 9 : 6, interactive: false }),
@@ -281,12 +298,13 @@ export class AeroLayersService {
   }
 
   private read(): Kept {
-    const first: Kept = { shown: [...FIRST], names: true, strength: 0.85, runway: null };
+    const first: Kept = { shown: [...FIRST], names: true, strength: 0.85, runway: null, hidden: [] };
     try {
       const k = JSON.parse(storage.getItem(KEY) ?? 'null') as Partial<Kept> | null;
       if (!k || !Array.isArray(k.shown)) return first;
       return { shown: k.shown.filter((l): l is AeroLayer => AERO_LAYERS.includes(l)), names: k.names !== false,
-        strength: typeof k.strength === 'number' ? Math.min(1, Math.max(0.2, k.strength)) : first.strength, runway: typeof k.runway === 'string' ? k.runway : null };
+        strength: typeof k.strength === 'number' ? Math.min(1, Math.max(0.2, k.strength)) : first.strength, runway: typeof k.runway === 'string' ? k.runway : null,
+        hidden: Array.isArray(k.hidden) ? k.hidden.filter(h => typeof h === 'string') : [] };
     } catch { return first; }
   }
 }

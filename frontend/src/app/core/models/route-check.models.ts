@@ -25,9 +25,17 @@ export interface RouteAssignment {
 export interface RouteCandidate { id: string; runway: string; meanOffsetNm: number; positions: number; trackOffsetNm: number; trackPositions: number; trackNm: number; }
 
 /** One stay outside the corridor. Side: +1 right or above, −1 left or below. Max and over: NM to the side, ft when vertical. */
+/** Where a flight goes through a limit of its corridor. limit: half-width there (NM), or allowed gap to the floor or the slope (ft). exact: false when no position was recorded on the other side. */
+export interface RouteCrossing {
+  utc: number; lat: number; lon: number; heightFt: number; alongNm: number; limit: number; exact: boolean;
+  /** Compass bearing from the route to the flight there: which wall it is. */
+  outDeg: number; }
 export interface RouteExcursion {
   vertical: boolean; kept: boolean; fromUtc: number; toUtc: number; seconds: number; fromNm: number; toNm: number;
+  /** lat, lon, heightFt: where it was the farthest. */
   max: number; over: number; side: number; heightFt: number; lat: number; lon: number;
+  /** Missing in a day kept before these were computed. */
+  entry?: RouteCrossing; exit?: RouteCrossing | null;
 }
 export interface RouteGap { fromUtc: number; toUtc: number; fromNm: number; toNm: number; }
 

@@ -9,8 +9,9 @@ import { MetarObservation } from '../../../core/models/metar.models';
 import { airportUtc, dayLabel } from './airport-time';
 import { smoothTrack } from './smooth-track';
 import { TrackSelectionService, matches } from './track-selection.service';
-import { RouteCheckFlight, RouteVerdict } from '../../../core/models/route-check.models';
+import { RouteCheckFlight, RouteVerdict, RouteCorridor } from '../../../core/models/route-check.models';
 import { RouteAccessService } from '../../../core/services/route-access.service';
+import { deviationPoints } from './deviation-points';
 
 export const PASSAGES: Record<PassageKind, { label: string; plural: string; colour: string; sign: string }> = {
   Arrival:    { label: tr('Arrival'),      plural: tr('Arrivals'),      colour: '#c2410c', sign: '↘' },
@@ -85,6 +86,10 @@ export class TrackHistoryService {
     for (const c of this.checks().values()) count[c.verdict]++;
     return count;
   });
+  /** Where the flights shown went out of their corridor. */
+  /** The corridors as they are drawn, given by the map: a crossing is put where the line of its flight cuts them. */
+  readonly corridors = signal<readonly RouteCorridor[]>([]);
+  readonly deviations = computed(() => deviationPoints(this.shown(), this.checks(), route => this.corridors().find(c => c.id === route)));
   /** A filter on the route flown is set. */
   readonly byRoute = computed(() => this.checks().size > 0 && (this.verdicts().size < ROUTE_VERDICT_KINDS.length || this.routes().size > 0));
   readonly selectedId = signal<string | null>(null);

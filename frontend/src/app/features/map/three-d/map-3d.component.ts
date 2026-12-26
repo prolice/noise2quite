@@ -206,7 +206,7 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
     effect(() => { const d = this.aero.data(), view = this.aero.view(); if (!this.loading()) untracked(() => this.aero3d?.show(d, { ...view, shown: l => view.shown.includes(l) })); });
     effect(() => {
       this.groundSet();
-      const view = this.aero.view(), corridors = this.aero.corridors().filter(c => view.shown.includes(c.kind === 'SID' ? 'depCorridors' : 'appCorridors') && !(view.runway && c.runway && c.runway !== view.runway));
+      const view = this.aero.view(), corridors = this.aero.keptCorridors().filter(c => view.shown.includes(c.kind === 'SID' ? 'depCorridors' : 'appCorridors'));
       if (!this.loading()) untracked(() => this.volumes.show(corridors, c => c.kind === 'SID' ? '#2dd4bf' : '#a78bfa', (lat, lon) => this.frame.toLocal(lat, lon), this.ground.at(0, 0), view.strength));
     });
     effect(() => {

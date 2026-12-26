@@ -1,6 +1,8 @@
 import * as L from 'leaflet';
 import { HistoryPoint, HistoryTrack, altitudeFt } from '../../../core/models/history.models';
 import { PASSAGES, TrackColour } from './track-history.service';
+import { DeviationPoint, deviationHtml, deviationTip } from './deviation-points';
+import { RouteCorridor } from '../../../core/models/route-check.models';
 
 /** Colours of the altitudes, the lowest first: warm near the ground. */
 export const ALTITUDE_BANDS = [
@@ -13,6 +15,9 @@ export const ALTITUDE_BANDS = [
 ];
 const UNKNOWN = '#6b7280';
 const PANE    = 'trackBundlePane';
+/** Above the flights, and it takes the mouse: the places where a flight left its corridor. */
+const POINTS  = 'trackDeviationPane';
+const OUTSIDE = '#dc2626';
 /** How close to a line a click must be (px). */
 const REACH_PX = 7;
 
@@ -46,6 +51,7 @@ export class TrackBundleLayer {
   private readonly renderer: L.Canvas;
   private readonly bundle: L.LayerGroup;
   private readonly front: L.LayerGroup;
+  private readonly points: L.LayerGroup;
   /** One line per flight, used to find it under the mouse. */
   private lines = new Map<string, L.Polyline>();
 
@@ -56,6 +62,36 @@ export class TrackBundleLayer {
     this.renderer = L.canvas({ pane: PANE, padding: 0.3 });
     this.bundle   = L.layerGroup().addTo(map);
     this.front    = L.layerGroup().addTo(map);
+    (map.getPane(POINTS) ?? map.createPane(POINTS)).style.zIndex = '425';
+    this.points   = L.layerGroup().addTo(map);
+  }
+
+  /**
+   * Where flights left their corridor: the stretch flown outside in red, a red point where the wall, the floor or the
+   * ceiling was gone through (a dashed ring when the record starts outside), a ring where the flight came back inside. A point says more under the mouse and when clicked.
+   */
+  mark(points: readonly DeviationPoint[], timezone: string, corridorOf: (route: string) => RouteCorridor | undefined = () => undefined): void {
+    this.points.clearLayers();
+    for (const p of points) {
+      this.points.addLayer(L.polyline(p.line, { pane: POINTS, interactive: false, color: '#ffffff', weight: 6, opacity: 0.9 }));
+      this.points.addLayer(L.polyline(p.line, { pane: POINTS, interactive: false, color: OUTSIDE, weight: 3, opacity: 1 }));
+      if (p.exit) this.points.addLayer(L.circleMarker([p.exit.lat, p.exit.lon], { pane: POINTS, interactive: false, radius: 5, color: OUTSIDE, weight: 2.5, fillColor: '#ffffff', fillOpacity: 1 }));
+      const entry = L.circleMarker([p.entry.lat, p.entry.lon], { pane: POINTS, radius: 7.5, color: p.entry.exact ? '#ffffff' : OUTSIDE, weight: p.entry.exact ? 2.5 : 3, fillColor: p.entry.exact ? OUTSIDE : '#ffffff', fillOpacity: 1, dashArray: p.entry.exact ? undefined : '3 3', className: 'dev-point', bubblingMouseEvents: false })
+        .bindTooltip(deviationTip(p, timezone), { direction: 'top', offset: [0, -8], className: 'aero-tip' })
+        .bindPopup(deviationHtml(p, timezone), { className: 'dev-popup', minWidth: 300, maxWidth: 300, autoPanPaddingTopLeft: [24, 76], autoPanPaddingBottomRight: [24, 24], offset: [0, -6] });
+      // While its window is open, the corridor of its route is drawn: the point is on its wall, whatever layers the map shows.
+      let walls: L.Layer | null = null;
+      entry.on('popupopen', () => {
+        entry.closeTooltip();
+        const c = p.check.route ? corridorOf(p.check.route) : undefined;
+        if (c) walls = L.layerGroup([
+          L.polygon(c.ring, { pane: PANE, interactive: false, color: '#0f172a', weight: 2, opacity: 0.9, fillColor: '#0f172a', fillOpacity: 0.08 }),
+          L.polyline(c.axis, { pane: PANE, interactive: false, color: '#0f172a', weight: 1.5, opacity: 0.8, dashArray: '6 5' }),
+        ]).addTo(this.points);
+      });
+      entry.on('popupclose', () => { if (walls) this.points.removeLayer(walls); walls = null; });
+      this.points.addLayer(entry);
+    }
   }
 
   /** @param colourOf The colour of a flight when they are not coloured by kind nor by altitude. */
@@ -105,6 +141,7 @@ export class TrackBundleLayer {
   remove(): void {
     this.bundle.remove();
     this.front.remove();
+    this.points.remove();
     this.renderer.remove();
   }
 

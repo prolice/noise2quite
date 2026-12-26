@@ -54,6 +54,7 @@
               <button type="button" [attr.aria-pressed]="history.routes().has(r.route)" (click)="history.toggleRoute(r.route)">{{ r.route }}<span>{{ r.flights }}</span></button>
             }
           </div>
+          @if (history.deviations().length) { <p class="tbp__note tbp__out"><i aria-hidden="true"></i>{{ 'Red point: where the flight went through the wall, the floor or the ceiling of its corridor. In red: what it flew outside. Ring: where it came back inside.' | t }}</p> }
           <p class="tbp__note">{{ 'A route also keeps the flights on the routes that follow the same line. Overflights are compared with no route.' | t }}</p>
         } @else if (history.access.offered()) {
           <p class="tbp__note tbp__offer">🔓 {{ 'Hand in the official charts of the airport in your profile to pick the flights by route and by whether they stayed inside its corridor.' | t }}

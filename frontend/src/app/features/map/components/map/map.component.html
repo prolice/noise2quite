@@ -104,7 +104,23 @@
               <h3 class="bar-title">{{ 'On the map' | t }}</h3>
               @for (l of aeroLayers; track l) {
                 @if (aero.counts()[l]) {
+                  @if (l === 'depCorridors' || l === 'appCorridors') {
+                    <div class="bar-split">
+                      <button type="button" class="bar-item" [attr.aria-pressed]="aero.shown(l)" (click)="aero.toggle(l)"><i class="aero-dot aero-dot--{{ l }}"></i><span>{{ aeroNames[l] }}</span></button>
+                      <button type="button" class="bar-more" [attr.aria-expanded]="aeroUnfolded() === l" [attr.aria-label]="'Choose the routes: {0}' | t:aeroNames[l]" [title]="'Choose the routes' | t"
+                        (click)="aeroUnfolded.set(aeroUnfolded() === l ? null : l)">▾</button>
+                    </div>
+                    @if (aeroUnfolded() === l) {
+                      <div class="bar-sub" role="group" [attr.aria-label]="aeroNames[l]">
+                        <div class="bar-sub__all"><button type="button" (click)="aero.setCorridors(l, true)">{{ 'All' | t }}</button><button type="button" (click)="aero.setCorridors(l, false)">{{ 'None' | t }}</button></div>
+                        @for (c of aero.corridorsOf(l); track c.id) {
+                          <label><input type="checkbox" [checked]="aero.corridorOn(c.id)" (change)="aero.toggleCorridor(c.id)"><b>{{ c.id }}</b>@if (c.runway) { <small>{{ 'runway {0}' | t:c.runway }}</small> }</label>
+                        }
+                      </div>
+                    }
+                  } @else {
                   <button type="button" class="bar-item" [attr.aria-pressed]="aero.shown(l)" (click)="aero.toggle(l)"><i class="aero-dot aero-dot--{{ l }}"></i><span>{{ aeroNames[l] }}</span></button>
+                  }
                 }
               }
             } @else if (aero.state() === 'none') { <p class="bar-none">{{ 'Nothing is published on this site for this airport yet.' | t }}</p> }

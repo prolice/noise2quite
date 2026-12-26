@@ -457,6 +457,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   /** Runways, beacons, routes and airspace of the airport, behind the noise. */
   readonly aero           = inject(AeroLayersService);
   readonly aeroLayers     = AERO_LAYERS;
+  /** The corridor layer whose routes are listed in the menu. */
+  readonly aeroUnfolded   = signal<string | null>(null);
   readonly aeroNames: Record<string, string> = { runways: tr('Runways'), navaids: tr('Radio beacons'), fixes: tr('Points'), sid: tr('Departure routes'), star: tr('Arrival routes'), approach: tr('Approaches'), depCorridors: tr('Departure corridors'), appCorridors: tr('Approach corridors'), airspace: tr('Controlled airspace') };
   private readonly _aeroAirport = effect(() => { const icao = this.activeAirport().icao; if (icao) untracked(() => this.aero.load(icao)); });
   readonly languages      = LANGUAGES;
