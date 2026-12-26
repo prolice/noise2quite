@@ -1,3 +1,4 @@
+import { deviationFacts, deviationHtml, deviationPoints, surfaceOf } from '../../services/deviation-points';
 import { RouteCheckFlight, RouteVerdict } from '../../../../core/models/route-check.models';
 import { keptByRoute } from '../../services/track-history.service';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -148,5 +149,44 @@ describe('picking flights by the route flown', () => {
     expect(keptByRoute(check('Followed', 'ALFA 1A'), all, routes)).toBe(false);
     expect(keptByRoute(check('NoRoute', null), all, routes)).toBe(false);
     expect(keptByRoute(check('Deviated', 'BRAVO 2B'), new Set<RouteVerdict>(['Followed']), routes)).toBe(false);
+  });
+});
+
+describe('where a flight left its corridor', () => {
+  const crossing = (utc: number, lat: number, over: object = {}) => ({ utc, lat, lon: 4, heightFt: 2400, alongNm: 6.2, limit: 1.15, exact: true, outDeg: 350, ...over });
+  const track = { id: '1000_abc', icao24: 'abc', callsign: 'TST12 ', startUtc: 1000, points: [[0, 50, 4], [10, 50.01, 4], [20, 50.02, 4], [30, 50.03, 4], [40, 50.04, 4]] } as unknown as HistoryTrack;
+  const flight = (verdict: RouteVerdict, excursions: object[]) => ({ verdict, route: 'ALFA 1A', runway: '24', excursions }) as unknown as RouteCheckFlight;
+  const out = { vertical: false, kept: true, side: -1, max: 1.62, over: 0.47, seconds: 22, toUtc: 1030, entry: crossing(1012, 50.012), exit: crossing(1034, 50.034) };
+
+  it('places the crossing, the way flown outside and the way back', () => {
+    const [p, ...others] = deviationPoints([track], new Map([[track.id, flight('Deviated', [out, { ...out, kept: false }, { ...out, entry: undefined }])]]));
+    expect(others).toEqual([]);                                     // too short to count, or kept before crossings were computed
+    expect(p.line).toEqual([[50.012, 4], [50.02, 4], [50.03, 4], [50.034, 4]]);
+    expect(deviationPoints([track], new Map([[track.id, flight('Followed', [out])]]))).toEqual([]);
+  });
+
+  it('says which limit was crossed, where and for how long', () => {
+    const [p] = deviationPoints([track], new Map([[track.id, flight('Deviated', [out])]]));
+    const said = deviationFacts(p, 'UTC'), facts = new Map(said.figures);
+    expect([said.surface, said.time]).toEqual(['North wall of the corridor', '00:16:52']);
+    // The wall is named by the side of the route it stands on.
+    expect([60, 170, 260, 315].map(outDeg => surfaceOf({ ...p.excursion, entry: { ...p.entry, outDeg } }))).toEqual(
+      ['East wall of the corridor', 'South wall of the corridor', 'West wall of the corridor', 'North wall of the corridor']);
+    expect(facts.get('Height above the runway')).toBe('2 400 ft');
+    expect(facts.get('Half-width of the corridor there')).toBe('1.15 NM');
+    expect([facts.get('Farthest from the route'), facts.get('Beyond the limit')]).toEqual(['1.62 NM', '0.47 NM']);
+    expect(facts.get('Back inside')).toBe('00:17:14');
+    expect(deviationHtml(p, 'UTC')).toContain('TST12');
+    expect(deviationHtml(p, 'UTC')).not.toContain('was already outside');
+  });
+
+  it('names the floor and the ceiling, and says when the crossing itself was not recorded', () => {
+    const under = { ...out, vertical: true, max: 320, over: 220, entry: crossing(1012, 50.012, { limit: 100, exact: false }), exit: null };
+    const [p] = deviationPoints([track], new Map([[track.id, flight('Deviated', [under])]]));
+    expect(surfaceOf(p.excursion)).toBe('Floor of the corridor');
+    expect(surfaceOf({ ...p.excursion, side: 1 })).toBe('Ceiling of the corridor');
+    expect(p.line).toEqual([[50.012, 4], [50.02, 4]]);              // up to the last position outside
+    expect(new Map(deviationFacts(p, 'UTC').figures).get('Back inside')).toBe('not while it was judged');
+    expect(deviationHtml(p, 'UTC')).toContain('was already outside');
   });
 });

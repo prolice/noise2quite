@@ -87,6 +87,18 @@ public sealed class RouteConformanceTests
         Assert.InRange(e.Seconds, 18, 24);
         Assert.InRange(e.FromNm, 1, 1.2);
         Assert.Contains(check.Positions, p => p.Outside);
+
+        // Where it went through the wall: between the last position inside and the first outside, at the width of the corridor there.
+        var first = check.Positions.First(p => p.Outside);
+        var last  = check.Positions.Last(p => p.Utc < first.Utc);
+        Assert.True(e.Entry.Exact);
+        Assert.InRange(e.Entry.Utc, last.Utc, first.Utc);
+        Assert.InRange(e.Entry.AlongNm, last.AlongNm, first.AlongNm);
+        Assert.InRange(e.Entry.Limit, Math.Min(last.LimitNm, first.LimitNm), Math.Max(last.LimitNm, first.LimitNm));
+        Assert.InRange(e.Entry.Lat, Math.Min(last.Lat, first.Lat), Math.Max(last.Lat, first.Lat));
+        // And where it came back inside.
+        Assert.NotNull(e.Exit);
+        Assert.True(e.Exit!.Exact && e.Exit.Utc >= e.ToUtc && e.Exit.Utc - e.ToUtc <= 10);
     }
 
     [Fact]
@@ -115,6 +127,9 @@ public sealed class RouteConformanceTests
         Assert.Equal(RouteVerdict.Deviated, check.Verdict);
         var e = Assert.Single(check.Excursions, x => x.Kept);
         Assert.True(e is { Vertical: true, Side: -1 });
+        // Through the floor: 100 ft under the least climb is allowed.
+        Assert.True(e.Entry is { Exact: true, Limit: 100 });
+        Assert.InRange(e.Entry.HeightFt, 35 + 200 * e.Entry.AlongNm - 101, 35 + 200 * e.Entry.AlongNm - 99);
         Assert.Equal(RouteVerdict.Followed, Check(Departure(lower: _ => -3000), departure: true).Verdict);
     }
 
@@ -232,6 +247,14 @@ public sealed class RouteConformanceTests
         Assert.Equal(("NORTH 1A", "SID", "27"), (departure.Id, departure.Kind, departure.Runway));
         Assert.InRange(departure.LengthNm, 14, 15);                               // the whole route: shorter than the miles routes are told apart on
         Assert.Equal(2 * departure.Axis.Count, departure.Ring.Count);
+        // Where the route turns to the north (to the right of a take-off to the west), the outer wall goes round the turn:
+        // no place of it is nearer to the route than the half-width, as a flight is judged.
+        var route = new RouteLine(North.Path, Airport, Settings.TurnRadiusNm);
+        Assert.All(departure.Ring.Take(departure.Axis.Count), wall =>
+        {
+            var (along, offset, _) = route.Project(RouteLine.Flat(wall.Lat, wall.Lon, Airport));
+            if (along > 2.2 && along < 3.8) Assert.InRange(Math.Abs(offset), RouteConformance.Limit(Settings, true, along, 0) - 0.03, 1.16);
+        });
         // Narrow at the runway, 1.15 NM each side further on.
         double Width(int i) => RouteLine.NmPerDegree * Math.Abs(departure.Ring[i].Lat - departure.Ring[^(i + 1)].Lat);
         Assert.InRange(Width(0), 0.86, 0.89);                                     // 2 × (0.25 + 0.15 × 0.25 + 0.15)

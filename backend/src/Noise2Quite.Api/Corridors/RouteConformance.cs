@@ -14,6 +14,11 @@ public sealed record CorridorSettings
     /// <summary>A departure is judged up to this height above the runway, or to the end of its route: higher, radar vectors are the rule.</summary>
     public double CeilingFt { get; init; } = 5000;
     /// <summary>
+    /// An aircraft does not fly back along its route, but near a corner its nearest point of the route may be a little behind the
+    /// farthest one it reached: it is looked for this far back (NM), not farther, so that a route that comes back on itself is not mixed up.
+    /// </summary>
+    public double BackNm { get; init; } = 1.5;
+    /// <summary>
     /// An approach is judged from this distance before the threshold. Further out, radar vectors bring the aircraft to
     /// the axis from the side: on a day of December 2026 they joined it 7 to 9 NM out, and judging from 10 NM marked
     /// three landings in four.
@@ -90,14 +95,26 @@ public enum RouteVerdict
 /// <param name="Over">How far beyond the limit, in the same unit.</param>
 /// <param name="Side">To the side: +1 right, −1 left. Vertical: +1 above, −1 below.</param>
 /// <param name="Kept">Long enough to count.</param>
+/// <param name="Lat">Where it was the farthest.</param>
+/// <param name="Entry">Where the flight went through the wall, the floor or the top of the corridor.</param>
+/// <param name="Exit">Where it came back inside. Null when it did not, as far as it is judged.</param>
 public sealed record Excursion(bool Vertical, double FromUtc, double ToUtc, double Seconds, double FromNm, double ToNm,
-    double Max, double Over, int Side, double HeightFt, double Lat, double Lon, bool Kept);
+    double Max, double Over, int Side, double HeightFt, double Lat, double Lon, bool Kept, Crossing Entry, Crossing? Exit);
+
+/// <summary>
+/// The place where a flight goes through a limit of its corridor, between the last position on one side and the first on the other.
+/// </summary>
+/// <param name="Limit">The limit there: half-width of the corridor (NM), or allowed gap to the floor or the slope (ft).</param>
+/// <param name="OutDeg">Compass bearing from the route to the flight there: which wall it is (north, east, south or west).</param>
+/// <param name="Exact">False when no position is known on the other side (the record starts or ends outside, or after a hole): this is then that position itself.</param>
+public sealed record Crossing(double Utc, double Lat, double Lon, double HeightFt, double AlongNm, double Limit, bool Exact, double OutDeg);
 
 public sealed record DataGap(double FromUtc, double ToUtc, double FromNm, double ToNm);
 
 /// <summary>One position against the corridor. AlongNm: from the end of the runway (departure) or to the threshold (approach).</summary>
+/// <param name="OutDeg">Compass bearing from the route to the aircraft: on which side of the corridor it is.</param>
 public readonly record struct JudgedPosition(double Utc, double Lat, double Lon, double HeightFt, double AlongNm, double OffsetNm,
-    double LimitNm, double? VerticalFt, double? VerticalLimitFt, bool Outside);
+    double LimitNm, double? VerticalFt, double? VerticalLimitFt, bool Outside, double OutDeg = 0);
 
 /// <param name="MeanOffsetNm">Mean distance to the axis over the stretch that is judged.</param>
 /// <param name="TrackOffsetNm">The same over everything recorded along the route, above the ceiling too: what tells routes apart.</param>
@@ -183,7 +200,7 @@ public static class RouteConformance
             var place = RouteLine.Flat(p.Lat, p.Lon, reference);
             if (before is { } b) flown += Math.Sqrt((place.X - b.X) * (place.X - b.X) + (place.Y - b.Y) * (place.Y - b.Y));
             before = place;
-            var (along, offset, beyond) = line.Project(place, reached - 0.05);
+            var (along, offset, beyond) = line.Project(place, reached - s.BackNm);
             reached = Math.Max(reached, along);
             // Past the end of a route, the aircraft is no longer on it.
             if (departure && beyond > 0 && flown <= s.AssignNm) { trackSum += s.AssignCapNm; trackCount++; }
@@ -221,7 +238,9 @@ public static class RouteConformance
                 vertical      = p.HeightFt - nominal;
                 verticalLimit = Math.Max(s.SlopeToleranceFt, s.SlopeToleranceShare * nominal);
             }
-            judged.Add(new JudgedPosition(p.Utc, p.Lat, p.Lon, p.HeightFt, along, offset, limit, vertical, verticalLimit, outside));
+            var axis = line.At(along).Point;
+            var out_ = (Math.Atan2(place.X - axis.X, place.Y - axis.Y) * 180 / Math.PI + 360) % 360;
+            judged.Add(new JudgedPosition(p.Utc, p.Lat, p.Lon, p.HeightFt, along, offset, limit, vertical, verticalLimit, outside, out_));
         }
         if (!departure) judged.Reverse();
 
@@ -255,30 +274,48 @@ public static class RouteConformance
 
     /// <summary>
     /// The corridor of a route as it is judged, to draw it: its axis with rounded corners, and its outline. A departure is
-    /// drawn over the miles where routes are told apart; an approach over the miles that are judged.
+    /// drawn over its whole route; an approach over the miles that are judged.
     /// </summary>
     public static CorridorShape Shape(PublishedRoute route, (double Lat, double Lon) reference, CorridorSettings s)
     {
         var departure = route.Kind == "SID";
         var line   = new RouteLine(departure ? route.Path : [.. route.Path.Reverse()], reference, s.TurnRadiusNm);
         var last   = route.Path.Count >= 2 ? new RouteLine([route.Path[^2], route.Path[^1]], reference, 0).LengthNm : 0;
-        var length = Math.Min(line.LengthNm, departure ? s.AssignNm : s.ApproachNm);
+        // A departure is judged up to the ceiling or to the end of its route: the whole route is drawn.
+        var length = departure ? line.LengthNm : Math.Min(line.LengthNm, s.ApproachNm);
         var (axis, left, right) = (new List<(double, double)>(), new List<(double, double)>(), new List<(double, double)>());
         var (low, high) = (new List<double>(), new List<double>());
-        for (var nm = s.SkipNm; ; nm = Math.Min(length, nm + 0.25))
+        // Every quarter of a mile, and at each point where the route turns: there the outer wall goes round the point, as it is judged
+        // (a flight is inside when its distance to the nearest point of the route is under the half-width).
+        var places = new SortedSet<double> { s.SkipNm, length };
+        for (var nm = s.SkipNm; nm < length; nm += 0.25) places.Add(nm);
+        foreach (var turn in line.Alongs) if (turn > s.SkipNm && turn < length) places.Add(turn);
+        foreach (var nm in places)
         {
-            var (point, direction) = line.At(nm);
-            var half = Limit(s, departure, nm, last);
-            axis.Add(RouteLine.Place(point, reference));
-            var (from, to) = Heights(s, departure, nm);
-            low.Add(Math.Round(from)); high.Add(Math.Round(to));
-            left.Add(RouteLine.Place((point.X - direction.Y * half, point.Y + direction.X * half), reference));
-            right.Add(RouteLine.Place((point.X + direction.Y * half, point.Y - direction.X * half), reference));
-            if (nm >= length) break;
+            var point = line.At(nm).Point;
+            var (before, after) = (line.At(nm - 1e-6).Direction, line.At(Math.Min(length, nm + 1e-6)).Direction);
+            var turned = Math.Atan2(before.X * after.Y - before.Y * after.X, before.X * after.X + before.Y * after.Y);   // + to the left
+            var half   = Limit(s, departure, nm, last);
+            var steps  = Math.Max(1, (int)Math.Ceiling(Math.Abs(turned) / (8 * Math.PI / 180)));
+            var middle = Turn(before, turned / 2);
+            for (var k = 0; k <= (Math.Abs(turned) < 1e-3 ? 0 : steps); k++)
+            {
+                // The outer side goes round; the inner side stays on one point.
+                var around = Math.Abs(turned) < 1e-3 ? before : Turn(before, turned * k / steps);
+                var (toLeft, toRight) = (turned < 0 ? around : middle, turned > 0 ? around : middle);
+                axis.Add(RouteLine.Place(point, reference));
+                left.Add(RouteLine.Place((point.X - toLeft.Y * half, point.Y + toLeft.X * half), reference));
+                right.Add(RouteLine.Place((point.X + toRight.Y * half, point.Y - toRight.X * half), reference));
+                var (from, to) = Heights(s, departure, nm);
+                low.Add(Math.Round(from)); high.Add(Math.Round(to));
+            }
         }
         right.Reverse();
         return new CorridorShape(route.Id, route.Kind, route.Runway, Math.Round(length, 1), axis, [.. left, .. right], low, high);
     }
+
+    private static (double X, double Y) Turn((double X, double Y) d, double angle)
+        => (d.X * Math.Cos(angle) - d.Y * Math.Sin(angle), d.X * Math.Sin(angle) + d.Y * Math.Cos(angle));
 
     /// <summary>
     /// The heights above the airport between which a flight is inside, this far along. A departure: above the least climb,
@@ -319,7 +356,27 @@ public static class RouteConformance
         // A position stands for the time until the next one: the last one outside counts up to the first one back inside.
         var until   = to + 1 < judged.Count && judged[to + 1].Utc - judged[to].Utc <= s.GapSeconds ? judged[to + 1].Utc : judged[to].Utc;
         var seconds = until - judged[from].Utc;
+        var side = Math.Sign(value(worst));
         return new Excursion(vertical, judged[from].Utc, judged[to].Utc, seconds, judged[from].AlongNm, judged[to].AlongNm,
-            Math.Abs(value(worst)), Math.Abs(value(worst)) - limit(worst), Math.Sign(value(worst)), worst.HeightFt, worst.Lat, worst.Lon, seconds >= s.MinSeconds);
+            Math.Abs(value(worst)), Math.Abs(value(worst)) - limit(worst), side, worst.HeightFt, worst.Lat, worst.Lon, seconds >= s.MinSeconds,
+            Through(from - 1, from) ?? Alone(judged[from]),
+            Through(to + 1, to));
+
+        // How far beyond the limit, on the side of this excursion: negative inside.
+        double Beyond(JudgedPosition p) => side * value(p) - limit(p);
+        Crossing Alone(JudgedPosition p) => new(p.Utc, p.Lat, p.Lon, p.HeightFt, p.AlongNm, limit(p), false, p.OutDeg);
+
+        // Between a position inside and its neighbour outside, where the limit is met. Null when nothing is known on the inner side.
+        Crossing? Through(int inner, int outer)
+        {
+            if (inner < 0 || inner >= judged.Count) return null;
+            var (inside, outside) = (judged[inner], judged[outer]);
+            if (Math.Abs(inside.Utc - outside.Utc) > s.GapSeconds || vertical && inside.VerticalFt is null || Beyond(inside) > 0) return null;
+            var (a, b) = (Beyond(inside), Beyond(outside));
+            var f = b - a > 1e-9 ? -a / (b - a) : 1;
+            double At(double x, double y) => x + (y - x) * f;
+            return new Crossing(At(inside.Utc, outside.Utc), At(inside.Lat, outside.Lat), At(inside.Lon, outside.Lon), At(inside.HeightFt, outside.HeightFt),
+                At(inside.AlongNm, outside.AlongNm), At(limit(inside), limit(outside)), true, outside.OutDeg);
+        }
     }
 }

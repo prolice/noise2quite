@@ -1,3 +1,4 @@
+import { AeroLayersService } from '../../aero/aero-layers.service';
 import { RouterLink } from '@angular/router';
 import {
   ApplicationRef, ChangeDetectionStrategy, Component, ComponentRef, ElementRef, EnvironmentInjector, OnDestroy, OnInit,
@@ -41,6 +42,7 @@ export class TrackBundleComponent implements OnInit, OnDestroy {
 
   readonly windows  = inject(MapWindowsService);
   readonly history  = inject(TrackHistoryService);
+  private readonly aero = inject(AeroLayersService);
   readonly selection = inject(TrackSelectionService);
   private readonly appRef   = inject(ApplicationRef);
   private readonly injector = inject(EnvironmentInjector);
@@ -64,6 +66,8 @@ export class TrackBundleComponent implements OnInit, OnDestroy {
     .map(g => `${this.time(g.fromUtc)}–${this.time(g.toUtc)}`).join(', '));
 
   private layer?: TrackBundleLayer;
+  /** The layer exists: what was computed before it is drawn. */
+  private readonly drawn = signal(false);
   private tip?: TrackTip;
   private readonly hovered = signal<string | null>(null);
   private popup?: L.Popup;
@@ -92,6 +96,10 @@ export class TrackBundleComponent implements OnInit, OnDestroy {
         this.showPopup(track);
       });
     });
+    effect(() => {
+      const points = this.history.deviations(), zone = this.history.timezone(), corridors = this.aero.corridors(); this.drawn();
+      untracked(() => this.layer?.mark(points, zone, route => corridors.find(c => c.id === route)));
+    });
     effect(() => { const p = this.history.period(); if (p) untracked(() => this.dateShown.emit(p.date)); });
   }
 
@@ -102,6 +110,7 @@ export class TrackBundleComponent implements OnInit, OnDestroy {
     this.collapsed.set(this.map().getSize().x <= 640);
 
     this.layer = new TrackBundleLayer(this.map());
+    this.drawn.set(true);
     this.tip   = new TrackTip(this.map().getContainer());
     this.map().on('click', this.onMapClick).on('mousemove', this.onMouseMove).on('mouseout', this.onMouseOut).on('contextmenu', this.onMenu);
     this.history.open(this.date());
@@ -160,6 +169,8 @@ export class TrackBundleComponent implements OnInit, OnDestroy {
     cancelAnimationFrame(this.frame);
     this.frame = requestAnimationFrame(() => {
       if (this.selection.drawing()) { this.leave(); this.map().getContainer().style.cursor = ''; return; }
+      // Over a crossing point or its window, they speak: not the flights under them.
+      if ((e.originalEvent.target as Element | null)?.closest?.('.leaflet-popup, .dev-point')) { this.leave(); return; }
       const ids = this.layer!.at(e.latlng), id = ids[0] ?? null, track = this.history.shown().find(t => t.id === id);
       if (track) this.tip!.show(track, ids.length - 1, this.history.timezone(), e.containerPoint.x, e.containerPoint.y); else this.tip!.hide();
       this.hovered.set(id);

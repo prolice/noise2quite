@@ -86,3 +86,4 @@ button { cursor: pointer; }
     &:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 2px; } } }
 .tbp__offer a { margin-left: .3rem; font-weight: 600; }
 .tbp__verdict { margin-right: .3rem; color: #334155; }
+.tbp__out i { display: inline-block; width: 10px; height: 10px; margin-right: .35rem; border: 2px solid #fff; border-radius: 50%; background: #dc2626; box-shadow: 0 0 0 1px #dc2626; vertical-align: -1px; }

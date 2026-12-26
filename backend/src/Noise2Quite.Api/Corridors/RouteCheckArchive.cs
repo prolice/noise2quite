@@ -42,11 +42,14 @@ public sealed class RouteCheckArchive(AppDbContext db, RouteCheckService checks,
     RouteCheckDailyState state, IOptions<JsonOptions> json)
 {
     private static string Id(DateOnly date) => $"{date:yyyy-MM-dd}";
+    /// <summary>A setting that came with the crossings: the days kept before it do not have them.</summary>
+    private const string Since = "\"backNm\"";
 
     /// <summary>Of the routes and of the corridor: stored days computed with another one followed other rules.</summary>
     public string Fingerprint(IReadOnlyList<PublishedRoute> routes)
     {
-        var text = new StringBuilder(JsonSerializer.Serialize(checks.Settings));
+        // "engine": the way flights are judged, with the same routes and settings. 2 measures the distance to the nearest point of the route in turns.
+        var text = new StringBuilder(JsonSerializer.Serialize(checks.Settings)).Append("|engine 2");
         foreach (var r in routes.OrderBy(r => r.Id, StringComparer.Ordinal))
             text.Append('|').Append(r.Id).Append(r.Kind).Append(r.Runway).AppendJoin(';', r.Path.Select(p => $"{p.Lat:0.#####},{p.Lon:0.#####}"));
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())))[..12].ToLowerInvariant();
@@ -143,7 +146,7 @@ public sealed class RouteCheckArchive(AppDbContext db, RouteCheckService checks,
             {
                 Id = d.Id, Airport = d.Airport, Date = d.Date, ComputedAtUtc = d.ComputedAtUtc, By = d.By, Fingerprint = d.Fingerprint, Millis = d.Millis, Flights = d.Flights,
                 Followed = d.Followed, Deviated = d.Deviated, NotAssessable = d.NotAssessable, NoRoute = d.NoRoute, Overflights = d.Overflights, Local = d.Local,
-                DepartureRoutes = d.DepartureRoutes, ApproachRoutes = d.ApproachRoutes,
+                DepartureRoutes = d.DepartureRoutes, ApproachRoutes = d.ApproachRoutes, Settings = d.Settings,
             }).ToListAsync(ct);
     }
 
@@ -154,7 +157,8 @@ public sealed class RouteCheckArchive(AppDbContext db, RouteCheckService checks,
         var airport = airports.Current;
         if (await checks.RoutesAsync(airport, ct) is null) { state.LastNote = "No route is loaded for this airport."; return 0; }
         var today = TrackHistoryService.DateAt(airport, history.Now);
-        var kept  = (await ListAsync(today.AddDays(-RouteCheckDailyState.Days), ct)).Select(d => d.Date).ToHashSet();
+        // Days kept by the first version of the check, which did not say where a flight goes through the limit of its corridor: judged again, once.
+        var kept  = (await ListAsync(today.AddDays(-RouteCheckDailyState.Days), ct)).Where(d => d.Settings.Contains(Since)).Select(d => d.Date).ToHashSet();
         var stored = 0;
         for (var date = today.AddDays(-1); date >= today.AddDays(-RouteCheckDailyState.Days); date = date.AddDays(-1))
             if (!kept.Contains(Id(date)) && await StoreAsync(date, "daily check", ct) is not null) stored++;

@@ -25,7 +25,7 @@ public static class RouteCheckJson
         {
             e.Vertical, e.Kept, FromUtc = Math.Round(e.FromUtc, 1), ToUtc = Math.Round(e.ToUtc, 1), Seconds = Math.Round(e.Seconds, 1),
             FromNm = Math.Round(e.FromNm, 2), ToNm = Math.Round(e.ToNm, 2), Max = Math.Round(e.Max, e.Vertical ? 0 : 2), Over = Math.Round(e.Over, e.Vertical ? 0 : 2),
-            e.Side, HeightFt = Math.Round(e.HeightFt), e.Lat, e.Lon,
+            e.Side, HeightFt = Math.Round(e.HeightFt), e.Lat, e.Lon, Entry = Place(e.Entry, e.Vertical), Exit = e.Exit is { } x ? Place(x, e.Vertical) : null,
         }),
         Gaps = f.Check.Gaps.Select(g => new { FromUtc = Math.Round(g.FromUtc, 1), ToUtc = Math.Round(g.ToUtc, 1), FromNm = Math.Round(g.FromNm, 2), ToNm = Math.Round(g.ToNm, 2) }),
         // Along the route, to the side, limit there, outside: the line of the flight in its corridor.
@@ -36,6 +36,12 @@ public static class RouteCheckJson
               p.VerticalFt is { } v ? Math.Round(v) : null, p.VerticalLimitFt is { } l ? Math.Round(l) : null, p.Outside ? 1 : 0 }) : null,
         // Everything recorded in the air, to draw the flight: time, place, height above the runway.
         Track = positions ? f.Samples.Select(p => new[] { Math.Round(p.Utc, 1), Math.Round(p.Lat, 5), Math.Round(p.Lon, 5), Math.Round(p.HeightFt) }) : null,
+    };
+
+    private static object Place(Crossing c, bool vertical) => new
+    {
+        Utc = Math.Round(c.Utc, 1), Lat = Math.Round(c.Lat, 5), Lon = Math.Round(c.Lon, 5), HeightFt = Math.Round(c.HeightFt),
+        AlongNm = Math.Round(c.AlongNm, 2), Limit = Math.Round(c.Limit, vertical ? 0 : 2), c.Exact, OutDeg = Math.Round(c.OutDeg),
     };
 
     private static double? Round(double? value) => value is { } v ? Math.Round(v) : null;

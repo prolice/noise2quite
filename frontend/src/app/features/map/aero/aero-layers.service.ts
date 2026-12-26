@@ -232,7 +232,7 @@ export class AeroLayersService {
     for (const c of this.corridors()) {
       if (only && c.runway && c.runway !== only) continue;
       const layer: AeroLayer = c.kind === 'SID' ? 'depCorridors' : 'appCorridors', pane = `aero-${layer}`, on = hot === `cor-${c.id}`, kind = c.kind === 'SID' ? 'sid' : 'app';
-      const tip = `<b>${esc(c.id)}</b> <i>${esc(tr('corridor'))}</i>${c.runway ? '<br>' + esc(tr('runway {0}', c.runway)) : ''}<br>${esc(c.kind === 'SID' ? tr('Drawn over the first {0} NM', c.lengthNm) : tr('Judged on the last {0} NM', c.lengthNm))}`;
+      const tip = `<b>${esc(c.id)}</b> <i>${esc(tr('corridor'))}</i>${c.runway ? '<br>' + esc(tr('runway {0}', c.runway)) : ''}<br>${esc(c.kind === 'SID' ? tr('{0} NM drawn', c.lengthNm) : tr('Judged on the last {0} NM', c.lengthNm))}`;
       const key = c.ring.map(p => p.join(',')).join(' ');
       add(layer, L.polygon(c.ring, { pane, className: `aero-corridor aero-corridor--${kind}${on ? ' is-pointed' : ''}`, weight: on ? 2.8 : kind === 'app' ? 2 : 1.4, dashArray: kind === 'app' ? undefined : '6 5', fillOpacity: on ? 0.22 : outlines.has(key) ? 0 : kind === 'app' ? 0.22 : 0.03, opacity: outlines.has(key) && !on ? 0 : 1 })
         .bindTooltip(tip, { sticky: true, className: 'aero-tip' }));

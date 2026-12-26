@@ -10,6 +10,8 @@ public sealed class RouteLine
 
     public double LengthNm => _along[^1];
     public IReadOnlyList<(double X, double Y)> Points => _points;
+    /// <summary>Distance from the start of each point of the line: where it may turn.</summary>
+    public IReadOnlyList<double> Alongs => _along;
 
     /// <param name="turnRadiusNm">Aircraft do not fly the corner of a route: each one is rounded within this distance of its point.</param>
     public RouteLine(IReadOnlyList<(double Lat, double Lon)> path, (double Lat, double Lon) reference, double turnRadiusNm)
@@ -76,7 +78,9 @@ public sealed class RouteLine
             if (distance >= best) continue;
             best   = distance;
             along  = _along[i - 1] + length * t;
-            offset = ((p.X - a.X) * vy - (p.Y - a.Y) * vx) / length;
+            // The distance to the nearest point of the route, not to the straight line of this stretch carried on: in a turn they differ,
+            // and the corridor that is judged must be the one that is drawn.
+            offset = ((p.X - a.X) * vy - (p.Y - a.Y) * vx >= 0 ? 1 : -1) * distance;
             beyond = i == 1 && raw < 0 ? -1 : i == _points.Length - 1 && raw > 1 ? 1 : 0;
         }
         return (along, offset, beyond);
