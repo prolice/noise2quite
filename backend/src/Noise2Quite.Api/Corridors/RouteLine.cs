@@ -1,0 +1,70 @@
+namespace Noise2Quite.Api.Corridors;
+
+/// <summary>A published route as a line on a flat map around the airport: nautical miles east and north of a reference point.</summary>
+public sealed class RouteLine
+{
+    public const double NmPerDegree = 60.0405, FeetPerNm = 6076.12;
+
+    private readonly (double X, double Y)[] _points;
+    private readonly double[] _along;
+
+    public double LengthNm => _along[^1];
+    public IReadOnlyList<(double X, double Y)> Points => _points;
+
+    /// <param name="turnRadiusNm">Aircraft do not fly the corner of a route: each one is rounded within this distance of its point.</param>
+    public RouteLine(IReadOnlyList<(double Lat, double Lon)> path, (double Lat, double Lon) reference, double turnRadiusNm)
+    {
+        var corners = path.Select(p => Flat(p.Lat, p.Lon, reference)).ToList();
+        var points  = new List<(double X, double Y)>();
+        for (var i = 0; i < corners.Count; i++)
+        {
+            var b = corners[i];
+            if (i == 0 || i == corners.Count - 1 || turnRadiusNm <= 0) { points.Add(b); continue; }
+            var (a, c) = (corners[i - 1], corners[i + 1]);
+            double da = Distance(a, b), dc = Distance(c, b), cut = Math.Min(turnRadiusNm, Math.Min(da, dc) / 2);
+            if (cut <= 1e-6) { points.Add(b); continue; }
+            var from = (X: b.X + (a.X - b.X) / da * cut, Y: b.Y + (a.Y - b.Y) / da * cut);
+            var to   = (X: b.X + (c.X - b.X) / dc * cut, Y: b.Y + (c.Y - b.Y) / dc * cut);
+            for (var k = 0; k <= 8; k++)
+            {
+                double t = k / 8.0, u = 1 - t;
+                points.Add((u * u * from.X + 2 * u * t * b.X + t * t * to.X, u * u * from.Y + 2 * u * t * b.Y + t * t * to.Y));
+            }
+        }
+        _points = points.Where((p, i) => i == 0 || Distance(p, points[i - 1]) > 1e-9).ToArray();
+        _along  = new double[_points.Length];
+        for (var i = 1; i < _points.Length; i++) _along[i] = _along[i - 1] + Distance(_points[i], _points[i - 1]);
+    }
+
+    public static (double X, double Y) Flat(double lat, double lon, (double Lat, double Lon) reference)
+        => ((lon - reference.Lon) * NmPerDegree * Math.Cos(reference.Lat * Math.PI / 180), (lat - reference.Lat) * NmPerDegree);
+
+    private static double Distance((double X, double Y) a, (double X, double Y) b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2));
+
+    /// <summary>
+    /// The nearest point of the route, not before <paramref name="fromNm"/>: an aircraft does not fly back along its route.
+    /// </summary>
+    /// <returns>
+    /// AlongNm: distance from the start of the route. OffsetNm: to the right (+) or to the left (−) of the direction of the route.
+    /// Beyond: −1 when the position is abeam a point before the start, +1 after the end, where there is no route to compare with.
+    /// </returns>
+    public (double AlongNm, double OffsetNm, int Beyond) Project((double X, double Y) p, double fromNm = 0)
+    {
+        var (best, along, offset, beyond) = (double.MaxValue, fromNm, 0.0, 0);
+        for (var i = 1; i < _points.Length; i++)
+        {
+            if (_along[i] < fromNm) continue;
+            var (a, b) = (_points[i - 1], _points[i]);
+            double vx = b.X - a.X, vy = b.Y - a.Y, length = _along[i] - _along[i - 1];
+            var raw = ((p.X - a.X) * vx + (p.Y - a.Y) * vy) / (length * length);
+            var t   = Math.Clamp(raw, Math.Clamp((fromNm - _along[i - 1]) / length, 0, 1), 1);
+            var distance = Distance(p, (a.X + vx * t, a.Y + vy * t));
+            if (distance >= best) continue;
+            best   = distance;
+            along  = _along[i - 1] + length * t;
+            offset = ((p.X - a.X) * vy - (p.Y - a.Y) * vx) / length;
+            beyond = i == 1 && raw < 0 ? -1 : i == _points.Length - 1 && raw > 1 ? 1 : 0;
+        }
+        return (along, offset, beyond);
+    }
+}

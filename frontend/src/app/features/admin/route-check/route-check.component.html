@@ -1,0 +1,356 @@
+<div class="admin-page measures">
+  <nav class="admin-topbar" role="navigation" aria-label="Admin navigation">
+    <a class="admin-topbar__brand" routerLink="/map" title="Noise2Quite — back to map">🎧 Noise2Quite</a>
+    <span class="admin-topbar__sep"></span>
+    <span class="admin-topbar__section">Admin</span>
+    <div class="admin-topbar__nav">
+      <a class="admin-topbar__nav-link" routerLink="/admin">Users</a>
+      <a class="admin-topbar__nav-link" routerLink="/admin/access-levels">Roles</a>
+      <a class="admin-topbar__nav-link" routerLink="/admin/nights">Night runs</a>
+      <a class="admin-topbar__nav-link" routerLink="/admin/stations">Stations</a>
+      <a class="admin-topbar__nav-link" routerLink="/admin/measures">Measures</a>
+      <a class="admin-topbar__nav-link" routerLink="/admin/analysis">Noise analysis</a>
+      <a class="admin-topbar__nav-link" routerLink="/admin/charts">Route charts</a>
+      <a class="admin-topbar__nav-link admin-topbar__nav-link--active" routerLink="/admin/route-check" aria-current="page">Route check</a>
+    </div>
+    <span class="admin-topbar__spacer"></span>
+    <button type="button" class="admin-topbar__back look" (click)="theme.toggle()"
+            [attr.aria-label]="theme.theme() === 'dark' ? 'Light theme' : 'Dark theme'">{{ theme.theme() === 'dark' ? '☀' : '☾' }}</button>
+    <a class="admin-topbar__back" routerLink="/map">← Map</a>
+  </nav>
+
+  <main class="admin-content rc">
+    @if (error()) { <div class="note note--bad" role="alert">⚠ {{ error() }}</div> }
+
+    <header class="head rc__head">
+      <div>
+        <h1>Route check</h1>
+        <p>Every departure and arrival of a day against the published routes{{ data() ? ' of ' + data()!.airport : '' }}. Each flight is given the route it is nearest to,
+          then followed position by position inside the corridor of that route. A deviation is a fact, not a fault: air traffic control often gives another heading.</p>
+      </div>
+      <div class="rc__pick">
+        <label>Day
+          <select class="pick" (change)="choose($any($event.target).value)" [disabled]="!days().length">
+            @for (d of days(); track d.date) { <option [value]="d.date" [selected]="d.date === date()">{{ dayName(d.date) }} · {{ d.tracks }} tracks</option> }
+          </select>
+        </label>
+        <button type="button" class="b" (click)="download()" [disabled]="!flights().length">Download CSV</button>
+      </div>
+    </header>
+
+    <!-- ── The day at a glance ─────────────────────────────────────────────────────────── -->
+    <section class="hero rc__hero" aria-labelledby="day-title" [attr.aria-busy]="loading()">
+      <div class="hero__glow"></div>
+      <div class="rc__hero-head">
+        <div>
+          <h2 id="day-title">The day in the corridor</h2>
+          <p>Each line is one flight, laid along its route: how far to the side at each distance. Point at a line, click to open the flight.</p>
+        </div>
+        <ul class="rc__key" aria-label="Legend">
+          <li><i class="k k--corridor"></i>Corridor, margin included</li>
+          <li><i class="k k--followed"></i>✓ Followed</li>
+          <li><i class="k k--deviated"></i>▲ Deviation</li>
+          <li><i class="k k--outside"></i>Outside</li>
+          <li><i class="k k--holes"></i>◌ Not assessable</li>
+        </ul>
+      </div>
+      <div class="rc__fan">
+        <canvas #fan (mousemove)="fanMove($event)" (mouseleave)="fanTip.set(null)" (click)="fanClick($event)"
+                role="img" [attr.aria-label]="'Offset to the side of ' + flights().length + ' flights along their routes. The same figures are in the tables below.'"></canvas>
+        @if (fanTip(); as tip) {
+          <div class="rc__tip" [style.left.px]="tip.x" [style.top.px]="tip.y">
+            <b>{{ tip.flight.callsign?.trim() || tip.flight.icao24 }} <small>{{ tip.flight.aircraftType }}</small></b>
+            <span>{{ sign[tip.flight.verdict] }} {{ verdictName[tip.flight.verdict] }} · {{ moment(tip.flight) }}</span>
+            <span>{{ routeName(tip.flight.assignment) }}</span>
+          </div>
+        }
+        @if (loading()) { <div class="rc__wait"><i></i>Comparing the day with the routes…</div> }
+        @else if (data() && !flights().length) { <div class="rc__wait">No departure nor arrival was archived that day.</div> }
+      </div>
+
+      <ul class="tiles rc__tiles">
+        <li>
+          <span class="tiles__name">Followed their route</span>
+          <span class="tiles__value">{{ percent(share()) }}</span>
+          <div class="meter"><i [style.width.%]="(share() ?? 0) * 100"></i></div>
+          <small>{{ all().Followed }} of the {{ all().Followed + all().Deviated }} flights that could be judged</small>
+        </li>
+        <li>
+          <span class="tiles__name">▲ Deviations</span>
+          <span class="tiles__value">{{ all().Deviated }}</span>
+          <small>{{ deviationFigures().lateral }} to the side · {{ deviationFigures().vertical }} in height
+            @if (deviationFigures().seconds != null) { · {{ deviationFigures().seconds | number: '1.0-0' }} s outside (median) }</small>
+        </li>
+        <li>
+          <span class="tiles__name">◌ Not judged</span>
+          <span class="tiles__value">{{ all().NotAssessable + all().NoRoute }}</span>
+          <small>of {{ all().total }} departures and arrivals · {{ (data()?.overflights ?? 0) + (data()?.local ?? 0) }} other movements are not compared</small>
+        </li>
+        <li>
+          <span class="tiles__name">Route detected with high confidence</span>
+          <span class="tiles__value">{{ assigned().high }}<small> / {{ assigned().total }}</small></span>
+          <div class="meter"><i [style.width.%]="assigned().total ? assigned().high / assigned().total * 100 : 0"></i></div>
+          <small>{{ assigned().medium }} medium · {{ assigned().low }} low · {{ assigned().shared }} on a line shared by several routes</small>
+        </li>
+      </ul>
+    </section>
+
+    @if (data(); as d) {
+      <!-- ── What was detected, what was not judged ─────────────────────────────────────── -->
+      <div class="pair">
+        <section class="card" aria-labelledby="dev-title">
+          <div class="card__head"><h2 id="dev-title">▲ What was detected</h2><span>{{ deviations().length }} {{ deviations().length === 1 ? 'flight' : 'flights' }} outside their corridor for {{ d.settings.minSeconds }} s or more, the farthest first</span></div>
+          @if (!deviations().length) { <p class="empty">✓ No flight left its corridor that day.</p> }
+          <ol class="rc__cases">
+            @for (x of deviations(); track x.flight.id) {
+              <li>
+                <button type="button" class="rc__case" [attr.aria-pressed]="pickedId() === x.flight.id" (click)="pick(x.flight.id)">
+                  <span class="rc__case-who"><b>{{ x.flight.callsign?.trim() || x.flight.icao24 }}</b> {{ x.flight.aircraftType }} · {{ x.flight.kind === 'Departure' ? '↗ departure' : '↘ arrival' }} {{ moment(x.flight) }}
+                    <em>{{ routeName(x.flight.assignment) }}</em></span>
+                  @for (line of x.why; track $index) { <span class="rc__case-why">{{ line }}</span> }
+                </button>
+              </li>
+            }
+          </ol>
+        </section>
+
+        <section class="card" aria-labelledby="not-title">
+          <div class="card__head"><h2 id="not-title">◌ What was not judged, and why</h2><span>{{ all().NotAssessable + all().NoRoute }} of {{ all().total }} flights</span></div>
+          @if (!unjudged().length) { <p class="empty">✓ Every departure and arrival could be judged.</p> }
+          <ul class="rc__reasons">
+            @for (r of unjudged(); track r.reason) {
+              <li>
+                <div class="rc__reason-head"><b class="rc__count">{{ r.flights.length }}</b><h3>{{ r.title }}</h3></div>
+                <p class="hint">{{ r.one || r.reason === 'rebuilt' || r.reason === 'no-route' || r.reason === 'no-height' ? r.why : 'For instance, ' + (r.flights[0].callsign?.trim() || r.flights[0].icao24) + ': ' + r.why }}</p>
+                <div class="rc__chips">
+                  @for (f of r.flights; track f.id) { <button type="button" [attr.aria-pressed]="pickedId() === f.id" (click)="pick(f.id)">{{ f.callsign?.trim() || f.icao24 }}</button> }
+                </div>
+              </li>
+            }
+            <li>
+              <div class="rc__reason-head"><b class="rc__count">{{ d.overflights + d.local }}</b><h3>Not a departure nor an arrival</h3></div>
+              <p class="hint">{{ d.overflights }} overflights and {{ d.local }} local flights cross the zone without a published route of this airport to compare with.</p>
+            </li>
+          </ul>
+          <p class="hint rc__rules">Rules in force: corridor of {{ d.settings.halfWidthNm }} NM each side plus {{ d.settings.marginNm }} NM of margin · departures judged up to {{ d.settings.ceilingFt | number }} ft,
+            arrivals on the last {{ d.settings.approachNm }} NM · a stay outside counts from {{ d.settings.minSeconds }} s · a hole is {{ d.settings.gapSeconds }} s without a position ·
+            {{ d.departureRoutes }} departure routes and {{ d.approachRoutes }} approaches loaded.</p>
+        </section>
+      </div>
+
+      <!-- ── One flight ──────────────────────────────────────────────────────────────────── -->
+      <div class="rc__desk">
+        <section #detailBox class="card rc__flight" aria-labelledby="flight-title" [attr.aria-busy]="detailLoading()">
+          @if (picked(); as f) {
+            <div class="rc__flight-head">
+              <button type="button" class="b" (click)="step(-1)" aria-label="Previous flight in the list">←</button>
+              <h2 id="flight-title">{{ f.callsign?.trim() || f.icao24 }}</h2>
+              <span>{{ f.aircraftType }} · {{ f.kind === 'Departure' ? '↗ departure' : '↘ arrival' }} · {{ time(f.startUtc) }} → {{ time(f.endUtc) }} · {{ f.icao24 }}</span>
+              <span class="verdict" [attr.data-verdict]="f.verdict">{{ sign[f.verdict] }} {{ verdictName[f.verdict] }}</span>
+              <button type="button" class="b" (click)="step(1)" aria-label="Next flight in the list">→</button>
+              <button type="button" class="b b--quiet" (click)="pick(null)" aria-label="Close the flight" title="Close (Esc)">✕</button>
+            </div>
+
+            <div class="rc__why">
+              <div>
+                <h3>Why this verdict</h3>
+                <ul>@for (line of pickedWhy(); track $index) { <li>{{ line }}</li> }</ul>
+              </div>
+              @if (f.assignment; as a) {
+                <div class="rc__assign">
+                  <h3>Route detected</h3>
+                  <p class="rc__route"><b>{{ a.route }}</b>@if (a.same.length) { <small> or {{ a.same.join(', ') }}</small> } <span>runway {{ a.runway || '?' }}</span></p>
+                  <div class="rc__conf" [attr.data-level]="confidenceOf(a.confidence)">
+                    <span>Confidence <b>{{ a.confidence * 100 | number: '1.0-0' }} %</b> · {{ confidenceOf(a.confidence) }}</span>
+                    <div class="rc__bar"><i [style.width.%]="a.confidence * 100"></i></div>
+                  </div>
+                  <p class="hint">{{ pickedAssigned() }}</p>
+                  @if (candidates().length > 1) {
+                    <table class="rc__cand">
+                      <caption>Mean distance to each route (NM), over what was recorded</caption>
+                      <tbody>
+                        @for (c of candidates(); track c.id) {
+                          <tr [class.is-first]="c.first" [class.is-same]="c.same">
+                            <th scope="row">{{ c.first ? '●' : c.same ? '≈' : '' }} {{ c.id }}</th>
+                            <td><div class="rc__bar"><i [style.width.%]="c.share"></i></div></td>
+                            <td class="num">{{ c.trackOffsetNm | number: '1.2-2' }}</td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                  }
+                </div>
+              }
+            </div>
+
+            @if (charts(); as c) {
+              <div class="rc__read" role="status">
+                @if (cursor(); as p) {
+                  <b>{{ p.time }}</b>
+                  <span>{{ p.along | number: '1.1-1' }} NM {{ c.departure ? 'after the runway' : 'before the threshold' }}</span>
+                  <span [class.is-out]="p.outside">{{ p.offset === 0 ? 'on the axis' : ((p.offset > 0 ? p.offset : -p.offset) | number: '1.2-2') + ' NM ' + (p.offset > 0 ? 'right' : 'left') }} · limit {{ p.limit | number: '1.2-2' }} NM</span>
+                  <span>{{ p.height | number: '1.0-0' }} ft above the runway@if (p.vertical != null) { · {{ p.vertical > 0 ? '+' : '−' }}{{ (p.vertical > 0 ? p.vertical : -p.vertical) | number: '1.0-0' }} ft against the {{ c.departure ? 'floor' : 'slope' }} }</span>
+                } @else { <span class="hint">Point at a chart to read one position in the three pictures.</span> }
+              </div>
+
+              <div class="rc__views">
+                <div class="rc__col">
+                  <figure>
+                    <figcaption><b>To the side</b> · distance to the axis of the route (NM)
+                      <span class="rc__key2"><i class="k k--band"></i>corridor <i class="k k--flight"></i>flight <i class="k k--out"></i>▲ outside {{ d.settings.minSeconds }} s or more</span></figcaption>
+                    <svg class="plot" [attr.viewBox]="'0 0 ' + lateralBox.w + ' ' + lateralBox.h" (mousemove)="point($event, lateralBox)" (mouseleave)="hover.set(null)" role="img"
+                         [attr.aria-label]="'Offset to the side along the route. ' + pickedWhy().join(' ')">
+                      @for (t of c.lateral.y; track t.y) { <line class="grid" [attr.x1]="lateralBox.l" [attr.x2]="lateralBox.w - lateralBox.r" [attr.y1]="t.y" [attr.y2]="t.y" /><text class="tick" [attr.x]="lateralBox.l - 6" [attr.y]="t.y + 3.5" text-anchor="end">{{ t.text }}</text> }
+                      @for (t of c.lateral.x; track t.x) { <text class="tick" [attr.x]="t.x" [attr.y]="lateralBox.h - 10" text-anchor="middle">{{ t.text }}</text> }
+                      <text class="tick tick--side" [attr.x]="lateralBox.l + 4" [attr.y]="lateralBox.t + 8">left</text>
+                      <text class="tick tick--side" [attr.x]="lateralBox.l + 4" [attr.y]="lateralBox.h - lateralBox.b - 4">right</text>
+                      @for (g of c.lateral.gaps; track $index) { <rect class="hole" [attr.x]="g.x" [attr.y]="lateralBox.t" [attr.width]="g.w" [attr.height]="lateralBox.h - lateralBox.t - lateralBox.b" /> }
+                      <path class="band" [attr.d]="c.lateral.band" /><path class="edge" [attr.d]="c.lateral.top" /><path class="edge" [attr.d]="c.lateral.bottom" />
+                      <line class="axis" [attr.x1]="lateralBox.l" [attr.x2]="lateralBox.w - lateralBox.r" [attr.y1]="c.lateral.zero" [attr.y2]="c.lateral.zero" />
+                      <path class="flight" [attr.d]="c.lateral.flight" /><path class="out" [attr.d]="c.lateral.outside" />
+                      @for (m of c.lateral.marks; track $index) {
+                        <circle class="mark" [attr.cx]="m.x" [attr.cy]="m.y" r="4.5" />
+                        @if (m.text) { <text class="label" [attr.x]="m.x > lateralBox.w - 170 ? m.x - 8 : m.x + 8" [attr.y]="m.up ? m.y - 9 : m.y + 16" [attr.text-anchor]="m.x > lateralBox.w - 170 ? 'end' : 'start'">▲ {{ m.text }}</text> }
+                      }
+                      @if (cursor(); as p) { <line class="cross" [attr.x1]="p.lx" [attr.x2]="p.lx" [attr.y1]="lateralBox.t" [attr.y2]="lateralBox.h - lateralBox.b" /><circle class="dot" [attr.cx]="p.lx" [attr.cy]="p.ly" r="4.5" /> }
+                    </svg>
+                  </figure>
+                  <figure>
+                    <figcaption><b>In height</b> · feet above the runway, along the same distance (NM {{ c.departure ? 'after the runway' : 'before the threshold' }})
+                      <span class="rc__key2">@if (c.departure) { <i class="k k--floor"></i>climb floor } @else if (c.vertical.has) { <i class="k k--band"></i>slope and tolerance }</span></figcaption>
+                    <svg class="plot" [attr.viewBox]="'0 0 ' + verticalBox.w + ' ' + verticalBox.h" (mousemove)="point($event, verticalBox)" (mouseleave)="hover.set(null)" role="img" aria-label="Height above the runway along the route.">
+                      @for (t of c.vertical.y; track t.y) { <line class="grid" [attr.x1]="verticalBox.l" [attr.x2]="verticalBox.w - verticalBox.r" [attr.y1]="t.y" [attr.y2]="t.y" /><text class="tick" [attr.x]="verticalBox.l - 6" [attr.y]="t.y + 3.5" text-anchor="end">{{ t.text }}</text> }
+                      @for (t of c.vertical.x; track t.x) { <text class="tick" [attr.x]="t.x" [attr.y]="verticalBox.h - 10" text-anchor="middle">{{ t.text }}</text> }
+                      @for (g of c.vertical.gaps; track $index) { <rect class="hole" [attr.x]="g.x" [attr.y]="verticalBox.t" [attr.width]="g.w" [attr.height]="verticalBox.h - verticalBox.t - verticalBox.b" /> }
+                      @if (c.vertical.under) { <path class="under" [attr.d]="c.vertical.under" /><path class="edge" [attr.d]="c.vertical.limit" /> }
+                      @if (c.vertical.band) { <path class="band" [attr.d]="c.vertical.band" /><path class="edge" [attr.d]="c.vertical.slope" /> }
+                      @if (c.vertical.ceiling != null) { <line class="edge" [attr.x1]="verticalBox.l" [attr.x2]="verticalBox.w - verticalBox.r" [attr.y1]="c.vertical.ceiling" [attr.y2]="c.vertical.ceiling" /><text class="tick" [attr.x]="verticalBox.w - verticalBox.r - 4" [attr.y]="c.vertical.ceiling - 5" text-anchor="end">judged up to here</text> }
+                      <path class="flight" [attr.d]="c.vertical.flight" /><path class="out" [attr.d]="c.vertical.outside" />
+                      @if (cursor(); as p) { <line class="cross" [attr.x1]="p.vx" [attr.x2]="p.vx" [attr.y1]="verticalBox.t" [attr.y2]="verticalBox.h - verticalBox.b" /><circle class="dot" [attr.cx]="p.vx" [attr.cy]="p.vy" r="4.5" /> }
+                    </svg>
+                  </figure>
+                </div>
+                <figure class="rc__plan">
+                  <figcaption><b>From above</b> · north up <span class="rc__key2"><i class="k k--whole"></i>recorded <i class="k k--flight"></i>judged</span></figcaption>
+                  <svg class="plot" [attr.viewBox]="'0 0 ' + planBox.w + ' ' + planBox.h" role="img" aria-label="The recorded flight seen from above, with the stretch that is judged.">
+                    <path class="whole" [attr.d]="c.plan.whole" /><path class="flight" [attr.d]="c.plan.judged" /><path class="out" [attr.d]="c.plan.outside" />
+                    @for (w of c.plan.worst; track $index) { <circle class="mark" [attr.cx]="w[0]" [attr.cy]="w[1]" r="5" /> }
+                    <rect class="rwy" [attr.x]="c.plan.runway[0] - 4" [attr.y]="c.plan.runway[1] - 4" width="8" height="8" rx="2" />
+                    <text class="label" [attr.x]="c.plan.runway[0] + 8" [attr.y]="c.plan.runway[1] + 4">{{ c.plan.runwayText }}</text>
+                    <line class="scale" x1="14" [attr.x2]="14 + c.plan.bar" [attr.y1]="planBox.h - 12" [attr.y2]="planBox.h - 12" /><text class="tick" x="14" [attr.y]="planBox.h - 18">{{ c.plan.barText }}</text>
+                    <text class="tick" [attr.x]="planBox.w - 14" y="18" text-anchor="end">N ↑</text>
+                    @if (cursor(); as p) { <circle class="dot" [attr.cx]="p.px" [attr.cy]="p.py" r="5" /> }
+                  </svg>
+                </figure>
+              </div>
+            } @else if (detailLoading()) { <p class="empty">Reading the positions of the flight…</p> }
+            @else if (f.verdict === 'NoRoute' || f.reason === 'rebuilt') { <p class="empty">Nothing was judged for this flight: there is no line to draw.</p> }
+          } @else {
+            <h2 id="flight-title">One flight, position by position</h2>
+            <p class="empty">Pick a flight: on the picture of the day, in the lists above, or in the table beside.</p>
+          }
+        </section>
+
+        <section class="card rc__list" aria-labelledby="list-title">
+          <div class="card__head"><h2 id="list-title">Flights</h2><span>{{ shown().length }} of {{ flights().length }}</span></div>
+          <div class="rc__filters">
+            <div class="seg" role="group" aria-label="Verdict">
+              <button type="button" [attr.aria-pressed]="filter() === 'all'" (click)="filter.set('all')">All</button>
+              @for (v of verdicts; track v) { <button type="button" [attr.aria-pressed]="filter() === v" (click)="filter.set(v)">{{ sign[v] }} {{ all()[v] }}</button> }
+            </div>
+            <div class="seg" role="group" aria-label="Movement">
+              <button type="button" [attr.aria-pressed]="kind() === 'all'" (click)="kind.set('all')">All</button>
+              <button type="button" [attr.aria-pressed]="kind() === 'Departure'" (click)="kind.set('Departure')">↗ Dep.</button>
+              <button type="button" [attr.aria-pressed]="kind() === 'Arrival'" (click)="kind.set('Arrival')">↘ Arr.</button>
+            </div>
+            <input type="search" class="pick" placeholder="Callsign, type, route…" aria-label="Search a flight" [value]="search()" (input)="search.set($any($event.target).value)" />
+          </div>
+          <ul class="rc__rows">
+            @for (f of shown(); track f.id) {
+              <li>
+                <button type="button" [attr.aria-pressed]="pickedId() === f.id" (click)="pick(f.id, false)">
+                  <span class="rc__time">{{ moment(f) }} {{ f.kind === 'Departure' ? '↗' : '↘' }}</span>
+                  <span class="rc__who"><b>{{ f.callsign?.trim() || f.icao24 }}</b> <small>{{ f.aircraftType }}</small></span>
+                  <span class="verdict" [attr.data-verdict]="f.verdict">{{ sign[f.verdict] }} {{ f.verdict === 'Deviated' ? worst(f) : verdictName[f.verdict] }}</span>
+                  <span class="rc__assigned">@if (f.assignment; as a) { {{ routeName(a) }} <i class="rc__pips" [attr.data-level]="confidenceOf(a.confidence)" [attr.title]="'Confidence ' + (a.confidence * 100 | number: '1.0-0') + ' %'"><span class="sr">confidence {{ confidenceOf(a.confidence) }}</span></i> } @else { — }</span>
+                </button>
+              </li>
+            } @empty { <li class="empty">No flight matches.</li> }
+          </ul>
+        </section>
+      </div>
+
+      <!-- ── Statistics ──────────────────────────────────────────────────────────────────── -->
+      <div class="pair pair--wide">
+        <section class="card" aria-labelledby="hours-title">
+          <div class="card__head"><h2 id="hours-title">Through the day</h2><span>flights per hour at the airport, by verdict</span>
+            <span class="rc__key2">@for (v of verdicts; track v) { <i class="k" [attr.data-verdict]="v"></i>{{ sign[v] }} {{ verdictName[v] }} }</span></div>
+          <svg class="plot" [attr.viewBox]="'0 0 ' + hours().w + ' ' + hours().h" role="img" aria-label="Flights per hour by verdict. The figures are in the table of flights.">
+            @for (g of hours().grid; track g.v) { <line class="grid" x1="30" [attr.x2]="hours().w - 6" [attr.y1]="g.y" [attr.y2]="g.y" /><text class="tick" x="24" [attr.y]="g.y + 3.5" text-anchor="end">{{ g.v }}</text> }
+            @for (b of hours().bars; track b.hour) {
+              <g class="col"><title>{{ b.text }}</title>
+                <rect class="hit" [attr.x]="b.x - 2" y="0" [attr.width]="b.w + 4" [attr.height]="hours().base" />
+                @for (p of b.parts; track p.verdict) { <rect class="part" [attr.data-verdict]="p.verdict" [attr.x]="b.x" [attr.y]="p.y" [attr.width]="b.w" [attr.height]="p.h" rx="2" /> }
+                @if (b.hour % 2 === 0) { <text class="tick" [attr.x]="b.x + b.w / 2" [attr.y]="hours().h - 8" text-anchor="middle">{{ b.hour }}</text> }
+              </g>
+            }
+          </svg>
+        </section>
+        <section class="card" aria-labelledby="spread-title">
+          <div class="card__head"><h2 id="spread-title">How tight inside the corridor</h2><span>mean distance to the axis per flight (NM)</span></div>
+          <svg class="plot" [attr.viewBox]="'0 0 ' + spread().w + ' ' + spread().h" role="img" [attr.aria-label]="'Mean distance to the axis of ' + spread().count + ' flights.'">
+            @for (g of spread().grid; track g.v) { <line class="grid" x1="30" [attr.x2]="spread().w - 6" [attr.y1]="g.y" [attr.y2]="g.y" /><text class="tick" x="24" [attr.y]="g.y + 3.5" text-anchor="end">{{ g.v }}</text> }
+            @for (b of spread().bars; track $index) {
+              <g class="col"><title>{{ b.text }}</title><rect class="hit" [attr.x]="b.x" y="0" [attr.width]="b.w" [attr.height]="spread().base" />
+                <rect class="part part--one" [attr.x]="b.x" [attr.y]="b.y" [attr.width]="b.w" [attr.height]="b.h" rx="2" />
+                @if (b.label) { <text class="tick" [attr.x]="b.x" [attr.y]="spread().h - 8" text-anchor="middle">{{ b.label }}</text> }</g>
+            }
+          </svg>
+          <p class="hint">Median {{ spread().median == null ? '–' : (spread().median | number: '1.2-2') }} NM · {{ spread().within }} of {{ spread().count }} flights within 0.05 NM of the axis on average.</p>
+        </section>
+      </div>
+
+      <section class="card" aria-labelledby="routes-title">
+        <div class="card__head"><h2 id="routes-title">By detected route</h2><span>the route each flight is nearest to over the first {{ d.settings.assignNm }} NM recorded; “or” joins routes that follow the same line that far</span></div>
+        <div class="rc__table">
+          <table>
+            <thead><tr><th scope="col">Route</th><th scope="col" class="num">Flights</th><th scope="col">Verdicts</th><th scope="col" class="num">✓ Followed</th><th scope="col" class="num">▲ Deviations</th><th scope="col" class="num">◌ Not judged</th><th scope="col" class="num">Median offset</th><th scope="col" class="num">Mean confidence</th></tr></thead>
+            <tbody>
+              @for (r of routes(); track r.name) {
+                <tr>
+                  <th scope="row">{{ r.name }}<small>{{ r.note }}</small></th>
+                  <td class="num">{{ r.total }}</td>
+                  <td><div class="rc__stack" aria-hidden="true">@for (v of verdicts; track v) { @if (r[v]) { <i [attr.data-verdict]="v" [style.flex-grow]="r[v]"></i> } }</div></td>
+                  <td class="num">{{ r.Followed }}</td><td class="num">{{ r.Deviated }}</td><td class="num">{{ r.NotAssessable + r.NoRoute }}</td>
+                  <td class="num">{{ r.offsetNm == null ? '–' : (r.offsetNm | number: '1.2-2') + ' NM' }}</td>
+                  <td class="num">{{ r.confidence == null ? '–' : (r.confidence * 100 | number: '1.0-0') + ' %' }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <div class="pair">
+        @for (block of [{ id: 'kinds', title: 'By movement', head: 'Movement', rows: kindRows() }, { id: 'ops', title: 'By operator', head: 'Operator', rows: operators() }, { id: 'types', title: 'By aircraft type', head: 'Aircraft type', rows: types() }]; track block.id) {
+          <section class="card" [class.rc__full]="block.id === 'kinds'" [attr.aria-label]="block.title">
+            <div class="card__head"><h2>{{ block.title }}</h2>@if (block.id !== 'kinds') { <span>the eight with the most flights</span> }</div>
+            <div class="rc__table">
+              <table>
+                <thead><tr><th scope="col">{{ block.head }}</th><th scope="col" class="num">Flights</th><th scope="col">Verdicts</th><th scope="col" class="num">✓</th><th scope="col" class="num">▲</th><th scope="col" class="num">◌</th><th scope="col" class="num">Median offset</th></tr></thead>
+                <tbody>
+                  @for (r of block.rows; track r.name) {
+                    <tr><th scope="row">{{ r.name }}</th><td class="num">{{ r.total }}</td>
+                      <td><div class="rc__stack" aria-hidden="true">@for (v of verdicts; track v) { @if (r[v]) { <i [attr.data-verdict]="v" [style.flex-grow]="r[v]"></i> } }</div></td>
+                      <td class="num">{{ r.Followed }}</td><td class="num">{{ r.Deviated }}</td><td class="num">{{ r.NotAssessable + r.NoRoute }}</td>
+                      <td class="num">{{ r.offsetNm == null ? '–' : (r.offsetNm | number: '1.2-2') + ' NM' }}</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </section>
+        }
+      </div>
+    }
+  </main>
+</div>

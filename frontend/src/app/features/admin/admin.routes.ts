@@ -46,4 +46,9 @@ export const ADMIN_ROUTES: Routes = [
     path: 'charts',
     loadComponent: () => import('./charts/charts.component').then(m => m.AdminChartsComponent),
   },
+  {
+    // How the flights of a day followed the published routes. The API lets in the accounts that receive the routes.
+    path: 'route-check',
+    loadComponent: () => import('./route-check/route-check.component').then(m => m.AdminRouteCheckComponent),
+  },
 ];

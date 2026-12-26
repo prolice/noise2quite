@@ -17,6 +17,7 @@ import { countryFlag, getFlagImageUrl } from '../../../../core/utils/country-fla
 import { environment } from '../../../../../environments/environment';
 import { NoiseFootprintLayerService } from '../../services/noise-footprint-layer.service';
 import { FlightNoiseComponent } from './flight-noise.component';
+import { DetectedRouteComponent } from './detected-route.component';
 import { HelpComponent } from '../../../../core/help/help.component';
 import { TextPipe, tr } from '../../../../core/i18n/i18n';
 
@@ -34,7 +35,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
 @Component({
   selector: 'app-aircraft-popup',
   standalone: true,
-  imports: [CommonModule, DecimalPipe, DatePipe, FlightNoiseComponent, HelpComponent, TextPipe],
+  imports: [CommonModule, DecimalPipe, DatePipe, FlightNoiseComponent, DetectedRouteComponent, HelpComponent, TextPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="acp" [class.acp--replay]="_pastStart() !== null" [class.acp--compact]="compact()">
@@ -306,6 +307,8 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
             <span class="acp__meta-teaser-caret">›</span>
           </div>
         }
+
+        @if (isAircraft()) { <app-detected-route [icao24]="_aircraft().icao24" [start]="flightStart()" /> }
 
         @if (photo()) {
           <div class="acp__footer">

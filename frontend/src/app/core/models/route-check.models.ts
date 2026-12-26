@@ -1,0 +1,58 @@
+/** Mirrors RouteCheckEndpoints.cs: how the archived flights followed the published routes. Times are Unix seconds. */
+export type RouteVerdict = 'Followed' | 'Deviated' | 'NotAssessable' | 'NoRoute';
+export type RouteReason = 'rebuilt' | 'no-height' | 'no-route' | 'off-routes' | 'not-in-reach' | 'holes';
+
+/** The settings of the corridors that matter to a reader. */
+export interface CorridorSettings {
+  halfWidthNm: number; marginNm: number; minSeconds: number; ceilingFt: number; approachNm: number; gapSeconds: number; gapShare: number;
+  floorFtPerNm: number; slopeDeg: number; assignNm: number; sameRouteNm: number; skipNm: number; minPositions: number;
+  startHalfWidthNm: number; splay: number; coneDeg: number; coneBaseNm: number;
+}
+
+/** The route a flight is taken to have flown: the nearest over everything recorded. A deduction, not the clearance. */
+export interface RouteAssignment {
+  route: string; runway: string;
+  /** Mean distance to its axis (NM). */
+  offsetNm: number;
+  /** 0 to 1: near the route, and far from the next one. */
+  confidence: number;
+  /** Routes that cannot be told from it on what was recorded. */
+  same: string[];
+  next: string | null; nextOffsetNm: number | null;
+  trackNm: number; positions: number;
+}
+
+export interface RouteCandidate { id: string; runway: string; meanOffsetNm: number; positions: number; trackOffsetNm: number; trackPositions: number; trackNm: number; }
+
+/** One stay outside the corridor. Side: +1 right or above, −1 left or below. Max and over: NM to the side, ft when vertical. */
+export interface RouteExcursion {
+  vertical: boolean; kept: boolean; fromUtc: number; toUtc: number; seconds: number; fromNm: number; toNm: number;
+  max: number; over: number; side: number; heightFt: number; lat: number; lon: number;
+}
+export interface RouteGap { fromUtc: number; toUtc: number; fromNm: number; toNm: number; }
+
+export interface RouteCheckFlight {
+  id: string; icao24: string; callsign: string | null; aircraftType: string | null; kind: 'Arrival' | 'Departure'; startUtc: number; endUtc: number;
+  verdict: RouteVerdict; reason: RouteReason | null; route: string | null; runway: string | null;
+  /** Left the assigned route, but stayed inside one that looks the same: not marked. */
+  benefitOfDoubt: boolean;
+  assignment: RouteAssignment | null;
+  sampleCount: number; firstHeightFt: number | null; lastHeightFt: number | null;
+  /** Positions inside the stretch that is judged. */
+  judged: number; meanOffsetNm: number | null; gapShare: number;
+  candidates: RouteCandidate[]; excursions: RouteExcursion[]; gaps: RouteGap[];
+  /** Along the route (NM), to the side (NM, + right), limit there (NM), outside (1 or 0). Only when asked for. */
+  path: [number, number, number, number][] | null;
+  /** utc, lat, lon, heightFt, alongNm, offsetNm, limitNm, verticalFt, verticalLimitFt, outside. Only for one flight. */
+  positions: (number | null)[][] | null;
+  /** Everything recorded in the air: utc, lat, lon, heightFt. Only for one flight. */
+  track: number[][] | null;
+}
+
+export interface RouteChecks {
+  airport: string; timezone: string; fromUtc: number; toUtc: number; settings: CorridorSettings;
+  /** Movements that are compared with no route. */
+  overflights: number; local: number;
+  departureRoutes: number; approachRoutes: number;
+  flights: RouteCheckFlight[];
+}

@@ -158,6 +158,22 @@ public sealed class RouteProofTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task TheCheckOfTheRoutesFlown_OpensWithTheProofOnly()
+    {
+        const string check = "/api/history/route-check?from=1798239600&to=1798326000";
+        await AskAsync(Sid1);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _api.CreateClient().GetAsync(check)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await _member.GetAsync(check)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await _premium.GetAsync(check)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await _premium.GetAsync("/api/history/route-check/flight?icao24=abc123&start=1798239600")).StatusCode);
+
+        foreach (var file in new[] { Sid1, Sid2, Iac1 }) await SendAsync(_premium, file);
+        // Let in: no route is loaded on the test server, which is what it then says.
+        Assert.Equal(HttpStatusCode.NotFound, (await _premium.GetAsync(check)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _power.GetAsync(check)).StatusCode);
+    }
+
+    [Fact]
     public async Task OnlyTheReceiptIsKept()
     {
         await AskAsync(Sid1);

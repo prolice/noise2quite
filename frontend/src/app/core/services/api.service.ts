@@ -1,3 +1,4 @@
+import { RouteCheckFlight, RouteChecks } from '../models/route-check.models';
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
@@ -167,6 +168,16 @@ export class ApiService {
   /** GET /api/history/route – origin and destination of a past flight. Null when unknown. */
   getHistoryRoute(icao24: string, start: number): Observable<FlightRouteInfo | null> {
     return this.http.get<FlightRouteInfo | null>(`${this.base}/api/history/route`, { params: { icao24, start } });
+  }
+
+  /** GET /api/history/route-check – departures and arrivals of a period against the published routes. Only with the proof by charts. */
+  getRouteChecks(from: number, to: number, paths = false): Observable<RouteChecks> {
+    return this.http.get<RouteChecks>(`${this.base}/api/history/route-check`, { params: { from, to, paths } });
+  }
+
+  /** GET /api/history/route-check/flight – one flight against its route; with its positions unless told otherwise. */
+  getRouteCheckOfFlight(icao24: string, start: number, positions = true): Observable<RouteCheckFlight> {
+    return this.http.get<RouteCheckFlight>(`${this.base}/api/history/route-check/flight`, { params: { icao24, start, positions } });
   }
 
   /**
