@@ -387,7 +387,7 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
     const utc = this.source.moment().utc;
     if (this.source.mode() !== 'replay')
       return [...this.livePaths].map(([id, path]) => ({ id, path, utc, colour: LIVE_TRAIL }));
-    const trails: Trail[] = this.history.flights().filter(t => utc >= t.startUtc - BEFORE_S && utc <= t.endUtc + BEFORE_S + TRAIL_S).map(t => ({ t, path: this.pathOf(t) }))
+    const trails: Trail[] = this.replay.flights().filter(t => utc >= t.startUtc - BEFORE_S && utc <= t.endUtc + BEFORE_S + TRAIL_S).map(t => ({ t, path: this.pathOf(t) }))
       .filter(({ path }) => path.t.length > 1 && utc >= path.start + path.t[0] && utc <= path.end + TRAIL_S)
       .map(({ t, path }) => ({ id: t.id, path, utc, colour: TRAIL_COLOURS[t.kind] }));
     return this.replay.fullTracks() ? [...trails, ...trails.filter(t => utc <= t.path.end).map(t => ({ ...t, id: `${t.id} whole`, whole: true }))] : trails;
@@ -598,9 +598,14 @@ export class Map3dComponent implements AfterViewInit, OnDestroy {
       ?? this.poses.filter(p => !p.onGround).sort((a, b) => far(a) - far(b))[0] ?? null;
   }
 
+  /** Only some flights are played: the others are not heard either. */
+  private heardAt(place: ListeningPlace | null, utc: number): PointNoiseLiveItem | null | undefined {
+    return place?.at(utc, this.replay.speed(), this.replay.chosen() ? icao24 => this.replay.plays(icao24, utc) : null);
+  }
+
   private levelAt({ station, place }: Home): PointNoiseLiveItem | null {
     const item = station ? this.noise.getLatest(station)
-      : this.source.mode() === 'replay' ? place?.at(Math.floor(this.source.moment().utc), this.replay.speed()) : null;
+      : this.source.mode() === 'replay' ? this.heardAt(place, Math.floor(this.source.moment().utc)) : null;
     return item?.hasData ? item : null;
   }
 

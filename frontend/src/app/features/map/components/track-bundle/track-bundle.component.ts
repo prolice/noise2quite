@@ -14,6 +14,7 @@ import { ALTITUDE_BANDS, TrackBundleLayer } from '../../services/track-bundle-la
 import { PASSAGES, ROUTE_VERDICTS, ROUTE_VERDICT_KINDS, PASSAGE_KINDS, TrackHistoryService } from '../../services/track-history.service';
 import { TrackSelectionService } from '../../services/track-selection.service';
 import { TrackTip } from '../../services/track-tip';
+import { closestTime, stateAt } from '../../services/replay.service';
 import { AircraftPopupComponent } from '../aircraft-popup/aircraft-popup.component';
 import { PeriodPickerComponent } from '../period-picker/period-picker.component';
 import { HelpComponent } from '../../../../core/help/help.component';
@@ -138,6 +139,8 @@ export class TrackBundleComponent implements OnInit, OnDestroy {
     this.chooser?.remove();
     this.clickedAt = at;
     this.hovered.set(null);
+    // The same flight at another place: its window moves there.
+    if (at && id === this.history.selectedId()) this.showPopup(this.history.selected());
     this.history.selectedId.set(id);
     if (this.map().getSize().x <= 640) this.collapsed.set(true);   // the panel would hide the flight
   }
@@ -221,18 +224,27 @@ export class TrackBundleComponent implements OnInit, OnDestroy {
     if (!track) return;
 
     const end = track.points[Math.floor(track.points.length / 2)];
+    // Clicked on the map: the window also tells where and when the flight was the closest to that place.
+    const utc   = this.clickedAt && closestTime(track, this.clickedAt.lat, this.clickedAt.lng);
+    const there = utc ? stateAt(track, utc) : null;
+    if (there && this.history.smooth()) there.trackTier = 'smoothInterpolated';
     const box = document.createElement('div');
     const ref = createComponent(AircraftPopupComponent, { environmentInjector: this.injector, hostElement: box });
-    ref.instance.aircraft = asAircraft(track);
+    ref.instance.aircraft = there ?? asAircraft(track);
     ref.instance.kind     = track.traffic;
     ref.instance.passage  = { track, timezone: this.history.timezone() };
+    if (there) {
+      ref.instance.setMoment(utc!, this.history.timezone());
+      this.history.weatherAt.set(utc!);
+    }
+    this.layer?.point(there && [there.lat, there.lon]);
     this.appRef.attachView(ref.hostView);
     ref.changeDetectorRef.detectChanges();
 
     const popup = L.popup({
       maxWidth: 400, minWidth: 0, closeButton: false, className: 'aircraft-leaflet-popup',
       ...this.room(),
-    }).setLatLng(this.clickedAt ?? [end[1], end[2]]).setContent(box);
+    }).setLatLng(there ? [there.lat, there.lon] : this.clickedAt ?? [end[1], end[2]]).setContent(box);
     this.popup    = popup;
     this.popupRef = ref;
     popup.openOn(this.map());
@@ -247,6 +259,7 @@ export class TrackBundleComponent implements OnInit, OnDestroy {
       ref.destroy();
       if (this.popup !== popup) return;         // replaced by the popup of another flight
       this.popup = this.popupRef = undefined;
+      this.layer?.point(null);
       this.history.selectedId.set(null);
     });
   }
@@ -265,6 +278,7 @@ export class TrackBundleComponent implements OnInit, OnDestroy {
   }
 
   private closePopup(): void {
+    this.layer?.point(null);
     const popup = this.popup;
     this.popup = this.popupRef = undefined;
     popup?.remove();

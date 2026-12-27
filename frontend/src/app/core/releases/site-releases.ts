@@ -6,6 +6,15 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.22.0-alpha', date: '2026-12-27', title: 'Replay only the flights you selected',
+    changes: [
+      { kind: 'new', text: 'Tracks of a day: a click on a flight also tells where and when it was the closest to the place clicked. Its window gives the time, the altitude and the speed there, and the Position tab the coordinates, as in the replay. A dot marks the point on the track.' },
+      { kind: 'new', text: 'A replay asked from the tracks plays only the flights that were shown there: your selection, and nothing else. The noise of the stations then counts these aircraft only. The bar says so, and "Play all flights" brings the others back.' },
+      { kind: 'new', text: 'Replay: while it plays, a time without any aircraft is skipped, and it goes on where the next one comes in. The bar says what was skipped; "Skip empty times" turns this off.' },
+      { kind: 'better', text: 'Replay: the top bar shows the time of the replay, in UTC and at the airport, instead of the time now, which could be taken for it.' },
+    ],
+  },
+  {
     version: '0.21.0-alpha', date: '2026-12-27', title: 'The airport report, in your language and with maps',
     changes: [
       { kind: 'new', text: 'Airport noise report of the administration (PDF): it now has the look of the site and is written in the language you chose, like the report of a station.' },

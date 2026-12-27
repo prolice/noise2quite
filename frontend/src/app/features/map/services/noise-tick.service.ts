@@ -62,6 +62,21 @@ function silent(pointId: string, capturedAtUtc: string): PointNoiseLiveItem {
   return { pointId, lpTotal_dB: 0, aircraftCount: 0, capturedAtUtc, hasData: false, contributions: [] };
 }
 
+/**
+ * The same levels with only the aircraft kept: each point then has the sum of what these add, `10·log₁₀(Σ 10^(Lp/10))`.
+ * A point where none of them is heard has no level.
+ */
+export function onlyAircraft(points: Map<string, PointNoiseLiveItem>, keep: (icao24: string) => boolean): Map<string, PointNoiseLiveItem> {
+  return new Map([...points].map(([id, item]) => {
+    const all = item.contributions ?? [];
+    const contributions = all.filter(c => keep(c.icao24));
+    if (!item.hasData || contributions.length === all.length) return [id, item];
+    if (!contributions.length) return [id, silent(id, item.capturedAtUtc)];
+    const lpTotal_dB = 10 * Math.log10(contributions.reduce((sum, c) => sum + 10 ** (c.lp_dB / 10), 0));
+    return [id, { ...item, lpTotal_dB, aircraftCount: contributions.length, contributions }];
+  }));
+}
+
 /** Noise of every point at `timeMs`. Outside the timeline, no point has data. */
 export function noiseAt(noise: NoiseTimeline, timeMs: number): Map<string, PointNoiseLiveItem> {
   const second        = Math.floor((timeMs - Date.parse(noise.startUtc)) / 1000);

@@ -22,6 +22,8 @@ export const SPANS = [
 ];
 const BARS = 120;
 const PICKER_WIDTH = 290;
+/** How long the bar says what it skipped. */
+const SAY_SKIP_MS = 6000;
 
 /** Controls of the replay: play, speed, time, and a slider that shows the traffic of the day. */
 @Component({
@@ -56,6 +58,9 @@ export class ReplayBarComponent implements OnInit, OnDestroy {
   readonly typing     = signal(false);
 
   readonly clock = computed(() => airportClock(this.replay.shown(), this.history.timezone()));
+  /** What was just skipped, said for a few seconds. */
+  readonly skippedText = signal('');
+  private skippedTimer: ReturnType<typeof setTimeout> | null = null;
   readonly gapNow = computed(() => this.history.gaps().some(g => this.replay.shown() >= g.fromUtc && this.replay.shown() < g.toUtc));
 
   /** Part of the period under the slider. It turns the page when the time leaves it. */
@@ -65,7 +70,7 @@ export class ReplayBarComponent implements OnInit, OnDestroy {
   readonly bars = computed(() => {
     const { from, to } = this.view(), step = (to - from) / BARS;
     const counts = Array<number>(BARS).fill(0);
-    for (const t of this.history.tracks()) {
+    for (const t of this.replay.flights()) {
       const first = Math.max(0, Math.floor((t.startUtc - from) / step)), last = Math.min(BARS - 1, Math.floor((t.endUtc - from) / step));
       for (let i = first; i <= last; i++) counts[i]++;
     }
@@ -102,8 +107,16 @@ export class ReplayBarComponent implements OnInit, OnDestroy {
       if (period && this.history.range()) untracked(() => this.tell(period.date, time, speed));
     });
     effect(() => {
+      const skipped = this.replay.skipped(), zone = this.history.timezone();
+      untracked(() => {
+        if (this.skippedTimer) clearTimeout(this.skippedTimer);
+        this.skippedText.set(skipped ? tr('No aircraft from {0} to {1}: skipped', airportClock(skipped.from, zone), airportClock(skipped.to, zone)) : '');
+        this.skippedTimer = skipped ? setTimeout(() => this.skippedText.set(''), SAY_SKIP_MS) : null;
+      });
+    });
+    effect(() => {
       const full = this.fullTracks();
-      this.replay.shown(); this.replay.count();
+      this.replay.shown(); this.replay.count(); this.replay.flights();
       untracked(() => this.drawFull(full));
     });
   }
@@ -127,6 +140,7 @@ export class ReplayBarComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     document.removeEventListener('visibilitychange', this.onVisibility);
+    if (this.skippedTimer) clearTimeout(this.skippedTimer);
     this.sized.disconnect();
     this.map().off('mousemove', this.onMouseMove).off('mouseout', this.onMouseOut);
     this.onMouseOut();
@@ -185,7 +199,7 @@ export class ReplayBarComponent implements OnInit, OnDestroy {
   /** Whole lines of the flights on the map, drawn again only when one comes or goes. */
   private drawFull(full: boolean): void {
     const now    = this.replay.shown();
-    const tracks = full ? this.history.flights().filter(t => {
+    const tracks = full ? this.replay.flights().filter(t => {
       const points = flown(t);
       return t.startUtc + points[0][0] <= now && t.startUtc + points[points.length - 1][0] >= now;
     }) : [];

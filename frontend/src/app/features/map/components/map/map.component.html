@@ -26,9 +26,10 @@
           <div class="bar-head"><b>{{ activeAirport().name || activeAirport().icao }}</b>
             <small>{{ activeAirport().hasVnpFile ? ('{0} noise stations' | t:activeAirport().vnpCount) : ('No noise station' | t) }}</small></div>
           <dl class="bar-clocks">
-            <div><dt>UTC</dt><dd>{{ utcClock() }}</dd></div>
-            @if (localClock()) { <div><dt>{{ localClockLabel() }}</dt><dd>{{ localClock() }}</dd></div> }
+            <div><dt>UTC</dt><dd>{{ barClock().utc }}</dd></div>
+            @if (barClock().local) { <div><dt>{{ barClock().label }}</dt><dd>{{ barClock().local }}</dd></div> }
           </dl>
+          @if (barClock().past) { <div class="bar-none">⏪ {{ 'Time of the replay, not the time now' | t }}</div> }
           @if (canSwitchAirport()) {
             <div class="bar-search">
               <input type="search" [value]="airportSearchQuery()" (input)="onAirportSearchInput($any($event.target).value)" [placeholder]="'Search airport…' | t"
@@ -162,7 +163,7 @@
         </div>
         @if (mode() !== 'live') {
           @if (trackDate(); as date) {
-            <span class="tb-badge topbar__past">{{ dayLabel(date) }}{{ mode() === 'replay' && replay.speed() !== 1 ? ' · ' + replay.speed() + '×' : '' }}</span>
+            <span class="tb-badge topbar__past" [title]="(barClock().past ? 'Time of the replay, at the airport' : 'Day shown') | t">{{ dayLabel(date) }}@if (barClock().past) { · <span class="topbar__past-time">{{ barClock().local }}</span>}{{ mode() === 'replay' && replay.speed() !== 1 ? ' · ' + replay.speed() + '×' : '' }}</span>
           }
         } @else {
           <div class="topbar__live" [attr.aria-label]="'Traffic controls' | t">
@@ -177,10 +178,12 @@
       </div>
 
       <div class="topbar__right">
-        <div class="tb-clock-group" [title]="'UTC · ' + (activeAirport().timezone || 'local')">
-          <div class="tb-clock"><span class="tb-clock__label">UTC</span><span class="tb-clock__time">{{ utcClock() }}</span></div>
-          @if (localClock()) {
-            <div class="tb-clock tb-clock--local"><span class="tb-clock__label tb-clock__label--local">{{ localClockLabel() }}</span><span class="tb-clock__time">{{ localClock() }}</span></div>
+        <div class="tb-clock-group" [class.tb-clock-group--past]="barClock().past"
+             [title]="barClock().past ? ('Time of the replay, not the time now' | t) : 'UTC · ' + (activeAirport().timezone || 'local')">
+          @if (barClock().past) { <span class="tb-clock__past">⏪ {{ 'Replay' | t }}</span> }
+          <div class="tb-clock"><span class="tb-clock__label">UTC</span><span class="tb-clock__time">{{ barClock().utc }}</span></div>
+          @if (barClock().local) {
+            <div class="tb-clock tb-clock--local"><span class="tb-clock__label tb-clock__label--local">{{ barClock().label }}</span><span class="tb-clock__time">{{ barClock().local }}</span></div>
           }
         </div>
 

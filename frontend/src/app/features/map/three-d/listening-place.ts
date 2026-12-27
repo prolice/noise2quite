@@ -4,7 +4,7 @@ import { Subscription } from 'rxjs';
 import { NoiseTimeline } from '../../../core/models/traffic.models';
 import { ApiService } from '../../../core/services/api.service';
 import { FoundPlace, placeLines } from '../services/address-search';
-import { noiseAt } from '../services/noise-tick.service';
+import { noiseAt, onlyAircraft } from '../services/noise-tick.service';
 
 /** The server gives 10 minutes at a time. */
 const PART_S = 600, RETRY_MS = 10_000, MAX_PARTS = 12;
@@ -38,12 +38,16 @@ export class ListeningPlace {
 
   constructor(private readonly api: ApiService, readonly address: Address) {}
 
-  /** Null when it is not known (yet), or when nothing is heard: that is not silence. */
-  at(utc: number, speed: number): ReturnType<typeof noiseAt> extends Map<string, infer T> ? T | null : never {
+  /**
+   * Null when it is not known (yet), or when nothing is heard: that is not silence.
+   * @param keep Given when only some flights are played: the aircraft that count.
+   */
+  at(utc: number, speed: number, keep: ((icao24: string) => boolean) | null = null): ReturnType<typeof noiseAt> extends Map<string, infer T> ? T | null : never {
     const start = Math.floor(utc / PART_S) * PART_S, soon = Math.floor((utc + 20 * Math.max(1, speed)) / PART_S) * PART_S;
     if (!this.parts.has(start)) this.load(start); else if (!this.parts.has(soon)) this.load(soon);
     const part = this.parts.get(start);
-    const item = part ? [...noiseAt(part, utc * 1000).values()][0] : undefined;
+    const levels = part ? noiseAt(part, utc * 1000) : null;
+    const item = levels ? [...(keep ? onlyAircraft(levels, keep) : levels).values()][0] : undefined;
     return item?.hasData ? item : null;
   }
 

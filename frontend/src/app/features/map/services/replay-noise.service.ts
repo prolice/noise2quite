@@ -5,7 +5,7 @@ import { Subscription } from 'rxjs';
 import { PointNoiseLiveItem } from '../../../core/models/geo-json.models';
 import { NoiseTimeline } from '../../../core/models/traffic.models';
 import { ApiService } from '../../../core/services/api.service';
-import { NoiseTickService, noiseAt } from './noise-tick.service';
+import { NoiseTickService, noiseAt, onlyAircraft } from './noise-tick.service';
 import { ReplayService } from './replay.service';
 import { TrackHistoryService } from './track-history.service';
 
@@ -47,6 +47,7 @@ export class ReplayNoiseService {
       const on = this.active() && this.history.range() !== null;
       const utc = Math.floor(this.replay.shown());
       this.received();
+      this.replay.flights();   // other flights are played: other levels
       if (on) untracked(() => this.show(utc));
     });
   }
@@ -78,7 +79,9 @@ export class ReplayNoiseService {
   private show(utc: number): void {
     const part = this.parts.get(partOf(utc));
     // Not there yet, or no data: no level, and never that of another moment.
-    this.tick.show(part ? noiseAt(part, utc * 1000) : silence(this.tick.snapshot, utc));
+    // Only some flights are played: the others are not heard either.
+    const levels = part ? noiseAt(part, utc * 1000) : silence(this.tick.snapshot, utc);
+    this.tick.show(part && this.replay.chosen() ? onlyAircraft(levels, icao24 => this.replay.plays(icao24, utc)) : levels);
 
     // A jump waits until the time stays in place; playing goes on without starting the wait again.
     const jump = Math.abs(utc - this.last) > 2 + this.replay.speed();

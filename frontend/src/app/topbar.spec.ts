@@ -90,7 +90,7 @@ const menu = async (name: string) => {
 
 describe('Menus of the top bar', () => {
   it.each([
-    ['airport',  ['selectAirport(apt)', 'canSwitchAirport()', 'utcClock()', 'localClock()']],
+    ['airport',  ['selectAirport(apt)', 'canSwitchAirport()', 'barClock().utc', 'barClock().local']],
     ['mode',     ['setMode(m)']],
     ['view',     ['windows.toggle(w.id)', 'windows.tidy()', 'showAllWindows()', 'trackSelection.open', 'toggleDebug()', 'canUseDebug()',
                   'toggleTraffic(', 'toggleBbox(', 'toggleVnpMarkers(', 'toggleVnpCircles(']],

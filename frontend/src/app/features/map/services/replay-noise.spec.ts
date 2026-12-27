@@ -18,7 +18,7 @@ const part = (from: number): NoiseTimeline => ({
 });
 
 describe('ReplayNoiseService', () => {
-  const shown = signal(0), speed = signal(1);
+  const shown = signal(0), speed = signal(1), chosen = signal(false), flights = signal<unknown[]>([]);
   let answer: (from: number) => Observable<NoiseTimeline | null>;
   let asked: number[], service: ReplayNoiseService, tick: NoiseTickService;
   const go = (utc: number, wait = 200) => { shown.set(utc); TestBed.tick(); vi.advanceTimersByTime(wait); TestBed.tick(); };
@@ -26,11 +26,11 @@ describe('ReplayNoiseService', () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
-    shown.set(0); speed.set(1); asked = []; answer = from => of(part(from));
+    shown.set(0); speed.set(1); chosen.set(false); asked = []; answer = from => of(part(from));
     TestBed.configureTestingModule({ providers: [
       { provide: ApiService, useValue: { getHistoryNoise: (from: number) => { asked.push(from); return answer(from); } } },
       { provide: TrackHistoryService, useValue: { range: signal({ from: 0, to: 7200 }) } },
-      { provide: ReplayService, useValue: { shown, speed, now: () => shown() } },
+      { provide: ReplayService, useValue: { shown, speed, chosen, flights, now: () => shown(), plays: (icao24: string) => icao24 === 'bbb' } },
       { provide: TrafficOrchestrationService, useValue: { view$: of(null), displayTimeMs: () => 0 } },
     ] });
     service = TestBed.inject(ReplayNoiseService); tick = TestBed.inject(NoiseTickService);
@@ -67,6 +67,14 @@ describe('ReplayNoiseService', () => {
     expect(asked).toEqual([0]);
     vi.advanceTimersByTime(200);
     expect(asked).toEqual([0, 5400]);
+  });
+
+  it('leaves out the aircraft that are not played', () => {
+    go(130);
+    expect(level()).toBe(42);
+    chosen.set(true); flights.set([1]);
+    go(131);
+    expect(level()).toBeNull();                            // only aaa is heard there, and it is not played
   });
 
   it('never keeps the level of another moment', () => {

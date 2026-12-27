@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiService } from '../../../core/services/api.service';
 import { HistoryPoint, HistoryTrack } from '../../../core/models/history.models';
-import { ReplayService, stateAt } from './replay.service';
+import { ReplayService, closestTime, nextShown, stateAt } from './replay.service';
 import { TrackHistoryService } from './track-history.service';
 
 /** East at 200 kt on the parallel 50, at 1000 m. */
@@ -181,5 +181,130 @@ describe('the replay', () => {
     expect(replay.trail(a).map(p => p.recordedAtMs / 1000)).toEqual([1050, 1099]);
     replay.seek(1010);
     expect(replay.trail(replay.frame()[0]).length).toBe(2);
+  });
+});
+
+describe('the point of a flight closest to a place', () => {
+  const track = flight('a', 1000, [at(0), at(10), at(20)]);
+
+  it('is between two positions, at the time the aircraft was there', () => {
+    const utc = closestTime(track, 50.01, 4 + 14 * PER_S)!;
+    expect(utc).toBeCloseTo(1014, 6);
+    expect(stateAt(track, utc)!.lon).toBeCloseTo(4 + 14 * PER_S, 6);
+  });
+
+  it('is an end of the record for a place beyond it', () => {
+    expect(closestTime(track, 50, 3)).toBe(1000);
+    expect(closestTime(track, 50, 6)).toBe(1020);
+  });
+
+  it('is unknown without any position', () => {
+    expect(closestTime({ ...track, points: [] }, 50, 4)).toBeNull();
+  });
+});
+
+describe('the next aircraft on the map', () => {
+  const tracks = [flight('a', 1000, [at(0), at(10), at(200), at(210)]), flight('b', 1500, [at(0), at(10)])];
+
+  it('is the next flight that comes in', () => {
+    expect(nextShown(tracks, 500)).toBe(1000);
+    expect(nextShown(tracks, 1300)).toBe(1500);
+  });
+
+  it('is a flight that is back after a long gap in its record', () => {
+    expect(nextShown(tracks, 1050)).toBe(1200);
+  });
+
+  it('counts the estimated start of a flight', () => {
+    expect(nextShown([{ ...tracks[1], before: [at(-30)] }], 1300)).toBe(1470);
+  });
+
+  it('is none after the last flight', () => {
+    expect(nextShown(tracks, 1600)).toBeNull();
+  });
+});
+
+describe('a replay of some flights only, and the empty times', () => {
+  let clock = 0;
+  let replay: ReplayService;
+  let history: TrackHistoryService;
+
+  beforeEach(() => {
+    clock = 5000;
+    vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    TestBed.configureTestingModule({ providers: [{ provide: ApiService, useValue: {} }] });
+    replay  = TestBed.inject(ReplayService);
+    history = TestBed.inject(TrackHistoryService);
+    history.tracks.set([flight('a', 1000, [at(0), at(50), at(100)]), flight('b', 1080, [at(0), at(50), at(100)]), flight('c', 3000, [at(0), at(60)])]);
+    history.range.set({ from: 0, to: 4000 });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('plays every flight when none is chosen', () => {
+    expect(replay.chosen()).toBe(false);
+    expect(replay.flights().map(t => t.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('plays the chosen flights and nothing else', () => {
+    replay.only.set(new Set(['b', 'c']));
+    expect(replay.chosen()).toBe(true);
+    replay.begin();
+    expect(replay.now()).toBe(1082);                       // the first chosen flight, not the first of the day
+    replay.seek(1090);
+    expect(replay.frame().map(s => s.icao24)).toEqual(['b']);
+    replay.toFlight(1);
+    expect(replay.now()).toBe(3002);
+    expect(replay.plays('B', 1090)).toBe(true);
+    expect(replay.plays('a', 1090)).toBe(false);
+    expect(replay.plays('b', 2000)).toBe(false);
+  });
+
+  it('plays all of them again for a choice made on another day, and after the replay is closed', () => {
+    replay.only.set(new Set(['x']));
+    expect(replay.chosen()).toBe(false);
+    expect(replay.flights()).toHaveLength(3);
+    replay.only.set(new Set(['a']));
+    replay.stop();
+    expect(replay.only()).toBeNull();
+  });
+
+  it('skips a time without any aircraft while it plays', () => {
+    replay.ask(1170);
+    replay.begin();
+    clock += 20_000;                                       // 1190: b left 10 s ago, c comes at 3000
+    expect(replay.frame().map(s => s.icao24)).toEqual(['c']);
+    expect(replay.now()).toBeCloseTo(3000, 6);
+    expect(replay.skipped()).toEqual({ from: 1190, to: 3000 });
+    expect(replay.playing()).toBe(true);
+  });
+
+  it('goes to the end after the last flight', () => {
+    replay.ask(3050);
+    replay.begin();
+    clock += 20_000;
+    expect(replay.frame()).toEqual([]);
+    expect(replay.now()).toBe(4000);
+    expect(replay.playing()).toBe(false);
+  });
+
+  it('stays where the user put it while it is paused, or when asked not to skip', () => {
+    replay.ask(2000, null, false);
+    replay.begin();
+    expect(replay.frame()).toEqual([]);
+    expect(replay.now()).toBe(2000);
+    replay.skipEmpty.set(false);
+    replay.play();
+    clock += 1000;
+    expect(replay.frame()).toEqual([]);
+    expect(replay.now()).toBeCloseTo(2001, 6);
+  });
+
+  it('plays a short time without aircraft instead of skipping it', () => {
+    history.tracks.set([flight('a', 1000, [at(0), at(10)]), flight('b', 1012, [at(0), at(10)])]);
+    replay.ask(1009);
+    replay.begin();
+    clock += 2000;                                         // 1011: one second before b
+    expect(replay.frame()).toEqual([]);
+    expect(replay.now()).toBeCloseTo(1011, 6);
   });
 });

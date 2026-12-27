@@ -32,15 +32,23 @@
         </select></label>
 
       <span class="rb__count" aria-live="off">
-        @if (gapNow()) { ⚠ {{ 'No data at this time' | t }} }
+        @if (skippedText()) { ⏭ {{ skippedText() }} }
+        @else if (gapNow()) { ⚠ {{ 'No data at this time' | t }} }
         @else { {{ (replay.count() > 1 ? '{0} aircraft|several' : replay.count() ? '{0} aircraft|one' : 'No aircraft') | t:replay.count() }} }
       </span>
 
       <app-help topic="replay"/>
 
+      @if (replay.chosen()) {
+        <span class="rb__chosen" role="status">⛶ {{ (replay.flights().length > 1 ? 'Your selection only: {0} flights of {1}' : 'Your selection only: {0} flight of {1}') | t:replay.flights().length:history.flights().length }}
+          <button type="button" class="rb__link" (click)="replay.only.set(null)">{{ 'Play all flights' | t }}</button></span>
+      }
+
       @if (history.missing()) { <span class="rb__warn">⚠ {{ '{0} aircraft missing on this day' | t:history.missing() }}</span> }
 
       <label class="rb__check"><input type="checkbox" [checked]="fullTracks()" (change)="fullTracks.set($any($event.target).checked)"> {{ 'Full tracks' | t }}</label>
+      <label class="rb__check" [title]="'While it plays, a time without any aircraft is skipped: the replay goes on where the next one comes in' | t">
+        <input type="checkbox" [checked]="replay.skipEmpty()" (change)="replay.skipEmpty.set($any($event.target).checked)"> {{ 'Skip empty times' | t }}</label>
 
       <div class="rb__spans" role="group" [attr.aria-label]="'Positions shown' | t" [title]="'The noise always uses the positions as received, and their estimated ends' | t">
         <button type="button" [attr.aria-pressed]="history.smooth()" (click)="history.smooth.set(true)">{{ 'Smoothed' | t }}</button>

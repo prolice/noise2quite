@@ -25,7 +25,7 @@ import { catchError, filter, first } from 'rxjs/operators';
 import { MapDataService }  from '../../services/map-data.service';
 import { TrafficService }  from '../../services/traffic.service';
 import { TRAFFIC_KINDS, buildTrafficIcon, isAircraft, trafficSvg } from './traffic-icon';
-import { airportClock, airportUtc, dayLabel } from '../../services/airport-time';
+import { airportClock, airportUtc, dayLabel, offsetLabel } from '../../services/airport-time';
 import { DraggableDirective, makeDraggable } from '../../services/draggable';
 import { MapWindowsService, windowsOf } from '../../services/map-windows';
 import { StationBeacon } from '../../services/station-beacon';
@@ -365,6 +365,12 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   /** Seconds, not the fractions of the replay: the text changes once per second. */
   private readonly weatherUtc = computed(() => Math.floor(this.mode() === 'replay' ? this.replay.shown() : this.history.weatherAt()));
   readonly weather     = computed(() => this.mode() === 'live' ? this.metar.current() : this.history.reportAt(this.weatherUtc()));
+  /** The clocks of the bar. During a replay they show the moment replayed: the time of now would be taken for it. */
+  readonly barClock    = computed(() => {
+    if (this.mode() !== 'replay' || !this.replay.ready()) return { utc: this.utcClock(), local: this.localClock(), label: this.localClockLabel(), past: false };
+    const utc = Math.floor(this.replay.shown()), zone = this.history.timezone();
+    return { utc: airportClock(utc, 'UTC'), local: airportClock(utc, zone), label: offsetLabel(utc, zone), past: true };
+  });
   readonly weatherTime = computed(() => ({
     local: airportClock(this.weatherUtc(), this.history.timezone()), utc: airportClock(this.weatherUtc(), 'UTC'),
   }));
@@ -400,6 +406,9 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       this.scene.stop();
       this.clearAircraftMarkers();
     }
+    // Asked from the tracks with some flights left out: only those shown there are played.
+    if (mode === 'replay') this.replay.only.set(before === 'tracks' && this.history.shown().length < this.history.flights().length
+      ? new Set(this.history.shown().map(t => t.id)) : null);
     this.mode.set(mode);
     if (mode !== 'live') this.windows.show(mode === 'replay' ? 'replay' : 'flights');
     if (mode === 'tracks' && this.in3d()) this.scene.start();
