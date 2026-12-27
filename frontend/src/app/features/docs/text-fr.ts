@@ -82,8 +82,12 @@ export const DOCS_FR: DocsText = {
       note: 'Pas pour la navigation. Ces couches sont une image simplifiée, redessinée par ce site d’après la publication officielle de la date indiquée dans la fenêtre ; elles peuvent être incomplètes ou dépassées. Les pilotes n’utilisent que l’AIP. Les points nommés, les routes et les approches ne sont montrés qu’aux comptes avancés : leur éditeur restreint qui peut les recevoir.',
     },
     reliability: {
-      title: 'Jusqu’où s’y fier', lead: 'Autour de cet aéroport, la précision des niveaux n’est pas encore connue : ils n’ont pas été comparés à ses sonomètres officiels.',
+      title: 'Jusqu’où s’y fier', lead: 'Les niveaux ont passé de premiers tests de validité, face à des stations de mesure de classe 1 en situation réelle. Sur 1 457 passages d’avions qui ressortaient du bruit ambiant, 79 % ont été calculés à moins de 3 dB de la mesure.',
       points: [
+        ['Niveau maximal', 'Lors de ces premiers tests, calculé 0,2 dB trop haut en moyenne. L’erreur habituelle sur un passage est de 2 dB.'],
+        ['Décollages', '1,0 dB trop haut en moyenne.'],
+        ['Atterrissages', '1,6 dB trop bas en moyenne.'],
+        ['Bruit total', 'd’un passage, dont dépend le Lden : 1,2 dB trop haut en moyenne.'],
         ['66 types', 'ont leurs propres tables dans la directive européenne.'],
         ['29 types', 'empruntent celles d’un avion proche. Erreur typique : 1 à 2 dB.'],
         ['Avions légers', 'à hélice et sans table : celles d’un avion courant de leur classe.'],

@@ -82,8 +82,12 @@ export const DOCS_EN: DocsText = {
       note: 'Not for navigation. These layers are a simplified picture, redrawn by this site from the official publication of the date written in the window; they may be incomplete or out of date. Pilots use the AIP only. Named points, routes and approaches are shown to advanced accounts only: their publisher restricts who may receive them.',
     },
     reliability: {
-      title: 'How far to trust them', lead: 'Around this airport, we do not know yet how accurate the levels are: they have not been compared with its official sound level meters.',
+      title: 'How far to trust them', lead: 'The levels went through first validity tests, against class 1 measuring stations in real conditions. Out of 1,457 aircraft passes that stood out from the local noise, 79 % were calculated within 3 dB of the measurement.',
       points: [
+        ['Highest level', 'In these first tests, calculated 0.2 dB too high on average. The usual error on one pass is 2 dB.'],
+        ['Takeoffs', '1.0 dB too high on average.'],
+        ['Landings', '1.6 dB too low on average.'],
+        ['Total noise', 'of a pass, on which the Lden depends: 1.2 dB too high on average.'],
         ['66 types', 'have their own tables in the European directive.'],
         ['29 types', 'borrow those of a similar aircraft. Typical error: 1 to 2 dB.'],
         ['Light aircraft', 'with a propeller and no table use those of a common aircraft of their class.'],

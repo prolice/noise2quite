@@ -48,7 +48,7 @@ export const EQUATIONS = {
 
 /** What the model cannot say, in every report. */
 export const limits = (): string[] => [
-  tr('No comparison with sound level meters around this airport has been made. The uncertainty of the results is therefore not established, and no confidence interval is given.'),
+  tr('Compared with class 1 measuring stations in real conditions: 1,457 passes, 79 % within 3 dB. Mean difference, calculated minus measured: +0.2 dB for LAmax (+1.0 dB for departures, −1.6 dB for arrivals), +1.2 dB for SEL. These are first tests: no confidence interval is given.'),
   tr('Compared with passes of the 737-800 measured elsewhere and published, for an assumed height: −0.1 dB for the average of 19 departures at Manchester, +3.1 dB for the average arrival near Stansted. A difference of 1 dB between two results is not significant.'),
   tr('Types that start from their noise certificate are less certain: in level flight, their levels came out 0.5 to 5.3 dB below those of the tables.'),
   tr('Borrowed tables were tried on 43 jets that have their own: root mean square difference of 1.1 dB on arrival, 1.2 dB in level flight and 2.2 dB on departure at 650 m.'),

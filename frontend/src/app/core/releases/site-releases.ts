@@ -6,6 +6,10 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.29.0-alpha', date: '2026-12-27', title: 'How reliable the levels are',
+    changes: [{ kind: 'new', text: 'Results of the first validity tests, against class 1 measuring stations in real conditions: 79 % of 1,457 aircraft passes calculated within 3 dB. They are in “How reliable are the levels?”, in the documentation and in the PDF report of a station.' }],
+  },
+  {
     version: '0.28.0-alpha', date: '2026-12-27', title: 'Light aircraft left out of the route check',
     changes: [
       { kind: 'better', text: 'Aircraft under 10 t (maximum takeoff weight) are no longer compared with the published routes. When the weight is not known, the type and the size of the aircraft decide. They stay on the map and in the noise levels.' },

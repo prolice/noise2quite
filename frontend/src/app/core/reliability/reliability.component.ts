@@ -3,7 +3,7 @@ import { FlagComponent } from '../../shared/components/flag.component';
 import { LANGUAGES, TextPipe, chooseLanguage, language } from '../i18n/i18n';
 
 /** Raise the number when the text says something new: everybody then reads it again. */
-const KEY = 'n2q.reliability-read', EDITION = '1';
+const KEY = 'n2q.reliability-read', EDITION = '2';
 
 /** The window about how far the noise levels can be trusted. */
 @Injectable({ providedIn: 'root' })
@@ -22,8 +22,8 @@ export class Reliability {
 }
 
 /**
- * Every figure comes from docs/review/ACOUSTIC_REVIEW.md, Acoustics/Anp/README.md and LIMITS of the PDF report:
- * change them together. Escape closes the window, but it comes back at the next visit.
+ * Every figure comes from docs/review/ACOUSTIC_REVIEW.md, Acoustics/Anp/README.md and LIMITS of the PDF report, and is
+ * also in the reliability chapter of the documentation: change them together, and test again after a change of the model. Escape closes the window, but it comes back at the next visit.
  */
 @Component({
   selector: 'app-reliability',
@@ -46,7 +46,9 @@ export class Reliability {
 
         <h3>{{ 'How accurate are they?' | t }}</h3>
         <ul>
-          <li><b>{{ 'Around this airport, we do not know yet.' | t }}</b> {{ 'The levels have not been compared with those of its official sound level meters.' | t }}</li>
+          <li><b>{{ 'First tests against class 1 measuring stations, in real conditions.' | t }}</b> {{ 'Out of 1,457 aircraft passes that stood out from the local noise, 79 % were calculated within 3 dB of the measurement.' | t }}</li>
+          <li>{{ 'The highest level of a pass was calculated 0.2 dB too high on average: 1.0 dB too high for takeoffs, 1.6 dB too low for landings. The usual error on one pass is 2 dB.' | t }}</li>
+          <li>{{ 'The total noise of a pass, on which the Lden depends, was calculated 1.2 dB too high on average.' | t }}</li>
           <li>{{ 'Elsewhere, against published measurements of the Boeing 737-800: 0.1 dB too low on average for 19 departures, 3.1 dB too high for the average arrival.' | t }}</li>
           <li>{{ 'It depends on the aircraft. 66 types have the noise tables of the European directive. 29 borrow those of a similar aircraft, with a typical error of 1 to 2 dB. Light propeller aircraft without a table use those of a common aircraft of their class. For the others, the level starts from the noise certificate and can be up to 5 dB too low.' | t }}</li>
           <li>{{ 'Do not read anything into a difference of 1 dB.' | t }}</li>

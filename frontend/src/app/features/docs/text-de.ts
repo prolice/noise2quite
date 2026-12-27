@@ -82,8 +82,12 @@ export const DOCS_DE: DocsText = {
       note: 'Nicht für die Navigation. Diese Ebenen sind ein vereinfachtes Bild, von dieser Website nach der amtlichen Veröffentlichung des im Fenster genannten Datums neu gezeichnet; sie können unvollständig oder veraltet sein. Piloten nutzen nur die AIP. Benannte Punkte, Routen und Anflüge werden nur fortgeschrittenen Konten gezeigt: Ihr Herausgeber beschränkt, wer sie erhalten darf.',
     },
     reliability: {
-      title: 'Wie weit man ihnen trauen kann', lead: 'Rund um diesen Flughafen wissen wir noch nicht, wie genau die Pegel sind: Sie wurden nicht mit den amtlichen Schallpegelmessern verglichen.',
+      title: 'Wie weit man ihnen trauen kann', lead: 'Die Pegel wurden ersten Prüfungen unterzogen, gegenüber Messstationen der Klasse 1 unter realen Bedingungen. Von 1 457 Vorbeiflügen, die sich vom Umgebungsgeräusch abhoben, wurden 79 % auf weniger als 3 dB genau zur Messung berechnet.',
       points: [
+        ['Höchster Pegel', 'Bei diesen ersten Prüfungen im Mittel 0,2 dB zu hoch berechnet. Der übliche Fehler bei einem Vorbeiflug beträgt 2 dB.'],
+        ['Starts', 'Im Mittel 1,0 dB zu hoch.'],
+        ['Landungen', 'Im Mittel 1,6 dB zu niedrig.'],
+        ['Gesamter Lärm', 'eines Vorbeiflugs, von dem der Lden abhängt: im Mittel 1,2 dB zu hoch.'],
         ['66 Typen', 'haben eigene Tabellen in der europäischen Richtlinie.'],
         ['29 Typen', 'übernehmen die eines ähnlichen Flugzeugs. Typischer Fehler: 1 bis 2 dB.'],
         ['Leichte Flugzeuge', 'mit Propeller und ohne Tabelle verwenden die eines gängigen Flugzeugs ihrer Klasse.'],
