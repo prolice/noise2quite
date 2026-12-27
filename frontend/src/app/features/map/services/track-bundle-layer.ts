@@ -54,6 +54,7 @@ export class TrackBundleLayer {
   private readonly points: L.LayerGroup;
   /** One line per flight, used to find it under the mouse. */
   private lines = new Map<string, L.Polyline>();
+  private spot?: L.CircleMarker;
 
   constructor(private readonly map: L.Map) {
     const pane = map.getPane(PANE) ?? map.createPane(PANE);
@@ -127,6 +128,12 @@ export class TrackBundleLayer {
     for (const part of parts) this.front.addLayer(this.line(part.line, part.colour, 4, 1));
   }
 
+  /** The place of the selected flight that its window tells about. */
+  point(at: L.LatLngExpression | null): void {
+    this.spot?.remove();
+    this.spot = at ? L.circleMarker(at, { pane: POINTS, interactive: false, radius: 6, color: '#ffffff', weight: 2.5, fillColor: '#0f172a', fillOpacity: 1 }).addTo(this.map) : undefined;
+  }
+
   /** Flights under this point, the closest first. */
   at(point: L.LatLng): string[] {
     const here = this.map.latLngToLayerPoint(point);
@@ -142,6 +149,7 @@ export class TrackBundleLayer {
     this.bundle.remove();
     this.front.remove();
     this.points.remove();
+    this.spot?.remove();
     this.renderer.remove();
   }
 

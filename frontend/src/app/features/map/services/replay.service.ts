@@ -13,6 +13,8 @@ const TRAIL_S = 90;
 const SHOW_EVERY_MS = 200;
 /** A flight starts on a whole second, its first position a little later: go to where it can be seen. */
 const AFTER_START_S = 2;
+/** A time without any aircraft shorter than this is played, not skipped. */
+const SKIP_FROM_S = 3;
 const KT_TO_DEG_LAT_S = 0.514444 / 111_195;
 
 /**
@@ -32,6 +34,21 @@ export class ReplayService {
   /** Aircraft on the map at that time. */
   readonly count   = signal(0);
   readonly ready   = computed(() => this.history.range() !== null);
+
+  /** Flights to play, by id: the ones that the tracks showed when the replay was asked. Null: all of them. */
+  readonly only    = signal<ReadonlySet<string> | null>(null);
+  /** What is played. A choice that keeps none of the flights loaded is one of another day: it is not used. */
+  readonly flights = computed(() => {
+    const only = this.only(), all = this.history.flights();
+    const kept = only ? all.filter(t => only.has(t.id)) : all;
+    return kept.length ? kept : all;
+  });
+  /** Only some of the flights loaded are played. */
+  readonly chosen  = computed(() => this.flights().length < this.history.flights().length);
+  /** While it plays, a time without any aircraft is skipped. */
+  readonly skipEmpty = signal(true);
+  /** The last time skipped (Unix seconds), to say so. */
+  readonly skipped = signal<{ from: number; to: number } | null>(null);
 
   /** What to show once the flights are loaded. */
   private asked: { utc: number | null; icao24: string | null; play: boolean } = { utc: null, icao24: null, play: true };
@@ -53,7 +70,7 @@ export class ReplayService {
     const { utc, icao24, play } = this.asked;
     this.ask(null);
     const inside = utc !== null && utc >= range.from && utc < range.to;
-    this.seek(inside ? utc : Math.max(range.from, (this.history.tracks()[0]?.startUtc ?? range.from) + AFTER_START_S));
+    this.seek(inside ? utc : Math.max(range.from, (this.flights()[0]?.startUtc ?? range.from) + AFTER_START_S));
     this.toSelect = icao24;
     if (play) this.play(); else this.pause();
   }
@@ -90,7 +107,7 @@ export class ReplayService {
   /** To the start of the flight before or after. */
   toFlight(direction: -1 | 1): void {
     const now    = this.now();
-    const starts = this.history.tracks().map(t => t.startUtc + AFTER_START_S);     // in order
+    const starts = this.flights().map(t => t.startUtc + AFTER_START_S);     // in order
     // A few seconds after a start, "before" means the flight before that one.
     const start  = direction > 0 ? starts.find(s => s > now) : starts.filter(s => s < now - 3 * Math.max(1, this.speed())).at(-1);
     if (start !== undefined) this.seek(start);
@@ -104,7 +121,7 @@ export class ReplayService {
     const states: InterpolatedAircraft[] = [];
     this.present.clear();
     const smooth = this.history.smooth();
-    for (const track of this.history.flights()) {
+    for (const track of this.flights()) {
       const state = stateAt(track, utc);
       if (!state) continue;
       if (smooth) state.trackTier = 'smoothInterpolated';
@@ -114,12 +131,34 @@ export class ReplayService {
       if (other >= 0) states[other] = state; else states.push(state);
       this.present.set(track.icao24, track);
     }
+    if (!states.length && this.playing() && this.skipEmpty() && this.skip(utc)) return this.frame();
     if (performance.now() - this.shownAt >= SHOW_EVERY_MS) {
       this.shownAt = performance.now();
       if (this.playing()) this.shown.set(utc);
       this.count.set(states.length);
     }
     return states;
+  }
+
+  /** Nothing flies: goes to where the next aircraft comes in, or to the end. False when that is now. */
+  private skip(utc: number): boolean {
+    const range = this.history.range();
+    if (!range) return false;
+    const next = Math.min(range.to, nextShown(this.flights(), utc) ?? range.to);
+    if (next - utc < SKIP_FROM_S) return false;
+    this.seek(next);
+    this.skipped.set({ from: utc, to: next });
+    return true;
+  }
+
+  /** Is this aircraft one of those played at this time? The noise of the others is then left out. */
+  plays(icao24: string, utc: number): boolean {
+    const id = icao24.toLowerCase();
+    return this.flights().some(t => {
+      if (t.icao24.toLowerCase() !== id) return false;
+      const points = flown(t);
+      return points.length > 0 && utc >= t.startUtc + points[0][0] - MAX_GAP_S && utc <= t.startUtc + points[points.length - 1][0] + MAX_GAP_S;
+    });
   }
 
   /** The flight that this aircraft is making at the time shown. */
@@ -148,6 +187,8 @@ export class ReplayService {
     this.present.clear();
     this.toSelect = null;
     this.count.set(0);
+    this.only.set(null);
+    this.skipped.set(null);
   }
 }
 
@@ -188,6 +229,41 @@ export function stateAt(track: HistoryTrack, utc: number): InterpolatedAircraft 
     estimated: s < track.points[0][0] || s > track.points[track.points.length - 1][0],
     rebuilt: track.rebuilt,
   };
+}
+
+/**
+ * When the flight was the closest to this place (Unix seconds), along its recorded positions and between them.
+ * Null when nothing is recorded.
+ */
+export function closestTime(track: HistoryTrack, lat: number, lon: number): number | null {
+  const wide = Math.cos(lat * Math.PI / 180), p = track.points;
+  let best: number | null = null, least = Infinity;
+  for (let i = 0; i < p.length; i++) {
+    const a = p[i], b = p[Math.min(i + 1, p.length - 1)];
+    const [ax, ay, bx, by] = [(a[2] - lon) * wide, a[1] - lat, (b[2] - lon) * wide, b[1] - lat];
+    const [dx, dy] = [bx - ax, by - ay], length = dx * dx + dy * dy;
+    const t = length > 0 ? Math.min(1, Math.max(0, -(ax * dx + ay * dy) / length)) : 0;
+    const far = Math.hypot(ax + t * dx, ay + t * dy);
+    if (far < least) { least = far; best = track.startUtc + a[0] + t * (b[0] - a[0]); }
+  }
+  return best;
+}
+
+/** When the next aircraft is on the map after this time (Unix seconds): a flight comes in, or one is back after a long gap. */
+export function nextShown(tracks: readonly HistoryTrack[], utc: number): number | null {
+  let next: number | null = null;
+  for (const track of tracks) {
+    const points = flown(track), s = utc - track.startUtc;
+    if (!points.length || s > points[points.length - 1][0]) continue;
+    let at = points[0][0];
+    if (s >= at) {
+      let lo = 0, hi = points.length - 1;                    // the first point after this time
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (points[mid][0] > s) hi = mid; else lo = mid + 1; }
+      at = points[lo][0];
+    }
+    if (at > s && (next === null || track.startUtc + at < next)) next = track.startUtc + at;
+  }
+  return next;
 }
 
 /** Between two positions, along the curve that their speeds and tracks draw; straight without them. */

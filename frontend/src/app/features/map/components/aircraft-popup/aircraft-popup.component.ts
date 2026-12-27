@@ -7,7 +7,7 @@ import { PlanespottersService } from '../../../../core/services/planespotters.se
 import { AircraftNoiseService } from '../../services/aircraft-noise.service';
 import { InterpolatedAircraft } from '../../services/aircraft-interpolation.service';
 import { HistoryTrack, lowestFt } from '../../../../core/models/history.models';
-import { airportTime, fullTime, offsetLabel } from '../../services/airport-time';
+import { airportClock, airportTime, fullTime, offsetLabel } from '../../services/airport-time';
 import { PASSAGES } from '../../services/track-history.service';
 import { NoiseDataResponse } from '../../../../core/models/noise.models';
 import { AircraftTypeResponse } from '../../../../core/models/aircraft.models';
@@ -128,7 +128,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
           🛩 {{ 'Aircraft' | t }}
         </button>
         }
-        @if (!passageInfo()) {
+        @if (!passageInfo() || positionTime()) {
         <button class="acp__tab" role="tab"
                 [class.acp__tab--active]="activeTab() === 'position'"
                 (click)="activeTab.set('position')"
@@ -196,6 +196,13 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
                 }
                 {{ _aircraft().originCountry }}
               </span>
+            </div>
+          }
+          @if (closestPoint(); as c) {
+            <div class="acp__row acp__row--point" [title]="'Where the flight was the closest to the place clicked. The altitude and the speed below are those of that moment; the Position tab gives the coordinates.' | t">
+              <span class="acp__row-icon">📍</span>
+              <span class="acp__row-label">{{ 'Closest point' | t }}</span>
+              <span class="acp__row-value">{{ c.local }} <em class="acp__row-sub">({{ c.utc }} UTC)</em></span>
             </div>
           }
           @if (_aircraft().baroAltitude != null) {
@@ -1406,6 +1413,12 @@ export class AircraftPopupComponent implements OnInit {
     return m && { utc: fullTime(m.utc, 'UTC'), local: fullTime(m.utc, m.timezone), offset: offsetLabel(m.utc, m.timezone) };
   });
 
+  /** For a whole flight clicked on the map: when it was the closest to that place, "HH:mm:ss". */
+  readonly closestPoint = computed(() => {
+    const m = this._moment();
+    return this._passage() && m ? { local: airportClock(m.utc, m.timezone), utc: airportClock(m.utc, 'UTC') } : null;
+  });
+
   /** The user wants to see this past flight move. */
   @Output() replayRequested = new EventEmitter<void>();
 
@@ -1514,7 +1527,7 @@ export class AircraftPopupComponent implements OnInit {
 
   // ── Track tier helpers ─────────────────────────────────────────────────────
   trackTierLabel(): string {
-    if (this._pastStart() !== null) return this._aircraft().estimated ? tr('Estimated') : this._aircraft().rebuilt ? tr('Estimated track') : this._aircraft().trackTier === 'smoothInterpolated' ? tr('Smoothed') : tr('Recorded');
+    if (this.flightStart() !== null) return this._aircraft().estimated ? tr('Estimated') : this._aircraft().rebuilt ? tr('Estimated track') : this._aircraft().trackTier === 'smoothInterpolated' ? tr('Smoothed') : tr('Recorded');
     switch (this._aircraft().trackTier) {
       case 'smoothInterpolated': return tr('Smooth 4 s');
       case 'interpolated':       return tr('Interp 4 s');

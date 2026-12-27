@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { BehaviorSubject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NoiseTimeline } from '../../../core/models/traffic.models';
-import { NoiseTickService, noiseAt } from './noise-tick.service';
+import { NoiseTickService, noiseAt, onlyAircraft } from './noise-tick.service';
 import { TrafficOrchestrationService } from './traffic-orchestration.service';
 
 const start = Date.parse('2026-01-01T12:00:00Z');
@@ -58,5 +58,28 @@ describe('NoiseTickService', () => {
     vi.advanceTimersByTime(1_000);
     expect(service.getLatest('p1')).toMatchObject({ hasData: false, lpTotal_dB: 0 });
     service.stop();
+  });
+});
+
+describe('the noise of some aircraft only', () => {
+  const item = (contributions: { icao24: string; lp_dB: number }[]) => new Map([['p1', {
+    pointId: 'p1', lpTotal_dB: 10 * Math.log10(contributions.reduce((sum, c) => sum + 10 ** (c.lp_dB / 10), 0)), aircraftCount: contributions.length,
+    capturedAtUtc: '2026-12-26T10:00:00.000Z', hasData: true, contributions: contributions.map(c => ({ ...c, callsign: null, distance_m: 1000 })),
+  }]]);
+
+  it('is the sum of what the kept ones add', () => {
+    const kept = onlyAircraft(item([{ icao24: 'a', lp_dB: 60 }, { icao24: 'b', lp_dB: 60 }, { icao24: 'c', lp_dB: 70 }]), id => id !== 'c').get('p1')!;
+    expect(kept.lpTotal_dB).toBeCloseTo(63.01, 2);
+    expect(kept.aircraftCount).toBe(2);
+    expect(kept.contributions!.map(c => c.icao24)).toEqual(['a', 'b']);
+  });
+
+  it('is no level where none of them is heard', () => {
+    expect(onlyAircraft(item([{ icao24: 'c', lp_dB: 70 }]), id => id !== 'c').get('p1')).toMatchObject({ hasData: false, aircraftCount: 0 });
+  });
+
+  it('is unchanged when all of them are kept', () => {
+    const all = item([{ icao24: 'a', lp_dB: 60 }]);
+    expect(onlyAircraft(all, () => true).get('p1')).toBe(all.get('p1'));
   });
 });

@@ -73,7 +73,12 @@ $narrow: 900px;   // also in bar-menu.component.ts
     &:hover { background: rgba(255, 255, 255, .1); } &:focus-visible { outline: 2px solid #93c5fd; } } }
 
 // ── Clocks and badges ─────────────────────────────────────────────────────────
-.tb-clock-group { display: flex; gap: 6px; }
+.tb-clock-group { display: flex; gap: 6px; align-items: center;
+  // The moment replayed: it must not be taken for the time of now.
+  &--past { padding: 2px 3px 2px 9px; border-radius: 9px; box-shadow: inset 0 0 0 1.5px #fbbf24; }
+  &--past .tb-clock { background: rgba(251, 191, 36, .16); } }
+.tb-clock__past { color: #fde68a; font-size: .74rem; font-weight: 700; white-space: nowrap; }
+.topbar__past-time { font-variant-numeric: tabular-nums; }
 .tb-clock { display: flex; align-items: baseline; gap: .4em; padding: .3em .65em; border-radius: 7px; background: rgba(255, 255, 255, .1); font-size: var(--bar-text); white-space: nowrap;
   &__label { color: #fff; font-size: .8em; font-weight: 700; &--local { color: #fff3c4; } }
   &__time { font: 600 1em/1 'Cascadia Code', 'Fira Code', Consolas, monospace; font-variant-numeric: tabular-nums; } }

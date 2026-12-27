@@ -29,6 +29,7 @@ button:hover:not(.rb__main, [aria-pressed='true']) { background: #eff6ff; }
   // On the edge: the row has no room left.
   &__close { position: absolute; z-index: 1; right: 10px; top: -15px; width: 30px; min-height: 30px; padding: 0; line-height: 1; color: #1e3a8a; border-radius: 50%; box-shadow: 0 2px 6px rgba(15, 23, 42, .25); }
   &__warn { color: #92400e; }
+  &__chosen { padding: 4px 9px; background: #fef3c7; color: #78350f; border-radius: 7px; font-weight: 600; .rb__link { margin-left: 6px; font-weight: 400; } }
   &__error { color: #b91c1c; }
   &__link { min-height: 0; padding: 0; border: 0; background: none; color: #1d4ed8; text-decoration: underline; }
 
