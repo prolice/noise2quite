@@ -6,6 +6,10 @@ import { Release } from '../../../core/releases/release.model';
  */
 export const AGENT_RELEASES: Release[] = [
   {
+    version: '0.6.2-alpha', date: '2026-12-27', title: 'More aircraft known',
+    changes: [{ kind: 'fixed', text: 'Uses the aircraft registry completed with Mictronics: an aircraft that was missing from it no longer gets the noise of an airliner. Days already computed keep their levels until they are computed again.' }],
+  },
+  {
     version: '0.6.1-alpha', date: '2026-12-25', title: 'It says its version',
     changes: [{ kind: 'new', text: 'Each run writes the version and the commit of the agent in its journal. This page shows them.' }],
   },
