@@ -84,8 +84,9 @@ export const DOCS_DE: DocsText = {
     reliability: {
       title: 'Wie weit man ihnen trauen kann', lead: 'Rund um diesen Flughafen wissen wir noch nicht, wie genau die Pegel sind: Sie wurden nicht mit den amtlichen Schallpegelmessern verglichen.',
       points: [
-        ['62 Typen', 'haben eigene Tabellen in der europäischen Richtlinie.'],
+        ['66 Typen', 'haben eigene Tabellen in der europäischen Richtlinie.'],
         ['29 Typen', 'übernehmen die eines ähnlichen Flugzeugs. Typischer Fehler: 1 bis 2 dB.'],
+        ['Leichte Flugzeuge', 'mit Propeller und ohne Tabelle verwenden die eines gängigen Flugzeugs ihrer Klasse.'],
         ['Die übrigen', 'gehen von ihrem Lärmzeugnis aus und können bis zu 5 dB zu niedrig sein.'],
         ['Nicht enthalten', 'Wind, Gebäude, Straßen und am Flughafen Schubumkehr, Rollen und Triebwerksproben. Auch keine Flugzeuge, die ihre Position nicht senden.'],
       ],
@@ -126,7 +127,7 @@ export const DOCS_DE: DocsText = {
   refGroups: { eu: 'Europäische Union', wallonia: 'Wallonien und Charleroi', standards: 'Normen und Methoden', data: 'Daten und ihre Nutzungsbedingungen' },
   refs: {
     end: 'Definiert Lden und Lnight, den Tag von 7 bis 19 Uhr, den Abend bis 23 Uhr und die Nacht bis 7 Uhr sowie die Höhe von 4 m. Verlangt alle fünf Jahre Lärmkarten und Aktionspläne um Großflughäfen, mit Informationen für die Öffentlichkeit, die „deutlich, verständlich und zugänglich” sind.',
-    cnossos: 'Die Berechnungsmethode, der diese Website für 62 Flugzeugtypen folgt. Abschnitt 2.7.6 verlangt Radarspuren, sobald es sie gibt, und sonst die in der AIP veröffentlichten Routen; er warnt, dass genaues Folgen der Nennrouten „örtliche Fehler von mehreren Dezibel” ergibt.',
+    cnossos: 'Die Berechnungsmethode, der diese Website für 66 Flugzeugtypen folgt. Abschnitt 2.7.6 verlangt Radarspuren, sobald es sie gibt, und sonst die in der AIP veröffentlichten Routen; er warnt, dass genaues Folgen der Nennrouten „örtliche Fehler von mehreren Dezibel” ergibt.',
     d2021: 'Aktualisiert die Methode. Ergänzt, dass die Tabellen ungeeignet sein können, „den absoluten Lärmpegel eines einzelnen Flugzeugmodells vorherzusagen”: ein Grund, die Pegel dieser Website als Größenordnungen zu lesen.',
     d2020: 'Wie die Folgen für die Gesundheit bewertet werden: starke Belästigung, Schlafstörungen und Herzkrankheiten, mit eigenen Beziehungen für Fluglärm.',
     r598: 'Der ausgewogene Ansatz: weniger Lärm an der Quelle, Raumplanung, lärmmindernde Verfahren und Beschränkungen erst, wenn das Übrige nicht reicht. Lärmoptimierte Routen gehören zu den Maßnahmen.',

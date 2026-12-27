@@ -37,7 +37,7 @@ export const GUIDE_EN: GuideText = {
         ['Five steps, done once for everyone', 'Everything is calculated on the server. Your browser receives the result and only plays it.'],
         ['The aircraft says where it is', 'Every airliner broadcasts its position, its altitude and its speed by radio. This is called ADS-B. Volunteers receive it with small antennas and share it on open networks, which this site reads.'],
         ['Its route is cleaned and rebuilt', 'A position arrives every few seconds at best, every half minute at worst. Impossible ones are removed, then a curve is drawn through the others.'],
-        ['Its type gives the noise', 'A European directive publishes, for 62 types of aircraft, how loud they are at each engine power and each distance. 29 more types borrow the table of a close relative. The others start from their noise certificate.'],
+        ['Its type gives the noise', 'A European directive publishes, for 66 types of aircraft, how loud they are at each engine power and each distance. 29 more types borrow the table of a close relative. Light propeller aircraft use that of a common aircraft of their class. The others start from their noise certificate.'],
         ['The sound travels down', 'It weakens with distance, the air and the ground take their share, and it needs about 3 seconds for each kilometre.'],
         ['Each station adds up', 'Charleroi has 17 stations, placed where the official sound level meters stand. Each one adds the aircraft it hears at the same moment, second by second.'],
         ['The next morning, on the map', 'The flights of a day are computed during the night. Without an account you see the last 2 days; with a free account, 30.'],

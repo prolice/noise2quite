@@ -48,7 +48,7 @@ export class Reliability {
         <ul>
           <li><b>{{ 'Around this airport, we do not know yet.' | t }}</b> {{ 'The levels have not been compared with those of its official sound level meters.' | t }}</li>
           <li>{{ 'Elsewhere, against published measurements of the Boeing 737-800: 0.1 dB too low on average for 19 departures, 3.1 dB too high for the average arrival.' | t }}</li>
-          <li>{{ 'It depends on the aircraft. 62 types have the noise tables of the European directive. 29 borrow those of a similar aircraft, with a typical error of 1 to 2 dB. For the others, the level starts from the noise certificate and can be up to 5 dB too low.' | t }}</li>
+          <li>{{ 'It depends on the aircraft. 66 types have the noise tables of the European directive. 29 borrow those of a similar aircraft, with a typical error of 1 to 2 dB. Light propeller aircraft without a table use those of a common aircraft of their class. For the others, the level starts from the noise certificate and can be up to 5 dB too low.' | t }}</li>
           <li>{{ 'Do not read anything into a difference of 1 dB.' | t }}</li>
         </ul>
 

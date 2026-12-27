@@ -84,8 +84,9 @@ export const DOCS_EN: DocsText = {
     reliability: {
       title: 'How far to trust them', lead: 'Around this airport, we do not know yet how accurate the levels are: they have not been compared with its official sound level meters.',
       points: [
-        ['62 types', 'have their own tables in the European directive.'],
+        ['66 types', 'have their own tables in the European directive.'],
         ['29 types', 'borrow those of a similar aircraft. Typical error: 1 to 2 dB.'],
+        ['Light aircraft', 'with a propeller and no table use those of a common aircraft of their class.'],
         ['The others', 'start from their noise certificate, and can be up to 5 dB too low.'],
         ['Not included', 'Wind, buildings, roads, and at the airport reverse thrust, taxiing and engine tests. Nor aircraft that do not send their position.'],
       ],
@@ -126,7 +127,7 @@ export const DOCS_EN: DocsText = {
   refGroups: { eu: 'European Union', wallonia: 'Wallonia and Charleroi', standards: 'Standards and methods', data: 'Data and their conditions of use' },
   refs: {
     end: 'Defines the Lden and the Lnight, the day from 07:00 to 19:00, the evening to 23:00 and the night to 07:00, and the height of 4 m. Requires noise maps and action plans every five years around major airports, with information for the public that is “clear, comprehensible and accessible”.',
-    cnossos: 'The calculation method this site follows for 62 aircraft types. Its section 2.7.6 asks for radar tracks whenever they exist and, without them, for the routes published in the AIP; it warns that following the nominal routes exactly gives “localised errors of several decibels”.',
+    cnossos: 'The calculation method this site follows for 66 aircraft types. Its section 2.7.6 asks for radar tracks whenever they exist and, without them, for the routes published in the AIP; it warns that following the nominal routes exactly gives “localised errors of several decibels”.',
     d2021: 'Updates the method. Adds that the tables may not be appropriate “to predict absolute noise levels of an individual aircraft model”: a reason to read the levels of this site as orders of magnitude.',
     d2020: 'How the effects on health are assessed: high annoyance, sleep disturbance and heart disease, with relations specific to aircraft noise.',
     r598: 'The balanced approach: less noise at the source, land-use planning, noise abatement procedures, and restrictions only when the rest is not enough. Noise-preferential routes are among the measures.',

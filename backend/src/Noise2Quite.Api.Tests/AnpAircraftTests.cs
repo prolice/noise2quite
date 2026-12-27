@@ -8,6 +8,9 @@ public class AnpAircraftTests
 {
     private static AnpAircraft Anp(string designator) => AircraftTypeMatchingTests.Noise.Tables(designator)!;
 
+    /// <summary>Piston aircraft: no certificate in EPNdB, and tables that differ more between a landing and a climb.</summary>
+    private static readonly string[] Light = ["BE58", "C172", "C182", "PA30", "GASEPF", "GASEPV"];
+
     public static TheoryData<string> All => [.. AnpAircraft.Designators, .. AnpAircraft.Substitutes.Keys];
 
     private static AircraftAcousticParameters Source(string designator, double height, double? verticalRate, double speed, bool rolling = false)
@@ -99,12 +102,12 @@ public class AnpAircraftTests
         var turboprop = designator is "AT75" or "AT76" or "B190" or "C208" or "D328" or "DH8A" or "DH8C" or "E120";
         double Lw(double vz, double speed) => Source(designator, 300, vz, speed).Lw_dB;
         Assert.InRange(Lw(-3.8, 72), 50, 90);
-        Assert.InRange(Lw(10, 80) - Lw(-3.8, 72), turboprop ? -1 : 4, 20);
+        Assert.InRange(Lw(10, 80) - Lw(-3.8, 72), turboprop ? -1 : Light.Contains(designator) ? 3 : 4, 20);
         var curve = Source(designator, 300, 10, 80).Curve!;
         for (var d = 20.0; d < 20_000; d *= 1.2)
             Assert.True(curve.Level_dB(d * 1.2) < curve.Level_dB(d));
         Assert.False(string.IsNullOrEmpty(Anp(designator).Id));
-        Assert.Contains(designator, CertifiedTypes.Designators.Concat(["C208", "B190"]), StringComparer.OrdinalIgnoreCase);
+        Assert.Contains(designator, CertifiedTypes.Designators.Concat(["C208", "B190", .. Light]), StringComparer.OrdinalIgnoreCase);
     }
 
     [Theory]
@@ -113,6 +116,7 @@ public class AnpAircraftTests
     {
         void Smooth(IEnumerable<double> levels, double most)
         {
+            if (Light.Contains(designator)) most = 1.3;
             var previous = double.NaN;
             foreach (var level in levels)
             {
@@ -143,6 +147,46 @@ public class AnpAircraftTests
     {
         var unknown = Source("B738", 600, null, 0).Lw_dB;
         Assert.InRange(unknown, Source("B738", 600, -3.8, 72).Lw_dB, Source("B738", 600, 8, 82).Lw_dB);
+    }
+
+    [Theory]
+    [InlineData("L1T", "PC12", "CNA208")]
+    [InlineData("L2P", "DA42", "BEC58P")]
+    [InlineData("L1P", "P28A", "GASEPF")]
+    [InlineData("L1P", "SR22", "GASEPV")]
+    [InlineData("A1P", "LA4",  "GASEPF")]
+    [InlineData("L1P", null,   "GASEPF")]
+    public void LightAircraftWithoutTables_UseThoseOfTheirClass(string icaoClass, string? designator, string expected)
+    {
+        var tables = AircraftTypeMatchingTests.Noise.Tables(designator, icaoClass) ?? AnpAircraft.ForLight(icaoClass, designator);
+        Assert.Equal(expected, tables!.Id);
+        Assert.Contains("as the closest type", tables.Description);
+    }
+
+    [Theory]
+    [InlineData("L1P", "GLID")]   // gliders and microlights are classed L1P
+    [InlineData("L1P", "ULAC")]
+    [InlineData("L1E", "PIVE")]
+    [InlineData("L2T", "BE20")]
+    [InlineData("L2J", "ZZZZ")]
+    [InlineData("H1T", "EC30")]
+    [InlineData(null,  "PC12")]
+    public void OtherClasses_HaveNoTables(string? icaoClass, string designator)
+        => Assert.Null(AircraftTypeMatchingTests.Noise.Tables(designator, icaoClass));
+
+    [Fact]
+    public void OwnTablesAndCertificates_ComeBeforeTheClass()
+    {
+        Assert.Equal("CNA172", AircraftTypeMatchingTests.Noise.Tables("C172", "L1P")!.Description);
+        Assert.Equal("737800", AircraftTypeMatchingTests.Noise.Tables("B738", "L1P")!.Description);
+    }
+
+    [Fact]
+    public void ThrustFromPower_FollowsEquationB5_UpToTheStaticThrust()
+    {
+        // BEC58P: 326 × 0.9 × 310 hp / 120 kt = 758 lb; below about 117 kt, the 779 lb of the table of aircraft.
+        Assert.Equal(758, Anp("BE58").DepartureThrust_lb(120 * 0.514444, 0, 0), 1.0);
+        Assert.Equal(779, Anp("BE58").DepartureThrust_lb(30, 0, 0), 1e-6);
     }
 
     [Fact]

@@ -84,8 +84,9 @@ export const DOCS_FR: DocsText = {
     reliability: {
       title: 'Jusqu’où s’y fier', lead: 'Autour de cet aéroport, la précision des niveaux n’est pas encore connue : ils n’ont pas été comparés à ses sonomètres officiels.',
       points: [
-        ['62 types', 'ont leurs propres tables dans la directive européenne.'],
+        ['66 types', 'ont leurs propres tables dans la directive européenne.'],
         ['29 types', 'empruntent celles d’un avion proche. Erreur typique : 1 à 2 dB.'],
+        ['Avions légers', 'à hélice et sans table : celles d’un avion courant de leur classe.'],
         ['Les autres', 'partent de leur certificat de bruit et peuvent être jusqu’à 5 dB trop bas.'],
         ['Pas compté', 'Le vent, les bâtiments, les routes et, à l’aéroport, l’inversion de poussée, le roulage et les essais de moteurs. Ni les avions qui n’envoient pas leur position.'],
       ],
@@ -126,7 +127,7 @@ export const DOCS_FR: DocsText = {
   refGroups: { eu: 'Union européenne', wallonia: 'Wallonie et Charleroi', standards: 'Normes et méthodes', data: 'Données et leurs conditions d’utilisation' },
   refs: {
     end: 'Définit le Lden et le Lnight, le jour de 7 h à 19 h, la soirée jusqu’à 23 h et la nuit jusqu’à 7 h, et la hauteur de 4 m. Impose des cartes de bruit et des plans d’action tous les cinq ans autour des grands aéroports, avec une information du public « claire, compréhensible et accessible ».',
-    cnossos: 'La méthode de calcul que ce site suit pour 62 types d’avions. Son point 2.7.6 demande les trajectoires radar dès qu’elles existent et, à défaut, les routes publiées dans l’AIP ; il prévient que suivre exactement les routes nominales donne des « erreurs localisées de plusieurs décibels ».',
+    cnossos: 'La méthode de calcul que ce site suit pour 66 types d’avions. Son point 2.7.6 demande les trajectoires radar dès qu’elles existent et, à défaut, les routes publiées dans l’AIP ; il prévient que suivre exactement les routes nominales donne des « erreurs localisées de plusieurs décibels ».',
     d2021: 'Met la méthode à jour. Ajoute que les tables peuvent ne pas convenir pour « prédire le niveau de bruit absolu d’un modèle d’avion donné » : une raison de lire les niveaux de ce site comme des ordres de grandeur.',
     d2020: 'Comment les effets sur la santé sont évalués : forte gêne, troubles du sommeil et maladies du cœur, avec des relations propres au bruit des avions.',
     r598: 'L’approche équilibrée : moins de bruit à la source, aménagement du territoire, procédures de réduction du bruit, et des restrictions seulement quand le reste ne suffit pas. Les routes préférentielles font partie des mesures.',

@@ -25,7 +25,7 @@ public sealed class NoiseArchiveOptions
 public static class NoiseSeries
 {
     /// <summary>To be raised when the model gives other levels for the same flights.</summary>
-    private const int ModelVersion = 1;
+    private const int ModelVersion = 2;
 
     public static string Of(string airport, VirtualNoisePoint p, ListeningCone cone)
     {

@@ -59,7 +59,7 @@ The core data flow is a chain of background `HostedService`s registered in `Prog
 
 **One track for everything.** `TrajectoryStoreService.Level` is the single reference for the map and every noise figure: `SmoothedInterpolated` (default, authoritative) → `Interpolated` (filtered) → `Raw`. Read points through `AircraftTrajectory.Airborne(level)` / `WithGround(level, …)`, never straight from `SmoothedPoints` or `ValidPoints`. Startup value: `TrajectoryStore:Level`; at runtime `PUT /api/traffic/level` (AdminPanel), kept in memory only.
 
-Acoustic propagation logic lives in `backend/src/Noise2Quite.Api/Acoustics/`. The source level comes from the tables of the EU directive when the type has them (`AnpAircraft`), else from its noise certificate (`AircraftAcousticCalibrator`).
+Acoustic propagation logic lives in `backend/src/Noise2Quite.Api/Acoustics/`. The source level comes from the tables of the EU directive when the type has them (`AnpAircraft`), else from its noise certificate (`AircraftAcousticCalibrator`), else, for a light propeller aircraft, from the tables of a common one of its class (`AnpAircraft.ForLight`, `anp_classes.csv`).
 
 ### Track History
 `Noise2Quite.TrackAgent` (Azure Functions, 04:30 and 10:30 UTC) saves the past 31 days near EBCI in Cosmos DB. `TrackRecorder` streams the daily archive of adsb.lol (3.5 GB, never stored): the heatmap, at its end or some days at its start, tells which aircraft came near, then only their traces are opened. Downloads can be cut without any error: `ReadsbArchive` compares sizes and resumes. A day is refused when more than a quarter of its aircraft have no trace; below that, `SnapshotTraces` rebuilds them, and the flights that an existing trace lacks, from the positions of the heatmap (10 to 30 s apart; `rebuilt`, "Estimated track" in the popup), and only those with too few positions are kept as `missing` and shown (map, and the "Tracks" row of the night console). A day whose `rebuilt` is null was saved before this existed: "Read flights again" repairs it. A day is complete only when its `day` document exists with the current `CosmosTrackStore.Version`; raise it to have every day read again. Try one day without Azure: `dotnet run --project src/Noise2Quite.TrackAgent -- record 2026-12-22 <folder>`. Code shared with the API: `Noise2Quite.Tracks`. Infrastructure: `infra/tracks.bicep`.
@@ -145,7 +145,7 @@ Every change that users or administrators notice gets a line in the release note
 Static data files in `backend/resources/` and `resources/` (copied to build output):
 - `virtualNoisePoints/` — VNP definitions per airport (JSON, keyed by ICAO)
 - `noise_raw.csv` — ICAO/FAA noise certification data, for the types without a noise table
-- `backend/src/Noise2Quite.Api/Acoustics/Anp/*.csv` — thrust and noise tables of Directive (EU) 2015/996 for 62 types (embedded, see its README)
+- `backend/src/Noise2Quite.Api/Acoustics/Anp/*.csv` — thrust and noise tables of Directive (EU) 2015/996 for 66 types and two generic light aircraft (embedded, see its README)
 - `airports.dat` — OpenFlights airport database
 
 ## Configuration
