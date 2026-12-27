@@ -44,7 +44,7 @@ public static class RouteCheckEndpoints
                 return Results.Ok(new
                 {
                     Airport = airport.Icao, airport.Timezone, FromUtc = from, ToUtc = to, Settings = JsonSerializer.Deserialize<JsonElement>(kept[0].Day.Settings),
-                    Overflights = kept.Sum(d => d.Day.Overflights), Local = kept.Sum(d => d.Day.Local), kept[^1].Day.DepartureRoutes, kept[^1].Day.ApproachRoutes,
+                    Overflights = kept.Sum(d => d.Day.Overflights), Local = kept.Sum(d => d.Day.Local), Light = kept.All(d => d.Day.Light is not null) ? kept.Sum(d => d.Day.Light) : null, kept[^1].Day.DepartureRoutes, kept[^1].Day.ApproachRoutes,
                     Flights = kept.SelectMany(d => d.Flights).DistinctBy(f => f.GetProperty("id").GetString()),
                     Stored = new { ComputedAtUtc = kept.Min(d => d.Day.ComputedAtUtc), Current = kept.All(d => d.Day.Fingerprint == archive.Fingerprint(routes)) },
                 });
@@ -52,7 +52,7 @@ public static class RouteCheckEndpoints
             return Results.Ok(new
             {
                 Airport = airport.Icao, airport.Timezone, FromUtc = from, ToUtc = to, Settings = (object)checks.Settings,
-                period.Overflights, period.Local, period.DepartureRoutes, period.ApproachRoutes,
+                period.Overflights, period.Local, Light = (int?)period.Light, period.DepartureRoutes, period.ApproachRoutes,
                 Flights = period.Flights.Select(f => RouteCheckJson.Flight(f, positions: false, paths: paths == true)),
                 Stored = (object?)null,
             });
@@ -85,7 +85,7 @@ public static class RouteCheckEndpoints
             if (positions == false && await archive.FlightAsync(icao24, start, ct) is { } kept) return Results.Ok(kept);
             var period = await history.ReadAsync(airport, start, start + 3 * 3600, ct);
             var track  = period.Tracks.FirstOrDefault(t => t.StartUtc == start && t.Icao24.Equals(icao24, StringComparison.OrdinalIgnoreCase));
-            if (track is null || track.Kind is not (TrackKind.Departure or TrackKind.Arrival)) return Results.NotFound();
+            if (track is null || track.Kind is not (TrackKind.Departure or TrackKind.Arrival) || checks.IsLight(track)) return Results.NotFound();
             return Results.Ok(RouteCheckJson.Flight(checks.Check(airport, routes, track, period.Weather, positions: positions != false), positions: positions != false, paths: false));
         })
         .WithName("GetRouteCheckOfFlight")

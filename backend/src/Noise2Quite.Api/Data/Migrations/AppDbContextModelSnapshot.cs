@@ -1214,6 +1214,9 @@ namespace Noise2Quite.Api.Data.Migrations
                     b.Property<int>("Followed")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int?>("Light")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("Local")
                         .HasColumnType("INTEGER");
 

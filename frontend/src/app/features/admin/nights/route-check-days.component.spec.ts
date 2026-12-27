@@ -7,9 +7,9 @@ import { RouteCheckDaysComponent, routeCheckBadge } from './route-check-days.com
 
 const day = (date: string, over: Partial<RouteCheckDayState> = {}): RouteCheckDayState => ({
   date, saved: true, stored: true, current: true, computedAtUtc: 1798300000, by: 'daily check', millis: 600,
-  flights: 100, followed: 90, deviated: 4, notAssessable: 5, noRoute: 1, overflights: 20, local: 2, ...over,
+  flights: 100, followed: 90, deviated: 4, notAssessable: 5, noRoute: 1, overflights: 20, local: 2, light: 7, ...over,
 });
-const none = { stored: false, current: false, computedAtUtc: null, by: null, millis: null, flights: null, followed: null, deviated: null, notAssessable: null, noRoute: null, overflights: null, local: null };
+const none = { stored: false, current: false, computedAtUtc: null, by: null, millis: null, flights: null, followed: null, deviated: null, notAssessable: null, noRoute: null, overflights: null, local: null, light: null };
 const state = (days: RouteCheckDayState[], over: Partial<RouteCheckDays> = {}): RouteCheckDays => ({
   airport: 'TEST', timezone: 'Europe/Brussels', routesLoaded: true, departureRoutes: 3, approachRoutes: 2, fingerprint: 'abc123', everyMinutes: 15, keepDays: 400,
   lastPassUtc: '2026-12-26T05:45:00Z', lastError: null, lastNote: null, lastStored: 1, running: null, days, ...over,

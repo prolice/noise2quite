@@ -62,6 +62,9 @@ public sealed class AircraftRegistryService : IDisposable
     }
 
     /// <summary>Usual class of each type: A20N is L2J.</summary>
+    /// <summary>ICAO description of a type designator, such as L2J. Null when it is not known.</summary>
+    public string? ClassOf(string? typecode) => typecode is null ? null : _classes.Value.GetValueOrDefault(typecode.Trim().ToUpperInvariant());
+
     private Dictionary<string, string> ReadClasses()
     {
         lock (_reading)

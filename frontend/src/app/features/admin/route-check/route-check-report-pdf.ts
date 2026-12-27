@@ -200,6 +200,7 @@ export async function writeRouteCheckReport(pdf: jsPDF, d: RouteChecks, date: st
   p.section(++section, tr('What this report cannot say'));
   p.bullets(limitsOf());
   p.small(tr('{0} overflights and {1} local flights of that day are compared with no route.', num(d.overflights), num(d.local)));
+  if (d.light != null) p.small(tr('{0} departures and arrivals of aircraft under 10 t (maximum takeoff weight) are not compared with the routes and are not in this report.', num(d.light)));
   p.small(tr('Report made on {0} UTC by Noise2Quite.', fullTime(generatedUtc, 'UTC')));
 
   p.finish('Noise2Quite', `${title} · ${d.airport} · ${date}`, warning);

@@ -61,6 +61,8 @@ export interface RouteChecks {
   airport: string; timezone: string; fromUtc: number; toUtc: number; settings: CorridorSettings;
   /** Movements that are compared with no route. */
   overflights: number; local: number;
+  /** Departures and arrivals of aircraft under 10 t, left out. Null: a day kept before this rule, where they are judged. */
+  light: number | null;
   departureRoutes: number; approachRoutes: number;
   flights: RouteCheckFlight[];
   /** Read as the daily check judged it: when, and whether the routes and the corridor are still those of today. Null: computed for this answer. */
@@ -83,7 +85,7 @@ export interface RouteCheckDayState {
   /** Kept with the routes and the corridor of today. */
   current: boolean;
   computedAtUtc: number | null; by: string | null; millis: number | null;
-  flights: number | null; followed: number | null; deviated: number | null; notAssessable: number | null; noRoute: number | null; overflights: number | null; local: number | null;
+  flights: number | null; followed: number | null; deviated: number | null; notAssessable: number | null; noRoute: number | null; overflights: number | null; local: number | null; light: number | null;
 }
 export interface RouteCheckDays {
   airport: string; timezone: string; routesLoaded: boolean; departureRoutes: number; approachRoutes: number; fingerprint: string | null;

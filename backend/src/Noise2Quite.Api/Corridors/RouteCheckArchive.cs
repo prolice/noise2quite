@@ -48,8 +48,8 @@ public sealed class RouteCheckArchive(AppDbContext db, RouteCheckService checks,
     /// <summary>Of the routes and of the corridor: stored days computed with another one followed other rules.</summary>
     public string Fingerprint(IReadOnlyList<PublishedRoute> routes)
     {
-        // "engine": the way flights are judged, with the same routes and settings. 2 measures the distance to the nearest point of the route in turns.
-        var text = new StringBuilder(JsonSerializer.Serialize(checks.Settings)).Append("|engine 2");
+        // "engine": the way flights are judged, with the same routes and settings. 2 measures the distance to the nearest point of the route in turns, 3 leaves out the aircraft under 10 t.
+        var text = new StringBuilder(JsonSerializer.Serialize(checks.Settings)).Append("|engine 3");
         foreach (var r in routes.OrderBy(r => r.Id, StringComparer.Ordinal))
             text.Append('|').Append(r.Id).Append(r.Kind).Append(r.Runway).AppendJoin(';', r.Path.Select(p => $"{p.Lat:0.#####},{p.Lon:0.#####}"));
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())))[..12].ToLowerInvariant();
@@ -88,6 +88,7 @@ public sealed class RouteCheckArchive(AppDbContext db, RouteCheckService checks,
             day.NoRoute       = period.Flights.Count(f => f.Check.Verdict == RouteVerdict.NoRoute);
             day.Overflights   = period.Overflights;
             day.Local         = period.Local;
+            day.Light         = period.Light;
             day.DepartureRoutes = period.DepartureRoutes;
             day.ApproachRoutes  = period.ApproachRoutes;
             day.Settings      = JsonSerializer.Serialize(checks.Settings, options);
@@ -145,7 +146,7 @@ public sealed class RouteCheckArchive(AppDbContext db, RouteCheckService checks,
             .Select(d => new RouteCheckDay
             {
                 Id = d.Id, Airport = d.Airport, Date = d.Date, ComputedAtUtc = d.ComputedAtUtc, By = d.By, Fingerprint = d.Fingerprint, Millis = d.Millis, Flights = d.Flights,
-                Followed = d.Followed, Deviated = d.Deviated, NotAssessable = d.NotAssessable, NoRoute = d.NoRoute, Overflights = d.Overflights, Local = d.Local,
+                Followed = d.Followed, Deviated = d.Deviated, NotAssessable = d.NotAssessable, NoRoute = d.NoRoute, Overflights = d.Overflights, Local = d.Local, Light = d.Light,
                 DepartureRoutes = d.DepartureRoutes, ApproachRoutes = d.ApproachRoutes, Settings = d.Settings,
             }).ToListAsync(ct);
     }

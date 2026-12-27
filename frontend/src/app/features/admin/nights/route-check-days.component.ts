@@ -85,7 +85,7 @@ const PARTS = [
               <dl>
                 <div><dt>✓ Followed</dt><dd>{{ x.followed }}</dd></div><div><dt>▲ Deviations</dt><dd>{{ x.deviated }}</dd></div>
                 <div><dt>◌ Not assessable</dt><dd>{{ x.notAssessable }}</dd></div><div><dt>∅ No route flown</dt><dd>{{ x.noRoute }}</dd></div>
-                <div><dt>Not compared</dt><dd>{{ x.overflights }}<small> overflights</small> · {{ x.local }}<small> local</small></dd></div>
+                <div><dt>Not compared</dt><dd>{{ x.overflights }}<small> overflights</small> · {{ x.local }}<small> local</small>@if (x.light != null) { · {{ x.light }}<small> under 10 t</small> }</dd></div>
                 <div><dt>Judged</dt><dd>{{ x.computedAtUtc! * 1000 | date:'d MMM HH:mm' }}<small> by {{ x.by }}, in {{ x.millis! / 1000 | number:'1.1-1' }} s</small></dd></div>
               </dl>
               @if (!x.current) { <p>↻ Judged with other routes or another corridor than today's. It stays as it was judged until it is judged again.</p> }

@@ -24,6 +24,8 @@ public sealed class RouteCheckDay
     public int    NoRoute { get; set; }
     public int    Overflights { get; set; }
     public int    Local   { get; set; }
+    /// <summary>Departures and arrivals left out because the aircraft is under 10 t. Null: judged before this rule, with the others.</summary>
+    public int?   Light   { get; set; }
     public int    DepartureRoutes { get; set; }
     public int    ApproachRoutes  { get; set; }
     /// <summary>The corridor it was computed with, as JSON.</summary>

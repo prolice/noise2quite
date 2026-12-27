@@ -12,13 +12,15 @@ namespace Noise2Quite.Api.Corridors;
 public sealed record FlightRouteCheck(FlightTrack Track, RouteCheck Check, string? Reason, int SampleCount, double? FirstHeightFt, double? LastHeightFt, IReadOnlyList<FlightSample> Samples);
 
 /// <summary>What a period holds, with the movements that are not compared with any route.</summary>
-public sealed record RouteCheckPeriod(IReadOnlyList<FlightRouteCheck> Flights, int Overflights, int Local, int Routes, int DepartureRoutes, int ApproachRoutes);
+/// <param name="Light">Departures and arrivals of aircraft under <see cref="AircraftWeight.Limit_t"/>.</param>
+public sealed record RouteCheckPeriod(IReadOnlyList<FlightRouteCheck> Flights, int Overflights, int Local, int Light, int Routes, int DepartureRoutes, int ApproachRoutes);
 
 /// <summary>
 /// Compares the archived departures and arrivals of a period with the routes loaded for the airport. Nothing is stored:
 /// the result only depends on the archive, on the routes and on <see cref="CorridorSettings"/>.
 /// </summary>
-public sealed class RouteCheckService(TrackHistoryService history, PastTrafficService traffic, AirportProceduresService procedures, IOptions<CorridorSettings> settings)
+public sealed class RouteCheckService(TrackHistoryService history, PastTrafficService traffic, AirportProceduresService procedures,
+    AircraftRegistryService registry, NoiseDataService noise, IOptions<CorridorSettings> settings)
 {
     /// <summary>An approach ends at a threshold; a missed approach, drawn from it, is not one to compare a landing with.</summary>
     private const double ThresholdWithinNm = 2;
@@ -53,10 +55,22 @@ public sealed class RouteCheckService(TrackHistoryService history, PastTrafficSe
     public async Task<RouteCheckPeriod> PeriodAsync(ActiveAirport airport, IReadOnlyList<PublishedRoute> routes, long fromUtc, long toUtc, bool positions, CancellationToken ct)
     {
         var period = await history.ReadAsync(airport, fromUtc, toUtc, ct);
-        var flights = period.Tracks.Where(t => t.Kind is TrackKind.Departure or TrackKind.Arrival)
+        var moves   = period.Tracks.Where(t => t.Kind is TrackKind.Departure or TrackKind.Arrival).ToList();
+        var judged  = moves.Where(t => !IsLight(t)).ToList();
+        var flights = judged
             .Select(t => Check(airport, routes, t, period.Weather, positions)).ToList();
-        return new(flights, period.Tracks.Count(t => t.Kind == TrackKind.Overflight), period.Tracks.Count(t => t.Kind == TrackKind.Local),
+        return new(flights, period.Tracks.Count(t => t.Kind == TrackKind.Overflight), period.Tracks.Count(t => t.Kind == TrackKind.Local), moves.Count - judged.Count,
             routes.Count, routes.Count(r => r.Kind == "SID"), routes.Count(r => r.Kind == "APP"));
+    }
+
+    /// <summary>Too light to be compared with the routes. The type recorded with the flight comes first, then the registry.</summary>
+    public bool IsLight(FlightTrack track)
+    {
+        var record = registry.Lookup(track.Icao24);
+        var type   = track.AircraftType is { Length: > 0 } t ? t : record?.Typecode;
+        // The model and the class of the registry are those of its own type.
+        var same   = type is null || string.Equals(type, record?.Typecode, StringComparison.OrdinalIgnoreCase);
+        return AircraftWeight.IsLight(type, registry.ClassOf(type) ?? (same ? record?.AircraftClass : null), noise.ForAircraft(type, same ? record?.Model : null)?.MaxMtowTonnes);
     }
 
     public FlightRouteCheck Check(ActiveAirport airport, IReadOnlyList<PublishedRoute> routes, FlightTrack track, IReadOnlyList<WeatherReport> weather, bool positions)
