@@ -1,15 +1,17 @@
 import { DatePipe, DecimalPipe } from '@angular/common';
+import { HttpClient } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Subscription, catchError, concatMap, from, map, of } from 'rxjs';
 import { AuthService } from '../../../core/auth/auth.service';
 import { HistoryDay, HistoryTrack } from '../../../core/models/history.models';
-import { DEFAULT_SETTINGS, Listening, PrivateStation, Station, StationSettings, StationTrial } from '../../../core/models/station.models';
+import { DEFAULT_SETTINGS, Listening, PrivateStation, Station, StationTrial, StationZone } from '../../../core/models/station.models';
 import { AdminService } from '../../../core/services/admin.service';
 import { ApiService } from '../../../core/services/api.service';
 import { ThemeService } from '../../../core/theme.service';
 import { LocalFrame } from '../../map/three-d/local-frame';
-import { Flown, KNOBS, PRESETS, PassDot, comparePasses, flownOf, heardBy, listeningOf, nextId, sameListening, signed } from './station-figures';
+import { Flown, KNOBS, KnobKey, PRESETS, PassDot, comparePasses, flownOf, heardBy, knobOf, listeningOf, nextId, sameListening, sameZone, signed } from './station-figures';
+import { RunwayStrip, Suggestion, ZONES, follows, placeOf, suggestionFor, zoneName, zoneOf } from './station-zone';
 import type { StationScene } from './station-scene';
 
 const PLOT = { w: 700, h: 210, left: 38, right: 12, top: 12, bottom: 26 };
@@ -31,9 +33,10 @@ const TOO_MANY_LOST = 0.3;
 export class AdminStationsComponent {
   private readonly admin = inject(AdminService);
   private readonly api   = inject(ApiService);
+  private readonly http  = inject(HttpClient);
   readonly theme   = inject(ThemeService);
   readonly canSave = inject(AuthService).hasPermission('Feature.ManagePublicVnp');
-  readonly knobs = KNOBS; readonly presets = PRESETS; readonly signed = signed; readonly plot = PLOT;
+  readonly knobs = KNOBS; readonly presets = PRESETS; readonly signed = signed; readonly knobOf = knobOf; readonly zones = ZONES; readonly zoneName = zoneName; readonly plot = PLOT;
 
   // ── Two lists, handled in the same way ────────────────────────────────────
   readonly kind     = signal<'public' | 'private'>('public');
@@ -55,9 +58,20 @@ export class AdminStationsComponent {
   readonly station = computed(() => this.stations().find(s => s.id === this.id()) ?? null);
   readonly present = computed(() => { const s = this.station(); return s && listeningOf(s); });
   readonly tried   = signal<Listening | null>(null);
-  readonly changed = computed(() => { const [a, b] = [this.present(), this.tried()]; return !!a && !!b && !sameListening(a, b); });
+  readonly changed = computed(() => { const [a, b] = [this.present(), this.tried()]; return !!a && !!b && !(sameListening(a, b) && sameZone(a, b)); });
   readonly date    = signal('');
   readonly preset  = computed(() => PRESETS.find(p => p.angle === this.tried()?.coneHalfAngleDeg) ?? null);
+
+  // ── Zone ──────────────────────────────────────────────────────────────────
+  private readonly runways = signal<RunwayStrip[]>([]);
+  /** Null while the runways are not known. */
+  readonly place     = computed(() => { const s = this.station(); return s && placeOf(s.lat, s.lon, this.runways()); });
+  readonly autoZone  = computed(() => { const p = this.place(); return p && zoneOf(p); });
+  readonly zone      = computed(() => this.tried()?.settings.zone ?? this.autoZone());
+  readonly zoneHint  = computed(() => ZONES.find(z => z.id === this.zone())?.hint ?? '');
+  readonly suggested = computed(() => { const [z, t] = [this.zone(), this.tried()], s = z && suggestionFor(z); return s && t ? { ...s, followed: follows(s, t) } : null; });
+  setZone(zone: string): void { this.setOnly({ zone: (zone || null) as StationZone | null }); }
+  accept(s: Suggestion): void { this.change(t => ({ ...t, settings: { ...t.settings, ...s.settings } })); this.run(); }
 
   // ── Flights ───────────────────────────────────────────────────────────────
   private readonly tracks = signal<HistoryTrack[]>([]);
@@ -114,8 +128,8 @@ export class AdminStationsComponent {
     return {
       s, trial: t, failed: found === 'failed', chosen: this.targets().has(s.id), warn: lost >= TOO_MANY_LOST ? Math.round(lost * 100) : 0,
       delta: t && t.now.lden_dB !== null && t.tried.lden_dB !== null ? t.tried.lden_dB - t.now.lden_dB : null,
-      same: !!this.tried() && sameListening(listeningOf(s), this.tried()!),
-      own: KNOBS.filter(k => s.settings[k.key] !== DEFAULT_SETTINGS[k.key]).map(k => `${k.label.toLowerCase()} ${s.settings[k.key]} ${k.unit}`).join(', '),
+      same: !!this.tried() && sameListening(listeningOf(s), this.tried()!) && (s.id !== this.id() || sameZone(listeningOf(s), this.tried()!)),
+      own: KNOBS.filter(k => s.settings[k.key] != null && s.settings[k.key] !== DEFAULT_SETTINGS[k.key]).map(k => `${k.label.toLowerCase()} ${s.settings[k.key]} ${k.unit}`).join(', '),
     };
   }));
   readonly widest   = computed(() => Math.max(1, ...this.rows().map(r => Math.abs(r.delta ?? 0))));
@@ -145,6 +159,7 @@ export class AdminStationsComponent {
     this.api.getHistoryDays().subscribe({
       next: d => {
         const past = d.days.filter(x => x.tracks > 0).sort((a, b) => b.date.localeCompare(a.date));
+        this.http.get<{ runways?: RunwayStrip[] }>(`aero/${d.airport.toLowerCase()}.json`).subscribe({ next: a => this.runways.set(a.runways ?? []), error: () => {} });
         this.timezone.set(d.timezone); this.days.set(past);
         if (past.length) this.setDate(past[0].date);
       },
@@ -190,7 +205,8 @@ export class AdminStationsComponent {
     if (kind !== this.kind()) { this.kind.set(kind); this.forgetAll(); this.publishing.set(null); }
     const keep = this.changed();           // the settings being tried follow from one station to the next
     this.id.set(id);
-    if (!keep) this.tried.set(listeningOf(s));
+    // Not the zone: it belongs to one place.
+    if (!keep) this.tried.set(listeningOf(s)); else this.tried.update(t => t && { ...t, settings: { ...t.settings, zone: s.settings.zone ?? null } });
     this.targets.set(new Set([id])); this.sure.set(false);
     this.run();
   }
@@ -210,7 +226,12 @@ export class AdminStationsComponent {
   /** While a slider moves: the scene follows, the server waits. */
   setCone(angle: number): void { this.change(t => ({ ...t, coneHalfAngleDeg: angle })); }
   setLength(km: number): void { this.change(t => ({ ...t, influenceRadiusKm: km })); }
-  setKnob(key: keyof StationSettings, value: number): void { this.change(t => ({ ...t, settings: { ...t.settings, [key]: value } })); }
+  setKnob(key: KnobKey, value: number): void {
+    // The landings follow the others again when they are given the same value.
+    this.change(t => ({ ...t, settings: { ...t.settings, [key]: key === 'softGroundLandingPercent' && value === t.settings.softGroundPercent ? null : value } }));
+  }
+  /** Something that changes no level: what was computed stays. */
+  private setOnly(part: Partial<Listening['settings']>): void { this.tried.update(t => t && { ...t, settings: { ...t.settings, ...part } }); this.sure.set(false); this.answer.set(null); }
   back(): void { const p = this.present(); if (p) { this.change(() => ({ ...p, settings: { ...p.settings } })); this.run(); } }
   private change(to: (t: Listening) => Listening): void {
     const t = this.tried();
@@ -253,7 +274,7 @@ export class AdminStationsComponent {
     if (!ids.length || !tried || this.saving()) return;
     if (!this.sure()) { this.sure.set(true); return; }
     this.saving.set(true);
-    this.admin.setStations(ids, tried).subscribe({
+    this.admin.setStations(ids, tried, this.id()).subscribe({
       next: () => {
         this.saving.set(false); this.sure.set(false); this.forgetAll(); this.reload();
         const one = this.stations().find(s => s.id === ids[0]);
@@ -288,6 +309,8 @@ export class AdminStationsComponent {
     });
   }
 
+  /** Rounded to 10 m: a runway end is not known better. */
+  metres(v: number): string { return `${(Math.round(v / 10) * 10).toLocaleString('en-GB')} m`; }
   time(utc: number): string { return new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: this.timezone() }).format(utc * 1000); }
   value(e: Event): number { return +(e.target as HTMLInputElement).value; }
   text(e: Event): string { return (e.target as HTMLInputElement).value; }

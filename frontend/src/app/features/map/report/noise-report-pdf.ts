@@ -126,6 +126,7 @@ export function ownText(s: StationSettings): string {
   return [
     s.micHeightM !== d.micHeightM && tr('receiver at {0} m', s.micHeightM),
     s.softGroundPercent !== d.softGroundPercent && tr('{0} % soft ground', s.softGroundPercent),
+    s.softGroundLandingPercent != null && tr('{0} % soft ground for landings', s.softGroundLandingPercent),
     s.correctionDb !== d.correctionDb && tr('correction of {0} dB', `${s.correctionDb > 0 ? '+' : '−'}${Math.abs(s.correctionDb)}`),
     (s.passLevelDb !== d.passLevelDb || s.passSeconds !== d.passSeconds) && tr('passes from {0} dB(A) and {1} s', s.passLevelDb, s.passSeconds),
   ].filter(Boolean).join(', ');

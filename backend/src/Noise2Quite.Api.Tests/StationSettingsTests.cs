@@ -20,10 +20,10 @@ public sealed class StationSettingsTests : IDisposable
 
     private static readonly VirtualNoisePoint Place = new("T1", "Test", 50.4478, 4.4158, true, 5, 80) { GroundM = 150 };
 
-    private double Level(StationSettings settings, double lonOffset = 0.02)
+    private double Level(StationSettings settings, double lonOffset = 0.02, double rate = -3)
     {
         var computer = _api.Services.GetRequiredService<VirtualNoiseComputerService>();
-        var aircraft = new AircraftState("abcdef", null, null, Longitude: Place.Lon + lonOffset, Latitude: Place.Lat, BaroAltitude: 700, Velocity: 80, OnGround: false, TrueTrack: 0, VerticalRate: -3);
+        var aircraft = new AircraftState("abcdef", null, null, Longitude: Place.Lon + lonOffset, Latitude: Place.Lat, BaroAltitude: 700, Velocity: 80, OnGround: false, TrueTrack: 0, VerticalRate: rate);
         return computer.Compute([(DateTime.UtcNow, [aircraft])], place: Place with { Settings = settings })[0].Items[0].LpTotal_dB;
     }
 
@@ -35,6 +35,50 @@ public sealed class StationSettingsTests : IDisposable
         Assert.Equal(normal + 3, Level(new StationSettings(CorrectionDb: 3)), 6);
         Assert.True(Level(new StationSettings(SoftGroundPercent: 0)) > normal, "hard ground absorbs nothing");
         Assert.NotEqual(normal, Level(new StationSettings(MicHeightM: 10)));
+    }
+
+    [Fact]
+    public void SoftGroundOfLandings_LeavesTheDeparturesAlone()
+    {
+        var own = new StationSettings(SoftGroundLandingPercent: 75);
+        Assert.True(Level(own) > Level(StationSettings.Default) + 0.1);
+        Assert.Equal(Level(new StationSettings(SoftGroundPercent: 75)), Level(own), 6);
+        Assert.Equal(Level(StationSettings.Default, rate: 10), Level(own, rate: 10), 6);
+
+        Assert.Equal(0.75, own.SoftGroundFor(0, false), 6);
+        Assert.Equal((1, 1, 1), (own.SoftGroundFor(10, false), own.SoftGroundFor(0, true), own.SoftGroundFor(null, false)));
+        Assert.InRange(own.SoftGroundFor(1.5, false), 0.76, 0.99);
+        Assert.Equal(0.5, new StationSettings(SoftGroundPercent: 50).SoftGroundFor(-3, false), 6);
+    }
+
+    [Fact]
+    public void Zone_ChangesNoLevelAndNoSeries()
+    {
+        var cone = new ListeningCone(80, 5);
+        Assert.Equal(Level(StationSettings.Default), Level(new StationSettings(Zone: "BesideRunway")), 6);
+        Assert.Equal(NoiseSeries.Of("EBCI", Place, cone), NoiseSeries.Of("EBCI", Place with { Settings = new StationSettings(Zone: "Far") }, cone));
+        Assert.EndsWith("t1l75", NoiseSeries.Of("EBCI", Place with { Settings = new StationSettings(SoftGroundLandingPercent: 75, Zone: "Far") }, cone));
+        Assert.Null(new StationSettings(Zone: "Custom", SoftGroundLandingPercent: 0).Error());
+        Assert.NotNull(new StationSettings(Zone: "Nowhere").Error());
+        Assert.NotNull(new StationSettings(SoftGroundLandingPercent: 101).Error());
+    }
+
+    [Fact]
+    public async Task Zone_GoesToItsStationOnly()
+    {
+        var admin  = await _api.SignInAsync("admin", AdminSeeder.DevelopmentPassword);
+        var points = _api.Services.GetRequiredService<PointsDataService>();
+        async Task Save(string[] ids, string? zoneOf, string? zone) => Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync("/api/admin/stations",
+            new { pointIds = ids, coneHalfAngleDeg = 80, influenceRadiusKm = 5, zoneOf, settings = new { softGroundLandingPercent = 75, zone } })).StatusCode);
+        await Save(["F119"], "F119", "BesideRunway");
+        await Save(["F118", "F119"], "F118", "Far");
+        Assert.Equal((75, "Far"), (points.Find("F118", null)!.Settings.SoftGroundLandingPercent, points.Find("F118", null)!.Settings.Zone));
+        Assert.Equal("BesideRunway", points.Find("F119", null)!.Settings.Zone);
+
+        var read = SitePoints.Read(await _api.CreateClient().GetStringAsync("/api/points"), 50.46, 4.45, 100).Single(p => p.Id == "F119");
+        Assert.Equal(points.SeriesOf("EBCI", points.Find("F119", null)!), points.SeriesOf("EBCI", read));   // the night agent
+        await Save(["F119"], "F119", null);
+        Assert.Null(points.Find("F119", null)!.Settings.Zone);
     }
 
     [Fact]

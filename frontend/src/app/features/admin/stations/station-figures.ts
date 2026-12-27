@@ -7,11 +7,13 @@ import { LocalFrame } from '../../map/three-d/local-frame';
 export const AROUND_M = 14_000;
 const STEP_M = 150;
 
-export interface Knob { key: keyof StationSettings; label: string; unit: string; min: number; max: number; step: number; hint: string }
+export type KnobKey = Exclude<keyof StationSettings, 'zone'>;
+export interface Knob { key: KnobKey; label: string; unit: string; min: number; max: number; step: number; hint: string }
 /** Same limits as StationSettings.Error. */
 export const KNOBS: Knob[] = [
   { key: 'micHeightM',        label: 'Microphone height', unit: 'm',     min: 1.2, max: 30,  step: 0.1, hint: '4 m is the height of the EU directive; 1.2 m is ear height.' },
   { key: 'softGroundPercent', label: 'Soft ground',       unit: '%',     min: 0,   max: 100, step: 5,   hint: '100 % is grass, as in ECAC Doc 29. Lower for concrete or water: low aircraft get louder.' },
+  { key: 'softGroundLandingPercent', label: 'Soft ground, landings', unit: '%', min: 0, max: 100, step: 5, hint: 'For the aircraft that do not climb. It follows the setting above until it is moved.' },
   { key: 'correctionDb',      label: 'Level correction',  unit: 'dB',    min: -10, max: 10,  step: 0.5, hint: 'Added to every aircraft, to follow a real microphone at the same place.' },
   { key: 'passLevelDb',       label: 'Pass from',         unit: 'dB(A)', min: 35,  max: 80,  step: 1,   hint: 'A quieter aircraft stays in the Lden, but is not counted as a pass.' },
   { key: 'passSeconds',       label: 'Shortest pass',     unit: 's',     min: 1,   max: 60,  step: 1,   hint: 'An aircraft heard for less time is not counted as a pass.' },
@@ -23,9 +25,14 @@ export const PRESETS: { name: string; angle: number; hint: string }[] = [
   { name: 'Open sky', angle: 90, hint: 'Down to the horizon: for a station beside the runway.' },
 ];
 
+/** Value of a setting. The landings have the soft ground of the others when they have none of their own. */
+export const knobOf = (s: StationSettings, key: KnobKey): number => s[key] ?? s.softGroundPercent;
+
 export const listeningOf = (s: Station): Listening => ({ coneHalfAngleDeg: s.coneHalfAngleDeg, influenceRadiusKm: s.influenceRadiusKm, settings: { ...s.settings } });
+/** Whether two stations hear the same. The zone does not count: it changes no level. */
 export const sameListening = (a: Listening, b: Listening): boolean =>
-  a.coneHalfAngleDeg === b.coneHalfAngleDeg && a.influenceRadiusKm === b.influenceRadiusKm && KNOBS.every(k => a.settings[k.key] === b.settings[k.key]);
+  a.coneHalfAngleDeg === b.coneHalfAngleDeg && a.influenceRadiusKm === b.influenceRadiusKm && KNOBS.every(k => knobOf(a.settings, k.key) === knobOf(b.settings, k.key));
+export const sameZone = (a: Listening, b: Listening): boolean => (a.settings.zone ?? null) === (b.settings.zone ?? null);
 
 /** Same rule as ListeningCone.Hears, from where the aircraft is: the server also counts the travel of the sound. */
 export function hears(x: number, y: number, z: number, l: Listening): boolean {

@@ -72,7 +72,8 @@ export class AdminService {
   removeMeasureDay(date: string): Observable<void> { return this.http.delete<void>(`${this.base}/measures/days/${date}`); }
 
   getStations(): Observable<Station[]> { return this.http.get<Station[]>(`${this.base}/stations`); }
-  setStations(pointIds: string[], listening: Listening): Observable<void> { return this.http.put<void>(`${this.base}/stations`, { pointIds, ...listening }); }
+  /** Only the station `zoneOf` takes the zone of the settings: the others keep theirs. */
+  setStations(pointIds: string[], listening: Listening, zoneOf: string | null): Observable<void> { return this.http.put<void>(`${this.base}/stations`, { pointIds, ...listening, zoneOf }); }
   tryStation(pointId: string, date: string, listening: Listening): Observable<StationTrial> { return this.http.post<StationTrial>(`${this.base}/stations/trial`, { pointId, date, ...listening }); }
   getPrivateStations(): Observable<PrivateStation[]> { return this.http.get<PrivateStation[]>(`${this.base}/stations/private`); }
   publishStation(id: string, as: { id: string; name: string }): Observable<void> { return this.http.post<void>(`${this.base}/stations/private/${encodeURIComponent(id)}/publish`, as); }

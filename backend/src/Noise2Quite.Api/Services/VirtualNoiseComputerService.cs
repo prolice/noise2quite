@@ -98,7 +98,6 @@ public sealed class VirtualNoiseComputerService
         PointMeta meta, DateTime utc, List<Source> sources, Meteo meteo,
         Dictionary<string, AircraftAcousticParametersV2> levels)
     {
-        var receiver = new Receiver { Id = meta.Id, LatDeg = meta.Lat, LonDeg = meta.Lon, Height_m = meta.Settings.MicHeightM, SoftGround = meta.Settings.SoftGroundPercent / 100 };
         List<AircraftNoiseContribution>? heard = null;
         var energy = 0.0;
 
@@ -116,7 +115,11 @@ public sealed class VirtualNoiseComputerService
 
             var result = AircraftNoiseModel.ComputeVirtualNoiseSnapshot(
                 AircraftAcousticCalibrator.SelectAndBuild(profile, Snapshot(ac, height_m), ac.Icao24, ac.VerticalRate),
-                Snapshot(ac, above_m), receiver, meteo: meteo);
+                Snapshot(ac, above_m), new Receiver
+                {
+                    Id = meta.Id, LatDeg = meta.Lat, LonDeg = meta.Lon, Height_m = meta.Settings.MicHeightM,
+                    SoftGround = meta.Settings.SoftGroundFor(ac.VerticalRate, ac.TakeoffRoll),
+                }, meteo: meteo);
 
             if (!meta.Cone.Hears(result.Elevation_deg, result.EmissionDistance_m)) continue;
             var level = result.Lp_dB + meta.Settings.CorrectionDb;
@@ -235,7 +238,7 @@ public sealed class VirtualNoiseComputerService
 
         // ── This is the single call to the authoritative routine ──
         var detail = AircraftNoiseModel.ComputeAircraftNoiseWithDetail(
-            aircraftPos, aircraftVel, receiverPos, acParams, meteo.Air, meta.Settings.SoftGroundPercent / 100);
+            aircraftPos, aircraftVel, receiverPos, acParams, meteo.Air, meta.Settings.SoftGroundFor(ac.VerticalRate, ac.TakeoffRoll));
         var passed = meta.Cone.MayHear(horizKm * 1000.0, above_m)
                   && meta.Cone.Hears(detail.Elevation_deg, detail.Distance_m);
 

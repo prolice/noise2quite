@@ -184,7 +184,7 @@ public static class AircraftAcousticCalibrator
     public const double FullClimbRate_mps = 2.5;
 
     /// <summary>0 in level flight or descent, 1 in a real climb, linear in between.</summary>
-    private static double ClimbShare(double verticalRate_mps)
+    public static double ClimbShare(double verticalRate_mps)
         => Math.Clamp((verticalRate_mps - PhaseSelector.VerticalRateThreshold_mps)
                     / (FullClimbRate_mps - PhaseSelector.VerticalRateThreshold_mps), 0.0, 1.0);
 
