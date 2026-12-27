@@ -82,8 +82,12 @@ export const DOCS_NL: DocsText = {
       note: 'Niet voor navigatie. Deze lagen zijn een vereenvoudigd beeld, door deze site hertekend naar de officiële publicatie van de datum in het venster; ze kunnen onvolledig of verouderd zijn. Piloten gebruiken alleen de AIP. Benoemde punten, routes en naderingen worden alleen aan geavanceerde accounts getoond: hun uitgever beperkt wie ze mag ontvangen.',
     },
     reliability: {
-      title: 'Hoe ver u erop kunt vertrouwen', lead: 'Rond deze luchthaven weten we nog niet hoe nauwkeurig de niveaus zijn: ze zijn niet vergeleken met de officiële geluidsmeters.',
+      title: 'Hoe ver u erop kunt vertrouwen', lead: 'De niveaus doorliepen eerste validatietests, tegenover meetstations van klasse 1 in reële omstandigheden. Van 1 457 vliegtuigpassages die boven het omgevingsgeluid uitkwamen, werd 79 % berekend op minder dan 3 dB van de meting.',
       points: [
+        ['Hoogste niveau', 'In deze eerste tests gemiddeld 0,2 dB te hoog berekend. De gebruikelijke fout op één passage is 2 dB.'],
+        ['Vertrekken', 'Gemiddeld 1,0 dB te hoog.'],
+        ['Landingen', 'Gemiddeld 1,6 dB te laag.'],
+        ['Totaal geluid', 'van een passage, waarvan de Lden afhangt: gemiddeld 1,2 dB te hoog.'],
         ['66 types', 'hebben eigen tabellen in de Europese richtlijn.'],
         ['29 types', 'lenen die van een gelijkaardig vliegtuig. Typische fout: 1 tot 2 dB.'],
         ['Lichte vliegtuigen', 'met propeller en zonder tabel gebruiken die van een gangbaar vliegtuig van hun klasse.'],
