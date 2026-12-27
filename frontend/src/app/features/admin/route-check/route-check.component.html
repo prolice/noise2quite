@@ -86,7 +86,7 @@
         <li>
           <span class="tiles__name">◌ Not judged</span>
           <span class="tiles__value">{{ all().NotAssessable + all().NoRoute }}</span>
-          <small>of {{ all().total }} departures and arrivals · {{ (data()?.overflights ?? 0) + (data()?.local ?? 0) }} other movements are not compared</small>
+          <small>of {{ all().total }} departures and arrivals · {{ (data()?.overflights ?? 0) + (data()?.local ?? 0) + (data()?.light ?? 0) }} other movements are not compared</small>
         </li>
         <li>
           <span class="tiles__name">Route detected with high confidence</span>
@@ -133,6 +133,12 @@
               <div class="rc__reason-head"><b class="rc__count">{{ d.overflights + d.local }}</b><h3>Not a departure nor an arrival</h3></div>
               <p class="hint">{{ d.overflights }} overflights and {{ d.local }} local flights cross the zone without a published route of this airport to compare with.</p>
             </li>
+            @if (d.light != null) {
+              <li>
+                <div class="rc__reason-head"><b class="rc__count">{{ d.light }}</b><h3>Aircraft under 10 t</h3></div>
+                <p class="hint">Departures and arrivals of light aircraft are not compared with the routes. The limit is the maximum takeoff weight of the type; when it is not known, the type and the size of the aircraft decide.</p>
+              </li>
+            }
           </ul>
           <p class="hint rc__rules">Rules in force: corridor of {{ d.settings.halfWidthNm }} NM each side plus {{ d.settings.marginNm }} NM of margin · departures judged up to {{ d.settings.ceilingFt | number }} ft,
             arrivals on the last {{ d.settings.approachNm }} NM · a stay outside counts from {{ d.settings.minSeconds }} s · a hole is {{ d.settings.gapSeconds }} s without a position ·

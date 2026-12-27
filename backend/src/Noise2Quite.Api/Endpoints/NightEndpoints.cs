@@ -87,7 +87,7 @@ public static class NightEndpoints
                     days.Add(new
                     {
                         Date = date, Saved = await history.IsSavedAsync(airport, date, ct), Stored = d is not null, Current = d is not null && d.Fingerprint == print,
-                        d?.ComputedAtUtc, d?.By, d?.Millis, d?.Flights, d?.Followed, d?.Deviated, d?.NotAssessable, d?.NoRoute, d?.Overflights, d?.Local,
+                        d?.ComputedAtUtc, d?.By, d?.Millis, d?.Flights, d?.Followed, d?.Deviated, d?.NotAssessable, d?.NoRoute, d?.Overflights, d?.Local, d?.Light,
                     });
                 }
                 return Results.Ok(new

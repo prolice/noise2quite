@@ -23,7 +23,7 @@ const stay = (over: Partial<RouteExcursion> = {}): RouteExcursion => ({
   entry: { utc: 1798182098, lat: 50.5, lon: 4.6, heightFt: 3850, alongNm: 6.3, limit: 1.15, exact: true, outDeg: 80 }, exit: null, ...over,
 });
 const day = (flights: RouteCheckFlight[], over: Partial<RouteChecks> = {}): RouteChecks =>
-  ({ airport: 'EBCI', timezone: 'Europe/Brussels', fromUtc: 1798153200, toUtc: 1798239600, settings, overflights: 12, local: 3, departureRoutes: 15, approachRoutes: 1, flights, ...over });
+  ({ airport: 'EBCI', timezone: 'Europe/Brussels', fromUtc: 1798153200, toUtc: 1798239600, settings, overflights: 12, local: 3, light: 6, departureRoutes: 15, approachRoutes: 1, flights, ...over });
 
 const make = async (d: RouteChecks, map: Parameters<typeof writeRouteCheckReport>[4] = null) => {
   const pdf = await newSitePdf(font), written: string[] = [], original = pdf.text.bind(pdf);
@@ -70,6 +70,9 @@ describe('the PDF report of a day of route checks', () => {
     expect(written).toContain('ABC');                                 // a flight without a callsign goes by its address
     expect(written).toContain('have changed since');
     expect(written).toContain('12 overflights and 3 local flights');
+    expect(written).toContain('6 departures and arrivals of aircraft under 10 t');
+    // A day judged before the rule: nothing is said of them.
+    expect((await make({ ...mixed(), light: null })).written).not.toContain('under 10 t');
     expect(written).toContain('Report made on 2027-01-15 08:00:00 UTC');
     expect((written.match(/A deviation is a fact, not a fault/g) ?? []).length).toBe(pages);                // said on every page
     expect(written).toContain(`${pages} / ${pages}`);

@@ -6,6 +6,13 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.28.0-alpha', date: '2026-12-27', title: 'Light aircraft left out of the route check',
+    changes: [
+      { kind: 'better', text: 'Aircraft under 10 t (maximum takeoff weight) are no longer compared with the published routes. When the weight is not known, the type and the size of the aircraft decide. They stay on the map and in the noise levels.' },
+      { kind: 'better', text: 'Administrators: the page Route check and the daily check give the number of light aircraft left out. The days already judged keep their figures until they are judged again, in Night runs, tab Routes.' },
+    ],
+  },
+  {
     version: '0.27.0-alpha', date: '2026-12-27', title: 'Louder just after takeoff',
     changes: [
       { kind: 'fixed', text: 'An aircraft that gains speed while it climbs needs more thrust: the model now counts it. Takeoffs are louder under the first kilometres of the climb, by about 2 dB on average at Jumet (station 107), and by about 1 dB further away. Landings do not change.' },

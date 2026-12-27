@@ -95,7 +95,7 @@ public class TrackHistoryTests
         private readonly string _folder = Path.Combine(Path.GetTempPath(), $"n2q-history-{Guid.NewGuid():N}");
         public ApiFactory Api { get; }
 
-        public History(IEnumerable<TracePoint>[] flights, Func<DateOnly, bool>? saved = null, int emptyHour = -1, string? callsign = null)
+        public History(IEnumerable<TracePoint>[] flights, Func<DateOnly, bool>? saved = null, int emptyHour = -1, string? callsign = null, string? type = null)
         {
             var points = flights.SelectMany(f => f).OrderBy(p => p.Utc).ToList();
             for (var back = 0; back <= 32; back++)
@@ -103,7 +103,7 @@ public class TrackHistoryTests
                 var day = Today.AddDays(-back);
                 if (saved?.Invoke(day) == false) continue;
                 var tracks = Find(points.Where(p => p.Utc >= Utc(day) && p.Utc < Utc(day) + 86400));
-                tracks.ForEach(t => t.Callsign = callsign);
+                tracks.ForEach(t => (t.Callsign, t.AircraftType) = (callsign, type ?? t.AircraftType));
                 new FolderTrackStore(_folder).SaveAsync(new TrackDay("EBCI", day, "test",
                     Enumerable.Range(0, 24).Select(h => h == emptyHour ? 0 : 360).ToList(),
                     [new WeatherReport(day.ToDateTime(new TimeOnly(12, 20), DateTimeKind.Utc), "EBCI Q1018")], tracks, Missing: 21), default).Wait();
@@ -169,6 +169,32 @@ public class TrackHistoryTests
         // Not for the members.
         var member = history.Api.CreateClient();
         (await member.GetAsync("/api/admin/nights/route-check")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    /// <summary>An aircraft under 10 t is counted, and compared with no route.</summary>
+    [Theory]
+    [InlineData("PC12", 0, 1)]
+    [InlineData("B738", 1, 0)]
+    public async Task RouteCheck_LeavesLightAircraftOut(string type, int judged, int light)
+    {
+        using var history = new History([Fly(Midnight(1) + 43200, -39, -1, 9000, 900)], type: type);
+        var admin = await history.Api.SignInAsync("admin", "Admin123!");
+        async Task<JsonElement> Get(string path) => await admin.GetFromJsonAsync<JsonElement>(path);
+        (await admin.PutAsJsonAsync("/api/airports/EBCI/procedures", new
+        {
+            fixes = Array.Empty<object>(),
+            procedures = new[] { new { id = "TEST 1A", kind = "APP", runway = "06", via = Array.Empty<string>(), path = new[] { new[] { Lat, Lon - 0.4 }, new[] { Lat, Lon } } } },
+        })).EnsureSuccessStatusCode();
+        string yesterday = $"{Today.AddDays(-1):yyyy-MM-dd}", period = $"/api/history/route-check?from={Midnight(1)}&to={Midnight(0)}";
+        (await admin.PostAsJsonAsync("/api/admin/nights/route-check", new { from = yesterday, to = yesterday })).EnsureSuccessStatusCode();
+
+        foreach (var answer in new[] { await Get(period), await Get(period + "&fresh=true") })
+            (answer.GetProperty("flights").GetArrayLength(), answer.GetProperty("light").GetInt32()).Should().Be((judged, light));
+        var day = (await Get("/api/admin/nights/route-check")).GetProperty("days")[0];
+        (day.GetProperty("flights").GetInt32(), day.GetProperty("light").GetInt32()).Should().Be((judged, light));
+
+        var start = (await Get(Tracks(Midnight(1), Midnight(0)))).GetProperty("tracks")[0].GetProperty("startUtc").GetInt64();
+        (await admin.GetAsync($"/api/history/route-check/flight?icao24=4ca24e&start={start}")).StatusCode.Should().Be(judged == 1 ? HttpStatusCode.OK : HttpStatusCode.NotFound);
     }
 
     [Fact]
