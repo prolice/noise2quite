@@ -54,13 +54,23 @@ public sealed class AnpAircraft
     /// </summary>
     public const double MinClimbShare = 0.8;
 
+    /// <summary>Below this thrust per engine, a piston aircraft: it takes off and climbs without the reductions of the airlines.</summary>
+    private const double LightMaxThrust_lb = 1_000;
+
+    private const double SameThrust = 0.95;
+
     private const double FtPerM = 1 / 0.3048, KnotsPerMps = 1 / 0.514444;
 
-    private readonly record struct Rating(double E, double F, double Ga, double Gb, double H)
+    /// <param name="Power_hp">Propeller aircraft given by their power: power times efficiency. Zero for the others.</param>
+    private readonly record struct Rating(double E, double F, double Ga, double Gb, double H, double Power_hp)
     {
-        /// <summary>Corrected net thrust (lb), appendix B, eq. B-1, at 15 °C at sea level.</summary>
+        /// <summary>
+        /// Corrected net thrust (lb), appendix B, eq. B-1, at 15 °C at sea level. From the power: eq. B-5,
+        /// where the pressure cancels out, as the power of a piston engine falls with it.
+        /// </summary>
         public double Thrust_lb(double speed_mps, double height_m)
         {
+            if (Power_hp > 0) return 326.0 * Power_hp / Math.Max(speed_mps * KnotsPerMps, 1.0);
             var h = Math.Clamp(height_m, 0.0, 3_048.0) * FtPerM;   // the coefficients describe departures up to 10 000 ft
             var density = Math.Pow(1.0 - 2.25577e-5 * Math.Clamp(height_m, 0.0, 11_000.0), 4.25588);
             return E + F * speed_mps * Math.Sqrt(density) * KnotsPerMps + Ga * h + Gb * h * h + H * (15.0 - 0.0019812 * h);
@@ -71,7 +81,7 @@ public sealed class AnpAircraft
 
     private readonly int _engines;
     private readonly double _maxThrust_lb, _landingWeight_lb, _departureWeight_lb;
-    private readonly bool _powerIsPercent;
+    private readonly bool _powerIsPercent, _light;
     private readonly Rating _takeoff, _climb;
     private readonly IReadOnlyList<Row> _approachRows, _departureRows;
     private readonly string[] _data;
@@ -96,11 +106,14 @@ public sealed class AnpAircraft
         _landingWeight_lb   = 0.9 * Number(c[5]);
         _departureWeight_lb = Number(c[6]);
         _powerIsPercent     = c[7] == "%";
-        _takeoff            = new(Number(c[8]),  Number(c[9]),  Number(c[10]), Number(c[11]), Number(c[12]));
-        _climb              = new(Number(c[13]), Number(c[14]), Number(c[15]), Number(c[16]), Number(c[17]));
-        // Each set is extended by the other one where it has no thrust of its own.
-        _approachRows  = [.. approach, .. departure.Where(r => r.Power > approach[^1].Power)];
-        _departureRows = [.. approach.Where(r => r.Power < departure[0].Power), .. departure];
+        _light              = _maxThrust_lb < LightMaxThrust_lb;
+        double Power(int column) => c.Length > column ? Number(c[column]) : 0.0;
+        _takeoff            = new(Number(c[8]),  Number(c[9]),  Number(c[10]), Number(c[11]), Number(c[12]), Power(18));
+        _climb              = new(Number(c[13]), Number(c[14]), Number(c[15]), Number(c[16]), Number(c[17]), Power(19));
+        // Each set is extended by the other one where it has no thrust of its own. Not by a thrust nearly
+        // the same: the 172 is 3.5 dB louder leaving at 59.6 % than landing at 58.2 %, and would jump.
+        _approachRows  = [.. approach, .. departure.Where(r => r.Power > approach[^1].Power / SameThrust)];
+        _departureRows = [.. approach.Where(r => r.Power < departure[0].Power * SameThrust), .. departure];
     }
 
     // ── Substitution ──────────────────────────────────────────────────────────
@@ -131,11 +144,12 @@ public sealed class AnpAircraft
     /// </summary>
     public double DepartureThrust_lb(double speed_mps, double verticalRate_mps, double height_m)
     {
-        var most  = _takeoff.Thrust_lb(speed_mps, height_m);
-        var least = Math.Min(MinClimbShare * _climb.Thrust_lb(speed_mps, height_m), most);
+        // A propeller at low speed: no more than its static thrust.
+        var most  = _light ? Math.Min(_takeoff.Thrust_lb(speed_mps, height_m), _maxThrust_lb) : _takeoff.Thrust_lb(speed_mps, height_m);
+        var least = Math.Min((_light ? 1.0 : MinClimbShare) * _climb.Thrust_lb(speed_mps, height_m), most);
         var climb = Math.Clamp(Balance_lb(_departureWeight_lb, speed_mps, verticalRate_mps, height_m), least, most);
         var share = Math.Clamp(height_m / AircraftAcousticCalibrator.FullPowerMaxHeight_m, 0.0, 1.0);
-        var roll  = RollThrustShare * most;
+        var roll  = (_light ? 1.0 : RollThrustShare) * most;
         return roll + share * (climb - roll);
     }
 
@@ -175,6 +189,24 @@ public sealed class AnpAircraft
 
     private static readonly Lazy<Dictionary<string, string>> SubstituteOf = new(()
         => Read("anp_substitutes.csv").ToDictionary(c => c[0], c => c[1], StringComparer.OrdinalIgnoreCase));
+
+    private static readonly Lazy<Dictionary<string, AnpAircraft>> LightTables = new(()
+        => Read("anp_classes.csv").ToDictionary(c => c[0], c => Find(c[1])!.AsClosestType(), StringComparer.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Tables of a light propeller aircraft that has none and no noise certificate in EPNdB: those of its
+    /// type in anp_classes.csv, else of its ICAO class (L1P: one piston engine). Null for the other classes.
+    /// </summary>
+    public static AnpAircraft? ForLight(string? icaoClass, string? designator)
+    {
+        if (icaoClass is not { Length: 3 } || FallbackNoiseReference.IsVeryLight(designator)) return null;
+        if (designator is not null && LightTables.Value.TryGetValue(designator.Trim(), out var tables)) return tables;
+        // Seaplanes and amphibians are heard like the others.
+        return char.ToUpperInvariant(icaoClass[0]) is 'L' or 'S' or 'A' ? LightTables.Value.GetValueOrDefault("L" + icaoClass[1..]) : null;
+    }
+
+    /// <summary>The same tables, said to be borrowed.</summary>
+    private AnpAircraft AsClosestType() => new(_data, _approach, _departure) { Adjustment = (0, 0) };
 
     private static Dictionary<string, AnpAircraft> Load()
     {

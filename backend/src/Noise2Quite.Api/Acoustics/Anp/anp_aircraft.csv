@@ -1,6 +1,6 @@
 # Source: Directive (EU) 2015/996, appendix I, and Delegated Directive (EU) 2021/1226 for the 7378MAX, A350-941 and ATR72.
 # (c) European Union. Extracted and reformatted: decimal points, chosen types and columns only. See README.md.
-designator,anp_id,npd_id,engines,max_thrust_lb,max_landing_weight_lb,departure_weight_lb,power_unit,to_e,to_f,to_ga,to_gb,to_h,cl_e,cl_f,cl_ga,cl_gb,cl_h
+designator,anp_id,npd_id,engines,max_thrust_lb,max_landing_weight_lb,departure_weight_lb,power_unit,to_e,to_f,to_ga,to_gb,to_h,cl_e,cl_f,cl_ga,cl_gb,cl_h,to_hp,cl_hp
 A306,A300-622R,PW4158,2,58000,308647,290300,lb,56307.1,-50.9157,0.405632,-2.0986e-06,0,44457.2,-45.778,0.735506,-1.5775e-05,0
 A30B,A300B4-203,2CF650,2,52500,295000,280000,lb,49336.9,-39.8243,-0.14231,7.12738e-07,0,43416.5,-35,-0.12523,6.27209e-07,0
 A310,A310-304,A310,2,53500,273373,253000,lb,50530.5,-51.1538,1.26398,-1.2839e-05,0,42008,-49.5706,1.64076,-4.3059e-05,0
@@ -63,3 +63,9 @@ MD81,MD81,2JT8D2,2,19300,128000,127804,lb,18810.5,-11.1271,0.092622,0,-2.101,180
 MD82,MD82,2JT8D2,2,20900,130000,127379,lb,19344.5,-15.5531,0.333164,0,-1.031,16810.1,-5.36467,0.048334,0,-60.8
 MD83,MD83,2JT8D2,2,21700,139500,128361,lb,20080.8,-11.9047,0.191099,0,-4.078,18075.2,-7.63873,0.058915,0,-64.7
 MD90,MD9025,V2525,2,25000,142000,137490,lb,23066,-23.5769,0.3147,0,0,23881,-30.625,0.2551,0,0
+BE58,BEC58P,TSIO52,2,779,6100,5500,%,0,0,0,0,0,0,0,0,0,0,279,235.17
+C172,CNA172,IO360L,1,436,2450,2450,%,0,0,0,0,0,0,0,0,0,0,103.85,96.6
+C182,CNA182,O470R,1,965,2800,2800,lb,0,0,0,0,0,0,0,0,0,0,166.8,148.044
+PA30,PA30,IO320B,2,777,3600,3600,lb,0,0,0,0,0,0,0,0,0,0,111.6,104.4
+GASEPF,GASEPF,GASEPF,1,560,2200,2200,%,560,0,0,0,0,473.8,0,0,0,0
+GASEPV,GASEPV,GASEPV,1,790,3000,3000,%,790,0,0,0,0,715.5,0,0,0,0

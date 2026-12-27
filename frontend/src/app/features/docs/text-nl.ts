@@ -84,8 +84,9 @@ export const DOCS_NL: DocsText = {
     reliability: {
       title: 'Hoe ver u erop kunt vertrouwen', lead: 'Rond deze luchthaven weten we nog niet hoe nauwkeurig de niveaus zijn: ze zijn niet vergeleken met de officiële geluidsmeters.',
       points: [
-        ['62 types', 'hebben eigen tabellen in de Europese richtlijn.'],
+        ['66 types', 'hebben eigen tabellen in de Europese richtlijn.'],
         ['29 types', 'lenen die van een gelijkaardig vliegtuig. Typische fout: 1 tot 2 dB.'],
+        ['Lichte vliegtuigen', 'met propeller en zonder tabel gebruiken die van een gangbaar vliegtuig van hun klasse.'],
         ['De andere', 'vertrekken van hun geluidscertificaat en kunnen tot 5 dB te laag zijn.'],
         ['Niet meegeteld', 'Wind, gebouwen, wegen en, op de luchthaven, straalomkering, taxiën en motortesten. Evenmin vliegtuigen die hun positie niet uitzenden.'],
       ],
@@ -126,7 +127,7 @@ export const DOCS_NL: DocsText = {
   refGroups: { eu: 'Europese Unie', wallonia: 'Wallonië en Charleroi', standards: 'Normen en methoden', data: 'Gegevens en hun gebruiksvoorwaarden' },
   refs: {
     end: 'Definieert de Lden en de Lnight, de dag van 7 tot 19 uur, de avond tot 23 uur en de nacht tot 7 uur, en de hoogte van 4 m. Legt om de vijf jaar geluidskaarten en actieplannen op rond grote luchthavens, met informatie voor het publiek die „duidelijk, begrijpelijk en toegankelijk” is.',
-    cnossos: 'De rekenmethode die deze site volgt voor 62 vliegtuigtypes. Punt 2.7.6 vraagt radartrajecten zodra ze bestaan en anders de routes uit de AIP; het waarschuwt dat de nominale routes exact volgen „plaatselijke fouten van enkele decibels” geeft.',
+    cnossos: 'De rekenmethode die deze site volgt voor 66 vliegtuigtypes. Punt 2.7.6 vraagt radartrajecten zodra ze bestaan en anders de routes uit de AIP; het waarschuwt dat de nominale routes exact volgen „plaatselijke fouten van enkele decibels” geeft.',
     d2021: 'Werkt de methode bij. Voegt toe dat de tabellen mogelijk niet geschikt zijn om „het absolute geluidsniveau van een afzonderlijk vliegtuigmodel te voorspellen”: een reden om de niveaus van deze site als grootteordes te lezen.',
     d2020: 'Hoe de gevolgen voor de gezondheid worden beoordeeld: ernstige hinder, slaapverstoring en hartziekten, met relaties eigen aan vliegtuiggeluid.',
     r598: 'De evenwichtige aanpak: minder geluid aan de bron, ruimtelijke ordening, geluidsbeperkende procedures, en beperkingen pas als de rest niet volstaat. Voorkeursroutes horen bij de maatregelen.',

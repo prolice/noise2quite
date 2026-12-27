@@ -65,11 +65,14 @@ public sealed class NoiseDataService
 
     /// <summary>
     /// Noise tables of an ICAO designator: its own ones in the directive, else those of the closest
-    /// type, shifted by the difference between their certified levels. Null when it has neither.
+    /// type, shifted by the difference between their certified levels, else those of a typical light
+    /// aircraft of its class. Null when it has none of them.
     /// </summary>
-    public AnpAircraft? Tables(string? designator)
+    /// <param name="icaoClass">ICAO aircraft description, such as L1P.</param>
+    public AnpAircraft? Tables(string? designator, string? icaoClass = null)
         => AnpAircraft.Find(designator)
-        ?? (designator is null ? null : _substitutes.GetValueOrDefault(designator.Trim()));
+        ?? (designator is null ? null : _substitutes.GetValueOrDefault(designator.Trim()))
+        ?? (ForAircraft(designator, null) is null ? AnpAircraft.ForLight(icaoClass, designator) : null);
 
     // ─── Private ──────────────────────────────────────────────────────────────
 

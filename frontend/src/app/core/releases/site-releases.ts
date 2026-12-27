@@ -6,6 +6,13 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.25.0-alpha', date: '2026-12-27', title: 'Better levels for light aircraft',
+    changes: [
+      { kind: 'fixed', text: 'Light propeller aircraft now use the noise tables of the European directive, those of a common aircraft of their class when they have none of their own. Against one day of measurements, landings of the PC-12 were 3.5 dB too low and are now within 1 dB on average; those of the DA42 were 11 dB too low and are now 2 dB too high.' },
+      { kind: 'better', text: 'The past 30 days are computed again with these levels by the night agent. Until then, the pages of a past day may take longer to open.' },
+    ],
+  },
+  {
     version: '0.24.0-alpha', date: '2026-12-27', title: 'More aircraft are recognised',
     changes: [
       { kind: 'better', text: 'Window of an aircraft: recent aircraft that were "not in the registry" now have their registration and type. The registry is completed with the Mictronics aircraft database, updated every week: 18,000 aircraft more, and 2,200 addresses that now belong to another aircraft are corrected. Their airline stays empty: that database does not give it.' },

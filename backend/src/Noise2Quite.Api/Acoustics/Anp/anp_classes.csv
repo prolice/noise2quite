@@ -1,0 +1,30 @@
+# Light propeller aircraft without tables, and those they use. Directive (EU) 2015/996, point 2.7.20: an unknown light
+# aircraft takes GASEPF (fixed-pitch propeller) or GASEPV (variable pitch). The other choices are ours. See README.md.
+type_or_class,tables
+L1P,GASEPF
+L1T,C208
+L2P,BE58
+BE33,GASEPV
+BE35,GASEPV
+BE36,GASEPV
+C77R,GASEPV
+C82R,GASEPV
+C82S,GASEPV
+C206,GASEPV
+C210,GASEPV
+DA40,GASEPV
+M20P,GASEPV
+M20T,GASEPV
+P210,GASEPV
+P28R,GASEPV
+P32R,GASEPV
+PA24,GASEPV
+PA32,GASEPV
+PA46,GASEPV
+SR20,GASEPV
+SR22,GASEPV
+S22T,GASEPV
+T206,GASEPV
+T210,GASEPV
+TB20,GASEPV
+TB21,GASEPV

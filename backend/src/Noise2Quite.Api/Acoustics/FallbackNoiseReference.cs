@@ -18,8 +18,9 @@ public static class FallbackNoiseReference
     public static readonly AircraftNoiseReference Turboprop = Of("Default: turboprop", 82.5, 86.0, 94.2, 20, propeller: true);
 
     /// <summary>
-    /// Light aircraft. They are not certified in EPNdB, so this is an assumption: about
-    /// 14 dB below a turboprop at full power.
+    /// Gliders, microlights, electric aircraft. They are not certified in EPNdB, so this is an assumption:
+    /// about 14 dB below a turboprop at full power. The other light aircraft have tables, see
+    /// <see cref="AnpAircraft.ForLight"/>.
     /// </summary>
     public static readonly AircraftNoiseReference Light = Of("Default: light aircraft", 72.0, 72.0, 78.0, 1.2, propeller: true);
 
@@ -35,7 +36,7 @@ public static class FallbackNoiseReference
     /// <param name="designator">ICAO type designator, such as C172 or GLID.</param>
     public static AircraftNoiseReference For(string? icaoClass, string? designator = null)
     {
-        if (designator is not null && LightFamilies.Contains(designator.Trim())) return Light;
+        if (IsVeryLight(designator)) return Light;
         if (icaoClass is not { Length: 3 }) return NarrowBody;
         return char.ToUpperInvariant(icaoClass[2]) switch
         {
@@ -45,6 +46,9 @@ public static class FallbackNoiseReference
             _          => NarrowBody,
         };
     }
+
+    /// <summary>Whether a designator stands for a whole family of very light aircraft, such as GLID.</summary>
+    public static bool IsVeryLight(string? designator) => designator is not null && LightFamilies.Contains(designator.Trim());
 
     /// <summary>Whether an ICAO aircraft description, such as L2T, is not the one of a jet.</summary>
     public static bool IsPropeller(string? icaoClass)

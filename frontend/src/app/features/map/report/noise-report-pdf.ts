@@ -90,6 +90,7 @@ export function writeMethod(p: MethodWriter, first: number): void {
   p.sub(tr('Source and distance'));
   p.text(tr('L(P, d) is read from the noise-power-distance tables (LAmax) of Directive (EU) 2015/996 [2], as amended by [3], for the types that have one. It is interpolated in thrust (eq. 2.7.19) and in the logarithm of the distance:'));
   p.formula(EQUATIONS.power, tr('Pa and Pb: the two thrusts of the table on each side of P. Beyond the table, its first or last thrust is used.'));
+  p.text(tr('Light propeller aircraft without a table use those of a common or generic aircraft of their class ([2], section 2.7.20 for single piston engines; our choice for the others).'));
   p.text(tr('Types without a table, such as the A320neo, borrow that of a similar aircraft, shifted by the difference between the two noise certificates (method A of [5], vol. 1, section 6.4.4). The others start from the levels of their noise certificate:'));
   p.formula(EQUATIONS.cert, tr('Lref: certified level less 12 dB, to go from EPNdB to a maximum in dB(A); dref: distance assumed for the certification microphone. For an unknown type, typical levels of its class are used. The term ΔAatm of equation {0} is then already included.', level));
   p.text(tr('ADS-B gives no thrust. It is estimated from speed, vertical rate and height, for an assumed weight, as the force that balances drag and weight along the track.'));

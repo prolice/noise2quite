@@ -41,7 +41,7 @@ public sealed class StationSettingsTests : IDisposable
     public void Series_KeepsItsName_WithTheDefaultSettings()
     {
         var cone = new ListeningCone(80, 5);
-        Assert.Equal("EBCI|T1|50.44780|4.41580|80|5|m1|g150", NoiseSeries.Of("EBCI", Place, cone));
+        Assert.Equal("EBCI|T1|50.44780|4.41580|80|5|m2|g150", NoiseSeries.Of("EBCI", Place, cone));
         Assert.Equal(NoiseSeries.Of("EBCI", Place, cone), NoiseSeries.Of("EBCI", Place with { Settings = new StationSettings() }, cone));
         StationSettings[] others = [new(MicHeightM: 6), new(SoftGroundPercent: 50), new(CorrectionDb: -1.5), new(PassLevelDb: 50), new(PassSeconds: 5)];
         Assert.Equal(6, others.Append(StationSettings.Default).Select(s => NoiseSeries.Of("EBCI", Place with { Settings = s }, cone)).Distinct().Count());

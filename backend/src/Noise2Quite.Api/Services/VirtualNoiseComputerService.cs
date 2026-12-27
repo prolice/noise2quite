@@ -193,7 +193,7 @@ public sealed class VirtualNoiseComputerService
         epndbAp = reference.Approach_EPNdB;
         maxMtow = reference.MaxMtow_Tons;
 
-        var anp        = _noise.Tables(openSkyMeta?.Typecode);
+        var anp        = _noise.Tables(openSkyMeta?.Typecode, openSkyMeta?.AircraftClass);
         var calibrated = AircraftAcousticCalibrator.FromReference(reference, anp: anp);
         var phase      = PhaseSelector.SelectPhase(acSnapshot);
         var selectedPhase = phase.ToString();
@@ -323,7 +323,7 @@ public sealed class VirtualNoiseComputerService
 
         _log.LogDebug("[NoiseComputer] {Icao24} (typecode={T}) uses the levels of '{Type}'.",
             icao24, meta?.Typecode, reference.AircraftType);
-        return AircraftAcousticCalibrator.FromReference(reference, anp: _noise.Tables(meta?.Typecode));
+        return AircraftAcousticCalibrator.FromReference(reference, anp: _noise.Tables(meta?.Typecode, meta?.AircraftClass));
     }
 
     private static AircraftSnapshotState Snapshot(AircraftState ac, double height_m) => new()
