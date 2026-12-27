@@ -6,6 +6,10 @@ import { Release } from '../../../core/releases/release.model';
  */
 export const AGENT_RELEASES: Release[] = [
   {
+    version: '0.8.0-alpha', date: '2026-12-27', title: 'Soft ground for landings',
+    changes: [{ kind: 'new', text: 'Uses the share of soft ground set for the landings of a station. Until this version runs, a station with this setting has no past days saved. The other stations are not computed again.' }],
+  },
+  {
     version: '0.7.0-alpha', date: '2026-12-27', title: 'Better levels for light aircraft',
     changes: [{ kind: 'fixed', text: 'Light propeller aircraft, such as the PC-12 and the DA42, use the noise tables of the European directive. The past 30 days are computed again with them, at the next run.' }],
   },

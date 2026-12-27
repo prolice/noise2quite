@@ -37,6 +37,10 @@
     &::-moz-range-track { height: 5px; border-radius: 3px; background: rgba(255, 255, 255, .18); } &::-moz-range-progress { height: 5px; border-radius: 3px; background: #59d0ff; }
     &::-moz-range-thumb { width: 17px; height: 17px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 0 0 4px rgba(89, 208, 255, .3); } }
 }
+.zone {
+  .pick { max-width: none; width: 100%; } p { margin-top: .4rem; font-size: .74rem; line-height: 1.4; color: #a9bce0; b { color: #fff; font-variant-numeric: tabular-nums; } }
+  &__tip { display: grid; gap: .35rem; margin-top: .6rem; padding: .6rem .7rem; border: 1px solid rgba(89, 208, 255, .4); border-radius: 8px; background: rgba(89, 208, 255, .1); font-size: .76rem; small { font-size: .7rem; line-height: 1.4; color: #c5d6f7; } .b { justify-self: start; } }
+}
 .more { padding-top: .8rem; border-top: 1px solid rgba(255, 255, 255, .12); summary { cursor: pointer; } }
 
 .result {

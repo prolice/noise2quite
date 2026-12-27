@@ -6,6 +6,13 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.26.0-alpha', date: '2026-12-27', title: 'The zone of a station',
+    changes: [
+      { kind: 'new', text: 'Administrators, page Stations: the zone of a station (near and beside the runway, near and on the axis, far) is worked out from the runways, or chosen in a list. Beside a runway, a setting is suggested: it can be tried on a past day before it is saved. The zone alone changes no level.' },
+      { kind: 'new', text: 'Administrators, page Stations: the share of soft ground can be set for landings alone. The other aircraft keep their own.' },
+    ],
+  },
+  {
     version: '0.25.0-alpha', date: '2026-12-27', title: 'Better levels for light aircraft',
     changes: [
       { kind: 'fixed', text: 'Light propeller aircraft now use the noise tables of the European directive, those of a common aircraft of their class when they have none of their own. Against one day of measurements, landings of the PC-12 were 3.5 dB too low and are now within 1 dB on average; those of the DA42 were 11 dB too low and are now 2 dB too high.' },

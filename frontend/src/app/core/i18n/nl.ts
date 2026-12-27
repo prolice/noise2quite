@@ -1201,6 +1201,7 @@ export const NL: Texts = {
   '{0} h {1} min': '{0} u {1} min',
   'receiver at {0} m': 'ontvanger op {0} m',
   '{0} % soft ground': '{0} % zachte grond',
+  '{0} % soft ground for landings': '{0} % zachte grond voor landingen',
   'correction of {0} dB': 'correctie van {0} dB',
   'passes from {0} dB(A) and {1} s': 'passages vanaf {0} dB(A) en {1} s',
   'Virtual noise station: computed, not measured': 'Virtueel geluidsstation: berekend, niet gemeten',

@@ -1201,6 +1201,7 @@ export const DE: Texts = {
   '{0} h {1} min': '{0} h {1} min',
   'receiver at {0} m': 'Empfänger in {0} m',
   '{0} % soft ground': '{0} % weicher Boden',
+  '{0} % soft ground for landings': '{0} % weicher Boden bei Landungen',
   'correction of {0} dB': 'Korrektur von {0} dB',
   'passes from {0} dB(A) and {1} s': 'Vorbeiflüge ab {0} dB(A) und {1} s',
   'Virtual noise station: computed, not measured': 'Virtuelle Lärmstation: berechnet, nicht gemessen',

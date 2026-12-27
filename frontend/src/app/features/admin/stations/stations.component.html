@@ -61,6 +61,19 @@
         </div>
 
         @if (tried(); as t) {
+          <fieldset class="zone">
+            <legend>Zone</legend>
+            <select class="pick" aria-label="Zone of the station" (change)="setZone($any($event.target).value)">
+              <option value="" [selected]="!t.settings.zone">Automatic{{ autoZone() ? ': ' + zoneName(autoZone()!) : '' }}</option>
+              @for (z of zones; track z.id) { <option [value]="z.id" [selected]="t.settings.zone === z.id">{{ z.name }}</option> }
+            </select>
+            @if (place(); as p) { <p>Runway {{ p.runway }}: @if (p.along) { <b>{{ metres(p.along) }}</b> beyond its end, } @else { beside it, } <b>{{ metres(p.aside) }}</b> from its axis.</p> }
+            @if (zoneHint()) { <p>{{ zoneHint() }}</p> }
+            @if (suggested(); as s) {
+              <div class="zone__tip"><b>{{ s.followed ? '✓ Suggestion in use' : 'Suggestion' }}: {{ s.text }}</b><small>{{ s.why }}</small>
+                @if (!s.followed) { <button type="button" class="b" (click)="accept(s)">Try it</button> }</div>
+            } @else if (zone() && zone() !== 'Custom') { <p>No local correction is suggested here.</p> }
+          </fieldset>
           <fieldset>
             <legend>Listening cone</legend>
             <div class="chips">
@@ -75,8 +88,8 @@
           </fieldset>
           <details class="more"><summary>Advanced settings</summary>
             @for (k of knobs; track k.key) {
-              <label class="knob"><span>{{ k.label }} <b>{{ t.settings[k.key] }} {{ k.unit }}</b></span>
-                <input type="range" [min]="k.min" [max]="k.max" [step]="k.step" [value]="t.settings[k.key]" [style.--at.%]="(t.settings[k.key] - k.min) / (k.max - k.min) * 100"
+              <label class="knob"><span>{{ k.label }} <b>{{ knobOf(t.settings, k.key) }} {{ k.unit }}</b></span>
+                <input type="range" [min]="k.min" [max]="k.max" [step]="k.step" [value]="knobOf(t.settings, k.key)" [style.--at.%]="(knobOf(t.settings, k.key) - k.min) / (k.max - k.min) * 100"
                        (input)="setKnob(k.key, value($event))" (change)="run()" />
                 <small>{{ k.hint }}</small></label>
             }

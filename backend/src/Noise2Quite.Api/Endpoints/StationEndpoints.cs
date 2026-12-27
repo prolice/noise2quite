@@ -33,7 +33,8 @@ public static class StationEndpoints
                 var found = points.GetAllRaw().Where(p => asked.Contains(p.Id)).ToList();
                 if (asked.Count == 0 || found.Count != asked.Count) return Results.Problem("Give stations that exist.", statusCode: 400);
                 points.Update(found.Select(p => p with
-                    { ConeHalfAngleDeg = change.ConeHalfAngleDeg, InfluenceRadiusKm = change.InfluenceRadiusKm, Settings = change.Settings! }).ToList());
+                    { ConeHalfAngleDeg = change.ConeHalfAngleDeg, InfluenceRadiusKm = change.InfluenceRadiusKm,
+                      Settings = p.Id == change.ZoneOf ? change.Settings! : change.Settings! with { Zone = p.Settings.Zone } }).ToList());
                 guard.Done("SetStations", string.Join(' ', asked), $"cone {change.ConeHalfAngleDeg} deg, {change.InfluenceRadiusKm} km, {change.Settings}");
                 live.Refresh();
                 return Results.NoContent();
