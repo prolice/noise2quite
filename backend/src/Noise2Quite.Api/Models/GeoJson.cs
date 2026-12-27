@@ -209,7 +209,9 @@ public sealed record VisibleAircraftPosition(
     /// </summary>
     double? VerticalRate = null,
     /// <summary>On the ground at takeoff power. Added by the server, the map does not send it.</summary>
-    bool    TakeoffRoll = false
+    bool    TakeoffRoll = false,
+    /// <summary>Change of the ground speed (m/s²). Null when unknown: the thrust is then that of a constant speed.</summary>
+    double? Acceleration = null
 );
 
 // ─── Noise Debug (step-by-step) ───────────────────────────────────────────────

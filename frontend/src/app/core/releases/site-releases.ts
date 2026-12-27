@@ -6,6 +6,13 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.27.0-alpha', date: '2026-12-27', title: 'Louder just after takeoff',
+    changes: [
+      { kind: 'fixed', text: 'An aircraft that gains speed while it climbs needs more thrust: the model now counts it. Takeoffs are louder under the first kilometres of the climb, by about 2 dB on average at Jumet (station 107), and by about 1 dB further away. Landings do not change.' },
+      { kind: 'better', text: 'The past 30 days are computed again with it by the night agent 0.9.0-alpha. Older days keep the levels of the previous model and are no longer shown with the new ones.' },
+    ],
+  },
+  {
     version: '0.26.0-alpha', date: '2026-12-27', title: 'The zone of a station',
     changes: [
       { kind: 'new', text: 'Administrators, page Stations: the zone of a station (near and beside the runway, near and on the axis, far) is worked out from the runways, or chosen in a list. Beside a runway, a setting is suggested: it can be tried on a past day before it is saved. The zone alone changes no level.' },

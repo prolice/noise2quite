@@ -351,7 +351,7 @@ public static class AircraftAcousticCalibrator
         var landing = s.GroundSpeed_mps > 0 ? s.GroundSpeed_mps : 72.0;
         var leaving = s.GroundSpeed_mps > 0 ? s.GroundSpeed_mps : 82.0;
         NoiseCurve Departure(double rate, double height)
-            => anp.DepartureNoise(anp.DepartureThrust_lb(leaving, rate, height));
+            => anp.DepartureNoise(anp.DepartureThrust_lb(leaving, rate, height, s.Acceleration_mps2));
         NoiseCurve Approach(double rate)
             => anp.ApproachNoise(anp.ApproachThrust_lb(landing, rate, s.Alt_m));
 

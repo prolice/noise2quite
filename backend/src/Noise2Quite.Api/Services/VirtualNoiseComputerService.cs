@@ -175,6 +175,7 @@ public sealed class VirtualNoiseComputerService
             Track_deg        = ac.TrueTrack      ?? 0.0,
             GroundSpeed_mps  = ac.Velocity       ?? 0.0,
             VerticalRate_mps = ac.VerticalRate,
+            Acceleration_mps2 = ac.Acceleration ?? 0.0,
             TakeoffRoll      = ac.TakeoffRoll,
         };
 
@@ -337,6 +338,7 @@ public sealed class VirtualNoiseComputerService
         Track_deg        = ac.TrueTrack ?? 0.0,
         GroundSpeed_mps  = ac.Velocity  ?? 0.0,
         VerticalRate_mps = ac.VerticalRate,
+        Acceleration_mps2 = ac.Acceleration ?? 0.0,
         TakeoffRoll      = ac.TakeoffRoll,
     };
 

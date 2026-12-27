@@ -182,6 +182,17 @@ public class AnpAircraftTests
     }
 
     [Fact]
+    public void GainingSpeed_TakesThrust_WithinTheRatings()
+    {
+        // Flaps coming in: 6 m/s of climb and 0.7 m/s² at 85 m/s need the thrust of a climb at 6 + 85 × 0.7 / 9.81 = 12.1 m/s.
+        var anp = Anp("B738");
+        Assert.Equal(anp.DepartureThrust_lb(85, 6 + 85 * 0.7 / 9.80665, 600), anp.DepartureThrust_lb(85, 6, 600, 0.7), 1e-6);
+        Assert.True(anp.DepartureThrust_lb(85, 6, 600, 0.7) > 1.1 * anp.DepartureThrust_lb(85, 6, 600));
+        Assert.Equal(anp.DepartureThrust_lb(85, 50, 600),  anp.DepartureThrust_lb(85, 6, 600, 2), 1e-6);    // no more than takeoff
+        Assert.Equal(anp.DepartureThrust_lb(85, 0.6, 600), anp.DepartureThrust_lb(85, 6, 600, -2), 1e-6);   // no less than a reduced climb
+    }
+
+    [Fact]
     public void ThrustFromPower_FollowsEquationB5_UpToTheStaticThrust()
     {
         // BEC58P: 326 × 0.9 × 310 hp / 120 kt = 758 lb; below about 117 kt, the 779 lb of the table of aircraft.

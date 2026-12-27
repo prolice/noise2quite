@@ -93,7 +93,7 @@ export function writeMethod(p: MethodWriter, first: number): void {
   p.text(tr('Light propeller aircraft without a table use those of a common or generic aircraft of their class ([2], section 2.7.20 for single piston engines; our choice for the others).'));
   p.text(tr('Types without a table, such as the A320neo, borrow that of a similar aircraft, shifted by the difference between the two noise certificates (method A of [5], vol. 1, section 6.4.4). The others start from the levels of their noise certificate:'));
   p.formula(EQUATIONS.cert, tr('Lref: certified level less 12 dB, to go from EPNdB to a maximum in dB(A); dref: distance assumed for the certification microphone. For an unknown type, typical levels of its class are used. The term ΔAatm of equation {0} is then already included.', level));
-  p.text(tr('ADS-B gives no thrust. It is estimated from speed, vertical rate and height, for an assumed weight, as the force that balances drag and weight along the track.'));
+  p.text(tr('ADS-B gives no thrust. It is estimated from speed, vertical rate and height, for an assumed weight, as the force that balances drag and weight along the track and, in the climb, gives the acceleration.'));
   p.sub(tr('Time taken by the sound'));
   p.text(tr('An aircraft is heard where it was, not where it is. The delay τ is the positive solution of:'));
   p.formula(EQUATIONS.delay, tr('v: velocity of the aircraft; c = 340 m/s.'));

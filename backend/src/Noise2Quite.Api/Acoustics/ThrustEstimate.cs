@@ -9,7 +9,7 @@ namespace Noise2Quite.Acoustics;
 /// number below is a median over the 85 certified jets of its appendix I (the ANP database),
 /// so no figure per type is needed.
 ///
-/// The acceleration is left out. On recorded flights around Charleroi it changed the level by
+/// The acceleration is left out here, and counted for departures in <see cref="AnpAircraft.DepartureThrust_lb"/>. On recorded flights around Charleroi it changed the level by
 /// less than 0.4 dB in 95 % of the level flight samples.
 /// </summary>
 public static class ThrustEstimate

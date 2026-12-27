@@ -194,7 +194,42 @@ public sealed class NoiseTrafficSampler
         var track = speed > 1
             ? Geo.BearingDeg(here.Lat, here.Lon, pair[1].Lat, pair[1].Lon)
             : points[i].TrackDeg;
-        return State(icao24, here.Lat, here.Lon, here.AltM, speed, track, verticalRate);
+        return State(icao24, here.Lat, here.Lon, here.AltM, speed, track, verticalRate) with { Acceleration = Acceleration_mps2(points, i, utc) };
+    }
+
+    /// <summary>Speeds are rounded to a knot: over a shorter time, that alone would look like an acceleration.</summary>
+    private static readonly TimeSpan AccelerationWindow = TimeSpan.FromSeconds(12);
+
+    /// <summary>No airliner gains or loses speed faster in the air (m/s²): beyond it, a sample is wrong.</summary>
+    private const double MaxAcceleration_mps2 = 2.0;
+
+    /// <summary>
+    /// Change of the ground speed at <paramref name="utc"/>: slope of the line through the samples up to
+    /// 12 s away, else through the two around. In the air only, and never across a gap. Null with fewer
+    /// than two speeds.
+    /// </summary>
+    /// <param name="i">The last sample at or before <paramref name="utc"/>.</param>
+    public static double? Acceleration_mps2(IReadOnlyList<TrajectoryPoint> points, int i, DateTime utc)
+    {
+        var near = new List<(double T, double Speed)>();
+        void Walk(int from, int step)
+        {
+            for (var n = from; n >= 0 && n < points.Count && !points[n].OnGround; n += step)
+            {
+                if (n != from && (points[n].TimestampUtc - points[n - step].TimestampUtc).Duration() > MaxGap) return;
+                // The first one on each side counts even when it is further away.
+                if (n != from && (points[n].TimestampUtc - utc).Duration() > AccelerationWindow) return;
+                if (points[n].SpeedMs is { } speed) near.Add(((points[n].TimestampUtc - utc).TotalSeconds, speed));
+            }
+        }
+        Walk(i, -1);
+        if (i + 1 < points.Count && points[i + 1].TimestampUtc - points[i].TimestampUtc <= MaxGap) Walk(i + 1, 1);
+        if (near.Count < 2) return null;
+
+        var (time, mean) = (near.Average(p => p.T), near.Average(p => p.Speed));
+        var spread = near.Sum(p => (p.T - time) * (p.T - time));
+        if (spread < 1) return null;
+        return Math.Clamp(near.Sum(p => (p.T - time) * (p.Speed - mean)) / spread, -MaxAcceleration_mps2, MaxAcceleration_mps2);
     }
 
     // ── Between ground and air ────────────────────────────────────────────────

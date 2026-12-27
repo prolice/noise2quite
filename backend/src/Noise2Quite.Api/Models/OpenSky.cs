@@ -54,7 +54,9 @@ public sealed record AircraftState(
     /// <summary>Satellite altitude (m above the WGS-84 ellipsoid), as received.</summary>
     double? GeoAltitude = null,
     /// <summary>ADS-B emitter category: A3 for an airliner, C2 for a service vehicle. Null when unknown.</summary>
-    string? Category = null
+    string? Category = null,
+    /// <summary>Change of the ground speed (m/s²), from the samples around. Set by <see cref="Services.NoiseTrafficSampler"/>. Null when unknown.</summary>
+    double? Acceleration = null
 )
 {
     /// <summary>Parses one raw state-vector array returned by the OpenSky API.</summary>
