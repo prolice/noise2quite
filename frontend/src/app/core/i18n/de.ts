@@ -1390,4 +1390,7 @@ export const DE: Texts = {
   'Skip empty times': 'Leere Zeiten überspringen',
   'Where the flight was the closest to the place clicked. The altitude and the speed below are those of that moment; the Position tab gives the coordinates.': 'Wo der Flug dem angeklickten Ort am nächsten war. Höhe und Geschwindigkeit darunter gelten für diesen Moment; der Reiter Position zeigt die Koordinaten.',
   'Closest point': 'Nächster Punkt',
+  'Maximum takeoff weight': 'Höchstabflugmasse',
+  'Highest maximum takeoff weight among the noise certificates of this type ({0}). This aircraft may be certified for less.': 'Höchste Höchstabflugmasse unter den Lärmzeugnissen dieses Typs ({0}). Dieses Flugzeug kann für weniger zugelassen sein.',
+  'maximum of the type': 'Höchstwert des Typs',
 };
