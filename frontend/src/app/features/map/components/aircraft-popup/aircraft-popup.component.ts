@@ -375,6 +375,13 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
                     <em class="acp__meta-class-label">{{ icaoClassLabel(meta.aircraftClass) }}</em>
                   </span>
                 }
+                @if (noiseData(); as nd) {
+                  <span class="acp__meta-key" [title]="'Maximum takeoff weight' | t">MTOW</span>
+                  <span class="acp__meta-val" [title]="'Highest maximum takeoff weight among the noise certificates of this type ({0}). This aircraft may be certified for less.' | t:nd.matchedType">
+                    {{ nd.maxMtowTonnes | number:(nd.maxMtowTonnes < 10 ? '1.1-1' : '1.0-0') }} t
+                    <em class="acp__meta-class-label">{{ 'maximum of the type' | t }}</em>
+                  </span>
+                }
                 @if (meta.country) {
                   <span class="acp__meta-key">{{ 'Country' | t }}</span>
                   <span class="acp__meta-val">{{ meta.country }}</span>

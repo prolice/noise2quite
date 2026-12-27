@@ -6,6 +6,12 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.23.0-alpha', date: '2026-12-27', title: 'The takeoff weight of the aircraft',
+    changes: [
+      { kind: 'new', text: 'Window of an aircraft, Aircraft tab: the maximum takeoff weight (MTOW) of its type, in tonnes. It is the highest one among the noise certificates of the type; a given aircraft may be certified for less.' },
+    ],
+  },
+  {
     version: '0.22.0-alpha', date: '2026-12-27', title: 'Replay only the flights you selected',
     changes: [
       { kind: 'new', text: 'Tracks of a day: a click on a flight also tells where and when it was the closest to the place clicked. Its window gives the time, the altitude and the speed there, and the Position tab the coordinates, as in the replay. A dot marks the point on the track.' },
