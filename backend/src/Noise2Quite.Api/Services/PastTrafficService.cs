@@ -144,6 +144,7 @@ public sealed class PastTrafficService(
             Callsign     = flight.Track.Callsign,
             Velocity     = Between(a.SpeedMs, b.SpeedMs) ?? state.Velocity,
             VerticalRate = state.OnGround ? 0 : Between(a.VerticalRateMs, b.VerticalRateMs) ?? AverageRate(points, i),
+            Acceleration = state.OnGround ? null : NoiseTrafficSampler.Acceleration_mps2(points, i, utc),
         };
     }
 

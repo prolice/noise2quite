@@ -59,6 +59,8 @@ public sealed class AnpAircraft
 
     private const double SameThrust = 0.95;
 
+    private const double Gravity_mps2 = 9.80665;
+
     private const double FtPerM = 1 / 0.3048, KnotsPerMps = 1 / 0.514444;
 
     /// <param name="Power_hp">Propeller aircraft given by their power: power times efficiency. Zero for the others.</param>
@@ -142,12 +144,16 @@ public sealed class AnpAircraft
     /// <see cref="MinClimbShare"/> of the climb rating and the takeoff rating. Near the ground it
     /// goes to the one of the roll, so that nothing jumps at lift-off.
     /// </summary>
-    public double DepartureThrust_lb(double speed_mps, double verticalRate_mps, double height_m)
+    /// <param name="acceleration_mps2">
+    /// Of the ground speed. When the flaps come in, an aircraft climbs less to gain speed, at the same
+    /// thrust: without this it would be taken for a reduction. Not used on arrival, where it was not tried.
+    /// </param>
+    public double DepartureThrust_lb(double speed_mps, double verticalRate_mps, double height_m, double acceleration_mps2 = 0)
     {
         // A propeller at low speed: no more than its static thrust.
         var most  = _light ? Math.Min(_takeoff.Thrust_lb(speed_mps, height_m), _maxThrust_lb) : _takeoff.Thrust_lb(speed_mps, height_m);
         var least = Math.Min((_light ? 1.0 : MinClimbShare) * _climb.Thrust_lb(speed_mps, height_m), most);
-        var climb = Math.Clamp(Balance_lb(_departureWeight_lb, speed_mps, verticalRate_mps, height_m), least, most);
+        var climb = Math.Clamp(Balance_lb(_departureWeight_lb, speed_mps, verticalRate_mps + speed_mps * acceleration_mps2 / Gravity_mps2, height_m), least, most);
         var share = Math.Clamp(height_m / AircraftAcousticCalibrator.FullPowerMaxHeight_m, 0.0, 1.0);
         var roll  = (_light ? 1.0 : RollThrustShare) * most;
         return roll + share * (climb - roll);

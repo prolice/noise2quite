@@ -137,7 +137,7 @@ public class NoiseArchiveTests
     {
         var point = new VirtualNoisePoint("a/b#1", "A", 50.47, 4.42, true);
         var key   = NoiseSeries.Of("EBCI", point, new ListeningCone(70, 5));
-        key.Should().Be("EBCI|A_B_1|50.47000|4.42000|70|5|m2");
+        key.Should().Be("EBCI|A_B_1|50.47000|4.42000|70|5|m3");
         NoiseSeries.Of("EBCI", point with { Name = "B" }, new ListeningCone(70, 5)).Should().Be(key);
         NoiseSeries.Of("EBCI", point with { Lat = 50.48 }, new ListeningCone(70, 5)).Should().NotBe(key);
         NoiseSeries.Of("EBCI", point, new ListeningCone(75, 5)).Should().NotBe(key);

@@ -109,7 +109,7 @@ public sealed class GroundTests
         var cone  = new ListeningCone(70, 5);
         var key   = NoiseSeries.Of("EBCI", point, cone);
 
-        key.Should().EndWith("|m2");   // what is already saved stays readable
+        key.Should().EndWith("|m3");   // what is already saved stays readable
         NoiseSeries.Of("EBCI", point with { GroundM = 115.7 }, cone).Should().Be(key + "|g116");
     }
 

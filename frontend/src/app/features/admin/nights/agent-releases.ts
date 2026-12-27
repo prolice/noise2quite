@@ -6,6 +6,10 @@ import { Release } from '../../../core/releases/release.model';
  */
 export const AGENT_RELEASES: Release[] = [
   {
+    version: '0.9.0-alpha', date: '2026-12-27', title: 'Thrust of an aircraft that gains speed',
+    changes: [{ kind: 'fixed', text: 'The thrust of a climbing aircraft counts its acceleration. The past 30 days are computed again at every station, at the next run. Until this version runs, the site has no saved levels for the new model.' }],
+  },
+  {
     version: '0.8.0-alpha', date: '2026-12-27', title: 'Soft ground for landings',
     changes: [{ kind: 'new', text: 'Uses the share of soft ground set for the landings of a station. Until this version runs, a station with this setting has no past days saved. The other stations are not computed again.' }],
   },

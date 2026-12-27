@@ -225,6 +225,9 @@ public sealed class AircraftSnapshotState
     /// </summary>
     public double? VerticalRate_mps { get; init; }
 
+    /// <summary>Change of the ground speed (m/s²). It takes thrust, see <see cref="AnpAircraft.DepartureThrust_lb"/>. Zero when unknown.</summary>
+    public double Acceleration_mps2 { get; init; }
+
     /// <summary>On the runway at takeoff power, before lift-off.</summary>
     public bool TakeoffRoll { get; init; }
 }
