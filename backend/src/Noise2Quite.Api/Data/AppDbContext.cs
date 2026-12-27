@@ -26,6 +26,7 @@ public sealed class AppDbContext : IdentityDbContext<AppUser>
     public DbSet<MeasureHour>           MeasureHours           => Set<MeasureHour>();
     public DbSet<RouteProof>            RouteProofs            => Set<RouteProof>();
     public DbSet<RouteCheckDay>         RouteCheckDays         => Set<RouteCheckDay>();
+    public DbSet<LearnedAircraft>       LearnedAircraft        => Set<LearnedAircraft>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -102,6 +103,16 @@ public sealed class AppDbContext : IdentityDbContext<AppUser>
             e.HasOne(p => p.User)
              .WithMany(u => u.Preferences)
              .HasForeignKey(p => p.UserId);
+        });
+
+        // ── LearnedAircraft ──────────────────────────────────────────────────
+        b.Entity<LearnedAircraft>(e =>
+        {
+            e.HasKey(a => a.Icao24);
+            e.Property(a => a.Icao24).HasMaxLength(6);
+            e.Property(a => a.Typecode).HasMaxLength(8);
+            e.Property(a => a.Registration).HasMaxLength(16);
+            e.HasIndex(a => a.LearnedAtUtc);
         });
 
         // ── UserSavedVnp ─────────────────────────────────────────────────────

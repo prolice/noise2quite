@@ -374,6 +374,7 @@ builder.Services.AddHttpClient(nameof(AdsbLolService), c =>
     c.DefaultRequestHeaders.UserAgent.ParseAdd("Noise2Quite/1.0");
 });
 builder.Services.AddSingleton<AdsbLolService>();
+builder.Services.AddSingleton<LearnedAircraftStore>();
 builder.Services.AddSingleton<AircraftTypeFinder>();
 
 // Past days, saved by Noise2Quite.TrackAgent
@@ -516,6 +517,9 @@ using (var scope = app.Services.CreateScope())
         app.Configuration, app.Environment.IsDevelopment(), app.Logger);
 }
 app.Services.GetRequiredService<PointsDataService>().Reload();
+
+// What adsb.lol told about the aircraft missing from the registry, before the first poll.
+await app.Services.GetRequiredService<LearnedAircraftStore>().LoadAsync(DateTime.UtcNow);
 
 // ─── Middleware pipeline ───────────────────────────────────────────────────────
 

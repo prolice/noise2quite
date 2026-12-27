@@ -33,7 +33,7 @@ public class AircraftRegistryTests(ApiFactory api) : IClassFixture<ApiFactory>
     {
         var addresses = Enumerable.Range(0, 400).Select(i => $"4ca{i:x3}").ToList();
         var found     = addresses.AsParallel().WithDegreeOfParallelism(8).Select(Registry.Lookup).OfType<AircraftRecord>().ToList();
-        found.Should().HaveCount(37);
+        found.Should().HaveCount(39);
         found.Select(r => r.Icao24).Should().BeSubsetOf(addresses).And.OnlyHaveUniqueItems();
     }
 
