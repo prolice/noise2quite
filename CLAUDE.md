@@ -75,7 +75,7 @@ The API reads them with `TrackHistoryService` (`TrackHistory` section: `CosmosEn
 ### Aircraft Enrichment Pipeline
 Each tracked aircraft is enriched from multiple sources, merged in `AircraftEnrichmentService`:
 1. `NoiseDataService.ForAircraft` — certified noise levels from the ICAO designator, through the explicit table in `CertifiedTypes` (no name guessing)
-2. `AircraftRegistryService` — type, airline and registration from the OpenSky database (`resources/aircraft-registry.zip`, one entry per address prefix, read on demand; rebuilt with `scripts/update-aircraft-registry.py`)
+2. `AircraftRegistryService` — type, airline and registration from the OpenSky database, completed with the newer Mictronics one (`resources/aircraft-registry.zip`, one entry per address prefix, read on demand; rebuilt with `scripts/update-aircraft-registry.py`); the types `AircraftTypeFinder` gets from adsb.lol for the aircraft still missing are kept in the `LearnedAircraft` table for six months (`LearnedAircraftStore`)
 3. `PlanespottersService` — live photo fetch (external API)
 4. `FlightRouteService` — origin and destination: usual route of the callsign (`RouteTableService`, `resources/routes.csv.gz`, refreshed with `scripts/update-routes.py`) only when `RouteCheck` finds that the track agrees; otherwise `OpenSkyFlightInfoService` (30 credits per flight)
 

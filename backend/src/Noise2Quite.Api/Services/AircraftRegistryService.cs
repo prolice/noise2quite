@@ -5,7 +5,8 @@ using Noise2Quite.Api.Models;
 namespace Noise2Quite.Api.Services;
 
 /// <summary>
-/// Type, airline and registration of each aircraft, from the OpenSky aircraft database. The archive
+/// Type, airline and registration of each aircraft, from the OpenSky aircraft database completed
+/// with the Mictronics one. The archive
 /// has one entry per three first characters of the address: only the aircraft asked for are read.
 /// Updated with <c>scripts/update-aircraft-registry.py</c>.
 /// </summary>

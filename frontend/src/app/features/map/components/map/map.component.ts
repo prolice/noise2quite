@@ -1835,9 +1835,10 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       const box = popup.getElement()?.querySelector<HTMLElement>('.leaflet-popup-content-wrapper');
       if (box) popup.once('remove', makeDraggable(box, POPUP_HANDLES, true));
     });
-    // adsb.lol requires to be named where its data are shown (ODbL).
+    // adsb.lol (ODbL) and Mictronics (ODC-By) require to be named where their data are shown.
     this.map.attributionControl?.addAttribution(
-      'Traffic: <a href="https://opensky-network.org">OpenSky Network</a>, <a href="https://adsb.lol">adsb.lol</a> (ODbL)');
+      'Traffic: <a href="https://opensky-network.org">OpenSky Network</a>, <a href="https://adsb.lol">adsb.lol</a> (ODbL)'
+      + ' · Aircraft: <a href="https://github.com/Mictronics/aircraft-database">Mictronics</a> (ODC-By)');
 
     // Custom zoom control positioned below the 48px topbar
     L.control.zoom({ position: 'topleft' }).addTo(this.map);

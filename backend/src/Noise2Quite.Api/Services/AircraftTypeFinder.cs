@@ -6,10 +6,10 @@ namespace Noise2Quite.Api.Services;
 /// <summary>
 /// Asks adsb.lol for the type of the aircraft the registry does not know, or knows wrongly: it is
 /// some months old, and the address of an aircraft that left a country is given to another one.
-/// The type decides the noise and the picture.
+/// The type decides the noise and the picture. The answers are kept by <see cref="LearnedAircraftStore"/>.
 /// </summary>
 public sealed class AircraftTypeFinder(
-    AircraftRegistryService registry, AdsbLolService adsbLol, ILogger<AircraftTypeFinder> log)
+    AircraftRegistryService registry, AdsbLolService adsbLol, LearnedAircraftStore store, ILogger<AircraftTypeFinder> log)
 {
     /// <summary>adsb.lol accepts 500 requests a day, and replaces OpenSky when it fails: keep most of them.</summary>
     public const int MaxRequestsPerDay = 150;
@@ -44,6 +44,7 @@ public sealed class AircraftTypeFinder(
         var found = await adsbLol.GetTypesAsync(unknown, ct) ?? [];
         foreach (var (address, type, registration) in found) registry.Learn(address, type, registration);
         log.LogInformation("[Types] adsb.lol knows {Found} of {Asked} aircraft missing from the registry.", found.Count, unknown.Count);
+        await store.SaveAsync(found, utcNow, ct);
     }
 
     private bool IsUnknown(AircraftState a)

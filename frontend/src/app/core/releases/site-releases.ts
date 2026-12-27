@@ -6,6 +6,13 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.24.0-alpha', date: '2026-12-27', title: 'More aircraft are recognised',
+    changes: [
+      { kind: 'better', text: 'Window of an aircraft: recent aircraft that were "not in the registry" now have their registration and type. The registry is completed with the Mictronics aircraft database, updated every week: 18,000 aircraft more, and 2,200 addresses that now belong to another aircraft are corrected. Their airline stays empty: that database does not give it.' },
+      { kind: 'better', text: 'The type of an aircraft still missing, asked while it flies, is now remembered for six months instead of being lost at each restart of the server.' },
+    ],
+  },
+  {
     version: '0.23.0-alpha', date: '2026-12-27', title: 'The takeoff weight of the aircraft',
     changes: [
       { kind: 'new', text: 'Window of an aircraft, Aircraft tab: the maximum takeoff weight (MTOW) of its type, in tonnes. It is the highest one among the noise certificates of the type; a given aircraft may be certified for less.' },

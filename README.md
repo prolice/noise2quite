@@ -147,6 +147,7 @@ Create `features/my-feature/my-feature.routes.ts` and register it in `app.routes
 | Data | Source | Terms |
 |------|--------|-------|
 | Aircraft positions | [OpenSky Network](https://opensky-network.org); [adsb.lol](https://adsb.lol) when it does not answer | OpenSky: research and non-commercial use; adsb.lol: [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), named on the map |
+| Type, airline and registration | [OpenSky aircraft database](https://opensky-network.org/datasets/metadata/), completed with the [Mictronics aircraft database](https://github.com/Mictronics/aircraft-database) and, for the aircraft still missing, adsb.lol | Mictronics: [ODC-By 1.0](https://opendatacommons.org/licenses/by/1-0/), named on the map |
 | Origin and destination | Usual route from the [Virtual Radar Server standing data](https://github.com/vradarserver/standing-data), kept only when the track agrees; otherwise OpenSky | CC0 1.0 |
 | 3D map: photos | [VersaTiles](https://versatiles.org/sources/) | Credits on the map |
 | 3D map: relief | [Mapterhorn](https://mapterhorn.com/attribution) | Credits on the map |
@@ -154,7 +155,7 @@ Create `features/my-feature/my-feature.routes.ts` and register it in `app.routes
 | 3D map: night lights | NASA GIBS, VIIRS Black Marble | Public domain |
 | 3D map: buildings, roads | [OpenFreeMap](https://openfreemap.org), OpenStreetMap | ODbL |
 
-adsb.lol accepts 500 requests a day (about 4 h at one every 30 s). A free key, in `AdsbLol:ApiKey`, raises it to 1,000. `python3 scripts/update-routes.py` refreshes the routes: airlines change them in March and October.
+adsb.lol accepts 500 requests a day (about 4 h at one every 30 s). A free key, in `AdsbLol:ApiKey`, raises it to 1,000. `python3 scripts/update-routes.py` refreshes the routes: airlines change them in March and October. `python3 scripts/update-aircraft-registry.py <OpenSky csv> <Mictronics indexedDB.zip>` rebuilds the aircraft registry: Mictronics publishes a new export every week.
 
 ---
 

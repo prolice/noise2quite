@@ -792,6 +792,31 @@ namespace Noise2Quite.Api.Data.Migrations
                     b.ToTable("ExternalAuthCodes");
                 });
 
+            modelBuilder.Entity("Noise2Quite.Api.Data.Entities.LearnedAircraft", b =>
+                {
+                    b.Property<string>("Icao24")
+                        .HasMaxLength(6)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("LearnedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Registration")
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Typecode")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Icao24");
+
+                    b.HasIndex("LearnedAtUtc");
+
+                    b.ToTable("LearnedAircraft");
+                });
+
             modelBuilder.Entity("Noise2Quite.Api.Data.Entities.MeasureHour", b =>
                 {
                     b.Property<long>("Id")
