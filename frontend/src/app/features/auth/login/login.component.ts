@@ -3,12 +3,13 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../../core/auth/auth.service';
+import { SocialButtonsComponent } from '../social-buttons.component';
 import { TextPipe, tr } from '../../../core/i18n/i18n';
 
 @Component({
   selector: 'app-login',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, TextPipe],
+  imports: [CommonModule, FormsModule, RouterLink, TextPipe, SocialButtonsComponent],
   template: `
     <div class="auth-page">
       <div class="auth-card">
@@ -47,22 +48,7 @@ import { TextPipe, tr } from '../../../core/i18n/i18n';
           </button>
         </form>
 
-        <div class="auth-card__divider"><span>{{ 'or continue with' | t }}</span></div>
-
-        <div class="auth-card__social">
-          <button class="auth-card__social-btn auth-card__social-btn--google"
-                  (click)="socialLogin('google')">
-            <span>🔵</span> Google
-          </button>
-          <button class="auth-card__social-btn auth-card__social-btn--facebook"
-                  (click)="socialLogin('facebook')">
-            <span>🔷</span> Facebook
-          </button>
-          <button class="auth-card__social-btn auth-card__social-btn--twitter"
-                  (click)="socialLogin('twitter')">
-            <span>🐦</span> X (Twitter)
-          </button>
-        </div>
+        <app-social-buttons />
 
         <div class="auth-card__links">
           <a routerLink="/forgot-password">{{ 'Forgot password?' | t }}</a>
@@ -101,10 +87,6 @@ export class LoginComponent {
         : err?.error?.error ?? err?.error?.title ?? tr('Sign-in failed. Please try again.'));
       this.loading.set(false);
     }
-  }
-
-  socialLogin(provider: 'google' | 'facebook' | 'twitter'): void {
-    this.auth.loginWithProvider(provider);
   }
 }
 
