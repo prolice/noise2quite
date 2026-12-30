@@ -91,6 +91,9 @@
           }
           <h3 class="bar-title">{{ 'This site' | t }}</h3>
           <a class="bar-item" data-closes href="#/"><i>🏠</i><span>{{ 'Home page' | t }}<small>{{ 'What this site is, and the choice of the airport' | t }}</small></span></a>
+          @if (canIdentify()) {
+            <a class="bar-item" data-closes href="#/which-aircraft" target="_blank" rel="noopener"><i>🔎</i><span>{{ 'Which aircraft was that?' | t }}<small>{{ 'From an address and a time' | t }}</small></span></a>
+          }
           <a class="bar-item" data-closes href="#/guide/journey" target="_blank" rel="noopener"><i>💡</i><span>{{ 'Guide' | t }}<small>{{ 'Five short pages to understand, with drawings' | t }}</small></span></a>
           <a class="bar-item" data-closes href="#/docs/top" target="_blank" rel="noopener"><i>📖</i><span>{{ 'Documentation' | t }}<small>{{ 'Understand the noise and this site' | t }}</small></span></a>
           <a class="bar-item" data-closes href="#/privacy" target="_blank" rel="noopener"><i>🔒</i><span>{{ 'Privacy' | t }}</span></a>

@@ -345,6 +345,11 @@ namespace Noise2Quite.Api.Data.Migrations
                         },
                         new
                         {
+                            AccessLevelId = 3,
+                            PermissionId = 23
+                        },
+                        new
+                        {
                             AccessLevelId = 4,
                             PermissionId = 1
                         },
@@ -417,6 +422,11 @@ namespace Noise2Quite.Api.Data.Migrations
                         {
                             AccessLevelId = 4,
                             PermissionId = 22
+                        },
+                        new
+                        {
+                            AccessLevelId = 4,
+                            PermissionId = 23
                         },
                         new
                         {
@@ -530,6 +540,11 @@ namespace Noise2Quite.Api.Data.Migrations
                         },
                         new
                         {
+                            AccessLevelId = 5,
+                            PermissionId = 23
+                        },
+                        new
+                        {
                             AccessLevelId = 6,
                             PermissionId = 1
                         },
@@ -637,6 +652,11 @@ namespace Noise2Quite.Api.Data.Migrations
                         {
                             AccessLevelId = 6,
                             PermissionId = 22
+                        },
+                        new
+                        {
+                            AccessLevelId = 6,
+                            PermissionId = 23
                         });
                 });
 
@@ -1045,6 +1065,14 @@ namespace Noise2Quite.Api.Data.Migrations
                             Code = "Feature.CheckAirportRoutes",
                             CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             DisplayName = "Check Routes Flown"
+                        },
+                        new
+                        {
+                            Id = 23,
+                            Category = "Premium",
+                            Code = "Feature.IdentifyAircraft",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            DisplayName = "Identify an Aircraft"
                         },
                         new
                         {

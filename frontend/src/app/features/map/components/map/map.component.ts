@@ -577,6 +577,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   readonly canEditVnp     = computed(() => this.authSvc.hasPermission('Feature.EditVnp'));
   readonly canDeleteVnp   = computed(() => this.authSvc.hasPermission('Feature.DeleteVnp'));
   /** Without it, the points of this user disappear when they sign out. */
+  readonly canIdentify    = computed(() => this.authSvc.hasPermission('Feature.IdentifyAircraft'));
   readonly canKeepVnp     = computed(() => this.authSvc.hasPermission('Feature.KeepVnp'));
   /** The three above are for the user's own points; this one for those that everybody sees. */
   readonly canManagePublicVnp = computed(() => this.authSvc.hasPermission('Feature.ManagePublicVnp'));

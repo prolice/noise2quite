@@ -6,6 +6,13 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.35.0-alpha', date: '2026-12-30', title: 'Which aircraft was that?',
+    changes: [
+      { kind: 'new', text: 'Premium accounts: a page that finds the aircraft you heard. Give an address, or your position, and a time: it lists the aircraft that flew there, with their distance, height and computed level, and opens the replay at that moment. It is in the View menu of the map.' },
+      { kind: 'new', text: 'The same page counts the aircraft that fly over an address during the last 7 or 30 days, by hour, by height and by day. Your address is not saved.' },
+    ],
+  },
+  {
     version: '0.34.0-alpha', date: '2026-12-30', title: 'Sessions of 12 hours',
     changes: [
       { kind: 'better', text: 'You stay signed in for 12 hours after each sign-in, then the site asks for it again. Until now, a session that was used every week never ended. The map stays open when a session ends.' },

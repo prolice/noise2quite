@@ -80,6 +80,14 @@ export const routes: Routes = [
       import('./features/account/account.component').then((m) => m.AccountComponent),
   },
   {
+    // Protected, from Premium: which aircraft flew over an address, and how many do.
+    path: 'which-aircraft',
+    canMatch: [permissionGuard],
+    data: { permission: 'Feature.IdentifyAircraft' },
+    loadComponent: () =>
+      import('./features/which-aircraft/which-aircraft.component').then((m) => m.WhichAircraftComponent),
+  },
+  {
     // Protected: requires ViewAdminPanel permission
     path: 'admin',
     canMatch: [permissionGuard],
