@@ -38,7 +38,7 @@
     "@types/leaflet": "^1.9.21",
     "jspdf": "^4.2.1",
     "leaflet": "^1.9.4",
-    "leaflet-control-geocoder": "^3.3.1",
+    "leaflet-control-geocoder": "^42.0.0",
     "maplibre-gl": "^6.23.1",
     "rxjs": "~7.8.0",
     "three": "^0.188.0",
