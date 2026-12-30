@@ -283,8 +283,8 @@ service, with this return address, then put its id and secret in the settings (n
 
 Settings: `ExternalAuth__Google__ClientId`, `ExternalAuth__Google__ClientSecret`, and the same with `Facebook` and
 `Twitter`. Put them in `infra/parameters.json` too (`googleClientId`…): a deployment of `main.bicep` empties what
-it does not know. Google and Facebook ask for the address of a page about privacy; Facebook also for one that says
-how to have an account deleted. X is paid for by request.
+it does not know. Google and Facebook ask for the address of a page about privacy, Facebook also for one that says
+how to have an account deleted: `https://noise2quite.be/privacy` for both. X is paid for by request.
 
 ---
 

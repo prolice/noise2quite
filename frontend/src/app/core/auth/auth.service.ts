@@ -151,6 +151,12 @@ export class AuthService implements OnDestroy {
     if (refreshToken) await this.revoke(refreshToken);
   }
 
+  /** The account is gone, and its sessions with it: nothing to tell the server. */
+  async accountDeleted(): Promise<void> {
+    this.clearSession();
+    await this.router.navigate(['/']);
+  }
+
   private async revoke(refreshToken: string): Promise<void> {
     try {
       await firstValueFrom(this.http.post(`${this.base}/api/auth/revoke`, { refreshToken }));

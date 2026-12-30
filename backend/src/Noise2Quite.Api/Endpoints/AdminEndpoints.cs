@@ -282,10 +282,8 @@ public static class AdminEndpoints
 
     private static async Task<IResult> DeleteUser(
         string id,
-        UserManager<AppUser> userManager,
+        AccountRemoval removal,
         AdminGuard guard,
-        PointsDataService points,
-        SessionCheck sessions,
         AppDbContext db)
     {
         var user = await db.Users.FindAsync(id);
@@ -296,14 +294,12 @@ public static class AdminEndpoints
         if (await guard.ActOnAsync(user, "DeleteUser") is { } refused) return refused;
         if (await guard.KeepASuperAdminAsync(user, "DeleteUser") is { } last) return last;
 
-        var result = await userManager.DeleteAsync(user);
+        var result = await removal.RemoveAsync(user);
         if (!result.Succeeded)
         {
             var errors = string.Join("; ", result.Errors.Select(e => e.Description));
             return Results.BadRequest(new { error = $"Failed to delete user: {errors}" });
         }
-        sessions.Forget(id);
-        points.Reload();   // theirs went with the account
         guard.Done("DeleteUser", id, $"level {user.AccessLevelId}");
 
         return Results.NoContent();

@@ -31,6 +31,12 @@ export const routes: Routes = [
     loadComponent: () => import('./features/docs/docs.component').then((m) => m.DocsComponent),
   },
   {
+    // Public: what the site keeps about people. Its text is read before, in the language of the visitor.
+    path: 'privacy',
+    resolve: { privacy: () => import('./features/privacy/privacy-text').then((m) => m.loadPrivacy()) },
+    loadComponent: () => import('./features/privacy/privacy.component').then((m) => m.PrivacyComponent),
+  },
+  {
     // Public: login page
     path: 'login',
     loadComponent: () =>

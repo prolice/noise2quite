@@ -6,6 +6,13 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.32.0-alpha', date: '2026-12-30', title: 'Your data',
+    changes: [
+      { kind: 'new', text: 'A page about privacy: what this site keeps about you, why, for how long, and your rights. It is at the bottom of the home page and in the View menu of the map.' },
+      { kind: 'new', text: 'My Account: you can delete your account yourself. Your profile, settings, points and linked sign-ins are erased at once.' },
+    ],
+  },
+  {
     version: '0.31.0-alpha', date: '2026-12-30', title: 'Sign in with Google, Facebook or X',
     changes: [
       { kind: 'fixed', text: 'Sign-in and registration pages: the buttons of Google, Facebook and X have their real logos, and are shown only when the service can be used.' },

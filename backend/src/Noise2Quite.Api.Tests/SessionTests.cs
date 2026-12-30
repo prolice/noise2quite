@@ -100,6 +100,79 @@ public sealed class SessionTests : IAsyncLifetime
         await AssertOverAsync(session);
     }
 
+    private async Task<(HttpStatusCode, string)> DeleteAsync(HttpClient client, string confirmation)
+    {
+        var answer = await client.PostAsJsonAsync("/api/user/delete", new { Confirmation = confirmation });
+        return (answer.StatusCode, await answer.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task OwnAccount_IsDeletedWithAllThatBelongsToIt_OncePasswordGiven()
+    {
+        var session = await SignInAsync();
+        var client  = With(session);
+        await client.PutAsJsonAsync("/api/user/preferences", new { preferences = new[] { new { Key = "a", JsonValue = "1" } } });
+        await client.PostAsJsonAsync("/api/user/vnps", new { VnpId = "F101" });
+        (await client.PostAsJsonAsync("/api/points/admin", new { Name = "Home", Lat = 50.47, Lon = 4.46 })).EnsureSuccessStatusCode();
+        await DbAsync(async db =>
+        {
+            db.RouteProofs.Add(new() { UserId = _id, Icao = "EBCI", DocumentId = "SID01" });
+            db.UserLogins.Add(new() { LoginProvider = "Google", ProviderKey = "g", UserId = _id });
+            db.UserPermissionGrants.Add(new() { UserId = _id, PermissionId = 8 });
+            db.UserPermissionDenies.Add(new() { UserId = _id, PermissionId = 1 });
+            db.ExternalAuthCodes.Add(new() { UserId = _id, Code = "c", ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(5) });
+            await db.SaveChangesAsync();
+        });
+        _api.Services.GetRequiredService<SessionCheck>().Forget(_id);   // the rights were changed behind its back
+        session = await SignInAsync();
+        client  = With(session);
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await DeleteAsync(client, "wrong")).Item1);
+        Assert.Equal(HttpStatusCode.OK, await ProfileAsync(session));
+        Assert.Equal(HttpStatusCode.NoContent, (await DeleteAsync(client, Password)).Item1);
+
+        await AssertOverAsync(session);
+        await DbAsync(async db =>
+        {
+            // Every table that names an account, those added later too.
+            foreach (var table in db.Model.GetEntityTypes())
+                foreach (var column in table.GetProperties().Where(p => p.Name is "UserId" or "OwnerId"))
+                {
+                    var sql = $"SELECT COUNT(*) AS Value FROM \"{table.GetTableName()}\" WHERE \"{column.GetColumnName()}\" = '{_id}'";
+                    Assert.True(0 == await db.Database.SqlQueryRaw<int>(sql).SingleAsync(), table.GetTableName());
+                }
+            Assert.False(await db.Users.AnyAsync(u => u.Id == _id));
+        });
+        Assert.DoesNotContain(_api.Services.GetRequiredService<Noise2Quite.Api.Services.PointsDataService>().GetAllRaw(), p => p.Name == "Home");
+    }
+
+    [Fact]
+    public async Task AccountWithoutPassword_IsDeletedByTypingItsAddress()
+    {
+        var client = With(await SignInAsync());
+        await DbAsync(db => db.Users.Where(u => u.Id == _id).ExecuteUpdateAsync(u => u.SetProperty(x => x.PasswordHash, (string?)null)));
+        Assert.Equal(HttpStatusCode.BadRequest, (await DeleteAsync(client, "someone@example.com")).Item1);
+        Assert.Equal(HttpStatusCode.NoContent, (await DeleteAsync(client, "Eve@example.com")).Item1);
+    }
+
+    [Fact]
+    public async Task TheAdministratorsThatTheSiteNeeds_CannotDeleteThemselves()
+    {
+        var admin = await _api.SignInAsync("admin", AdminSeeder.DevelopmentPassword);
+        Assert.Equal(HttpStatusCode.Conflict, (await DeleteAsync(admin, AdminSeeder.DevelopmentPassword)).Item1);
+
+        await DbAsync(db => db.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.IsSystemAccount, false)));
+        Assert.Equal(HttpStatusCode.Conflict, (await DeleteAsync(admin, AdminSeeder.DevelopmentPassword)).Item1);
+    }
+
+    [Fact]
+    public async Task DeletingAnAccount_CannotBeUsedToGuessItsPassword()
+    {
+        var client = With(await SignInAsync());
+        for (var i = 0; i < SignInThrottle.PerAddress; i++) Assert.Equal(HttpStatusCode.BadRequest, (await DeleteAsync(client, "wrong")).Item1);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await DeleteAsync(client, Password)).Item1);
+    }
+
     [Fact]
     public async Task LostAnswer_CanBeAskedAgain_AndOnlyTheLastOneCounts()
     {

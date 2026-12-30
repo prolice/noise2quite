@@ -28,6 +28,10 @@ public static class UserEndpoints
              .RequireRateLimiting(RateLimits.Login);
         group.MapGet("permissions",  GetPermissions).WithName("GetUserPermissions");
 
+        // Deletion: POST, as a DELETE request should have no body
+        group.MapPost("delete",      DeleteAccount).WithName("DeleteOwnAccount")
+             .RequireRateLimiting(RateLimits.Login);
+
         // Preferences
         group.MapGet("preferences",  GetPreferences).WithName("GetUserPreferences");
         group.MapPut("preferences",  SavePreferences).WithName("SaveUserPreferences");
@@ -89,7 +93,8 @@ public static class UserEndpoints
             UpdatedAt:         user.UpdatedAt,
             LastLoginAt:       user.LastLoginAt,
             Permissions:       permissions,
-            ExternalProviders: providers
+            ExternalProviders: providers,
+            HasPassword:       user.PasswordHash is not null
         ));
     }
 
@@ -165,6 +170,42 @@ public static class UserEndpoints
         // Every session ends; whoever changed the password goes on with a new one.
         await tokenService.RevokeAllAsync(user.Id);
         return Results.Ok(await tokenService.CreateTokenPairAsync(user));
+    }
+
+    // ── Delete the account ────────────────────────────────────────────────────
+
+    private static async Task<IResult> DeleteAccount(
+        DeleteAccountRequest req,
+        ClaimsPrincipal principal,
+        HttpContext context,
+        UserManager<AppUser> userManager,
+        SignInThrottle throttle,
+        AccountRemoval removal,
+        AdminGuard guard)
+    {
+        var userId = GetUserId(principal);
+        if (userId is null) return Results.Unauthorized();
+
+        var user = await userManager.FindByIdAsync(userId);
+        if (user is null) return Results.NotFound();
+
+        if (user.IsSystemAccount)
+            return Results.Conflict(new { error = "The first administrator account cannot be deleted." });
+        if (await guard.KeepASuperAdminAsync(user, "DeleteOwnAccount") is { } last) return last;
+
+        // An open session is not enough: it may have been left open. Without a password, the address is typed.
+        if (!throttle.TryStart(user.Id, context.Connection.RemoteIpAddress))
+            return Results.Json(new { error = "Too many wrong passwords. Wait 15 minutes and try again." },
+                statusCode: StatusCodes.Status429TooManyRequests);
+        var confirmed = user.PasswordHash is null
+            ? string.Equals(req.Confirmation.Trim(), user.Email, StringComparison.OrdinalIgnoreCase)
+            : await userManager.CheckPasswordAsync(user, req.Confirmation);
+        if (!confirmed) return Results.BadRequest(new { error = "This is not right. The account was not deleted." });
+
+        var result = await removal.RemoveAsync(user);
+        if (!result.Succeeded) return Results.Problem("The account could not be deleted.");
+        guard.Done("DeleteOwnAccount", userId);
+        return Results.NoContent();
     }
 
     // ── Permissions ───────────────────────────────────────────────────────────

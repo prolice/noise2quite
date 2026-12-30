@@ -85,6 +85,8 @@ import { TextPipe, tr } from '../../../core/i18n/i18n';
 
         <app-social-buttons />
 
+        <p class="auth-card__privacy">{{ 'What we keep about you, and how to erase it:' | t }} <a routerLink="/privacy">{{ 'Privacy' | t }}</a></p>
+
         <div class="auth-card__links">
           <a routerLink="/login" queryParamsHandling="preserve">{{ 'Already have an account? Sign In' | t }}</a>
         </div>
