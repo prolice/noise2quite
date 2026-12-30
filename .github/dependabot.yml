@@ -14,7 +14,7 @@ updates:
         update-types: [minor, patch]
 
   - package-ecosystem: nuget
-    directory: /backend/src/*
+    directories: ["/backend/src/*"]
     schedule: { interval: weekly }
     groups:
       dotnet:
