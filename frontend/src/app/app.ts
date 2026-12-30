@@ -1,4 +1,4 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { Component, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
 import { filter, take } from 'rxjs';
 import { ProfileThemeService } from './core/theme.service';
@@ -19,6 +19,7 @@ import { ImageUrlService } from './core/services/image-url.service';
   standalone:  true,
   imports:     [RouterOutlet],
   template: `<router-outlet></router-outlet>`,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
     :host {
       display: block;

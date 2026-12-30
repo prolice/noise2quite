@@ -2,6 +2,7 @@ using Noise2Quite.Tracks;
 using Microsoft.Extensions.Options;
 using Microsoft.Azure.Cosmos;
 using Azure.Identity;
+using Azure.Storage.Blobs;
 using System.Text;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authentication;
@@ -104,6 +105,15 @@ var connectionString = builder.Configuration.GetConnectionString("DefaultConnect
                        ?? "Data Source=Data/noise2quite.db";
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlite(connectionString));
+
+// A copy of it every day, once infra/main.bicep has made the container
+if (builder.Configuration[AccountsBackupService.ContainerUrlKey] is { Length: > 0 } backups)
+{
+    builder.Services.AddSingleton<IBackupStore>(_ => new BlobBackupStore(
+        new BlobContainerClient(new Uri(backups), new ManagedIdentityCredential(ManagedIdentityId.SystemAssigned))));
+    builder.Services.AddHostedService(sp => new AccountsBackupService(
+        sp.GetRequiredService<IBackupStore>(), connectionString, sp.GetRequiredService<ILogger<AccountsBackupService>>()));
+}
 
 // ── ASP.NET Identity ──────────────────────────────────────────────────────────
 builder.Services.AddIdentityCore<AppUser>(options =>

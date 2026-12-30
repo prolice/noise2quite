@@ -89,7 +89,7 @@
               }
             </svg>
             <div class="dial__text"><strong>{{ percent() }}<small>%</small></strong><span>complete</span></div>
-            <p class="dial__foot">{{ o.days.length }} nights, clockwise from {{ o.days[0]?.date | date:'d MMM' }}</p>
+            <p class="dial__foot">{{ o.days.length }} nights, clockwise from {{ $safeNavigationMigration(o.days[0]?.date) | date:'d MMM' }}</p>
           </div>
 
           <div class="hero__main">
@@ -125,7 +125,7 @@
           </div>
 
           <dl class="tiles">
-            <div><dt>Next run in</dt><dd>{{ nextIn() }}</dd><dd class="sub">{{ runs()?.nextUtc | date:'EEE HH:mm' }} · {{ runs()?.nextUtc | date:'HH:mm':'UTC' }} UTC</dd></div>
+            <div><dt>Next run in</dt><dd>{{ nextIn() }}</dd><dd class="sub">{{ $safeNavigationMigration(runs()?.nextUtc) | date:'EEE HH:mm' }} · {{ $safeNavigationMigration(runs()?.nextUtc) | date:'HH:mm':'UTC' }} UTC</dd></div>
             <div><dt>Last run</dt>
               @if (last(); as l) {
                 <dd [class.bad]="l.run.state === 'Failed'">{{ l.run.state === 'Failed' ? '✕ Errors' : '✓ Success' }}</dd>
@@ -134,7 +134,7 @@
             </div>
             <div><dt>Flights kept</dt><dd>{{ flights() | number }}</dd><dd class="sub">over {{ period() }} days{{ tracks().rebuilt ? ' · ' + tracks().rebuilt + ' rebuilt' : '' }}</dd></div>
             <div><dt>Free Azure quota</dt><dd>{{ quota() * 100 | number:'1.0-1' }} %</dd>
-              <dd class="sub"><span class="meter"><i [style.width.%]="quota() * 100"></i></span>{{ runs()?.gbSeconds | number:'1.0-0' }} GB·s this month, estimated</dd></div>
+              <dd class="sub"><span class="meter"><i [style.width.%]="quota() * 100"></i></span>{{ $safeNavigationMigration(runs()?.gbSeconds) | number:'1.0-0' }} GB·s this month, estimated</dd></div>
           </dl>
         </section>
 
@@ -331,7 +331,7 @@
         @if (metarDay(); as m) {
           <div class="metar__day">
             <h3>{{ m.date | date:'EEEE d MMMM' }}<span>{{ m.received }} of {{ m.expected }} reports, {{ m.whole }} whole</span>
-              <a routerLink="/map" [queryParams]="replayOf(m.date, m.gaps[0]?.from)">▶ {{ m.gaps.length ? 'Replay at ' + m.gaps[0].from : 'Watch the replay' }}</a></h3>
+              <a routerLink="/map" [queryParams]="replayOf(m.date, $safeNavigationMigration(m.gaps[0]?.from))">▶ {{ m.gaps.length ? 'Replay at ' + m.gaps[0].from : 'Watch the replay' }}</a></h3>
             <div class="metar__strip" role="img" [attr.aria-label]="m.received + ' half hours of ' + m.expected + ' with a report'">
               @for (s of m.slots; track $index) {
                 <span><i [attr.data-metar]="s.state" [title]="s.from + '–' + s.to + ': ' + (s.state === '2' ? 'whole report' : s.state === '1' ? 'a figure is missing' : 'no report')">{{ s.state === '2' ? '' : s.state === '1' ? '~' : '!' }}</i>
@@ -421,7 +421,7 @@
         <span class="agent__orb" [class.agent__orb--on]="!!active()" aria-hidden="true">☾</span>
         <div><h2>Night agent <em>alpha</em></h2>
           <p class="agent__version">{{ a.version ?? 'Version not known yet' }}</p>
-          <p>@if (active()) { ● At work now } @else { Asleep until {{ runs()?.nextUtc | date:'EEEE HH:mm' }} ({{ nextIn() }}) }</p></div>
+          <p>@if (active()) { ● At work now } @else { Asleep until {{ $safeNavigationMigration(runs()?.nextUtc) | date:'EEEE HH:mm' }} ({{ nextIn() }}) }</p></div>
       </div>
       <p class="hero__say">
         @if (!runs()) { Reading its journal… }

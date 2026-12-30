@@ -1,4 +1,4 @@
-import { Component, inject, signal, HostListener } from '@angular/core';
+import { Component, inject, signal, HostListener, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink, RouterLinkActive, Router } from '@angular/router';
 import { AuthService } from '../../../core/auth/auth.service';
 import { ImageUrlService } from '../../../core/services/image-url.service';
@@ -115,6 +115,7 @@ import { HasPermissionDirective } from '../../directives/has-permission.directiv
       </div>
     </nav>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
     /* ── Variables ─────────────────────────────────────────────── */
     :host { display: block; }

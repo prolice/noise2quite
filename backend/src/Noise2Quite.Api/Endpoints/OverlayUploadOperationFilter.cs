@@ -19,7 +19,7 @@ public sealed class OverlayUploadOperationFilter : IOperationFilter
         {
             Required    = true,
             Description = "Multipart form with layerType, optional icao, and the GeoJSON file.",
-            Content     = new Dictionary<string, OpenApiMediaType>
+            Content     = new Dictionary<string, IOpenApiMediaType>
             {
                 ["multipart/form-data"] = new OpenApiMediaType
                 {

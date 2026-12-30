@@ -41,7 +41,7 @@
           </div>
           <div>
             <p class="hero__state">{{ state() === 'live' ? '● ' : state() === 'late' ? '▲ ' : state() === 'stopped' ? '■ ' : state() === 'over' ? '❙❙ ' : '' }}{{ stateText() }}</p>
-            @if (state() === 'over' && campaign()?.since !== null) { <p class="hero__age">The campaign ended <b>{{ lasting(campaign()!.since!) }}</b> ago</p> }
+            @if (state() === 'over' && $safeNavigationMigration(campaign()?.since) !== null) { <p class="hero__age">The campaign ended <b>{{ lasting(campaign()!.since!) }}</b> ago</p> }
             @else if (age() !== null) { <p class="hero__age">Last measure <b>{{ lasting(age()!) }}</b> ago</p> }
             @else { <p class="hero__age">{{ o.keyCreatedUtc ? 'The key exists: start a collector.' : 'Make a key below, then start a collector.' }}</p> }
             @if (o.store.firstAt; as first) { <p class="hero__since">Recording since {{ dayName(o.store.days[0].date) }}, {{ clock(first) }}</p> }
