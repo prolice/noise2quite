@@ -6,7 +6,7 @@ import { environment } from '../../../environments/environment';
 import { NoiseMeasurementCollection, NoiseMeasurementFeature, PointNoiseResponse, NoiseIndicators, PointNoiseHistoryResponse, StationNoise, NoiseDebugRequest, NoiseDebugResult, PeriodNoise } from '../models/geo-json.models';
 import { TrackLevel, DelayedTrafficResponse, SmoothedTrafficResponse, LiveView, NoiseTimeline } from '../models/traffic.models';
 import { NoiseForecast } from '../models/forecast.models';
-import { FlightNoise, HistoryDays, HistoryTracks, PlaceAnswer, PlaceDay } from '../models/history.models';
+import { FlightNoise, HistoryDays, HistoryTracks, PlaceAnswer, PlaceDay, PlaceOptions } from '../models/history.models';
 import { NoiseDataResponse } from '../models/noise.models';
 import { AircraftTypeResponse, FlightRouteInfo } from '../models/aircraft.models';
 import { AirportDto, ActiveAirportDto, SetActiveAirportRequest } from '../models/airport.models';
@@ -169,6 +169,11 @@ export class ApiService {
   /** POST /api/history/place/aircraft – the aircraft around a past time at a place. Premium. The place is in the body: addresses are written in logs. */
   askWhichAircraft(lat: number, lon: number, at: number, minutes: number): Observable<PlaceAnswer> {
     return this.http.post<PlaceAnswer>(`${this.base}/api/history/place/aircraft`, { lat, lon, at, minutes });
+  }
+
+  /** GET /api/history/place/options – what can be asked there. Premium. */
+  getPlaceOptions(): Observable<PlaceOptions> {
+    return this.http.get<PlaceOptions>(`${this.base}/api/history/place/options`);
   }
 
   /** POST /api/history/place/day – the flights that went over a place during one day. Premium. */

@@ -3,20 +3,21 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { readFile } from 'node:fs/promises';
 import { of, throwError } from 'rxjs';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ForecastCell, ForecastDay, NoiseForecast } from '../../core/models/forecast.models';
 import { ApiService } from '../../core/services/api.service';
+import { gustsOf, planesOf, skyOf, towardsWest } from './forecast-scene.component';
 import { ForecastComponent } from './forecast.component';
 
-const cell = (over: Partial<ForecastCell> = {}): ForecastCell => ({ passes: 18, level: 'Busy', kind: 'departures', heard: null, heardLevel: null, ...over });
+const cell = (over: Partial<ForecastCell> = {}): ForecastCell => ({ passes: 18, takeoffs: 17, landings: 1, level: 'Busy', kind: 'departures', heard: null, heardLevel: null, ...over });
 const day  = (date: string, a: ForecastCell, b = cell({ passes: 2, level: 'Calm', kind: null }), rebuilt = false): ForecastDay =>
-  ({ date, rebuilt, blocks: [{ hour: 6, windFromDeg: 230, windKt: 10, runway: '24' }], stations: { F1: [a], F2: [b] } });
+  ({ date, rebuilt, blockHours: 3, blocks: [{ hour: 6, windFromDeg: 230, windKt: 10, runway: '24' }], stations: { F1: [a], F2: [b] } });
 const forecast: NoiseForecast = {
-  airport: 'EBCI', timezone: 'Europe/Brussels', madeUtc: 0, bulletinUtc: Date.parse('2026-12-30T17:00:00Z') / 1000, blockHours: 3, calmBelow: 5, busyFrom: 15, learnedDays: 28,
+  airport: 'EBCI', timezone: 'Europe/Brussels', madeUtc: 0, bulletinUtc: Date.parse('2026-12-30T17:00:00Z') / 1000, blockHours: 3, calmBelow: 5, busyFrom: 15, learnedDays: 28, runway: { name: '06', other: '24', bearing: 65, lat: 50.46, lon: 4.45 },
   stations: [{ id: 'F1', name: 'North', lat: 0, lon: 0 }, { id: 'F2', name: 'South', lat: 0, lon: 0 }],
   days: [day('2026-12-30', cell()), { ...day('2026-12-31', cell({ passes: null, level: null, kind: null })), blocks: [{ hour: 6, windFromDeg: null, windKt: null, runway: null }] }],
   past: [day('2026-12-29', cell({ heard: 9, heardLevel: 'Medium' }), cell({ heard: null }), true)],
-  score: { days: 21, checks: 2016, right: 0.684, opposite: 0.012 },
+  score: { days: 21, checks: 2016, right: 0.684, opposite: 0.012, fromHour: 6 },
 };
 
 describe('noise forecast', () => {
@@ -43,7 +44,7 @@ describe('noise forecast', () => {
 
   it('puts what was heard beside a past forecast, and says when it is not known', () => {
     const { it: page, text } = open();
-    page.date.set('2026-12-29');
+    page.store.show('2026-12-29');
     expect(text()).toContain('heard: 9 (Medium)');
     expect(text()).toContain('Forecast made again afterwards');
     page.choose('F2');
@@ -52,9 +53,32 @@ describe('noise forecast', () => {
 
   it('does not invent what it does not know', () => {
     const { it: page, text } = open();
-    page.date.set('2026-12-31');
+    page.store.show('2026-12-31');
     expect(text()).toContain('Not known: this runway direction');
     expect(text()).toContain('wind not forecast yet');
+  });
+
+  it('plays the hours, then the next day, and stops', () => {
+    vi.useFakeTimers();
+    const { it: page } = open();
+    page.store.go(0);
+    page.store.play();
+    vi.advanceTimersByTime(1_800);
+    expect(page.day()!.date).toBe('2026-12-31');
+    vi.advanceTimersByTime(1_800);
+    expect(page.store.playing()).toBe(false);
+    vi.useRealTimers();
+  });
+
+  it('draws as many aircraft as expected, against the wind, in the light of the hour', () => {
+    const block = forecast.days[0].blocks[0], east = { hour: 12, windFromDeg: 60, windKt: 10, runway: '06' };
+    expect(planesOf(cell(), block).map(p => p.climbs).filter(Boolean)).toHaveLength(17);
+    expect(planesOf(cell(), block)).toHaveLength(18);
+    expect([towardsWest(block, forecast.runway), gustsOf(block)!.right]).toEqual([true, true]);
+    expect([towardsWest(east, forecast.runway), gustsOf(east)!.right]).toEqual([false, false]);
+    expect(planesOf(cell(), { ...east, runway: null })).toEqual([]);
+    expect(gustsOf({ ...east, windKt: null })).toBeNull();
+    expect([skyOf(-20).night, skyOf(40).night]).toEqual([1, 0]);
   });
 
   it('says when the past is too short', () => expect(open(throwError(() => ({ status: 404 }))).text()).toContain('not enough past days'));

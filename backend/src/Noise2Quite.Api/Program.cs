@@ -276,6 +276,8 @@ builder.Services.AddScoped<Noise2Quite.Api.Corridors.RouteCheckService>();
 builder.Services.AddSingleton<Noise2Quite.Api.Corridors.RouteCheckDailyState>();
 builder.Services.AddScoped<Noise2Quite.Api.Corridors.RouteCheckArchive>();
 builder.Services.AddHostedService<Noise2Quite.Api.Corridors.RouteCheckDailyService>();
+builder.Services.AddScoped<SettingStore>();
+builder.Services.AddScoped<PlaceService>();
 builder.Services.AddSingleton<Noise2Quite.Api.Forecast.ForecastState>();
 builder.Services.AddSingleton<Noise2Quite.Api.Forecast.TafClient>();
 builder.Services.AddScoped<Noise2Quite.Api.Forecast.ForecastArchive>();
@@ -632,6 +634,7 @@ app.MapTracksEndpoints();
 app.MapHistoryEndpoints();
 app.MapPlaceEndpoints();      // /api/history/place
 app.MapForecastEndpoints();   // /api/forecast
+app.MapFeatureSettingEndpoints();   // /api/admin/forecast, /api/admin/which-aircraft
 app.MapDebugEndpoints();
 app.MapOverlayEndpoints();
 

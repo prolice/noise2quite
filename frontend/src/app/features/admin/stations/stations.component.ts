@@ -1,3 +1,4 @@
+import { fromServer } from '../shared/server-texts';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
@@ -13,6 +14,7 @@ import { LocalFrame } from '../../map/three-d/local-frame';
 import { Flown, KNOBS, KnobKey, PRESETS, PassDot, comparePasses, flownOf, heardBy, knobOf, listeningOf, nextId, sameListening, sameZone, signed } from './station-figures';
 import { RunwayStrip, Suggestion, ZONES, follows, placeOf, suggestionFor, zoneName, zoneOf } from './station-zone';
 import type { StationScene } from './station-scene';
+import { locale, TextPipe, tr, colon } from '../../../core/i18n/i18n';
 
 const PLOT = { w: 700, h: 210, left: 38, right: 12, top: 12, bottom: 26 };
 /** The highest ground around Charleroi, when that of a station is not known. */
@@ -24,7 +26,7 @@ const TOO_MANY_LOST = 0.3;
 @Component({
   selector: 'app-admin-stations',
   standalone: true,
-  imports: [DatePipe, DecimalPipe, RouterLink],
+  imports: [DatePipe, DecimalPipe, RouterLink, TextPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './stations.component.html',
   styleUrls: ['../_admin-shared.scss', '../nights/nights.component.scss', './stations.component.scss'],
@@ -36,7 +38,7 @@ export class AdminStationsComponent {
   private readonly http  = inject(HttpClient);
   readonly theme   = inject(ThemeService);
   readonly canSave = inject(AuthService).hasPermission('Feature.ManagePublicVnp');
-  readonly knobs = KNOBS; readonly presets = PRESETS; readonly signed = signed; readonly knobOf = knobOf; readonly zones = ZONES; readonly zoneName = zoneName; readonly plot = PLOT;
+  readonly knobs = KNOBS; readonly presets = PRESETS; readonly signed = signed; readonly colon = colon; readonly knobOf = knobOf; readonly zones = ZONES; readonly zoneName = zoneName; readonly plot = PLOT;
 
   // ── Two lists, handled in the same way ────────────────────────────────────
   readonly kind     = signal<'public' | 'private'>('public');
@@ -98,8 +100,8 @@ export class AdminStationsComponent {
     const loudest = (p: { lmax_dB: number }[]) => p.length ? Math.max(...p.map(x => x.lmax_dB)) : null;
     const row = (name: string, now: number | null, tried: number | null) => ({ name, now, tried, delta: now !== null && tried !== null ? tried - now : null });
     return [
-      row('Day', t.now.day.leq_dB, t.tried.day.leq_dB), row('Evening', t.now.evening.leq_dB, t.tried.evening.leq_dB),
-      row('Night', t.now.night.leq_dB, t.tried.night.leq_dB), row('Loudest pass', loudest(t.now.passes), loudest(t.tried.passes)),
+      row(tr('Day'), t.now.day.leq_dB, t.tried.day.leq_dB), row(tr('Evening'), t.now.evening.leq_dB, t.tried.evening.leq_dB),
+      row(tr('Night'), t.now.night.leq_dB, t.tried.night.leq_dB), row(tr('Loudest pass'), loudest(t.now.passes), loudest(t.tried.passes)),
     ];
   });
   readonly dots  = computed(() => { const t = this.trial(); return t ? comparePasses(t.now.passes, t.tried.passes) : []; });
@@ -163,7 +165,7 @@ export class AdminStationsComponent {
         this.timezone.set(d.timezone); this.days.set(past);
         if (past.length) this.setDate(past[0].date);
       },
-      error: () => this.trialError.set('The past days could not be loaded: the simulation needs them.'),
+      error: () => this.trialError.set(tr('The past days could not be loaded: the simulation needs them.')),
     });
 
     effect(() => { const el = this.stage()?.nativeElement; if (el) untracked(() => void this.openScene(el)); });
@@ -187,10 +189,10 @@ export class AdminStationsComponent {
         this.open.set(shown); this.error.set('');
         if (!this.id() && shown.length) this.choose(shown[0].id);
       },
-      error: () => this.error.set('The stations could not be loaded.'),
+      error: () => this.error.set(tr('The stations could not be loaded.')),
     });
   }
-  private loadPrivate(): void { this.admin.getPrivateStations().subscribe({ next: p => { this.hidden.set(p); if (!p.length) this.show('public'); }, error: () => this.error.set('The private stations could not be loaded.') }); }
+  private loadPrivate(): void { this.admin.getPrivateStations().subscribe({ next: p => { this.hidden.set(p); if (!p.length) this.show('public'); }, error: () => this.error.set(tr('The private stations could not be loaded.')) }); }
 
   // ── Choosing ──────────────────────────────────────────────────────────────
   show(kind: 'public' | 'private'): void {
@@ -218,7 +220,7 @@ export class AdminStationsComponent {
     this.tracks.set([]); this.flying.set(true);
     this.tracksAsked = this.api.getHistoryTracks(day.fromUtc, day.toUtc).subscribe({
       next:  t => { this.tracks.set(t.tracks.filter(x => x.kind !== 'Overflight' || x.minHeightM < 6000)); this.flying.set(false); },
-      error: () => { this.flying.set(false); this.trialError.set('The flights of this day could not be loaded.'); },
+      error: () => { this.flying.set(false); this.trialError.set(tr('The flights of this day could not be loaded.')); },
     });
     this.run();
   }
@@ -253,7 +255,7 @@ export class AdminStationsComponent {
     this.computing.set(true); this.trialError.set(''); this.hovered.set(null);
     this.trialAsked = this.admin.tryStation(id, date, tried).subscribe({
       next:  t => { this.trial.set(t); this.computing.set(false); },
-      error: e => { this.trial.set(null); this.computing.set(false); this.trialError.set(e?.error?.detail ?? 'The server could not compute this day.'); },
+      error: e => { this.trial.set(null); this.computing.set(false); this.trialError.set(fromServer(e?.error?.detail) ?? tr('The server could not compute this day.')); },
     });
   }
   /** One after the other: the server is small. */
@@ -278,9 +280,9 @@ export class AdminStationsComponent {
       next: () => {
         this.saving.set(false); this.sure.set(false); this.forgetAll(); this.reload();
         const one = this.stations().find(s => s.id === ids[0]);
-        this.answer.set({ bad: false, text: `Saved for ${ids.length === 1 && one ? this.signOf(one) : ids.length + ' stations'}.${this.kind() === 'public' ? ' The past days will be computed again by the next night run.' : ''}` });
+        this.answer.set({ bad: false, text: tr('Saved for {0}.{1}', ids.length === 1 && one ? this.signOf(one) : tr('{0} stations', ids.length), this.kind() === 'public' ? ` ${tr('The past days will be computed again by the next night run.')}` : '') });
       },
-      error: e => { this.saving.set(false); this.sure.set(false); this.answer.set({ bad: true, text: e?.error?.detail ?? 'The settings could not be saved.' }); },
+      error: e => { this.saving.set(false); this.sure.set(false); this.answer.set({ bad: true, text: fromServer(e?.error?.detail) ?? tr('The settings could not be saved.') }); },
     });
   }
 
@@ -294,9 +296,9 @@ export class AdminStationsComponent {
     this.admin.publishStation(p.from, { id: p.id.trim(), name: p.name.trim() }).subscribe({
       next: () => {
         this.saving.set(false); this.publishing.set(null); this.published(p.from, p.id.trim());
-        this.answer.set({ bad: false, text: `${p.id} is now public. Its past days will be computed by the next night run.` });
+        this.answer.set({ bad: false, text: tr('{0} is now public. Its past days will be computed by the next night run.', p.id) });
       },
-      error: e => { this.saving.set(false); this.answer.set({ bad: true, text: e?.error?.detail ?? 'The station could not be made public.' }); },
+      error: e => { this.saving.set(false); this.answer.set({ bad: true, text: fromServer(e?.error?.detail) ?? tr('The station could not be made public.') }); },
     });
   }
 
@@ -310,8 +312,9 @@ export class AdminStationsComponent {
   }
 
   /** Rounded to 10 m: a runway end is not known better. */
-  metres(v: number): string { return `${(Math.round(v / 10) * 10).toLocaleString('en-GB')} m`; }
-  time(utc: number): string { return new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: this.timezone() }).format(utc * 1000); }
+  readonly passWords = { both: tr('kept'), gained: tr('gained'), lost: tr('lost') };
+  metres(v: number): string { return `${(Math.round(v / 10) * 10).toLocaleString(locale())} m`; }
+  time(utc: number): string { return new Intl.DateTimeFormat(locale(), { hour: '2-digit', minute: '2-digit', timeZone: this.timezone() }).format(utc * 1000); }
   value(e: Event): number { return +(e.target as HTMLInputElement).value; }
   text(e: Event): string { return (e.target as HTMLInputElement).value; }
 }

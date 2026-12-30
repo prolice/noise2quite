@@ -1,8 +1,10 @@
+import { fromServer, levelName } from '../shared/server-texts';
 import { Component, inject, OnInit, signal, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
 import { AdminService } from '../../../core/services/admin.service';
 import { AccessLevelDto, PermissionDto } from '../../../core/models/admin.models';
+import { TextPipe, tr } from '../../../core/i18n/i18n';
 
 /**
  * Access Level Permission Management
@@ -15,58 +17,59 @@ import { AccessLevelDto, PermissionDto } from '../../../core/models/admin.models
 @Component({
   selector: 'app-admin-access-levels',
   standalone: true,
-  imports: [CommonModule, RouterLink],
+  imports: [CommonModule, RouterLink, TextPipe],
   template: `
     <div class="admin-page">
 
       <!-- ── Topbar (matches main app header.topbar) ──────────────────── -->
-      <nav class="admin-topbar" role="navigation" aria-label="Admin navigation">
-        <a class="admin-topbar__brand" routerLink="/map" title="Noise2Quite — back to map">
+      <nav class="admin-topbar" role="navigation" [attr.aria-label]="'Admin navigation' | t">
+        <a class="admin-topbar__brand" routerLink="/map" [title]="'Noise2Quite — back to map' | t">
           🎧 Noise2Quite
         </a>
         <span class="admin-topbar__sep"></span>
-        <span class="admin-topbar__section">Admin</span>
+        <span class="admin-topbar__section">{{ 'Admin' | t }}</span>
         <div class="admin-topbar__nav">
-          <a class="admin-topbar__nav-link" routerLink="/admin">Users</a>
+          <a class="admin-topbar__nav-link" routerLink="/admin">{{ 'Users' | t }}</a>
           <a class="admin-topbar__nav-link admin-topbar__nav-link--active"
-             routerLink="/admin/access-levels">Roles</a>
-          <a class="admin-topbar__nav-link" routerLink="/admin/nights">Night runs</a>
-          <a class="admin-topbar__nav-link" routerLink="/admin/stations">Stations</a>
-          <a class="admin-topbar__nav-link" routerLink="/admin/measures">Measures</a>
-          <a class="admin-topbar__nav-link" routerLink="/admin/analysis">Noise analysis</a>
-          <a class="admin-topbar__nav-link" routerLink="/admin/charts">Route charts</a>
-          <a class="admin-topbar__nav-link" routerLink="/admin/route-check">Route check</a>
+             routerLink="/admin/access-levels">{{ 'Roles' | t }}</a>
+          <a class="admin-topbar__nav-link" routerLink="/admin/nights">{{ 'Night runs' | t }}</a>
+          <a class="admin-topbar__nav-link" routerLink="/admin/stations">{{ 'Stations' | t }}</a>
+          <a class="admin-topbar__nav-link" routerLink="/admin/measures">{{ 'Measures' | t }}</a>
+          <a class="admin-topbar__nav-link" routerLink="/admin/analysis">{{ 'Noise analysis' | t }}</a>
+          <a class="admin-topbar__nav-link" routerLink="/admin/charts">{{ 'Route charts' | t }}</a>
+          <a class="admin-topbar__nav-link" routerLink="/admin/route-check">{{ 'Route check' | t }}</a>
+          <a class="admin-topbar__nav-link" routerLink="/admin/forecast">{{ 'Forecast' | t }}</a>
+          <a class="admin-topbar__nav-link" routerLink="/admin/which-aircraft">{{ 'Which aircraft' | t }}</a>
         </div>
         <span class="admin-topbar__spacer"></span>
-        <a class="admin-topbar__back" routerLink="/map">← Map</a>
+        <a class="admin-topbar__back" routerLink="/map">← {{ 'Map' | t }}</a>
       </nav>
 
       <div class="admin-content">
         <div class="admin-panel">
           <div class="admin-panel__header">
-            <h1>Role Permissions</h1>
-            <button class="admin-btn admin-btn--back" (click)="goBack()">← Back to Users</button>
+            <h1>{{ 'Role Permissions' | t }}</h1>
+            <button class="admin-btn admin-btn--back" (click)="goBack()">← {{ 'Back to Users' | t }}</button>
           </div>
 
         <p class="admin-desc">
-          Assign or revoke permissions for each access level (role).
-          Changes take effect on the user's next token refresh.
+          {{ 'Assign or revoke permissions for each access level (role). Changes take effect on the user\\'s next token refresh.' | t }}
         </p>
 
         @if (loading()) {
-          <p class="admin-loading">Loading…</p>
+          <p class="admin-loading">{{ 'Loading…' | t }}</p>
         } @else {
           <!-- Permission grid: rows = permissions, columns = levels -->
           <div class="al-wrap">
             <table class="al-table">
               <thead>
                 <tr>
-                  <th class="al-th-perm">Permission</th>
+                  <th class="al-th-perm">{{ 'Permission' | t }}</th>
                   @for (level of levels(); track level.id) {
-                    <th class="al-th-level" [title]="level.description ?? level.name">
-                      <span class="al-level-name">{{ level.name }}</span>
+                    <th class="al-th-level" [title]="said(level.description) ?? levelName(level.name)">
+                      <span class="al-level-name">{{ levelName(level.name) }}</span>
                       <span class="al-level-badge" [class.al-level-badge--default]="level.isDefault">
-                        @if (level.isDefault) { default }
+                        @if (level.isDefault) { {{ 'default' | t }} }
                       </span>
                     </th>
                   }
@@ -77,20 +80,20 @@ import { AccessLevelDto, PermissionDto } from '../../../core/models/admin.models
                   <!-- Category header row -->
                   <tr class="al-category-row">
                     <td [attr.colspan]="levels().length + 1" class="al-category-cell">
-                      {{ group.category }}
+                      {{ said(group.category) }}
                     </td>
                   </tr>
                   <!-- Permission rows -->
                   @for (perm of group.permissions; track perm.id) {
                     <tr>
                       <td class="al-td-perm">
-                        <span class="al-perm-name">{{ perm.displayName }}</span>
+                        <span class="al-perm-name">{{ said(perm.displayName) }}</span>
                         <span class="al-perm-code">{{ perm.code }}</span>
                       </td>
                       @for (level of levels(); track level.id) {
                         <td class="al-td-check">
                           <label class="al-toggle"
-                                 [title]="hasPermission(level.id, perm.id) ? 'Remove from ' + level.name : 'Add to ' + level.name">
+                                 [title]="hasPermission(level.id, perm.id) ? ('Remove from {0}' | t:levelName(level.name)) : ('Add to {0}' | t:levelName(level.name))">
                             <input type="checkbox"
                                    [checked]="hasPermission(level.id, perm.id)"
                                    [disabled]="saving()"
@@ -258,6 +261,8 @@ export class AdminAccessLevelsComponent implements OnInit {
    */
   private permMap = new Map<number, Set<number>>();
 
+  readonly said = fromServer;
+  readonly levelName = levelName;
   /** Permissions grouped by category for table rendering. */
   permissionGroups = signal<{ category: string; permissions: PermissionDto[] }[]>([]);
 
@@ -313,7 +318,7 @@ export class AdminAccessLevelsComponent implements OnInit {
         this.saving.set(false);
       },
       error: (err) => {
-        this.saveError.set(err?.error?.error ?? 'Failed to update permission. Please retry.');
+        this.saveError.set(fromServer(err?.error?.error) ?? tr('Failed to update permission. Please retry.'));
         this.saving.set(false);
       },
     });

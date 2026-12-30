@@ -11,12 +11,11 @@ public sealed record Approach(DateTime Utc, double Distance_m, double Side_m, do
 {
     /// <summary>
     /// "Overhead" as the British Civil Aviation Authority counts it (CAP 1498): seen at 48.5° or more above the
-    /// horizon, and no higher than 7,000 ft.
+    /// horizon, and no higher than 7,000 ft. An administrator can change both, see <see cref="PlaceSettings"/>.
     /// </summary>
     public const double OverheadDeg = 48.5, OverheadMaxHeight_m = 7000 * 0.3048;
 
     public double Elevation_deg => Math.Atan2(Height_m, Side_m) * 180 / Math.PI;
-    public bool   Overhead      => Height_m <= OverheadMaxHeight_m && Elevation_deg >= OverheadDeg;
 
     /// <summary>
     /// Null when the flight is never in the air with a known altitude during this period. Between two points it goes

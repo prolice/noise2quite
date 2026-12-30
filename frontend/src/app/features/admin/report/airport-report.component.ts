@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, OnDestroy, computed, inject, signal
 import { firstValueFrom } from 'rxjs';
 import { AirportReportDay, AirportReportHead } from '../../../core/models/night.models';
 import { AdminService } from '../../../core/services/admin.service';
-import { LANGUAGES, language } from '../../../core/i18n/i18n';
+import { language, LANGUAGES, TextPipe, tr } from '../../../core/i18n/i18n';
 import { ReportMap } from '../../../core/report/map-picture';
 import { newSitePdf } from '../../../core/report/site-report';
 import { ApiService } from '../../../core/services/api.service';
@@ -16,23 +16,24 @@ import { DRAWN, loudestFlights, writeAirportReport } from './airport-report-pdf'
 @Component({
   selector: 'app-airport-report',
   standalone: true,
+  imports: [TextPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <h2>Airport noise report (PDF)</h2>
-    <p>All public stations together: maps, levels, every day, traffic, loudest flights, formulas of the model, ISO and scientific references. This page is in English; the report is written in the language you chose for the site.</p>
+    <h2>{{ 'Airport noise report (PDF)' | t }}</h2>
+    <p>{{ 'All public stations together: maps, levels, every day, traffic, loudest flights, formulas of the model, ISO and scientific references. The report is written in the language you chose for the site.' | t }}</p>
     @if (head(); as h) {
       <div class="ar__row">
-        <div class="ar__quick" role="group" aria-label="Period">
+        <div class="ar__quick" role="group" [attr.aria-label]="'Period' | t">
           @for (q of quick; track q.days) { <button type="button" [attr.aria-pressed]="isLast(q.days)" [disabled]="busy()" (click)="last(q.days)">{{ q.name }}</button> }
         </div>
-        <label>From <input type="date" [value]="from()" [min]="h.days[0]" [max]="h.days[h.days.length - 1]" [disabled]="busy()" (change)="from.set($any($event.target).value)"></label>
-        <label>To <input type="date" [value]="to()" [min]="h.days[0]" [max]="h.days[h.days.length - 1]" [disabled]="busy()" (change)="to.set($any($event.target).value)"></label>
-        <button type="button" class="ar__main" [disabled]="busy() || !!problem()" (click)="make()">{{ busy() ? step() : 'PDF report (' + reportLanguage + ')' }}</button>
-        @if (busy()) { <button type="button" class="ar__cancel" (click)="cancel()">Cancel</button> }
+        <label>{{ 'From' | t }} <input type="date" [value]="from()" [min]="h.days[0]" [max]="h.days[h.days.length - 1]" [disabled]="busy()" (change)="from.set($any($event.target).value)"></label>
+        <label>{{ 'To' | t }} <input type="date" [value]="to()" [min]="h.days[0]" [max]="h.days[h.days.length - 1]" [disabled]="busy()" (change)="to.set($any($event.target).value)"></label>
+        <button type="button" class="ar__main" [disabled]="busy() || !!problem()" (click)="make()">{{ busy() ? step() : ('PDF report ({0})' | t:reportLanguage) }}</button>
+        @if (busy()) { <button type="button" class="ar__cancel" (click)="cancel()">{{ 'Cancel' | t }}</button> }
       </div>
-      @if (busy()) { <progress [value]="done()" [max]="asked().length" aria-label="Days read"></progress> }
-    } @else if (!failure()) { <p role="status">Loading the days available…</p> }
-    @if (problem() || failure(); as text) { <p class="ar__bad" role="alert">⚠ {{ text }} @if (!head()) { <button type="button" (click)="load()">Retry</button> }</p> }
+      @if (busy()) { <progress [value]="done()" [max]="asked().length" [attr.aria-label]="'Days read' | t"></progress> }
+    } @else if (!failure()) { <p role="status">{{ 'Loading the days available…' | t }}</p> }
+    @if (problem() || failure(); as text) { <p class="ar__bad" role="alert">⚠ {{ text }} @if (!head()) { <button type="button" (click)="load()">{{ 'Retry' | t }}</button> }</p> }
     @if (note(); as text) { <p role="status">{{ text }}</p> }
   `,
   styles: [`
@@ -54,7 +55,7 @@ export class AirportReportComponent implements OnDestroy {
   private readonly tracks = inject(ApiService);
   readonly reportLanguage = LANGUAGES.find(l => l.id === language())?.name ?? 'English';
 
-  readonly quick = [{ name: 'Yesterday', days: 1 }, { name: '7 days', days: 7 }, { name: '30 days', days: 30 }];
+  readonly quick = [{ name: tr('Yesterday'), days: 1 }, { name: tr('{0} days', 7), days: 7 }, { name: tr('{0} days', 30), days: 30 }];
   readonly head  = signal<AirportReportHead | null>(null);
   readonly from  = signal('');
   readonly to    = signal('');
@@ -64,8 +65,8 @@ export class AirportReportComponent implements OnDestroy {
   readonly failure = signal('');
   readonly note    = signal('');
   readonly asked   = computed(() => (this.head()?.days ?? []).filter(d => d >= this.from() && d <= this.to()));
-  readonly problem = computed(() => this.head() && !this.asked().length ? 'Choose a period within the days available.' : '');
-  readonly step    = computed(() => this.writing() || `Reading day ${Math.min(this.done() + 1, this.asked().length)} of ${this.asked().length}…`);
+  readonly problem = computed(() => this.head() && !this.asked().length ? tr('Choose a period within the days available.') : '');
+  readonly step    = computed(() => this.writing() || tr('Reading day {0} of {1}…', Math.min(this.done() + 1, this.asked().length), this.asked().length));
   private run = 0;
 
   constructor() { this.load(); }
@@ -73,7 +74,7 @@ export class AirportReportComponent implements OnDestroy {
 
   load(): void {
     this.failure.set('');
-    this.api.getAirportReport().subscribe({ next: h => { this.head.set(h); this.last(30); }, error: () => this.failure.set('The days could not be loaded.') });
+    this.api.getAirportReport().subscribe({ next: h => { this.head.set(h); this.last(30); }, error: () => this.failure.set(tr('The days could not be loaded.')) });
   }
   last(count: number): void { const d = this.head()!.days; this.from.set(d[Math.max(0, d.length - count)]); this.to.set(d[d.length - 1]); this.note.set(''); }
   isLast(count: number): boolean { const d = this.head()!.days; return this.to() === d[d.length - 1] && this.from() === d[Math.max(0, d.length - count)]; }
@@ -90,26 +91,26 @@ export class AirportReportComponent implements OnDestroy {
         this.done.set(parts.length);
       }
       const report = buildAirportReport(head, parts);
-      if (report.missing === dates.length * head.stations.length) { this.failure.set('Nothing is computed for this period: catch up first.'); return; }
-      this.writing.set('Reading the tracks…');
+      if (report.missing === dates.length * head.stations.length) { this.failure.set(tr('Nothing is computed for this period: catch up first.')); return; }
+      this.writing.set(tr('Reading the tracks…'));
       const places: AirportPlaces = {
         runways: head.runways.map(w => [[w[0], w[1]], [w[2], w[3]]]),
         stations: report.stations.map(s => ({ id: s.station.id, lat: s.station.lat, lon: s.station.lon, lden: s.levels.lden })),
       };
       const flights = await this.flightMap(report, places, run);
       if (run !== this.run) return;
-      this.writing.set('Drawing the map…');
+      this.writing.set(tr('Drawing the map…'));
       const levels = await drawLevelMap(places).catch(() => null);
       if (run !== this.run) return;
-      this.writing.set('Writing the PDF…');
+      this.writing.set(tr('Writing the PDF…'));
       const pdf = await addFormulaFonts(await newSitePdf());
       await writeAirportReport(pdf, report, Date.now() / 1000, { levels, flights });
       if (run !== this.run) return;
       pdf.save(`airport-noise-report_${head.airport}_${report.from}_${report.to}_${language()}.pdf`);
-      this.note.set(`✓ Report downloaded.${report.missing ? ` ${report.missing} days of a station are missing, and the report says so: catch up to complete it.` : ''}`);
+      this.note.set(`✓ ${tr('Report downloaded.')}` + (report.missing ? ` ${tr('{0} days of a station are missing, and the report says so: catch up to complete it.', report.missing)}` : ''));
     } catch (error) {
       console.error('[AirportReport]', error);
-      if (run === this.run) this.failure.set('The report could not be made. Try again in a moment.');
+      if (run === this.run) this.failure.set(tr('The report could not be made. Try again in a moment.'));
     } finally { if (run === this.run) this.busy.set(false); }
   }
 

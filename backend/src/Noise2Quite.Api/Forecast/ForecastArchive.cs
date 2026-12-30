@@ -15,6 +15,22 @@ public sealed class ForecastState
 {
     public SemaphoreSlim One { get; } = new(1, 1);
     public (string Icao, DateTimeOffset MadeAt, NoiseForecast? Value)? Latest { get; set; }
+    /// <summary>One at a time: a trial makes the forecast of each past day again.</summary>
+    public SemaphoreSlim Trials { get; } = new(1, 1);
+    /// <summary>Wind expected for each hour of tomorrow, as last read.</summary>
+    public HourWind?[]? Tomorrow { get; set; }
+    /// <summary>Last bulletins received: the one in force, and the one of the evening before a day.</summary>
+    private readonly Dictionary<string, (Taf Taf, DateTimeOffset ReadAt)> _bulletins = [];
+
+    /// <summary>The bulletin asked for, or the last one received when the service does not answer: its hours stay right. To call under <see cref="One"/>.</summary>
+    public async Task<Taf?> BulletinAsync(string key, TimeSpan fresh, DateTimeOffset now, Func<Task<Taf?>> read)
+    {
+        if (_bulletins.TryGetValue(key, out var kept) && now - kept.ReadAt < fresh) return kept.Taf;
+        if (await read() is not { } taf) return kept.Taf;
+        foreach (var old in _bulletins.Where(b => now - b.Value.ReadAt > TimeSpan.FromDays(2)).Select(b => b.Key).ToList()) _bulletins.Remove(old);
+        _bulletins[key] = (taf, now);
+        return taf;
+    }
     /// <summary>Past days whose weather bulletin was asked for and not found.</summary>
     public HashSet<string> WithoutBulletin { get; } = [];
     /// <summary>When to look again at a day that lacked a station.</summary>
@@ -27,27 +43,30 @@ public sealed class ForecastState
 public sealed record ForecastBlock(int Hour, int? WindFromDeg, int? WindKt, string? Runway);
 /// <param name="Kind">"departures" or "arrivals" when they are most of what is expected; null when it is mixed or not sure.</param>
 /// <param name="Heard">What was counted afterwards. Null: not yet, or not known.</param>
-public sealed record ForecastCell(int? Passes, string? Level, string? Kind, int? Heard, string? HeardLevel);
+/// <param name="Takeoffs">Expected among <paramref name="Passes"/>, like <paramref name="Landings"/>. What is left is something else.</param>
+public sealed record ForecastCell(int? Passes, int? Takeoffs, int? Landings, string? Level, string? Kind, int? Heard, string? HeardLevel);
 /// <param name="Rebuilt">Computed afterwards, with the weather bulletin of the evening before.</param>
-public sealed record ForecastDayAnswer(string Date, bool Rebuilt, IReadOnlyList<ForecastBlock> Blocks, IReadOnlyDictionary<string, IReadOnlyList<ForecastCell>> Stations);
+public sealed record ForecastDayAnswer(string Date, bool Rebuilt, int BlockHours, IReadOnlyList<ForecastBlock> Blocks, IReadOnlyDictionary<string, IReadOnlyList<ForecastCell>> Stations);
 public sealed record ForecastStation(string Id, string Name, double Lat, double Lon);
-/// <param name="Checks">Blocks of three hours from 06:00 to midnight, all stations together. Those of the night are left out: always calm, they would flatter the result.</param>
+/// <param name="FromHour">First hour counted.</param>
+/// <param name="Checks">Blocks from <paramref name="FromHour"/> to midnight, all stations together. Those of the night are left out: always calm, they would flatter the result.</param>
 /// <param name="Right">Share with the right level, 0 to 1.</param>
 /// <param name="Opposite">Share where it said calm and was busy, or the contrary.</param>
-public sealed record ForecastScore(int Days, int Checks, double Right, double Opposite);
+public sealed record ForecastScore(int Days, int Checks, double Right, double Opposite, int FromHour);
 /// <param name="Days">Today and tomorrow.</param>
 /// <param name="Past">What was forecast before each day began, beside what was heard; the latest first.</param>
-public sealed record NoiseForecast(string Airport, string Timezone, long MadeUtc, long? BulletinUtc, int BlockHours, int CalmBelow, int BusyFrom, int LearnedDays,
+public sealed record NoiseForecast(string Airport, string Timezone, long MadeUtc, long? BulletinUtc, int BlockHours, int CalmBelow, int BusyFrom, int LearnedDays, RunwayPlace Runway,
     IReadOnlyList<ForecastStation> Stations, IReadOnlyList<ForecastDayAnswer> Days, IReadOnlyList<ForecastDayAnswer> Past, ForecastScore? Score);
 
+/// <summary>The main runway, to draw it. <paramref name="Name"/> is used towards <paramref name="Bearing"/>.</summary>
+public sealed record RunwayPlace(string Name, string Other, double Bearing, double Lat, double Lon);
+
 /// <summary>Keeps what the forecast needs of each past day, and what was forecast for it.</summary>
-public sealed class ForecastArchive(AppDbContext db, TrackHistoryService history, PastNoiseService noise, PointsDataService points,
-    AirportSwitchService airports, AirportGround grounds, TafClient tafs, ForecastState state, ILogger<ForecastArchive> log)
+public sealed partial class ForecastArchive(AppDbContext db, TrackHistoryService history, PastNoiseService noise, PointsDataService points,
+    AirportSwitchService airports, AirportGround grounds, TafClient tafs, SettingStore settings, ForecastState state, ILogger<ForecastArchive> log)
 {
     /// <summary>The tracks and the noise of older days are no longer there.</summary>
     public const int ReadDays = 30, KeepDays = 400;
-    /// <summary>Days learned from, once they are kept: long enough to see every wind, short enough to follow the timetable of the season. The score is over the last <see cref="ReadDays"/>.</summary>
-    private const int LearnDays = 60;
     /// <summary>The agent can finish the noise of a day later: during these days, a day that lacks a station is read again.</summary>
     private const int WaitDays = 3;
     private static readonly TimeSpan AgainAfter = TimeSpan.FromHours(6);
@@ -98,10 +117,6 @@ public sealed class ForecastArchive(AppDbContext db, TrackHistoryService history
 
     // ── Forecast ──────────────────────────────────────────────────────────────
 
-    /// <summary>Past days shown beside their forecast.</summary>
-    private const int ShownPast = 7;
-    /// <summary>First hour that counts for the score.</summary>
-    private const int ScoredFrom = 6;
     private static readonly TimeSpan Fresh = TimeSpan.FromMinutes(20);
 
     /// <summary>The forecast of today and tomorrow. Null without a week of past. Made again when it is old.</summary>
@@ -126,18 +141,18 @@ public sealed class ForecastArchive(AppDbContext db, TrackHistoryService history
     {
         var airport = airports.Current;
         if (MainRunway() is not { } runway) return null;
+        var rules    = await settings.GetAsync<ForecastSettings>(ct);
         var stations = Stations();
         var series   = stations.ToDictionary(p => p.Id, p => points.SeriesOf(airport.Icao, p));
         var today    = TrackHistoryService.DateAt(airport, history.Now);
         var now      = history.Now.ToUnixTimeSeconds();
-        var first    = Id(today.AddDays(-LearnDays));
+        var first    = Id(today.AddDays(-ReadDays - rules.LearnDays));
         var rows     = await db.ForecastDays.Where(d => d.Airport == airport.Icao && string.Compare(d.Date, first) >= 0).OrderBy(d => d.Date).ToListAsync(ct);
         var past     = rows.Where(r => r.Observed is not null).Select(r => (Date: DateOnly.ParseExact(r.Date, "yyyy-MM-dd"), Traffic: JsonSerializer.Deserialize<DayTraffic>(r.Observed!)!))
             .Where(d => d.Date < today).ToList();
 
-        DayForecast? Make(DateOnly date, bool rebuilt, params Taf?[] bulletins)
+        HourWind?[] WindsOf(DateOnly date, params Taf?[] bulletins)
         {
-            var (from, _) = TrackHistoryService.PeriodOf(airport, date);
             var zone = TrackHistoryService.Zone(airport);
             HourWind? WindAt(int hour)
             {
@@ -145,23 +160,35 @@ public sealed class ForecastArchive(AppDbContext db, TrackHistoryService history
                 var utc = new DateTimeOffset(date.ToDateTime(new TimeOnly(hour, 30)), zone.GetUtcOffset(date.ToDateTime(new TimeOnly(hour, 30)))).ToUnixTimeSeconds();
                 return bulletins.Select(b => b?.WindAt(utc)).FirstOrDefault(w => w is not null);
             }
-            return Forecaster.Make(date, past.Where(d => d.Date < date).ToList(), series, runway.Bearing, WindAt, now,
-                bulletins.OfType<Taf>().FirstOrDefault()?.IssuedUtc.ToUnixTimeSeconds(), rebuilt);
+            return Enumerable.Range(0, 24).Select(WindAt).ToArray();
         }
+        DayForecast? Make(DateOnly date, bool rebuilt, HourWind?[] winds, long? issuedUtc) => Forecaster.Make(date, past, series, runway.Bearing, h => winds[h], now, issuedUtc, rebuilt, rules);
+        static long? Issued(params Taf?[] bulletins) => bulletins.OfType<Taf>().FirstOrDefault()?.IssuedUtc.ToUnixTimeSeconds();
 
         // Past days without a forecast: made again as it would have been the evening before.
-        foreach (var (date, _) in past.Skip(Forecaster.MinDays))
+        // Those are also made again when the settings change. One that was told before its day never is.
+        foreach (var (date, _) in past.Where(d => d.Date >= today.AddDays(-ReadDays)))
         {
             var row = rows.First(r => r.Date == Id(date));
             var key = airport.Icao + row.Date;
-            if (row.Forecast is not null || state.WithoutBulletin.Contains(key)) continue;
-            if (await tafs.GetAsync(airport.Icao, EveningBefore(date), ct) is not { } bulletin || Make(date, true, bulletin) is not { } made) { state.WithoutBulletin.Add(key); continue; }
-            row.Forecast = JsonSerializer.Serialize(made);
+            var kept = row.Forecast is null ? null : JsonSerializer.Deserialize<DayForecast>(row.Forecast);
+            if (kept is not null && (!kept.Rebuilt || kept.Rules == rules.Rules)) continue;
+            if (past.Count(d => d.Date < date) < rules.MinDays) continue;
+            var (winds, issued) = (kept?.Winds, kept?.IssuedUtc);
+            if (winds is null)
+            {
+                if (state.WithoutBulletin.Contains(key)) continue;
+                if (await tafs.GetAsync(airport.Icao, EveningBefore(date), ct) is not { } bulletin) { state.WithoutBulletin.Add(key); continue; }
+                (winds, issued) = (WindsOf(date, bulletin), Issued(bulletin));
+            }
+            if (Make(date, true, winds, issued) is { } made) row.Forecast = JsonSerializer.Serialize(made);
         }
 
-        var latest  = await tafs.GetAsync(airport.Icao, null, ct);
-        var evening = await tafs.GetAsync(airport.Icao, EveningBefore(today), ct);
-        var (ahead, next) = (Make(today, false, latest, evening), Make(today.AddDays(1), false, latest));
+        // The settings can be saved several times in a minute: the bulletin does not change so fast, and that of the evening before never.
+        var latest  = await state.BulletinAsync(airport.Icao, TimeSpan.FromMinutes(10), history.Now, () => tafs.GetAsync(airport.Icao, null, ct));
+        var evening = await state.BulletinAsync(airport.Icao + Id(today), TimeSpan.FromDays(1), history.Now, () => tafs.GetAsync(airport.Icao, EveningBefore(today), ct));
+        state.Tomorrow = WindsOf(today.AddDays(1), latest);
+        var (ahead, next) = (Make(today, false, WindsOf(today, latest, evening), Issued(latest, evening)), Make(today.AddDays(1), false, state.Tomorrow, Issued(latest)));
         // Kept only once a bulletin covers the whole day, and never touched again once the day has begun.
         if (next is not null && next.Blocks.All(b => b.Wind is not null))
         {
@@ -172,32 +199,36 @@ public sealed class ForecastArchive(AppDbContext db, TrackHistoryService history
         if (ahead is null || next is null) return null;
 
         var done = past.Select(d => (d.Date, d.Traffic, Forecast: rows.First(r => r.Date == Id(d.Date)).Forecast is { } f ? JsonSerializer.Deserialize<DayForecast>(f) : null))
-            
-            .Where(d => d.Forecast is not null && d.Date >= today.AddDays(-ReadDays)).Select(d => Answer(d.Date, d.Forecast!, d.Traffic)).Reverse().ToList();
-        var cells = done.SelectMany(d => d.Stations.Values).SelectMany(c => c.Skip(ScoredFrom / Forecaster.BlockHours)).Where(c => c.Level is not null && c.HeardLevel is not null).ToList();
-        return new NoiseForecast(airport.Icao, airport.Timezone, now, (latest ?? evening)?.IssuedUtc.ToUnixTimeSeconds(), Forecaster.BlockHours, Forecaster.CalmBelow, Forecaster.BusyFrom, past.Count,
+            .Where(d => d.Forecast is not null && d.Date >= today.AddDays(-ReadDays)).Select(d => Answer(d.Date, d.Forecast!, d.Traffic, series.Keys, runway, rules)).Reverse().ToList();
+        var cells = done.SelectMany(d => Scored(d, rules)).ToList();
+        return new NoiseForecast(airport.Icao, airport.Timezone, now, (latest ?? evening)?.IssuedUtc.ToUnixTimeSeconds(), rules.BlockHours, rules.CalmBelow, rules.BusyFrom,
+            past.Count(d => d.Date >= today.AddDays(-rules.LearnDays)), PlaceOf(runway),
             stations.Where(p => ahead.Stations.ContainsKey(p.Id)).Select(p => new ForecastStation(p.Id, p.Name, p.Lat, p.Lon)).ToList(),
-            [Answer(today, ahead, null), Answer(today.AddDays(1), next, null)], done.Take(ShownPast).ToList(),
+            [Answer(today, ahead, null, series.Keys, runway, rules), Answer(today.AddDays(1), next, null, series.Keys, runway, rules)], done.Take(rules.ShownPast).ToList(),
             cells.Count == 0 ? null : new ForecastScore(done.Count, cells.Count, (double)cells.Count(c => c.Level == c.HeardLevel) / cells.Count,
-                (double)cells.Count(c => c.Level != c.HeardLevel && c.Level != nameof(Busy.Medium) && c.HeardLevel != nameof(Busy.Medium)) / cells.Count));
-
-        ForecastDayAnswer Answer(DateOnly date, DayForecast f, DayTraffic? heard) => new(Id(date), f.Rebuilt,
-            f.Blocks.Select((b, i) => new ForecastBlock(i * Forecaster.BlockHours,
-                b.Wind is null ? null : (int)Math.Round(Math.Atan2(b.Wind.East, b.Wind.North) * 18 / Math.PI + 36) % 36 * 10, b.Wind is null ? null : (int)Math.Round(Math.Sqrt(b.Wind.East * b.Wind.East + b.Wind.North * b.Wind.North)),
-                b.Wind is null ? null : b.First >= Sure ? runway.Name : b.First <= 1 - Sure ? runway.Other : null)).ToList(),
-            f.Stations.Where(s => series.ContainsKey(s.Key)).ToDictionary(s => s.Key, s => (IReadOnlyList<ForecastCell>)s.Value.Select((c, i) =>
-            {
-                var counted = heard is not null && heard.Stations.TryGetValue(s.Key, out var there) ? Forecaster.Heard(heard, there)[i] : null;
-                return new ForecastCell(c?.Passes, c is null ? null : Forecaster.LevelOf(c.Passes).ToString(), KindOf(c, f.Blocks[i]), counted, counted is { } n ? Forecaster.LevelOf(n).ToString() : null);
-            }).ToList()));
+                (double)cells.Count(Opposite) / cells.Count, rules.ScoredFrom));
     }
 
-    /// <summary>From this chance or share, one side is announced alone.</summary>
-    private const double Sure = 0.75;
+    private RunwayPlace PlaceOf(Runway r) => new(r.Name, r.Other, r.Bearing, airports.Current.Lat, airports.Current.Lon);
 
-    private static string? KindOf(BlockNoise? c, BlockWind block)
+    private static bool Opposite(ForecastCell c) => c.Level != c.HeardLevel && c.Level != nameof(Busy.Medium) && c.HeardLevel != nameof(Busy.Medium);
+    /// <summary>The blocks that count in the score.</summary>
+    private static IEnumerable<ForecastCell> Scored(ForecastDayAnswer d, ForecastSettings rules)
+        => d.Stations.Values.SelectMany(c => c.Where((_, i) => i * d.BlockHours >= rules.ScoredFrom)).Where(c => c.Level is not null && c.HeardLevel is not null);
+
+    private static ForecastDayAnswer Answer(DateOnly date, DayForecast f, DayTraffic? heard, IReadOnlyCollection<string> stations, Runway runway, ForecastSettings rules) => new(Id(date), f.Rebuilt, f.BlockHours,
+            f.Blocks.Select((b, i) => new ForecastBlock(i * f.BlockHours,
+                b.Wind is null ? null : (int)Math.Round(Math.Atan2(b.Wind.East, b.Wind.North) * 18 / Math.PI + 36) % 36 * 10, b.Wind is null ? null : (int)Math.Round(Math.Sqrt(b.Wind.East * b.Wind.East + b.Wind.North * b.Wind.North)),
+                b.Wind is null ? null : b.First >= rules.Sure ? runway.Name : b.First <= 1 - rules.Sure ? runway.Other : null)).ToList(),
+            f.Stations.Where(s => stations.Contains(s.Key)).ToDictionary(s => s.Key, s => (IReadOnlyList<ForecastCell>)s.Value.Select((c, i) =>
+            {
+                var counted = heard is not null && heard.Stations.TryGetValue(s.Key, out var there) ? Forecaster.Heard(heard, there, f.BlockHours)[i] : null;
+                return new ForecastCell(c?.Passes, c is null ? null : (int)Math.Round(c.Departures), c is null ? null : (int)Math.Round(c.Arrivals), c is null ? null : rules.LevelOf(c.Passes, f.BlockHours).ToString(), KindOf(c, f.Blocks[i], rules.Sure), counted, counted is { } n ? rules.LevelOf(n, f.BlockHours).ToString() : null);
+            }).ToList()));
+
+    private static string? KindOf(BlockNoise? c, BlockWind block, double sure)
         => c is null || block.Wind is null || c.Arrivals + c.Departures < 1 ? null
-         : c.Departures >= Sure * (c.Arrivals + c.Departures) ? "departures" : c.Arrivals >= Sure * (c.Arrivals + c.Departures) ? "arrivals" : null;
+         : c.Departures >= sure * (c.Arrivals + c.Departures) ? "departures" : c.Arrivals >= sure * (c.Arrivals + c.Departures) ? "arrivals" : null;
 
     private async Task<ForecastDay> RowAsync(string icao, DateOnly date, CancellationToken ct)
     {

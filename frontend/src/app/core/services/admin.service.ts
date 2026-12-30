@@ -1,3 +1,4 @@
+import { FeatureSettings, FeatureSettingsAnswer, SweepPoint } from '../models/setting.models';
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
@@ -70,6 +71,12 @@ export class AdminService {
   newMeasureKey(): Observable<{ key: string }> { return this.http.post<{ key: string }>(`${this.base}/measures/key`, {}); }
   removeMeasureKey(): Observable<void> { return this.http.delete<void>(`${this.base}/measures/key`); }
   removeMeasureDay(date: string): Observable<void> { return this.http.delete<void>(`${this.base}/measures/days/${date}`); }
+
+  /** The settings of a function of the site, those by default, and what is accepted. */
+  getFeatureSettings(path: string): Observable<FeatureSettingsAnswer> { return this.http.get<FeatureSettingsAnswer>(`${this.base}/${path}/settings`); }
+  setFeatureSettings(path: string, settings: FeatureSettings): Observable<void> { return this.http.put<void>(`${this.base}/${path}/settings`, settings); }
+  tryFeature<R>(path: string, question: object): Observable<R> { return this.http.post<R>(`${this.base}/${path}/trial`, question); }
+  sweepForecast(settings: FeatureSettings, name: string): Observable<SweepPoint[]> { return this.http.post<SweepPoint[]>(`${this.base}/forecast/sweep`, { settings, name }); }
 
   getStations(): Observable<Station[]> { return this.http.get<Station[]>(`${this.base}/stations`); }
   /** Only the station `zoneOf` takes the zone of the settings: the others keep theirs. */

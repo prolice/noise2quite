@@ -58,4 +58,13 @@ export const ADMIN_ROUTES: Routes = [
     path: 'route-check',
     loadComponent: () => import('./route-check/route-check.component').then(m => m.AdminRouteCheckComponent),
   },
+  {
+    // Seen and tried by every administrator; saving needs Feature.ManagePublicVnp, checked by the API.
+    path: 'forecast',
+    loadComponent: () => import('./forecast/admin-forecast.component').then(m => m.AdminForecastComponent),
+  },
+  {
+    path: 'which-aircraft',
+    loadComponent: () => import('./which-aircraft/admin-which-aircraft.component').then(m => m.AdminWhichAircraftComponent),
+  },
 ];
