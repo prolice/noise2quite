@@ -389,6 +389,93 @@ public class TrackHistoryTests
             (await visitor.GetAsync(url)).StatusCode.Should().Be(HttpStatusCode.BadRequest, url);
     }
 
+    // ── Which aircraft was that? ──────────────────────────────────────────────
+
+    /// <summary>Signed in with a new account of this level: 2 Member, 3 Premium.</summary>
+    private static async Task<HttpClient> AccountAsync(History history, int level)
+    {
+        var name = $"level{level}";
+        using (var scope = history.Api.Services.CreateScope())
+            (await scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Identity.UserManager<Data.Entities.AppUser>>()
+                .CreateAsync(new() { UserName = name, Email = name + "@example.com", AccessLevelId = level }, "only-for-the-tests")).Succeeded.Should().BeTrue();
+        return await history.Api.SignInAsync(name, "only-for-the-tests");
+    }
+
+    [Fact]
+    public async Task WhichAircraft_IsForPremiumAccounts()
+    {
+        using var history = new History([]);
+        var (visitor, member, premium) = (history.Api.CreateClient(), await AccountAsync(history, 2), await AccountAsync(history, 3));
+        foreach (var (path, asked) in new (string, object)[]
+        {
+            ("/api/history/place/aircraft", new { lat = Lat, lon = Lon, at = Midnight(1) + 43200 }),
+            ("/api/history/place/day", new { lat = Lat, lon = Lon, date = $"{Today.AddDays(-1):yyyy-MM-dd}" }),
+        })
+        {
+            (await visitor.PostAsJsonAsync(path, asked)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+            (await member.PostAsJsonAsync(path, asked)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            (await premium.PostAsJsonAsync(path, asked)).StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+    }
+
+    [Fact]
+    public async Task WhichAircraft_GivesTheOneHeardFirst_WithItsLevelAndItsNearestPoint()
+    {
+        // Low over the airport at noon + 300 s, then the same one much higher 20 minutes later.
+        var noon = Midnight(1) + 43200;
+        using var history = new History([Fly(noon, -27, 26.1, 2500, 2500), Fly(noon + 1200, -27, 26.1, 10000, 10000)], callsign: "TST1");
+        var client = await AccountAsync(history, 3);
+        async Task<JsonElement> Ask(object asked) => await (await client.PostAsJsonAsync("/api/history/place/aircraft", asked)).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
+
+        var answer = await Ask(new { lat = Lat, lon = Lon, at = noon + 600, minutes = 20 });
+        answer.GetProperty("missing").GetInt32().Should().Be(21, "one of them can be the answer");
+        answer.GetProperty("gaps").GetArrayLength().Should().Be(0);
+        var found = answer.GetProperty("aircraft").EnumerateArray().ToList();
+        found.Should().HaveCount(2);
+        found[0].GetProperty("callsign").GetString().Should().Be("TST1");
+        found[0].GetProperty("nearestUtc").GetInt64().Should().BeCloseTo(noon + 300, 5);
+        found[0].GetProperty("side_m").GetDouble().Should().BeLessThan(30);
+        found[0].GetProperty("height_m").GetDouble().Should().BeInRange(500, 700, "2,500 ft above the sea, over ground at 147.5 m");
+        found[0].GetProperty("overhead").GetBoolean().Should().BeTrue();
+        found[0].GetProperty("lmax_dB").GetDouble().Should().BeGreaterThan(60);
+        found[1].GetProperty("overhead").GetBoolean().Should().BeFalse("it is above 7,000 ft");
+
+        // The level is the one that the noise of an address gives.
+        var levels = Total(await client.GetFromJsonAsync<JsonElement>(FormattableString.Invariant($"/api/history/noise/at?lat={Lat}&lon={Lon}&from={noon}&minutes=10")), "place");
+        found[0].GetProperty("lmax_dB").GetDouble().Should().BeApproximately(levels.Max()!.Value, 0.06);
+
+        // Around another time, nothing; and what cannot be asked.
+        (await Ask(new { lat = Lat, lon = Lon, at = noon + 7200, minutes = 10 })).GetProperty("aircraft").GetArrayLength().Should().Be(0);
+        foreach (var wrong in new object[] { new { lat = Lat + 1, lon = Lon, at = noon }, new { lat = Lat, lon = Lon, at = noon, minutes = 31 }, new { lat = Lat, lon = Lon, at = noon + 10 * 86400 }, new { at = noon } })
+            (await client.PostAsJsonAsync("/api/history/place/aircraft", wrong)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await client.PostAsJsonAsync("/api/history/place/aircraft", new { lat = Lat, lon = Lon, at = noon - 40 * 86400 })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task WhichAircraft_SaysWhenDataIsMissing()
+    {
+        var noon = DateTimeOffset.FromUnixTimeSeconds(Midnight(1) + 43200).UtcDateTime;
+        using var history = new History([], emptyHour: noon.Hour);
+        var client = await AccountAsync(history, 3);
+        var answer = await (await client.PostAsJsonAsync("/api/history/place/aircraft", new { lat = Lat, lon = Lon, at = Midnight(1) + 43200 + 1800 })).Content.ReadFromJsonAsync<JsonElement>();
+        answer.GetProperty("gaps").GetArrayLength().Should().Be(1);
+    }
+
+    [Fact]
+    public async Task FlightsOverhead_AreCountedForADay()
+    {
+        var noon = Midnight(1) + 43200;
+        using var history = new History([Fly(noon, -27, 26.1, 2500, 2500), Fly(noon + 3600, -27, 26.1, 2500, 2500), Fly(noon + 7200, -27, 26.1, 10000, 10000)], callsign: "TST1");
+        var client = await AccountAsync(history, 3);
+        async Task<List<JsonElement>> Over(double lat, int daysAgo) => (await (await client.PostAsJsonAsync("/api/history/place/day", new { lat, lon = Lon, date = $"{Today.AddDays(-daysAgo):yyyy-MM-dd}" }))
+            .EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>()).GetProperty("overhead").EnumerateArray().ToList();
+
+        (await Over(Lat, 1)).Select(o => (o.GetProperty("utc").GetInt64() - noon) / 3600).Should().Equal([0, 1], "the third one is above 7,000 ft");
+        (await Over(Lat, 2)).Should().BeEmpty();
+        (await Over(Lat + 0.01, 1)).Should().BeEmpty("1.1 km to the side of an aircraft at 600 m: 29° above the horizon");
+        (await client.PostAsJsonAsync("/api/history/place/day", new { lat = Lat, lon = Lon, date = $"{Today:yyyy-MM-dd}" })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
     /// <summary>What was computed for one person is kept for the next ones: it must not reach them.</summary>
     [Fact]
     public async Task Noise_OfAPrivatePoint_IsForItsOwnerOnly()

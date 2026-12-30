@@ -79,6 +79,29 @@ public sealed class PastNoiseService(
             return await InTurnAsync(() => Task.FromResult((NoiseTimeline.From(Frames(flights, period, fromUtc, seconds, [], place)), period.Gaps.Count == 0)), ct);
         });
 
+    /// <summary>
+    /// The flights of a short period seen from a place, each with the noise it alone made there. Kept nowhere.
+    /// The flights are all there, heard or not; the passes are those that a station counts.
+    /// </summary>
+    public async Task<(IReadOnlyList<PastFlight> Flights, IReadOnlyList<NoisePass> Passes, IReadOnlyList<HistoryGap> Gaps)> PlacePassesAsync(
+        ActiveAirport airport, VirtualNoisePoint place, long fromUtc, int seconds, CancellationToken ct)
+    {
+        var (flights, period) = await ReadAsync(airport, fromUtc, fromUtc + seconds, ct);
+        var passes = await InTurnAsync(() =>
+        {
+            var heard = new NoisePassTracker();
+            var ended = new List<NoisePass>();
+            foreach (var frame in Frames(flights, period, fromUtc, seconds, [], place))
+            {
+                ended.AddRange(heard.Ended(frame.CapturedAtUtc).Select(p => p.Pass));
+                foreach (var item in frame.Items.Where(i => i.HasData)) heard.Add(place.Id, place.Id, frame.CapturedAtUtc, item.Contributions ?? [], place.Settings);
+            }
+            ended.AddRange(heard.Ended(DateTime.MaxValue).Select(p => p.Pass));
+            return Task.FromResult(ended);
+        }, ct);
+        return (flights, passes, period.Gaps);
+    }
+
     /// <summary>One station over a day at most: every second, and what sums it up. Whole days of public stations are already computed.</summary>
     public async Task<StationNoise> StationAsync(ActiveAirport airport, VirtualNoisePoint point, long fromUtc, long toUtc, CancellationToken ct)
         => await CachedAsync((airport.Icao, point.Id, fromUtc, (int)(toUtc - fromUtc), point.Name + '|' + computer.PointsKey([point.Id])), async () =>

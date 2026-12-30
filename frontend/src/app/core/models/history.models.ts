@@ -82,3 +82,31 @@ export function lowestFt(track: HistoryTrack): number | null {
   const all = track.points.map(altitudeFt).filter((a): a is number => a !== null);
   return all.length ? Math.min(...all) : null;
 }
+
+/** One flight seen from a place (PlaceEndpoints.cs). */
+export interface PlaceAircraft {
+  id: string; icao24: string; callsign: string | null; aircraftType: string | null; registration: string | null;
+  kind: PassageKind; startUtc: number; rebuilt: boolean;
+  /** Where it was the nearest: in a straight line, on the ground, and above the place (m). */
+  nearestUtc: number; distance_m: number; side_m: number; height_m: number;
+  overhead: boolean;
+  /** The nearest point is in the part that the receivers do not hear. */
+  estimated: boolean;
+  /** Computed there for this flight alone. Null: too far or too quiet to count as a pass. */
+  lmax_dB: number | null; loudestUtc: number | null; durationSeconds: number | null;
+}
+
+/** The aircraft around a past time at a place, the most likely first. */
+export interface PlaceAnswer {
+  airport: string; timezone: string; fromUtc: number; toUtc: number; passLevelDb: number;
+  gaps: HistoryGap[];
+  /** Aircraft of that day without a track: one of them can be the answer. */
+  missing: number;
+  aircraft: PlaceAircraft[];
+}
+
+/** The flights that went over a place during one day. */
+export interface PlaceDay {
+  date: string; fromUtc: number; toUtc: number; gaps: HistoryGap[];
+  overhead: { utc: number; kind: PassageKind; height_m: number }[];
+}

@@ -244,6 +244,7 @@ var policyMap = new (string Policy, string Permission)[]
     (Policies.EditVnp,           PermissionCodes.EditVnp),
     (Policies.DeleteVnp,         PermissionCodes.DeleteVnp),
     (Policies.ManagePublicVnp,   PermissionCodes.ManagePublicVnp),
+    (Policies.IdentifyAircraft,  PermissionCodes.IdentifyAircraft),
 };
 
 var authBuilderPolicies = builder.Services.AddAuthorizationBuilder()
@@ -624,6 +625,7 @@ app.MapAcousticEndpoints();
 app.MapMetarEndpoints();
 app.MapTracksEndpoints();
 app.MapHistoryEndpoints();
+app.MapPlaceEndpoints();      // /api/history/place
 app.MapDebugEndpoints();
 app.MapOverlayEndpoints();
 
