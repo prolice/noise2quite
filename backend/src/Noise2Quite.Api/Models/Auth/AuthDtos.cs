@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Noise2Quite.Api.Services.Identity;
 
 namespace Noise2Quite.Api.Models.Auth;
 
@@ -9,10 +10,11 @@ public sealed record RegisterRequest
     [Required, EmailAddress, MaxLength(256)]
     public string Email { get; init; } = string.Empty;
 
-    [Required, MinLength(3), MaxLength(64)]
+    /// <summary>Without "@": it could otherwise be the address of somebody else.</summary>
+    [Required, MinLength(3), MaxLength(64), RegularExpression("[^@]*", ErrorMessage = "A username cannot contain the sign @.")]
     public string Username { get; init; } = string.Empty;
 
-    [Required, MinLength(8), MaxLength(128)]
+    [Required, MinLength(PasswordRules.MinLength), MaxLength(128)]
     public string Password { get; init; } = string.Empty;
 
     [MaxLength(128)]
@@ -26,7 +28,7 @@ public sealed record LoginRequest
     [Required, MaxLength(256)]
     public string EmailOrUsername { get; init; } = string.Empty;
 
-    [Required]
+    [Required, MaxLength(1024)]
     public string Password { get; init; } = string.Empty;
 }
 
@@ -52,6 +54,10 @@ public sealed record ExchangeCodeRequest
 {
     [Required]
     public string Code { get; init; } = string.Empty;
+
+    /// <summary>The secret whose SHA-256 the browser gave when it left for the provider.</summary>
+    [Required, MaxLength(128)]
+    public string Verifier { get; init; } = string.Empty;
 }
 
 // ── Change password ───────────────────────────────────────────────────────────
@@ -61,8 +67,17 @@ public sealed record ChangePasswordRequest
     [Required]
     public string CurrentPassword { get; init; } = string.Empty;
 
-    [Required, MinLength(8), MaxLength(128)]
+    [Required, MinLength(PasswordRules.MinLength), MaxLength(128)]
     public string NewPassword { get; init; } = string.Empty;
+}
+
+// ── Delete the account ────────────────────────────────────────────────────────
+
+public sealed record DeleteAccountRequest
+{
+    /// <summary>The password; the e-mail address for an account that has none.</summary>
+    [Required, MaxLength(1024)]
+    public string Confirmation { get; init; } = string.Empty;
 }
 
 // ── Forgot / Reset password ───────────────────────────────────────────────────
@@ -81,7 +96,7 @@ public sealed record ResetPasswordRequest
     [Required]
     public string Token { get; init; } = string.Empty;
 
-    [Required, MinLength(8), MaxLength(128)]
+    [Required, MinLength(PasswordRules.MinLength), MaxLength(128)]
     public string NewPassword { get; init; } = string.Empty;
 }
 
@@ -106,7 +121,8 @@ public sealed record UserProfileDto(
     DateTimeOffset UpdatedAt,
     DateTimeOffset? LastLoginAt,
     IReadOnlyList<string> Permissions,
-    IReadOnlyList<ExternalProviderDto> ExternalProviders
+    IReadOnlyList<ExternalProviderDto> ExternalProviders,
+    bool HasPassword
 );
 
 public sealed record ExternalProviderDto(string Provider, string ProviderKey);

@@ -1,3 +1,6 @@
+/** The same as PasswordRules.MinLength on the server. */
+export const MIN_PASSWORD_LENGTH = 12;
+
 // ── Auth request/response DTOs ────────────────────────────────────────────────
 
 export interface LoginRequest {
@@ -24,6 +27,7 @@ export interface RefreshRequest {
 
 export interface ExchangeCodeRequest {
   code: string;
+  verifier: string;
 }
 
 export interface ForgotPasswordRequest {
@@ -75,6 +79,8 @@ export interface UserProfile {
   lastLoginAt: string | null;
   permissions: string[];
   externalProviders: ExternalProvider[];
+  /** False for an account that signs in with another service only. */
+  hasPassword: boolean;
 }
 
 export interface ExternalProvider {

@@ -1,21 +1,22 @@
 import { Component, inject, OnInit, signal, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { HttpClient } from '@angular/common/http';
 import { ThemeService, readTheme } from '../../core/theme.service';
 import { AuthService } from '../../core/auth/auth.service';
-import { UserProfile, ChangePasswordRequest, TokenResponse, UpdateProfileRequest } from '../../core/auth/auth.models';
+import { MIN_PASSWORD_LENGTH, UserProfile, ChangePasswordRequest, TokenResponse, UpdateProfileRequest } from '../../core/auth/auth.models';
 import { HasPermissionDirective } from '../../shared/directives/has-permission.directive';
 import { environment } from '../../../environments/environment';
 import { refusalMessage } from '../../core/services/refusal-message';
+import { DeleteAccountComponent } from './delete-account.component';
 import { RouteProofComponent } from './route-proof.component';
 import { ACCESS_LEVEL_WORDS, LANGUAGES, TextPipe, chooseLanguage, language, readLanguage, tr } from '../../core/i18n/i18n';
 
 @Component({
   selector: 'app-account',
   standalone: true,
-  imports: [CommonModule, FormsModule, HasPermissionDirective, RouteProofComponent, TextPipe],
+  imports: [CommonModule, FormsModule, HasPermissionDirective, RouteProofComponent, DeleteAccountComponent, RouterLink, TextPipe],
   template: `
     <div class="account-page">
       <div class="account-card">
@@ -168,7 +169,7 @@ import { ACCESS_LEVEL_WORDS, LANGUAGES, TextPipe, chooseLanguage, language, read
               <input [type]="showPasswords() ? 'text' : 'password'" [(ngModel)]="currentPassword" name="currentPassword" required autocomplete="current-password" />
             </label>
             <label>{{ 'New Password' | t }}
-              <input [type]="showPasswords() ? 'text' : 'password'" [(ngModel)]="newPassword" name="newPassword" required minlength="8" autocomplete="new-password" />
+              <input [type]="showPasswords() ? 'text' : 'password'" [(ngModel)]="newPassword" name="newPassword" required minlength="12" autocomplete="new-password" [placeholder]="'Min. 12 characters' | t" />
             </label>
             <label>{{ 'Confirm New Password' | t }}
               <input [type]="showPasswords() ? 'text' : 'password'" [(ngModel)]="confirmPassword" name="confirmPassword" required autocomplete="new-password" />
@@ -179,6 +180,9 @@ import { ACCESS_LEVEL_WORDS, LANGUAGES, TextPipe, chooseLanguage, language, read
             </label>
             <button type="submit" class="account-card__btn account-card__btn--save" [disabled]="saving()">{{ 'Change Password' | t }}</button>
           </form>
+
+          <hr class="account-card__divider"/>
+          <app-delete-account [hasPassword]="profile()!.hasPassword" />
         } @else if (profileError()) {
           <p class="account-card__error">⚠ {{ profileError() }}</p>
         }
@@ -190,6 +194,7 @@ import { ACCESS_LEVEL_WORDS, LANGUAGES, TextPipe, chooseLanguage, language, read
                   (click)="goToAdmin()">🔧 {{ 'Admin Panel' | t }}</button>
           <button class="account-card__btn account-card__btn--logout" (click)="auth.logout()">{{ 'Sign out' | t }}</button>
         </div>
+        <p class="account-card__privacy"><a routerLink="/privacy">{{ 'Privacy' | t }}</a></p>
       </div>
     </div>
   `,
@@ -230,6 +235,7 @@ import { ACCESS_LEVEL_WORDS, LANGUAGES, TextPipe, chooseLanguage, language, read
       &__divider { border: none; border-top: 1px solid #f1f5f9; margin: 1rem 0; }
       &__notice  { font-size: 0.82rem; color: #92400e; background: #fef3c7; border-radius: 8px;
                    padding: 0.6rem 0.8rem; margin: 0 0 1rem; }
+      &__privacy { margin: 1rem 0 0; text-align: center; font-size: 0.78rem; a { color: #2563eb; } }
       &__loading { font-size: 0.8rem; color: #6b7280; }
       &__error   { font-size: 0.8rem; color: #dc2626; }
       &__success { font-size: 0.8rem; color: #15803d; }
@@ -337,6 +343,10 @@ export class AccountComponent implements OnInit {
     }
     if (this.newPassword !== this.confirmPassword) {
       this.pwMsg.set(tr('The two new passwords are not the same.'));
+      return;
+    }
+    if (this.newPassword.length < MIN_PASSWORD_LENGTH) {
+      this.pwMsg.set(tr('Password must be at least 12 characters.'));
       return;
     }
     if (this.saving()) return;

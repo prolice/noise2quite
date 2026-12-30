@@ -1,6 +1,6 @@
 {
   "name": "frontend",
-  "version": "0.29.0-alpha",
+  "version": "0.32.0-alpha",
   "scripts": {
     "ng": "ng",
     "start": "ng serve --proxy-config proxy.conf.json",
@@ -49,13 +49,13 @@
     "@angular/cli": "^22.3.2",
     "@angular/compiler-cli": "^22.3.4",
     "@types/three": "^0.188.0",
-    "jsdom": "^27.1.0",
+    "jsdom": "^31.3.0",
     "png-to-ico": "^3.0.2",
     "sharp": "^0.35.6",
     "typescript": "~6.0.0",
-    "vitest": "^4.0.8"
+    "vitest": "^5.1.2"
   },
   "optionalDependencies": {
-    "@rollup/rollup-linux-x64-gnu": "^4.60.4"
+    "@rollup/rollup-linux-x64-gnu": "^5.2.1"
   }
 }

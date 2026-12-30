@@ -32,7 +32,7 @@ public class RouteAccessTests(ApiFactory api) : IClassFixture<ApiFactory>
         "GET /api/overlays/uploads", "GET /api/overlays/uploads/{id}/geojson", "GET /api/overlays/layer-types",
         "POST /api/auth/register", "POST /api/auth/login", "POST /api/auth/refresh", "POST /api/auth/revoke",
         "POST /api/auth/forgot-password", "POST /api/auth/reset-password", "POST /api/auth/exchange-code",
-        "GET /api/auth/external/{provider}", "GET /api/auth/external/callback",
+        "GET /api/auth/providers", "GET /api/auth/external/{provider}", "GET /api/auth/external/callback",
         "POST /api/measures/{icao}", "GET /api/measures/{icao}/campaign",   // check the key of the collectors themselves
     ];
 
@@ -109,7 +109,7 @@ public class RouteAccessTests(ApiFactory api) : IClassFixture<ApiFactory>
         client.DefaultRequestHeaders.Add(ApiFactory.PeerHeader, $"10.0.0.{Interlocked.Increment(ref _members)}");
         var name   = $"member{Guid.NewGuid():N}"[..20];
         var answer = await client.PostAsJsonAsync("/api/auth/register",
-            new { Email = $"{name}@example.com", Username = name, Password = "Passw0rdPassw0rd" });
+            new { Email = $"{name}@example.com", Username = name, Password = "only-for-the-tests" });
         var token  = await answer.Content.ReadFromJsonAsync<TokenResponse>();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token!.AccessToken);
         return client;

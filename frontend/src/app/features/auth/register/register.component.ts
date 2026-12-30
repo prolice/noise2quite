@@ -2,14 +2,16 @@ import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/cor
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
+import { MIN_PASSWORD_LENGTH } from '../../../core/auth/auth.models';
 import { AuthService } from '../../../core/auth/auth.service';
 import { refusalMessage } from '../../../core/services/refusal-message';
+import { SocialButtonsComponent } from '../social-buttons.component';
 import { TextPipe, tr } from '../../../core/i18n/i18n';
 
 @Component({
   selector: 'app-register',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, TextPipe],
+  imports: [CommonModule, FormsModule, RouterLink, TextPipe, SocialButtonsComponent],
   template: `
     <div class="auth-page">
       <div class="auth-card">
@@ -59,10 +61,10 @@ import { TextPipe, tr } from '../../../core/i18n/i18n';
                    [(ngModel)]="password"
                    name="password"
                    required
-                   minlength="8"
+                   minlength="12"
                    autocomplete="new-password"
                    class="auth-card__input"
-                   [placeholder]="'Min. 8 characters' | t" />
+                   [placeholder]="'Min. 12 characters' | t" />
           </label>
 
           <label class="auth-card__label">
@@ -81,19 +83,9 @@ import { TextPipe, tr } from '../../../core/i18n/i18n';
           </button>
         </form>
 
-        <div class="auth-card__divider"><span>{{ 'or sign up with' | t }}</span></div>
+        <app-social-buttons />
 
-        <div class="auth-card__social">
-          <button class="auth-card__social-btn" (click)="socialLogin('google')">
-            <span>🔵</span> Google
-          </button>
-          <button class="auth-card__social-btn" (click)="socialLogin('facebook')">
-            <span>🔷</span> Facebook
-          </button>
-          <button class="auth-card__social-btn" (click)="socialLogin('twitter')">
-            <span>🐦</span> X (Twitter)
-          </button>
-        </div>
+        <p class="auth-card__privacy">{{ 'What we keep about you, and how to erase it:' | t }} <a routerLink="/privacy">{{ 'Privacy' | t }}</a></p>
 
         <div class="auth-card__links">
           <a routerLink="/login" queryParamsHandling="preserve">{{ 'Already have an account? Sign In' | t }}</a>
@@ -129,8 +121,8 @@ export class RegisterComponent {
       return;
     }
 
-    if (this.password.length < 8) {
-      this.errorMsg.set(tr('Password must be at least 8 characters.'));
+    if (this.password.length < MIN_PASSWORD_LENGTH) {
+      this.errorMsg.set(tr('Password must be at least 12 characters.'));
       return;
     }
 
@@ -146,10 +138,6 @@ export class RegisterComponent {
       this.errorMsg.set(refusalMessage(err, tr('Registration failed.')));
       this.loading.set(false);
     }
-  }
-
-  socialLogin(provider: 'google' | 'facebook' | 'twitter'): void {
-    this.auth.loginWithProvider(provider);
   }
 }
 

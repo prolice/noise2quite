@@ -115,47 +115,7 @@
     }
   }
 
-  &__divider {
-    display: flex;
-    align-items: center;
-    margin: 1.25rem 0;
-    font-size: 0.72rem;
-    color: #5b6b82;
-
-    &::before,
-    &::after {
-      content: '';
-      flex: 1;
-      border-top: 1px solid #e5e7eb;
-    }
-
-    span {
-      padding: 0 0.75rem;
-    }
-  }
-
-  &__social {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-  }
-
-  &__social-btn {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.5rem;
-    padding: 0.5rem;
-    border: 1px solid #d1d5db;
-    border-radius: 8px;
-    background: #fff;
-    font-size: 0.82rem;
-    font-weight: 500;
-    cursor: pointer;
-    transition: background 0.15s;
-
-    &:hover { background: #f9fafb; }
-  }
+  &__privacy { margin: 1rem 0 0; color: #6b7280; font-size: 0.75rem; text-align: center; a { color: #2563eb; } }
 
   &__links {
     display: flex;

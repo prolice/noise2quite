@@ -19,10 +19,23 @@ public class InputValidationTests(ApiFactory api) : IClassFixture<ApiFactory>
     public async Task Registration_ChecksEveryField()
     {
         var body = await RefusedAsync(await api.CreateClient().PostAsJsonAsync("/api/auth/register",
-            new { Email = "not-an-address", Username = "ab", Password = "Abcdefg1", DisplayName = new string('x', 129) }));
+            new { Email = "not-an-address", Username = "ab", Password = "elevenchars", DisplayName = new string('x', 129) }));
         Assert.Contains("Email", body);
         Assert.Contains("Username", body);
         Assert.Contains("DisplayName", body);
+        Assert.Contains("Password", body);
+    }
+
+    [Theory]
+    [InlineData("someone@example.org", "four-unrelated-words", "@")]
+    [InlineData("christine", "Password1234", "too easy")]
+    [InlineData("christine", "christine2026", "too easy")]
+    public async Task Registration_RefusesTheNameOfAnother_AndWeakPasswords(string username, string password, string why)
+    {
+        using var own = new ApiFactory();
+        var body = await RefusedAsync(await own.CreateClient().PostAsJsonAsync("/api/auth/register",
+            new { Email = "c@example.com", Username = username, Password = password }));
+        Assert.Contains(why, body);
     }
 
     [Theory]

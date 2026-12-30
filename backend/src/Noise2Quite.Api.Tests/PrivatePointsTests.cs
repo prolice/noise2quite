@@ -19,7 +19,7 @@ namespace Noise2Quite.Api.Tests;
 public sealed class PrivatePointsTests : IAsyncLifetime
 {
     private const int Member = 2, Premium = 3, PowerUser = 4;
-    private const string Password = "Passw0rdPassw0rd";
+    private const string Password = "only-for-the-tests";
 
     private readonly ApiFactory _api = new("Development", ("RateLimiting:Login", "1000"));
     private HttpClient _admin = null!, _ann = null!, _bob = null!, _visitor = null!;

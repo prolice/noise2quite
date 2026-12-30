@@ -8,6 +8,10 @@ updates:
     directory: /frontend
     target-branch: develop
     schedule: { interval: weekly }
+    ignore:
+      # Each version of Angular accepts one version of TypeScript only: change it with Angular, by hand.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
       # Its packages ask for the exact same version of each other.
       angular:
@@ -20,6 +24,10 @@ updates:
     directories: ["/backend/src/*"]
     target-branch: develop
     schedule: { interval: weekly }
+    ignore:
+      # From version 8 on, its licence must be paid for commercial use.
+      - dependency-name: FluentAssertions
+        versions: [">=8.0.0"]
     groups:
       dotnet:
         patterns: ["*"]

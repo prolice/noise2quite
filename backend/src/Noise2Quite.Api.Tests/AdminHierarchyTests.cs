@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Identity;
@@ -7,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Noise2Quite.Api.Data;
 using Noise2Quite.Api.Data.Entities;
+using Noise2Quite.Api.Models.Auth;
 using Noise2Quite.Api.Services.Identity;
 
 namespace Noise2Quite.Api.Tests;
@@ -15,7 +15,7 @@ public class AdminHierarchyTests : IAsyncLifetime
 {
     private const int Member = 2, Admin = 5, SuperAdmin = 6;
     private const int ExportData = 8, DebugMode = 16;
-    private const string Password = "Passw0rdPassw0rd";
+    private const string Password = "only-for-the-tests";
 
     private readonly ApiFactory _api = new("Development", ("RateLimiting:Login", "1000"));
     private HttpClient _super = null!, _admin = null!;
@@ -165,6 +165,46 @@ public class AdminHierarchyTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ARightTakenFromALevel_IsRefusedAtOnce_WithoutSigningAnyoneOut()
+    {
+        const int address = 18;
+        var client = _api.CreateClient();
+        var tokens = (await (await client.PostAsJsonAsync("/api/auth/login", new { EmailOrUsername = "member", Password }))
+            .Content.ReadFromJsonAsync<TokenResponse>())!;
+        async Task<HttpStatusCode> ProfileAsync(string token)
+        {
+            client.DefaultRequestHeaders.Authorization = new("Bearer", token);
+            return (await client.GetAsync("/api/user/profile")).StatusCode;
+        }
+        async Task RenewAsync() => tokens = (await (await client.PostAsJsonAsync("/api/auth/refresh", new { tokens.RefreshToken }))
+            .EnsureSuccessStatusCode().Content.ReadFromJsonAsync<TokenResponse>())!;
+
+        Assert.Equal(HttpStatusCode.OK, await ProfileAsync(tokens.AccessToken));
+        Assert.Equal(HttpStatusCode.NoContent, (await _super.DeleteAsync($"/api/admin/access-levels/{Member}/permissions/{address}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, await ProfileAsync(tokens.AccessToken));
+        await RenewAsync();
+        Assert.Equal(HttpStatusCode.OK, await ProfileAsync(tokens.AccessToken));
+
+        // Given back: the new token, which carries it, is good at once.
+        Assert.Equal(HttpStatusCode.NoContent, (await _super.PostAsync($"/api/admin/access-levels/{Member}/permissions/{address}", null)).StatusCode);
+        await RenewAsync();
+        Assert.Equal(HttpStatusCode.OK, await ProfileAsync(tokens.AccessToken));
+    }
+
+    [Fact]
+    public async Task TheAccounts_AreShownOnlyToThoseWhoManageThem()
+    {
+        Assert.Equal(HttpStatusCode.NoContent, await OverrideAsync(_super, _memberId, 10, "Grant"));   // the admin panel, nothing else
+        var viewer = await _api.SignInAsync("member", Password);
+        Assert.Equal(HttpStatusCode.OK, (await viewer.GetAsync("/api/admin/access-levels")).StatusCode);
+        foreach (var path in new[] { "users?page=1&pageSize=10", $"users/{_adminId}", $"users/{_adminId}/permissions" })
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, (await viewer.GetAsync($"/api/admin/{path}")).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await _admin.GetAsync($"/api/admin/{path}")).StatusCode);
+        }
+    }
+
+    [Fact]
     public async Task ChangesAndRefusals_AreWrittenToTheAuditLog()
     {
         var lines = new AuditLines();
@@ -176,17 +216,5 @@ public class AdminHierarchyTests : IAsyncLifetime
         Assert.Collection(lines.Written,
             l => Assert.Contains($"REFUSED {_adminId} SetAccessLevel on {_memberId}", l),
             l => Assert.Contains($"{_adminId} SetAccessLevel on {_memberId} 2 -> 3", l));
-    }
-
-    private sealed class AuditLines : ILoggerProvider, ILogger
-    {
-        public ConcurrentQueue<string> Written { get; } = new();
-        public ILogger CreateLogger(string category)
-            => category == AdminGuard.AuditCategory ? this : Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-        public bool IsEnabled(LogLevel level) => true;
-        public void Log<TState>(LogLevel level, EventId id, TState state, Exception? e, Func<TState, Exception?, string> format)
-            => Written.Enqueue(format(state, e));
-        public void Dispose() { }
     }
 }

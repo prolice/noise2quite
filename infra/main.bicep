@@ -53,6 +53,22 @@ param openSkyUser string = ''
 @secure()
 param openSkyPassword string = ''
 
+// ── Sign-in with other services (optional: no button without them) ──────────
+@description('Google: client id and secret of the OAuth client (docs/DEPLOY.md).')
+param googleClientId string = ''
+@secure()
+param googleClientSecret string = ''
+
+@description('Facebook: id and secret of the application.')
+param facebookClientId string = ''
+@secure()
+param facebookClientSecret string = ''
+
+@description('X: client id and secret (OAuth 2.0). Its API is paid for.')
+param twitterClientId string = ''
+@secure()
+param twitterClientSecret string = ''
+
 // ── Past flights ────────────────────────────────────────────────────────────
 // Made by tracks.bicep. Without them and without Live, the map has nothing to show.
 @description('Cosmos DB account with the past flights (empty: no Replay and no Tracks).')
@@ -249,6 +265,12 @@ resource apiApp 'Microsoft.Web/sites@2023-01-01' = {
         { name: 'Logging__LogLevel__Microsoft.AspNetCore', value: 'Warning' }
         { name: 'AllowedHosts',                            value: '${appName}-api.azurewebsites.net' }
         { name: 'ExternalAuth__FrontendBaseUrl',           value: siteUrl }
+        { name: 'ExternalAuth__Google__ClientId',               value: googleClientId }
+        { name: 'ExternalAuth__Google__ClientSecret',           value: googleClientSecret }
+        { name: 'ExternalAuth__Facebook__ClientId',             value: facebookClientId }
+        { name: 'ExternalAuth__Facebook__ClientSecret',         value: facebookClientSecret }
+        { name: 'ExternalAuth__Twitter__ClientId',              value: twitterClientId }
+        { name: 'ExternalAuth__Twitter__ClientSecret',          value: twitterClientSecret }
         { name: 'Cors__AllowedOrigins__0',                 value: 'https://${staticWebApp.properties.defaultHostname}' }
         { name: 'Cors__AllowedOrigins__1',                 value: siteUrl }
         { name: 'Cors__AllowedOrigins__2',                 value: empty(siteDomain) ? siteUrl : 'https://www.${siteDomain}' }

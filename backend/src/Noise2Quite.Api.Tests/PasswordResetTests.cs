@@ -65,7 +65,7 @@ public sealed class PasswordResetTests
 
     private static async Task<TokenResponse> RegisterAsync(HttpClient client)
     {
-        var answer = await client.PostAsJsonAsync("/api/auth/register", new { Email = Mail, Username = "local", Password = "Abcdefg1" });
+        var answer = await client.PostAsJsonAsync("/api/auth/register", new { Email = Mail, Username = "local", Password = "a-first-secret" });
         return (await answer.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<TokenResponse>())!;
     }
 
@@ -77,7 +77,7 @@ public sealed class PasswordResetTests
     }
 
     private static Task<HttpResponseMessage> ResetAsync(HttpClient client, string token, string mail = Mail)
-        => client.PostAsJsonAsync("/api/auth/reset-password", new { Email = mail, Token = token, NewPassword = "Another1" });
+        => client.PostAsJsonAsync("/api/auth/reset-password", new { Email = mail, Token = token, NewPassword = "another-secret" });
 
     [Fact]
     public async Task ForgottenPassword_IsReplacedThroughTheLinkInTheMail()
@@ -100,7 +100,7 @@ public sealed class PasswordResetTests
         Assert.Contains($"To: {Mail}", message);
         var token = TokenIn(message);
         Assert.Equal(HttpStatusCode.OK, (await ResetAsync(client, token)).StatusCode);
-        await api.SignInAsync("local", "Another1");
+        await api.SignInAsync("local", "another-secret");
 
         // The link works once, the sessions and logins from before are gone, and the address is confirmed.
         Assert.Equal(HttpStatusCode.BadRequest, (await ResetAsync(client, token)).StatusCode);

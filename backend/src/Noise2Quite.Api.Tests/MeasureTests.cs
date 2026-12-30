@@ -12,7 +12,7 @@ namespace Noise2Quite.Api.Tests;
 /// <summary>Collectors push the levels of the real meters with a key; administrators follow what was received.</summary>
 public sealed class MeasureTests : IAsyncLifetime
 {
-    private const string Password = "Passw0rdPassw0rd", Push = "/api/measures/EBCI", Admin = "/api/admin/measures";
+    private const string Password = "only-for-the-tests", Push = "/api/measures/EBCI", Admin = "/api/admin/measures";
     private static readonly TimeZoneInfo Brussels = TimeZoneInfo.FindSystemTimeZoneById("Europe/Brussels");
 
     private readonly ApiFactory _api = new("Development", ("RateLimiting:Login", "1000"));
