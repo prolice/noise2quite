@@ -93,33 +93,39 @@ public static class AuthEndpoints
 
     private static async Task<IResult> Login(
         LoginRequest req,
+        HttpContext context,
         UserManager<AppUser> userManager,
-        SignInManager<AppUser> signInManager,
+        SignInThrottle throttle,
         TokenService tokenService,
-        ILogger<Program> log)
+        ILoggerFactory loggers)
     {
+        var log = loggers.CreateLogger(AdminGuard.AuditCategory);
+
         // Find by email or username
         var user = req.EmailOrUsername.Contains('@')
             ? await userManager.FindByEmailAsync(req.EmailOrUsername)
             : await userManager.FindByNameAsync(req.EmailOrUsername);
 
         // Every refusal is the same 401 after the same work, so that neither the answer nor
-        // its delay tells whether the account exists, is locked or is disabled.
-        if (user?.PasswordHash is null || await userManager.IsLockedOutAsync(user))
+        // its delay tells whether the account exists, is slowed down or is disabled.
+        if (user?.PasswordHash is null || !throttle.TryStart(user.Id, context.Connection.RemoteIpAddress))
         {
             // The password is not verified here: spend the time a verification takes.
             _ = userManager.PasswordHasher.HashPassword(new AppUser(), req.Password);
-            if (user is not null) log.LogWarning("[Auth] Login refused for {UserId}: locked or without password", user.Id);
+            // What was typed is not written: it may be a password entered in the wrong field.
+            log.LogWarning("[Auth] Login refused for {UserId}: {Reason}", user?.Id ?? "an unknown account",
+                user is null ? "no such account" : user.PasswordHash is null ? "no password" : "too many failures");
             return Results.Unauthorized();
         }
 
-        // Counts the failures, and locks the account at the fifth.
-        var check = await signInManager.CheckPasswordSignInAsync(user, req.Password, lockoutOnFailure: true);
-        if (!check.Succeeded || user.AccountStatus != AccountStatus.Active)
+        var right = await userManager.CheckPasswordAsync(user, req.Password);
+        if (!right || user.AccountStatus != AccountStatus.Active)
         {
-            log.LogWarning("[Auth] Login refused for {UserId}: {Result}, account {Status}", user.Id, check, user.AccountStatus);
+            log.LogWarning("[Auth] Login refused for {UserId}: {Reason}, account {Status}",
+                user.Id, right ? "right password" : "wrong password", user.AccountStatus);
             return Results.Unauthorized();
         }
+        throttle.Succeeded(user.Id, context.Connection.RemoteIpAddress);
 
         user.LastLoginAt = DateTimeOffset.UtcNow;
         await userManager.UpdateAsync(user);
@@ -180,7 +186,9 @@ public static class AuthEndpoints
 
     private static async Task<IResult> ResetPassword(
         ResetPasswordRequest req,
+        HttpContext context,
         UserManager<AppUser> userManager,
+        SignInThrottle throttle,
         TokenService tokenService)
     {
         // An unknown address gets the answer of a wrong token.
@@ -206,6 +214,7 @@ public static class AuthEndpoints
             await userManager.UpdateAsync(user);
         }
         await tokenService.RevokeAllAsync(user.Id);
+        throttle.Succeeded(user.Id, context.Connection.RemoteIpAddress);   // they can sign in at once
         return Results.Ok(new { message = "Password has been reset." });
     }
 
@@ -362,7 +371,8 @@ public static class AuthEndpoints
         ExchangeCodeRequest req,
         AppDbContext db,
         UserManager<AppUser> userManager,
-        TokenService tokenService)
+        TokenService tokenService,
+        ILoggerFactory loggers)
     {
         var authCode = await db.ExternalAuthCodes.AsNoTracking()
             .FirstOrDefaultAsync(c => c.Code == req.Code && !c.IsUsed);
@@ -380,6 +390,7 @@ public static class AuthEndpoints
         if (user is null || user.AccountStatus != AccountStatus.Active)
             return Results.Unauthorized();
 
+        loggers.CreateLogger(AdminGuard.AuditCategory).LogInformation("[Auth] User {UserId} logged in with an external account", user.Id);
         var tokens = await tokenService.CreateTokenPairAsync(user);
         return Results.Ok(tokens);
     }

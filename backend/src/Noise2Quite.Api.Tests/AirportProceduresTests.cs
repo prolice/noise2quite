@@ -12,7 +12,7 @@ namespace Noise2Quite.Api.Tests;
 public sealed class AirportProceduresTests : IAsyncLifetime
 {
     private const int Premium = 3, PowerUser = 4;
-    private const string Password = "Passw0rdPassw0rd", Path = "/api/airports/EBCI/procedures";
+    private const string Password = "only-for-the-tests", Path = "/api/airports/EBCI/procedures";
 
     private readonly ApiFactory _api = new("Development", ("RateLimiting:Login", "1000"));
     private HttpClient _admin = null!, _premium = null!, _power = null!, _visitor = null!;

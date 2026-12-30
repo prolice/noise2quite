@@ -2,6 +2,7 @@ import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/cor
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
+import { MIN_PASSWORD_LENGTH } from '../../../core/auth/auth.models';
 import { AuthService } from '../../../core/auth/auth.service';
 import { refusalMessage } from '../../../core/services/refusal-message';
 import { TextPipe, tr } from '../../../core/i18n/i18n';
@@ -59,10 +60,10 @@ import { TextPipe, tr } from '../../../core/i18n/i18n';
                    [(ngModel)]="password"
                    name="password"
                    required
-                   minlength="8"
+                   minlength="12"
                    autocomplete="new-password"
                    class="auth-card__input"
-                   [placeholder]="'Min. 8 characters' | t" />
+                   [placeholder]="'Min. 12 characters' | t" />
           </label>
 
           <label class="auth-card__label">
@@ -129,8 +130,8 @@ export class RegisterComponent {
       return;
     }
 
-    if (this.password.length < 8) {
-      this.errorMsg.set(tr('Password must be at least 8 characters.'));
+    if (this.password.length < MIN_PASSWORD_LENGTH) {
+      this.errorMsg.set(tr('Password must be at least 12 characters.'));
       return;
     }
 

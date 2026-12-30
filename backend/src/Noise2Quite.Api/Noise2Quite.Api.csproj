@@ -52,6 +52,7 @@
   -->
   <ItemGroup>
     <!-- Noise tables of the directive, read by AnpAircraft -->
+    <EmbeddedResource Include="Services\Identity\common-passwords.txt" LogicalName="common-passwords.txt" />
     <EmbeddedResource Include="Acoustics\Anp\*.csv" LogicalName="%(Filename)%(Extension)" />
 
     <!-- A) Project-local resources: images, data files -->

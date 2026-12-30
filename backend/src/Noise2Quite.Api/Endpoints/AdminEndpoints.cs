@@ -25,13 +25,16 @@ public static class AdminEndpoints
                                : Results.Unauthorized());
 
         // ── Users ─────────────────────────────────────────────────────────────
-        group.MapGet("users",                         ListUsers).WithName("AdminListUsers");
-        group.MapGet("users/{id}",                    GetUser).WithName("AdminGetUser");
+        group.MapGet("users",                         ListUsers).WithName("AdminListUsers")
+             .RequireAuthorization("ManageUsers");
+        group.MapGet("users/{id}",                    GetUser).WithName("AdminGetUser")
+             .RequireAuthorization("ManageUsers");
         group.MapPut("users/{id}/access-level",       SetAccessLevel).WithName("AdminSetAccessLevel")
              .RequireAuthorization("ManageUsers");
         group.MapPut("users/{id}/status",             SetStatus).WithName("AdminSetStatus")
              .RequireAuthorization("ManageUsers");
-        group.MapGet("users/{id}/permissions",        GetUserOverrides).WithName("AdminGetUserPermOverrides");
+        group.MapGet("users/{id}/permissions",        GetUserOverrides).WithName("AdminGetUserPermOverrides")
+             .RequireAuthorization("ManageUsers");
         group.MapPost("users/{id}/permissions",       SetPermissionOverride).WithName("AdminSetPermOverride")
              .RequireAuthorization("ManagePermissions");
         group.MapDelete("users/{id}/permissions/{pid}", RemovePermissionOverride).WithName("AdminRemovePermOverride")
@@ -234,7 +237,8 @@ public static class AdminEndpoints
         user.UpdatedAt     = DateTimeOffset.UtcNow;
         if (lowered) user.SecurityStamp = Guid.NewGuid().ToString("N");
         await db.SaveChangesAsync();
-        if (lowered) { await tokens.RevokeAllAsync(id); sessions.Forget(id); }
+        if (lowered) await tokens.RevokeAllAsync(id);
+        sessions.Forget(id);   // the rights given are known at once
         guard.Done("SetAccessLevel", id, $"{previous} -> {level.Id}");
 
         return Results.NoContent();
@@ -382,7 +386,8 @@ public static class AdminEndpoints
         // A right taken away: the token in hand still carries it.
         if (!grant) user.SecurityStamp = Guid.NewGuid().ToString("N");
         await db.SaveChangesAsync();
-        if (!grant) { await tokens.RevokeAllAsync(id); sessions.Forget(id); }
+        if (!grant) await tokens.RevokeAllAsync(id);
+        sessions.Forget(id);
         guard.Done("SetPermission", id, $"{(grant ? "Grant" : "Deny")} {perm.Code}");
         return Results.NoContent();
     }
@@ -413,7 +418,8 @@ public static class AdminEndpoints
         }
 
         await db.SaveChangesAsync();
-        if (grant is not null) { await tokens.RevokeAllAsync(id); sessions.Forget(id); }
+        if (grant is not null) await tokens.RevokeAllAsync(id);
+        sessions.Forget(id);
         guard.Done("ClearPermission", id, $"permission {pid}");
         return Results.NoContent();
     }
@@ -511,6 +517,7 @@ public static class AdminEndpoints
         int id,
         UpdateAccessLevelRequest req,
         AdminGuard guard,
+        SessionCheck sessions,
         AppDbContext db)
     {
         var level = await db.AccessLevels.FindAsync(id);
@@ -551,6 +558,7 @@ public static class AdminEndpoints
         }
 
         await db.SaveChangesAsync();
+        await ForgetLevelAsync(id, sessions, db);
         guard.Done("UpdateLevel", target, $"rank {rank}, permissions {string.Join(',', wanted.Order())}");
         return Results.NoContent();
     }
@@ -572,7 +580,7 @@ public static class AdminEndpoints
     // ── Access level individual permission management ─────────────────────────
 
     private static async Task<IResult> AddAccessLevelPermission(
-        int id, int pid, AdminGuard guard, AppDbContext db)
+        int id, int pid, AdminGuard guard, SessionCheck sessions, AppDbContext db)
     {
         var level = await db.AccessLevels.FindAsync(id);
         if (level is null) return Results.NotFound(new { error = "Access level not found." });
@@ -594,14 +602,22 @@ public static class AdminEndpoints
                 PermissionId  = pid,
             });
             await db.SaveChangesAsync();
+            await ForgetLevelAsync(id, sessions, db);
             guard.Done("AddLevelPermission", $"level {id}", perm.Code);
         }
 
         return Results.NoContent();
     }
 
+    /// <summary>The rights of a level have changed: those of its members are read again at their next request.</summary>
+    private static async Task ForgetLevelAsync(int levelId, SessionCheck sessions, AppDbContext db)
+    {
+        foreach (var user in await db.Users.Where(u => u.AccessLevelId == levelId).Select(u => u.Id).ToListAsync())
+            sessions.Forget(user);
+    }
+
     private static async Task<IResult> RemoveAccessLevelPermission(
-        int id, int pid, AdminGuard guard, AppDbContext db)
+        int id, int pid, AdminGuard guard, SessionCheck sessions, AppDbContext db)
     {
         var level = await db.AccessLevels.FindAsync(id);
         if (level is null) return Results.NotFound(new { error = "Access level not found." });
@@ -615,6 +631,7 @@ public static class AdminEndpoints
 
         db.AccessLevelPermissions.Remove(existing);
         await db.SaveChangesAsync();
+        await ForgetLevelAsync(id, sessions, db);
         guard.Done("RemoveLevelPermission", $"level {id}", $"permission {pid}");
 
         return Results.NoContent();

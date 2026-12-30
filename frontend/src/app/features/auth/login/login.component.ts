@@ -96,7 +96,7 @@ export class LoginComponent {
       await this.auth.login(this.emailOrUsername, this.password);
     } catch (err: any) {
       this.errorMsg.set(
-        err?.status === 401 ? tr('Invalid credentials. After five failures an account is locked for 15 minutes.')
+        err?.status === 401 ? tr('Invalid credentials. After five failures, wait 15 minutes before you try again.')
         : err?.status === 429 ? tr('Too many attempts. Wait a minute and try again.')
         : err?.error?.error ?? err?.error?.title ?? tr('Sign-in failed. Please try again.'));
       this.loading.set(false);

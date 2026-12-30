@@ -63,7 +63,7 @@ public sealed class ErrorAnswerTests
         using (var scope = api.Services.CreateScope())
             await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.ExecuteSqlRawAsync("DROP TABLE AspNetUsers");
 
-        var answer = await AskAsync(client, HttpMethod.Post, "/api/auth/login", """{"emailOrUsername":"someone","password":"Abcdefg1"}""");
+        var answer = await AskAsync(client, HttpMethod.Post, "/api/auth/login", """{"emailOrUsername":"someone","password":"only-for-the-tests"}""");
         var text   = await answer.Content.ReadAsStringAsync();
         Assert.Equal(HttpStatusCode.InternalServerError, answer.StatusCode);
         Assert.Equal("application/problem+json", answer.Content.Headers.ContentType?.MediaType);
@@ -103,8 +103,8 @@ public sealed class ErrorAnswerTests
         using var api  = new ApiFactory();
         using var host = api.WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddSingleton<ILoggerProvider>(log)));
         var client = host.CreateClient();
-        (await client.PostAsJsonAsync("/api/auth/register", new { Email = "jane.doe@example.org", Username = "janedoe", Password = "Abcdefg1" })).EnsureSuccessStatusCode();
-        (await client.PostAsJsonAsync("/api/auth/login", new { EmailOrUsername = "jane.doe@example.org", Password = "Abcdefg1" })).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync("/api/auth/register", new { Email = "jane.doe@example.org", Username = "janedoe", Password = "only-for-the-tests" })).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync("/api/auth/login", new { EmailOrUsername = "jane.doe@example.org", Password = "only-for-the-tests" })).EnsureSuccessStatusCode();
         Assert.Contains(log.Lines, l => l.Contains("registered"));
         Assert.DoesNotContain(log.Lines, l => l.Contains("jane", StringComparison.OrdinalIgnoreCase));
     }

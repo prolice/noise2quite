@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Noise2Quite.Api.Data;
 using Noise2Quite.Api.Data.Entities;
 using Noise2Quite.Api.Models.Auth;
+using Noise2Quite.Api.Services;
 using Noise2Quite.Api.Services.Identity;
 
 namespace Noise2Quite.Api.Endpoints;
@@ -23,7 +24,8 @@ public static class UserEndpoints
         // Profile
         group.MapGet("profile",      GetProfile).WithName("GetUserProfile");
         group.MapPut("profile",      UpdateProfile).WithName("UpdateUserProfile");
-        group.MapPut("password",     ChangePassword).WithName("ChangePassword");
+        group.MapPut("password",     ChangePassword).WithName("ChangePassword")
+             .RequireRateLimiting(RateLimits.Login);
         group.MapGet("permissions",  GetPermissions).WithName("GetUserPermissions");
 
         // Preferences
@@ -122,8 +124,11 @@ public static class UserEndpoints
     private static async Task<IResult> ChangePassword(
         ChangePasswordRequest req,
         ClaimsPrincipal principal,
+        HttpContext context,
         UserManager<AppUser> userManager,
-        TokenService tokenService)
+        SignInThrottle throttle,
+        TokenService tokenService,
+        ILoggerFactory loggers)
     {
         var userId = GetUserId(principal);
         if (userId is null) return Results.Unauthorized();
@@ -135,7 +140,20 @@ public static class UserEndpoints
             return Results.ValidationProblem(new Dictionary<string, string[]>
                 { ["errors"] = ["The new password must differ from the current one."] });
 
+        // Whoever holds an open session must not be able to guess the password here.
+        var log = loggers.CreateLogger(AdminGuard.AuditCategory);
+        if (!throttle.TryStart(user.Id, context.Connection.RemoteIpAddress))
+        {
+            log.LogWarning("[Auth] Password change refused for {UserId}: too many failures", user.Id);
+            return Results.Json(new { error = "Too many wrong passwords. Wait 15 minutes and try again." },
+                statusCode: StatusCodes.Status429TooManyRequests);
+        }
+
         var result = await userManager.ChangePasswordAsync(user, req.CurrentPassword, req.NewPassword);
+        if (result.Errors.Any(e => e.Code == nameof(IdentityErrorDescriber.PasswordMismatch)))
+            log.LogWarning("[Auth] Password change refused for {UserId}: wrong password", user.Id);
+        else
+            throttle.Succeeded(user.Id, context.Connection.RemoteIpAddress);   // only the new one can be wrong
         if (!result.Succeeded)
         {
             var errors = result.Errors.Select(e => e.Description).ToArray();

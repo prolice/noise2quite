@@ -118,16 +118,16 @@ if (builder.Configuration[AccountsBackupService.ContainerUrlKey] is { Length: > 
 // ── ASP.NET Identity ──────────────────────────────────────────────────────────
 builder.Services.AddIdentityCore<AppUser>(options =>
     {
-        options.Password.RequireDigit           = true;
-        options.Password.RequireLowercase       = true;
-        options.Password.RequireUppercase       = true;
+        // Length, not a mix of signs; see PasswordRules.
+        options.Password.RequireDigit           = false;
+        options.Password.RequireLowercase       = false;
+        options.Password.RequireUppercase       = false;
         options.Password.RequireNonAlphanumeric = false;
-        options.Password.RequiredLength         = 8;
+        options.Password.RequiredLength         = PasswordRules.MinLength;
         options.User.RequireUniqueEmail         = true;
-        options.Lockout.DefaultLockoutTimeSpan  = TimeSpan.FromMinutes(15);
-        options.Lockout.MaxFailedAccessAttempts  = 5;
     })
     .AddEntityFrameworkStores<AppDbContext>()
+    .AddPasswordValidator<PasswordRules>()
     .AddSignInManager()
     .AddDefaultTokenProviders();
 
@@ -259,6 +259,7 @@ foreach (var (policy, permission) in policyMap)
 builder.Services.AddScoped<TokenService>();
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<SessionCheck>();
+builder.Services.AddSingleton(_ => new SignInThrottle(TimeProvider.System));
 builder.Services.AddHostedService<SessionCleanupService>();
 builder.Services.AddScoped<PermissionService>();
 builder.Services.AddScoped<AirportProceduresService>();

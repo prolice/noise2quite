@@ -14,7 +14,7 @@ namespace Noise2Quite.Api.Tests;
 /// <summary>What ends a session, and what does not.</summary>
 public sealed class SessionTests : IAsyncLifetime
 {
-    private const string Password = "Passw0rdPassw0rd";
+    private const string Password = "only-for-the-tests";
     private readonly ApiFactory _api = new("Development", ("RateLimiting:Login", "1000"));
     private string _id = null!;
 

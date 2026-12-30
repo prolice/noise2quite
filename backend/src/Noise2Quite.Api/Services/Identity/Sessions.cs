@@ -11,7 +11,9 @@ namespace Noise2Quite.Api.Services.Identity;
 
 /// <summary>
 /// Refuses an access token as soon as its account is disabled or deleted, or its password changed:
-/// a token carries the mark of the security stamp it was given under.
+/// a token carries the mark of the security stamp it was given under. A token that carries a permission
+/// taken away since, from the account or from its level, is refused too: the browser asks for a new one
+/// with its refresh token, and nobody is signed out.
 /// </summary>
 public sealed class SessionCheck(IServiceScopeFactory scopes, IMemoryCache cache)
 {
@@ -32,18 +34,24 @@ public sealed class SessionCheck(IServiceScopeFactory scopes, IMemoryCache cache
     {
         var id   = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier) ?? context.Principal?.FindFirstValue("sub");
         var mark = context.Principal?.FindFirstValue(ClaimType);
-        if (id is null || mark is null || mark != await CurrentMarkAsync(id)) context.Fail("This session has ended.");
+        if (id is null || mark is null || await CurrentAsync(id) is not { } now || mark != now.Mark)
+            context.Fail("This session has ended.");
+        else if (!now.Permissions.IsSupersetOf(context.Principal!.FindAll("permission").Select(c => c.Value)))
+            context.Fail("A permission was withdrawn.");
     }
 
+    private sealed record Current(string Mark, IReadOnlySet<string> Permissions);
+
     /// <summary>Null when the account may not be used.</summary>
-    private Task<string?> CurrentMarkAsync(string id) => cache.GetOrCreateAsync(Key(id), async entry =>
+    private Task<Current?> CurrentAsync(string id) => cache.GetOrCreateAsync(Key(id), async entry =>
     {
         entry.AbsoluteExpirationRelativeToNow = Kept;
         await using var scope = scopes.CreateAsyncScope();
         var user = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Users
             .Where(u => u.Id == id && u.AccountStatus == AccountStatus.Active)
             .Select(u => new { u.SecurityStamp }).FirstOrDefaultAsync();
-        return user is null ? null : MarkOf(user.SecurityStamp);
+        return user is null ? null : new Current(MarkOf(user.SecurityStamp),
+            (await scope.ServiceProvider.GetRequiredService<PermissionService>().GetEffectivePermissionsAsync(id)).ToHashSet());
     });
 
     private static string Key(string id) => $"session:{id}";
