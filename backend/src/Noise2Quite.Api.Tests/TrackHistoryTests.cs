@@ -419,6 +419,34 @@ public class TrackHistoryTests
     }
 
     [Fact]
+    public async Task WhatIsForecast_IsForPremiumAccounts_AndNeedsAWeekOfPast()
+    {
+        var noon = Midnight(1) + 43200;
+        using var history = new History([Fly(noon, -39, -1, 9000, 900)], saved: day => day >= Today.AddDays(-2), callsign: "TST1");
+        await RecordNoise(history, 1);
+        (await history.Api.CreateClient().GetAsync("/api/forecast")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await (await AccountAsync(history, 2)).GetAsync("/api/forecast")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await (await AccountAsync(history, 3)).GetAsync("/api/forecast")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        // A station added since then has no past: the others do not wait for it.
+        var owner = await history.Api.SignInAsync("admin", "Admin123!");
+        (await owner.PostAsJsonAsync("/api/points/admin", new { id = "F999", name = "New", lat = Lat, lon = Lon, isPublic = true })).EnsureSuccessStatusCode();
+
+        // The day is read once: the arrival from the west lands in the first direction, 06.
+        using var scope = history.Api.Services.CreateScope();
+        var archive = scope.ServiceProvider.GetRequiredService<Forecast.ForecastArchive>();
+        archive.MainRunway()!.Name.Should().Be("06");
+        (await archive.CatchUpAsync(default)).Should().Be(1);
+        (await archive.CatchUpAsync(default)).Should().Be(0);
+        var row = scope.ServiceProvider.GetRequiredService<Data.AppDbContext>().ForecastDays.Single();
+        var day = JsonSerializer.Deserialize<Forecast.DayTraffic>(row.Observed!)!;
+        day.Moves.Select((h, i) => (h, i)).Where(x => x.h.Sum() > 0).Should().ContainSingle().Which.Should().BeEquivalentTo((new[] { 1, 0, 0, 0 }, 12));
+        day.Stations.Values.Should().OnlyContain(s => s.OtherHours.Sum() == 0);
+        day.Stations.Should().NotContainKey("F999");
+        day.Stations.Values.Sum(s => s.Flows[0]).Should().BeGreaterThan(0);
+    }
+
+    [Fact]
     public async Task WhichAircraft_GivesTheOneHeardFirst_WithItsLevelAndItsNearestPoint()
     {
         // Low over the airport at noon + 300 s, then the same one much higher 20 minutes later.

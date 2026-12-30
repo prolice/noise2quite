@@ -88,6 +88,14 @@ export const routes: Routes = [
       import('./features/which-aircraft/which-aircraft.component').then((m) => m.WhichAircraftComponent),
   },
   {
+    // Protected, from Premium: how busy each station should be.
+    path: 'forecast',
+    canMatch: [permissionGuard],
+    data: { permission: 'Feature.ViewNoiseForecast' },
+    loadComponent: () =>
+      import('./features/forecast/forecast.component').then((m) => m.ForecastComponent),
+  },
+  {
     // Protected: requires ViewAdminPanel permission
     path: 'admin',
     canMatch: [permissionGuard],

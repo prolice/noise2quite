@@ -27,6 +27,7 @@ public sealed class AppDbContext : IdentityDbContext<AppUser>
     public DbSet<RouteProof>            RouteProofs            => Set<RouteProof>();
     public DbSet<RouteCheckDay>         RouteCheckDays         => Set<RouteCheckDay>();
     public DbSet<LearnedAircraft>       LearnedAircraft        => Set<LearnedAircraft>();
+    public DbSet<ForecastDay>           ForecastDays           => Set<ForecastDay>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -124,6 +125,16 @@ public sealed class AppDbContext : IdentityDbContext<AppUser>
             e.HasOne(v => v.User)
              .WithMany(u => u.SavedVnps)
              .HasForeignKey(v => v.UserId);
+        });
+
+        // ── ForecastDay ──────────────────────────────────────────────
+        b.Entity<ForecastDay>(e =>
+        {
+            e.HasKey(d => d.Id);
+            e.HasIndex(d => new { d.Airport, d.Date }).IsUnique();
+            e.Property(d => d.Airport).HasMaxLength(4);
+            e.Property(d => d.Date).HasMaxLength(10);
+            e.Property(d => d.Stations).HasMaxLength(16);
         });
 
         // ── RouteCheckDay ────────────────────────────────────────────
@@ -235,6 +246,7 @@ public sealed class AppDbContext : IdentityDbContext<AppUser>
             new Permission { Id =  9, Code = PermissionCodes.AccessPremiumFeatureX, DisplayName = "Access Premium Feature X",Category = "Premium" },
             new Permission { Id = 22, Code = PermissionCodes.CheckAirportRoutes,    DisplayName = "Check Routes Flown",      Category = "Premium" },
             new Permission { Id = 23, Code = PermissionCodes.IdentifyAircraft,      DisplayName = "Identify an Aircraft",    Category = "Premium" },
+            new Permission { Id = 24, Code = PermissionCodes.ViewNoiseForecast,     DisplayName = "View the Noise Forecast", Category = "Premium" },
             // Admin
             new Permission { Id = 10, Code = PermissionCodes.ViewAdminPanel,        DisplayName = "View Admin Panel",        Category = "Admin" },
             new Permission { Id = 11, Code = PermissionCodes.ManageUsers,           DisplayName = "Manage Users",            Category = "Admin" },
@@ -285,7 +297,8 @@ public sealed class AppDbContext : IdentityDbContext<AppUser>
             new { AccessLevelId = 3, PermissionId = 18 },  // UseAddressSearch
             new { AccessLevelId = 3, PermissionId = 20 },  // KeepVnp
             new { AccessLevelId = 3, PermissionId = 22 },  // CheckAirportRoutes, once the charts are handed in
-            new { AccessLevelId = 3, PermissionId = 23 }   // IdentifyAircraft
+            new { AccessLevelId = 3, PermissionId = 23 },  // IdentifyAircraft
+            new { AccessLevelId = 3, PermissionId = 24 }   // ViewNoiseForecast
         );
 
         // PowerUser: premium + upload overlay, manage shared config, address search, routes of the airport
@@ -305,17 +318,18 @@ public sealed class AppDbContext : IdentityDbContext<AppUser>
             new { AccessLevelId = 4, PermissionId = 20 },  // KeepVnp
             new { AccessLevelId = 4, PermissionId = 21 },  // ViewAirportProcedures
             new { AccessLevelId = 4, PermissionId = 22 },  // CheckAirportRoutes
-            new { AccessLevelId = 4, PermissionId = 23 }   // IdentifyAircraft
+            new { AccessLevelId = 4, PermissionId = 23 },  // IdentifyAircraft
+            new { AccessLevelId = 4, PermissionId = 24 }   // ViewNoiseForecast
         );
 
-        // Admin: everything (permissions 1-23)
-        var adminPerms = Enumerable.Range(1, 23)
+        // Admin: everything (permissions 1-24)
+        var adminPerms = Enumerable.Range(1, 24)
             .Select(pid => new { AccessLevelId = 5, PermissionId = pid })
             .ToArray();
         b.Entity<AccessLevelPermission>().HasData(adminPerms);
 
-        // SuperAdmin: everything (permissions 1-23)
-        var superPerms = Enumerable.Range(1, 23)
+        // SuperAdmin: everything (permissions 1-24)
+        var superPerms = Enumerable.Range(1, 24)
             .Select(pid => new { AccessLevelId = 6, PermissionId = pid })
             .ToArray();
         b.Entity<AccessLevelPermission>().HasData(superPerms);

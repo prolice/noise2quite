@@ -6,6 +6,13 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.36.0-alpha', date: '2026-12-30', title: 'Noise forecast',
+    changes: [
+      { kind: 'new', text: 'Premium accounts: a forecast for today and tomorrow. For each station and each three hours it says calm, medium or busy, about how many aircraft, and whether they should be takeoffs or landings, from the usual traffic and the wind expected. It is in the View menu of the map.' },
+      { kind: 'new', text: 'The same page puts the forecasts of the last days beside what the stations heard, and says how often they were right.' },
+    ],
+  },
+  {
     version: '0.35.0-alpha', date: '2026-12-30', title: 'Which aircraft was that?',
     changes: [
       { kind: 'new', text: 'Premium accounts: a page that finds the aircraft you heard. Give an address, or your position, and a time: it lists the aircraft that flew there, with their distance, height and computed level, and opens the replay at that moment. It is in the View menu of the map.' },

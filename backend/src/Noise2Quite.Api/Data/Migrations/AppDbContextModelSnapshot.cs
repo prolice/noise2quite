@@ -350,6 +350,11 @@ namespace Noise2Quite.Api.Data.Migrations
                         },
                         new
                         {
+                            AccessLevelId = 3,
+                            PermissionId = 24
+                        },
+                        new
+                        {
                             AccessLevelId = 4,
                             PermissionId = 1
                         },
@@ -427,6 +432,11 @@ namespace Noise2Quite.Api.Data.Migrations
                         {
                             AccessLevelId = 4,
                             PermissionId = 23
+                        },
+                        new
+                        {
+                            AccessLevelId = 4,
+                            PermissionId = 24
                         },
                         new
                         {
@@ -545,6 +555,11 @@ namespace Noise2Quite.Api.Data.Migrations
                         },
                         new
                         {
+                            AccessLevelId = 5,
+                            PermissionId = 24
+                        },
+                        new
+                        {
                             AccessLevelId = 6,
                             PermissionId = 1
                         },
@@ -657,6 +672,11 @@ namespace Noise2Quite.Api.Data.Migrations
                         {
                             AccessLevelId = 6,
                             PermissionId = 23
+                        },
+                        new
+                        {
+                            AccessLevelId = 6,
+                            PermissionId = 24
                         });
                 });
 
@@ -810,6 +830,41 @@ namespace Noise2Quite.Api.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("ExternalAuthCodes");
+                });
+
+            modelBuilder.Entity("Noise2Quite.Api.Data.Entities.ForecastDay", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Airport")
+                        .IsRequired()
+                        .HasMaxLength(4)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Date")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Forecast")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Observed")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Stations")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Airport", "Date")
+                        .IsUnique();
+
+                    b.ToTable("ForecastDays");
                 });
 
             modelBuilder.Entity("Noise2Quite.Api.Data.Entities.LearnedAircraft", b =>
@@ -1073,6 +1128,14 @@ namespace Noise2Quite.Api.Data.Migrations
                             Code = "Feature.IdentifyAircraft",
                             CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
                             DisplayName = "Identify an Aircraft"
+                        },
+                        new
+                        {
+                            Id = 24,
+                            Category = "Premium",
+                            Code = "Feature.ViewNoiseForecast",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            DisplayName = "View the Noise Forecast"
                         },
                         new
                         {
