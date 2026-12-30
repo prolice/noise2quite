@@ -276,6 +276,7 @@ builder.Services.AddScoped<Noise2Quite.Api.Corridors.RouteCheckArchive>();
 builder.Services.AddHostedService<Noise2Quite.Api.Corridors.RouteCheckDailyService>();
 builder.Services.AddScoped<MeasureStore>();
 builder.Services.AddScoped<AdminGuard>();
+builder.Services.AddScoped<AccountRemoval>();
 builder.Services.Configure<EmailSettings>(builder.Configuration.GetSection(EmailSettings.Section));
 builder.Services.Configure<DataProtectionTokenProviderOptions>(o => o.TokenLifespan = PasswordResetMailer.LinkLifetime);
 builder.Services.AddSingleton<PasswordResetMailer>();

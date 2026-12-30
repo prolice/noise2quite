@@ -51,6 +51,16 @@ public sealed class SignInThrottle(TimeProvider clock)
         }
     }
 
+    /// <summary>The account is deleted: the addresses it was used from go too.</summary>
+    public void Forget(string userId)
+    {
+        lock (_lock)
+        {
+            foreach (var key in _tries.Keys.Where(k => k.User == userId).ToList()) _tries.Remove(key);
+            foreach (var key in _known.Keys.Where(k => k.User == userId).ToList()) _known.Remove(key);
+        }
+    }
+
     private int CountOf((string, string) key) => _tries.TryGetValue(key, out var t) ? t.Count : 0;
 
     private void Add((string, string) key, DateTimeOffset now)

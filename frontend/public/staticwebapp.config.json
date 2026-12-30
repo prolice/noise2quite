@@ -6,6 +6,10 @@
   },
   "routes": [
     {
+      "route": "/privacy",
+      "redirect": "/#/privacy"
+    },
+    {
       "route": "/api/*",
       "allowedRoles": ["anonymous"]
     }

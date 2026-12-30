@@ -79,6 +79,8 @@ export interface UserProfile {
   lastLoginAt: string | null;
   permissions: string[];
   externalProviders: ExternalProvider[];
+  /** False for an account that signs in with another service only. */
+  hasPassword: boolean;
 }
 
 export interface ExternalProvider {

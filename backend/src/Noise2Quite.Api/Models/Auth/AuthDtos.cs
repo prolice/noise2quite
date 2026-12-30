@@ -71,6 +71,15 @@ public sealed record ChangePasswordRequest
     public string NewPassword { get; init; } = string.Empty;
 }
 
+// ── Delete the account ────────────────────────────────────────────────────────
+
+public sealed record DeleteAccountRequest
+{
+    /// <summary>The password; the e-mail address for an account that has none.</summary>
+    [Required, MaxLength(1024)]
+    public string Confirmation { get; init; } = string.Empty;
+}
+
 // ── Forgot / Reset password ───────────────────────────────────────────────────
 
 public sealed record ForgotPasswordRequest
@@ -112,7 +121,8 @@ public sealed record UserProfileDto(
     DateTimeOffset UpdatedAt,
     DateTimeOffset? LastLoginAt,
     IReadOnlyList<string> Permissions,
-    IReadOnlyList<ExternalProviderDto> ExternalProviders
+    IReadOnlyList<ExternalProviderDto> ExternalProviders,
+    bool HasPassword
 );
 
 public sealed record ExternalProviderDto(string Provider, string ProviderKey);
