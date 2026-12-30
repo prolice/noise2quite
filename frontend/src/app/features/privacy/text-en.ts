@@ -20,6 +20,7 @@ export const PRIVACY_EN: PrivacyText = {
     ['With an account', [
       'We keep your username, your e-mail address, your password in a form that cannot be read back, the dates of creation and of last sign-in, and your access level. The name, the phone number and the other fields of the profile are optional.',
       'Your settings and the points you save are kept too. If you hand in official charts, only the name and the fingerprint of the file are kept, not the file.',
+      'If you turn on the second step of the sign-in, the secret shared with the application on your phone is kept too, and your recovery codes in a form that cannot be read back.',
       'Your e-mail address serves to sign in and to recover your account. It serves for no advertising message.',
       'If you sign in with Google, Facebook or X, that service gives us your identifier there, your name and your e-mail address. It learns that you use this site. We never see its password.',
       'Your sign-ins, the refused attempts and the changes made to accounts are noted with the number of the account, without your name or your address.',
@@ -42,7 +43,7 @@ export const PRIVACY_EN: PrivacyText = {
     ]],
     ['How long', [
       'Account and what belongs to it: until you delete it. We delete no account for lack of use.',
-      'Session: 7 days after its last use.',
+      'Session: 12 hours after you sign in.',
       'Logs of the server: 90 days.',
       'Safety copies of the accounts: one a day, erased for good after 37 days at most. A deleted account stays in them until then.',
     ]],

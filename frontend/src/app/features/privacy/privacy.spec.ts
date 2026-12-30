@@ -19,7 +19,7 @@ describe('page about privacy', () => {
     const settings = readFileSync('../backend/src/Noise2Quite.Api/appsettings.json', 'utf8');
     const infra    = readFileSync('../infra/main.bicep', 'utf8');
     const said     = texts(PRIVACY_EN).join(' ');
-    expect(said).toContain(`${/"RefreshTokenExpirationDays": (\d+)/.exec(settings)![1]} days after its last use`);
+    expect(said).toContain(`${/"SessionHours": (\d+)/.exec(settings)![1]} hours after you sign in`);
     const copies = +/daysAfterCreationGreaterThan: (\d+)/.exec(infra)![1] + +/deleteRetentionPolicy: \{[^}]*days: (\d+)/.exec(infra)![1];
     expect(said).toContain(`after ${copies} days at most`);
   });

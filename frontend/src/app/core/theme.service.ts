@@ -1,9 +1,10 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, effect, inject, signal, untracked } from '@angular/core';
+import { Router } from '@angular/router';
 import { environment } from '../../environments/environment';
 import { AuthService } from './auth/auth.service';
 import { UserProfile } from './auth/auth.models';
-import { chooseLanguage, hasChosen, language, readLanguage } from './i18n/i18n';
+import { Language, chooseLanguage, hasChosen, language, readLanguage } from './i18n/i18n';
 
 export type Theme = 'light' | 'dark';
 const KEY = 'n2q.theme';
@@ -41,9 +42,12 @@ export class ProfileThemeService {
   private readonly http  = inject(HttpClient);
   private readonly auth  = inject(AuthService);
   private readonly theme = inject(ThemeService);
+  private readonly router = inject(Router);
   private readonly url   = `${environment.apiBaseUrl}/api/user/profile`;
   /** What the profile says; undefined while it is not known, so that nothing is overwritten. */
   private saved: Theme | null | undefined;
+  /** The language of the profile, to take on this new device. */
+  private readonly spoken = signal<Language | null>(null);
 
   constructor() {
     effect(() => {
@@ -52,6 +56,11 @@ export class ProfileThemeService {
       if (signedIn) untracked(() => this.load());
     });
     effect(() => { const theme = this.theme.theme(); untracked(() => this.save(theme)); });
+    // It loads the page again. The address changes only at the end of a navigation: before, that would open the sign-in page again.
+    effect(() => {
+      const spoken = this.spoken();
+      if (spoken && !this.router.currentNavigation()) untracked(() => chooseLanguage(spoken));
+    });
   }
 
   private load(): void {
@@ -61,7 +70,7 @@ export class ProfileThemeService {
         if (this.saved) this.theme.choose(this.saved);
         // On a new device. A choice made in this browser stays.
         const spoken = readLanguage(profile.preferredLanguage);
-        if (spoken && !hasChosen()) chooseLanguage(spoken);
+        if (spoken && !hasChosen()) this.spoken.set(spoken);
         // Chosen here with the flags since: the profile follows, for the next new device.
         else if (hasChosen() && spoken !== language()) this.http.put(this.url, { preferredLanguage: language() }).subscribe({ error: () => { /* next visit */ } });
       },

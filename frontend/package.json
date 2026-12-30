@@ -1,6 +1,6 @@
 {
   "name": "frontend",
-  "version": "0.32.0-alpha",
+  "version": "0.34.0-alpha",
   "scripts": {
     "ng": "ng",
     "start": "ng serve --proxy-config proxy.conf.json",
@@ -40,6 +40,7 @@
     "leaflet": "^1.9.4",
     "leaflet-control-geocoder": "^42.0.0",
     "maplibre-gl": "^6.23.1",
+    "qrcode-generator": "^2.0.4",
     "rxjs": "~7.8.0",
     "three": "^0.188.0",
     "tslib": "^2.9.1"

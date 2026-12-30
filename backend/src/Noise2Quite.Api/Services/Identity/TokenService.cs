@@ -29,6 +29,9 @@ public sealed class TokenService
     /// </summary>
     private static readonly TimeSpan LostAnswer = TimeSpan.FromSeconds(60);
 
+    /// <summary>With less than this left, a session is over: an access token would be of no use.</summary>
+    private static readonly TimeSpan TooShort = TimeSpan.FromSeconds(5);
+
     public TokenService(
         IOptions<JwtSettings> jwt,
         AppDbContext db,
@@ -43,27 +46,32 @@ public sealed class TokenService
         _log         = log;
     }
 
-    /// <summary>Creates an access token + refresh token pair for the given user.</summary>
-    public async Task<TokenResponse> CreateTokenPairAsync(AppUser user, string? deviceInfo = null)
+    /// <summary>Creates an access token + refresh token pair for a user who just proved who they are: a new session.</summary>
+    public Task<TokenResponse> CreateTokenPairAsync(AppUser user, string? deviceInfo = null)
+        => CreateTokenPairAsync(user, DateTimeOffset.UtcNow.AddHours(_jwt.SessionHours), deviceInfo);
+
+    private async Task<TokenResponse> CreateTokenPairAsync(AppUser user, DateTimeOffset sessionEnd, string? deviceInfo)
     {
+        // No token outlives the session.
+        var expiresAt = DateTimeOffset.UtcNow.AddMinutes(_jwt.AccessTokenExpirationMin);
+        if (sessionEnd < expiresAt) expiresAt = sessionEnd;
+
         var effectivePermissions = await _permissions.GetEffectivePermissionsAsync(user.Id);
         var accessLevel = await _db.AccessLevels.FindAsync(user.AccessLevelId);
 
-        var accessToken = GenerateAccessToken(user, accessLevel?.Name ?? "Member", effectivePermissions,
-            await _permissions.MustChangePasswordAsync(user.Id));
+        var accessToken = GenerateAccessToken(user, expiresAt, accessLevel?.Name ?? "Member", effectivePermissions,
+            await _permissions.MustChangePasswordAsync(user.Id), await _permissions.MustEnableTwoFactorAsync(user.Id));
         var (refreshTokenRaw, refreshTokenHash) = GenerateRefreshToken();
 
         var refreshEntity = new RefreshToken
         {
             UserId     = user.Id,
             TokenHash  = refreshTokenHash,
-            ExpiresAt  = DateTimeOffset.UtcNow.AddDays(_jwt.RefreshTokenExpirationDays),
+            ExpiresAt  = sessionEnd,
             DeviceInfo = deviceInfo,
         };
         _db.RefreshTokens.Add(refreshEntity);
         await _db.SaveChangesAsync();
-
-        var expiresAt = DateTimeOffset.UtcNow.AddMinutes(_jwt.AccessTokenExpirationMin);
 
         return new TokenResponse(accessToken, refreshTokenRaw, expiresAt);
     }
@@ -119,7 +127,11 @@ public sealed class TokenService
             return null;
         }
 
-        if (stored.ExpiresAt <= DateTimeOffset.UtcNow)
+        // The session keeps its end. Those opened when it was seven days end sooner.
+        var now        = DateTimeOffset.UtcNow;
+        var latest     = now.AddHours(_jwt.SessionHours);
+        var sessionEnd = stored.ExpiresAt < latest ? stored.ExpiresAt : latest;
+        if (sessionEnd <= now.Add(TooShort))
         {
             _log.LogInformation("[Token] Refresh token expired for user {UserId}", stored.UserId);
             await tx.CommitAsync();
@@ -138,7 +150,7 @@ public sealed class TokenService
         if (unused is not null) unused.RevokedAt = DateTimeOffset.UtcNow;
 
         // Create new pair (also persists the new RefreshToken row)
-        var result = await CreateTokenPairAsync(stored.User, deviceInfo);
+        var result = await CreateTokenPairAsync(stored.User, sessionEnd, deviceInfo);
 
         // Link old to new for family-revocation walks
         var newHash = HashToken(result.RefreshToken);
@@ -163,8 +175,7 @@ public sealed class TokenService
     private async Task RevokeDescendantsAsync(int rootId)
     {
         var now = DateTimeOffset.UtcNow;
-        // Bounded walk: a refresh chain is at most 7 (RefreshTokenExpirationDays)
-        // × 96 (refreshes-per-day-at-15-min-cadence) = ~670 hops in the worst case.
+        // Bounded walk: a session of 12 hours (SessionHours) renewed every 15 minutes is about 50 hops.
         // We hard-cap to 10 000 as a defence-in-depth measure.
         var cursor = rootId;
         for (var i = 0; i < 10_000; i++)
@@ -202,7 +213,7 @@ public sealed class TokenService
 
     // ── Private helpers ───────────────────────────────────────────────────────
 
-    private string GenerateAccessToken(AppUser user, string accessLevel, IReadOnlyList<string> permissions, bool mustChangePassword)
+    private string GenerateAccessToken(AppUser user, DateTimeOffset expiresAt, string accessLevel, IReadOnlyList<string> permissions, bool mustChangePassword, bool mustEnableTwoFactor)
     {
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_jwt.SecretKey));
         var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
@@ -224,13 +235,14 @@ public sealed class TokenService
             claims.Add(new Claim("permission", p));
 
         if (mustChangePassword) claims.Add(new Claim(PasswordChange.ClaimType, "true"));
+        if (mustEnableTwoFactor) claims.Add(new Claim(TwoFactor.MissingClaim, "true"));
 
         var token = new JwtSecurityToken(
             issuer:   _jwt.Issuer,
             audience: _jwt.Audience,
             claims:   claims,
             notBefore: DateTime.UtcNow,
-            expires:   DateTime.UtcNow.AddMinutes(_jwt.AccessTokenExpirationMin),
+            expires:   expiresAt.UtcDateTime,
             signingCredentials: creds
         );
 

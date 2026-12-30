@@ -21,6 +21,13 @@ export interface TokenResponse {
   expiresAt: string;
 }
 
+/** Instead of the tokens, for an account with a second step: the code comes next. */
+export interface TwoFactorNeeded { twoFactorTicket: string }
+
+export interface TwoFactorState { enabled: boolean; required: boolean; recoveryCodesLeft: number }
+export interface TwoFactorSetup { secret: string; uri: string }
+export interface TwoFactorEnabled { recoveryCodes: string[]; tokens: TokenResponse }
+
 export interface RefreshRequest {
   refreshToken: string;
 }
@@ -57,6 +64,8 @@ export interface AuthUser {
   permissions: string[];
   /** The password was chosen by someone else: no permission until it is changed. */
   mustChangePassword: boolean;
+  /** An administrator without a second step: nothing of the administration until it is on. */
+  mustEnableTwoFactor: boolean;
 }
 
 export interface UserProfile {
@@ -137,6 +146,7 @@ export interface JwtPayload {
   access_level: string;
   permission: string | string[];
   must_change_password?: string;
+  must_enable_two_factor?: string;
   exp: number;
   iat: number;
   jti: string;

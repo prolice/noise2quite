@@ -9,6 +9,8 @@ public sealed class JwtSettings
     public string Issuer                     { get; set; } = "Noise2Quite";
     public string Audience                   { get; set; } = "Noise2Quite.SPA";
     public int    AccessTokenExpirationMin   { get; set; } = 15;
-    public int    RefreshTokenExpirationDays { get; set; } = 7;
+
+    /// <summary>A session ends this long after the sign-in, used or not: renewing the tokens does not make it longer.</summary>
+    public int    SessionHours               { get; set; } = 12;
 }
 

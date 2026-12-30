@@ -9,6 +9,7 @@ const API_ORIGIN = new URL(environment.apiBaseUrl, location.href).origin;
 /** Paths that should NOT receive a Bearer token. */
 const PUBLIC_URLS = [
   '/api/auth/login',
+  '/api/auth/two-factor',
   '/api/auth/register',
   '/api/auth/refresh',
   '/api/auth/forgot-password',
@@ -49,7 +50,6 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
               });
               return next(retryReq);
             }
-            if (!auth.getAccessToken()) auth.logout();   // refused, not merely unanswered
             return throwError(() => error);
           }),
         );

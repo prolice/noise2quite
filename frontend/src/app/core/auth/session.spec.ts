@@ -48,6 +48,32 @@ describe('Session and guards', () => {
   beforeEach(() => { localStorage.clear(); sessionStorage.clear(); });
   afterEach(() => { http.verify(); TestBed.inject(AuthService).ngOnDestroy(); localStorage.clear(); });
 
+  it('asks for a code when the account has a second step, then opens the page asked for', async () => {
+    start();
+    await router.navigateByUrl('/admin/users/7');
+    const auth  = TestBed.inject(AuthService);
+    const login = auth.login('me', 'secret');
+    http.expectOne(r => r.url.endsWith('/login')).flush({ twoFactorTicket: 'T' });
+    await login;
+    expect([auth.codeAsked(), auth.isLoggedIn()]).toEqual([true, false]);
+    expect(router.url).toContain('/login');
+
+    const code = auth.sendCode('123456');
+    const sent = http.expectOne(r => r.url.endsWith('/api/auth/two-factor'));
+    expect(sent.request.body).toEqual({ ticket: 'T', code: '123456' });
+    sent.flush(tokens('Feature.ViewAdminPanel'));
+    await code;
+    await vi.waitFor(() => expect(router.url).toBe('/admin/users/7'));
+    expect(auth.codeAsked()).toBe(false);
+  });
+
+  it('sends an administrator without a second step to their account', async () => {
+    signedInWith(token([], 900, { must_enable_two_factor: 'true' }));
+    start();
+    await router.navigateByUrl('/admin/users/7');
+    expect(router.url).toBe('/account');
+  });
+
   it('sends a visitor to the login page, then back to the page they asked for', async () => {
     start();
     await router.navigateByUrl('/admin/users/7?tab=vnp');
@@ -106,6 +132,34 @@ describe('Session and guards', () => {
       expect(auth.getAccessToken() !== null).toBe(kept);
       expect(auth.isLoggedIn()).toBe(kept);
     });
+
+  it.each([['/map', '/map'], ['/account', '/login?returnUrl=%2Faccount']])('a session over on %s leads to %s, and says so', async (page, then) => {
+    signedInWith(token([]));
+    start();
+    await router.navigateByUrl(page);
+    const auth  = TestBed.inject(AuthService);
+    const asked = auth.refreshAccessToken();
+    http.expectOne(() => true).flush(null, { status: 401, statusText: 'x' });
+    await asked;
+    await vi.waitFor(() => expect(router.url).toBe(then));
+    expect(auth.sessionOver()).toBe(true);
+  });
+
+  it('asks the server at the end of the last token, without anybody doing anything', async () => {
+    vi.useFakeTimers();
+    try {
+      signedInWith(token([], 40));
+      localStorage.setItem('n2q_token_expiry', new Date(Date.now() + 40_000).toISOString());
+      start();
+      const auth = TestBed.inject(AuthService);
+      await vi.advanceTimersByTimeAsync(39_000);
+      http.expectNone(() => true);
+      await vi.advanceTimersByTimeAsync(1_500);
+      http.expectOne(r => r.url.endsWith('/refresh')).flush(null, { status: 401, statusText: 'x' });
+      await vi.advanceTimersByTimeAsync(0);
+      expect([auth.isLoggedIn(), auth.sessionOver()]).toEqual([false, true]);
+    } finally { vi.useRealTimers(); }
+  });
 
   /** What another tab does: it writes the storage, then this one hears of it. */
   const otherTab = (access: string | null, refresh: string | null) => {

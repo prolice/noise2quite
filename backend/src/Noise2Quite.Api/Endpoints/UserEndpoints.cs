@@ -32,6 +32,13 @@ public static class UserEndpoints
         group.MapPost("delete",      DeleteAccount).WithName("DeleteOwnAccount")
              .RequireRateLimiting(RateLimits.Login);
 
+        // Second step of the sign-in
+        group.MapGet("two-factor",          GetTwoFactor).WithName("GetTwoFactor");
+        group.MapPost("two-factor/setup",   BeginTwoFactor).WithName("BeginTwoFactor").RequireRateLimiting(RateLimits.Login);
+        group.MapPost("two-factor/enable",  EnableTwoFactor).WithName("EnableTwoFactor").RequireRateLimiting(RateLimits.Login);
+        group.MapPost("two-factor/disable", DisableTwoFactor).WithName("DisableTwoFactor").RequireRateLimiting(RateLimits.Login);
+        group.MapPost("two-factor/codes",   RenewRecoveryCodes).WithName("RenewRecoveryCodes").RequireRateLimiting(RateLimits.Login);
+
         // Preferences
         group.MapGet("preferences",  GetPreferences).WithName("GetUserPreferences");
         group.MapPut("preferences",  SavePreferences).WithName("SaveUserPreferences");
@@ -206,6 +213,83 @@ public static class UserEndpoints
         if (!result.Succeeded) return Results.Problem("The account could not be deleted.");
         guard.Done("DeleteOwnAccount", userId);
         return Results.NoContent();
+    }
+
+    // ── Second step of the sign-in ────────────────────────────────────────────
+
+    internal static IResult CodeRefused(TwoFactor.Answer answer) => answer == TwoFactor.Answer.TooMany
+        ? Results.Json(new { error = "Too many wrong codes. Wait 15 minutes and try again." }, statusCode: StatusCodes.Status429TooManyRequests)
+        : Results.BadRequest(new { error = "This code is not right, or has already been used." });
+
+    private static async Task<IResult> GetTwoFactor(
+        ClaimsPrincipal principal, UserManager<AppUser> userManager, PermissionService permissions, TwoFactor twoFactor)
+    {
+        if (await userManager.FindByIdAsync(GetUserId(principal) ?? "") is not { } user) return Results.NotFound();
+        return Results.Ok(new TwoFactorState(user.TwoFactorEnabled, await permissions.MustEnableTwoFactorAsync(user.Id),
+            user.TwoFactorEnabled ? await twoFactor.CodesLeftAsync(user) : 0));
+    }
+
+    private static async Task<IResult> BeginTwoFactor(
+        TwoFactorBegin req, ClaimsPrincipal principal, HttpContext context, UserManager<AppUser> userManager,
+        SignInThrottle throttle, TwoFactor twoFactor)
+    {
+        if (await userManager.FindByIdAsync(GetUserId(principal) ?? "") is not { } user) return Results.NotFound();
+        if (user.TwoFactorEnabled) return Results.Conflict(new { error = "The second step is already on." });
+
+        // Whoever finds an open session must not be able to shut the owner out with their own phone.
+        if (user.PasswordHash is not null)
+        {
+            if (!throttle.TryStart(user.Id, context.Connection.RemoteIpAddress))
+                return Results.Json(new { error = "Too many wrong passwords. Wait 15 minutes and try again." },
+                    statusCode: StatusCodes.Status429TooManyRequests);
+            if (!await userManager.CheckPasswordAsync(user, req.Password)) return Results.BadRequest(new { error = "This password is not right." });
+            throttle.Succeeded(user.Id, context.Connection.RemoteIpAddress);
+        }
+
+        var (secret, uri) = await twoFactor.BeginAsync(user);
+        return Results.Ok(new TwoFactorSetup(secret, uri));
+    }
+
+    private static async Task<IResult> EnableTwoFactor(
+        TwoFactorCode req, ClaimsPrincipal principal, HttpContext context, UserManager<AppUser> userManager,
+        TwoFactor twoFactor, TokenService tokenService, AdminGuard guard)
+    {
+        if (await userManager.FindByIdAsync(GetUserId(principal) ?? "") is not { } user) return Results.NotFound();
+        if (user.TwoFactorEnabled) return Results.Conflict(new { error = "The second step is already on." });
+
+        // The first code proves that the application holds the secret: nobody is shut out by a bad reading.
+        var answer = await twoFactor.CheckAsync(user, req.Code, context.Connection.RemoteIpAddress);
+        if (answer != TwoFactor.Answer.Right) return CodeRefused(answer);
+
+        var codes = await twoFactor.EnableAsync(user);
+        await tokenService.RevokeAllAsync(user.Id);
+        guard.Done("EnableTwoFactor", user.Id);
+        return Results.Ok(new TwoFactorEnabled(codes, await tokenService.CreateTokenPairAsync(user)));
+    }
+
+    private static async Task<IResult> DisableTwoFactor(
+        TwoFactorCode req, ClaimsPrincipal principal, HttpContext context, UserManager<AppUser> userManager,
+        TwoFactor twoFactor, TokenService tokenService, AdminGuard guard)
+    {
+        if (await userManager.FindByIdAsync(GetUserId(principal) ?? "") is not { TwoFactorEnabled: true } user) return Results.NotFound();
+        var answer = await twoFactor.CheckAsync(user, req.Code, context.Connection.RemoteIpAddress);
+        if (answer != TwoFactor.Answer.Right) return CodeRefused(answer);
+
+        await twoFactor.DisableAsync(user);
+        await tokenService.RevokeAllAsync(user.Id);
+        guard.Done("DisableTwoFactor", user.Id);
+        return Results.Ok(await tokenService.CreateTokenPairAsync(user));
+    }
+
+    private static async Task<IResult> RenewRecoveryCodes(
+        TwoFactorCode req, ClaimsPrincipal principal, HttpContext context, UserManager<AppUser> userManager, TwoFactor twoFactor, AdminGuard guard)
+    {
+        if (await userManager.FindByIdAsync(GetUserId(principal) ?? "") is not { TwoFactorEnabled: true } user) return Results.NotFound();
+        var answer = await twoFactor.CheckAsync(user, req.Code, context.Connection.RemoteIpAddress);
+        if (answer != TwoFactor.Answer.Right) return CodeRefused(answer);
+
+        guard.Done("RenewRecoveryCodes", user.Id);
+        return Results.Ok(new NewRecoveryCodes(await twoFactor.NewCodesAsync(user)));
     }
 
     // ── Permissions ───────────────────────────────────────────────────────────

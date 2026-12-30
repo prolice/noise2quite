@@ -277,6 +277,8 @@ builder.Services.AddHostedService<Noise2Quite.Api.Corridors.RouteCheckDailyServi
 builder.Services.AddScoped<MeasureStore>();
 builder.Services.AddScoped<AdminGuard>();
 builder.Services.AddScoped<AccountRemoval>();
+builder.Services.AddScoped<TwoFactor>();
+builder.Services.Configure<TwoFactorSettings>(builder.Configuration.GetSection(TwoFactorSettings.Section));
 builder.Services.Configure<EmailSettings>(builder.Configuration.GetSection(EmailSettings.Section));
 builder.Services.Configure<DataProtectionTokenProviderOptions>(o => o.TokenLifespan = PasswordResetMailer.LinkLifetime);
 builder.Services.AddSingleton<PasswordResetMailer>();
@@ -532,6 +534,9 @@ using (var scope = app.Services.CreateScope())
         dbContext,
         scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>(),
         app.Configuration, app.Environment.IsDevelopment(), app.Logger);
+    await scope.ServiceProvider.GetRequiredService<TwoFactor>().ResetFromSettingsAsync(
+        app.Configuration[$"{TwoFactorSettings.Section}:{nameof(TwoFactorSettings.ResetFor)}"],
+        scope.ServiceProvider.GetRequiredService<TokenService>(), app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(AdminGuard.AuditCategory));
 }
 app.Services.GetRequiredService<PointsDataService>().Reload();
 

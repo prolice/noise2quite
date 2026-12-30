@@ -20,6 +20,7 @@ export const PRIVACY_DE: PrivacyText = {
     ['Mit einem Konto', [
       'Wir speichern Ihren Benutzernamen, Ihre E-Mail-Adresse, Ihr Passwort in einer nicht rücklesbaren Form, das Datum der Erstellung und der letzten Anmeldung sowie Ihre Zugriffsstufe. Name, Telefonnummer und die anderen Felder des Profils sind freiwillig.',
       'Auch Ihre Einstellungen und die Punkte, die Sie speichern, werden aufbewahrt. Wenn Sie amtliche Karten einreichen, werden nur Name und Fingerabdruck der Datei gespeichert, nicht die Datei.',
+      'Wenn Sie den zweiten Anmeldeschritt einschalten, wird auch das mit der App auf Ihrem Telefon geteilte Geheimnis gespeichert, und Ihre Wiederherstellungscodes in einer nicht rücklesbaren Form.',
       'Ihre E-Mail-Adresse dient dazu, Sie anzumelden und Ihr Konto wiederherzustellen. Sie dient für keinerlei Werbung.',
       'Wenn Sie sich mit Google, Facebook oder X anmelden, gibt uns dieser Dienst Ihre dortige Kennung, Ihren Namen und Ihre E-Mail-Adresse. Er erfährt, dass Sie diese Website nutzen. Sein Passwort sehen wir nie.',
       'Ihre Anmeldungen, die abgelehnten Versuche und die Änderungen an Konten werden mit der Nummer des Kontos notiert, ohne Ihren Namen oder Ihre Adresse.',
@@ -42,7 +43,7 @@ export const PRIVACY_DE: PrivacyText = {
     ]],
     ['Wie lange', [
       'Konto und was dazu gehört: bis Sie es löschen. Wir löschen kein Konto, weil es nicht genutzt wird.',
-      'Sitzung: 7 Tage nach der letzten Nutzung.',
+      'Sitzung: 12 Stunden nach der Anmeldung.',
       'Protokolle des Servers: 90 Tage.',
       'Sicherungskopien der Konten: eine pro Tag, nach höchstens 37 Tagen endgültig gelöscht. Ein gelöschtes Konto bleibt bis dahin darin.',
     ]],
