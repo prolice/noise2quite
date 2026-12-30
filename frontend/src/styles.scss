@@ -421,3 +421,33 @@ path.is-pointed { animation: aero-flash 1s ease-in-out 3; }
   dl div { padding: 7px 9px; border-radius: 8px; background: #f1f5f9; min-width: 0; } dl div:last-child:nth-child(odd) { grid-column: 1 / -1; }
   dt { color: #526077; font-size: 10.5px; line-height: 1.25; } dd { margin: 2px 0 0; font-size: 13.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
   .dev-popup & &__note { padding: 0 14px 12px; } &__note { color: #8a5a00; font-size: 11.5px; } }
+
+/* ── Noise forecast on the map: a halo by station, the runway in use ── */
+.fc-halo { position: relative; width: 0; height: 0; cursor: pointer;
+  i, b { position: absolute; transform: translate(-50%, -50%); border-radius: 50%; }
+  i { width: var(--size); height: var(--size); background: radial-gradient(circle, color-mix(in srgb, var(--tone) 78%, transparent) 30%, color-mix(in srgb, var(--tone) 34%, transparent) 70%, transparent 72%);
+    transition: width .7s cubic-bezier(.3, 1.4, .5, 1), height .7s cubic-bezier(.3, 1.4, .5, 1), background .5s; animation: fc-breathe 2.6s ease-in-out infinite; }
+  b { top: calc(var(--size) / -2 - 4px); padding: 0 6px; border-radius: 9px; background: #0f1b30; color: #fff; font: 700 12px/18px system-ui, sans-serif; transition: top .7s; }
+  &.is-calm i { animation: none; }
+  &.is-mine i { outline: 3px solid #1d4ed8; outline-offset: 2px; }
+}
+.fc-axis { animation: fc-flow 1.1s linear infinite; }
+@keyframes fc-breathe { 50% { transform: translate(-50%, -50%) scale(1.14); } }
+@keyframes fc-flow { to { stroke-dashoffset: -18; } }
+
+/* The levels of the moment would hide the halos, and are not about the hour shown. */
+.has-forecast .vnp-marker { display: none !important; }
+
+/* ── "Which aircraft was that?" on the map ── */
+.is-picking { cursor: crosshair !important; }
+/* Whatever is under the mouse, the click gives the place. */
+.is-picking .leaflet-interactive, .is-picking .leaflet-marker-icon, .is-picking .leaflet-marker-icon * { pointer-events: none !important; }
+.wa-place { position: relative; width: 0; height: 0;
+  b, i { position: absolute; border-radius: 50%; transform: translate(-50%, -50%); }
+  b { width: 18px; height: 18px; border: 4px solid #fff; background: #d97706; box-shadow: 0 2px 8px rgba(0, 0, 0, .45); }
+  i { width: 20px; height: 20px; border: 3px solid #d97706; animation: wa-ring 2.4s ease-out infinite; } i + i { animation-delay: 1.2s; }
+}
+@keyframes wa-ring { to { width: 110px; height: 110px; opacity: 0; } }
+.wa-plane { opacity: .75; } .wa-plane--best { opacity: 1; filter: drop-shadow(0 0 7px #f59e0b); }
+.leaflet-tooltip.wa-distance { padding: 1px 7px; border: 0; border-radius: 9px; background: #b45309; color: #fff; font-weight: 700; &::before { display: none; } }
+@media (prefers-reduced-motion: reduce) { .fc-halo i, .fc-axis, .wa-place i { animation: none; } }

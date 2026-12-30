@@ -1,104 +1,105 @@
 <div class="admin-page measures">
-  <nav class="admin-topbar" role="navigation" aria-label="Admin navigation">
-    <a class="admin-topbar__brand" routerLink="/map" title="Noise2Quite — back to map">🎧 Noise2Quite</a>
+  <nav class="admin-topbar" role="navigation" [attr.aria-label]="'Admin navigation' | t">
+    <a class="admin-topbar__brand" routerLink="/map" [title]="'Noise2Quite — back to map' | t">🎧 Noise2Quite</a>
     <span class="admin-topbar__sep"></span>
-    <span class="admin-topbar__section">Admin</span>
+    <span class="admin-topbar__section">{{ 'Admin' | t }}</span>
     <div class="admin-topbar__nav">
-      <a class="admin-topbar__nav-link" routerLink="/admin">Users</a>
-      <a class="admin-topbar__nav-link" routerLink="/admin/access-levels">Roles</a>
-      <a class="admin-topbar__nav-link" routerLink="/admin/nights">Night runs</a>
-      <a class="admin-topbar__nav-link" routerLink="/admin/stations">Stations</a>
-      <a class="admin-topbar__nav-link" routerLink="/admin/measures">Measures</a>
-      <a class="admin-topbar__nav-link" routerLink="/admin/analysis">Noise analysis</a>
-      <a class="admin-topbar__nav-link admin-topbar__nav-link--active" routerLink="/admin/charts" aria-current="page">Route charts</a>
-      <a class="admin-topbar__nav-link" routerLink="/admin/route-check">Route check</a>
+      <a class="admin-topbar__nav-link" routerLink="/admin">{{ 'Users' | t }}</a>
+      <a class="admin-topbar__nav-link" routerLink="/admin/access-levels">{{ 'Roles' | t }}</a>
+      <a class="admin-topbar__nav-link" routerLink="/admin/nights">{{ 'Night runs' | t }}</a>
+      <a class="admin-topbar__nav-link" routerLink="/admin/stations">{{ 'Stations' | t }}</a>
+      <a class="admin-topbar__nav-link" routerLink="/admin/measures">{{ 'Measures' | t }}</a>
+      <a class="admin-topbar__nav-link" routerLink="/admin/analysis">{{ 'Noise analysis' | t }}</a>
+      <a class="admin-topbar__nav-link admin-topbar__nav-link--active" routerLink="/admin/charts" aria-current="page">{{ 'Route charts' | t }}</a>
+      <a class="admin-topbar__nav-link" routerLink="/admin/route-check">{{ 'Route check' | t }}</a>
+      <a class="admin-topbar__nav-link" routerLink="/admin/forecast">{{ 'Forecast' | t }}</a>
+      <a class="admin-topbar__nav-link" routerLink="/admin/which-aircraft">{{ 'Which aircraft' | t }}</a>
     </div>
     <span class="admin-topbar__spacer"></span>
     <button type="button" class="admin-topbar__back look" (click)="theme.toggle()"
-            [attr.aria-label]="theme.theme() === 'dark' ? 'Light theme' : 'Dark theme'">{{ theme.theme() === 'dark' ? '☀' : '☾' }}</button>
-    <a class="admin-topbar__back" routerLink="/map">← Map</a>
+            [attr.aria-label]="theme.theme() === 'dark' ? ('Light theme' | t) : ('Dark theme' | t)">{{ theme.theme() === 'dark' ? '☀' : '☾' }}</button>
+    <a class="admin-topbar__back" routerLink="/map">← {{ 'Map' | t }}</a>
   </nav>
 
   <main class="admin-content">
-    @if (error()) { <div class="note note--bad" role="alert">⚠ {{ error() }} <button type="button" class="b" (click)="load()">Try again</button></div> }
+    @if (error()) { <div class="note note--bad" role="alert">⚠ {{ error() }} <button type="button" class="b" (click)="load()">{{ 'Try again' | t }}</button></div> }
     @if (answer(); as a) { <div class="note" [class.note--bad]="a.bad" [class.note--good]="!a.bad" role="status">{{ a.bad ? '⚠' : '✓' }} {{ a.text }}</div> }
 
     <header class="head">
       <div>
-        <h1>Route charts</h1>
-        <p>The published routes{{ asked() ? ' of ' + asked()!.airport : '' }} may not be handed out. A Premium account sees how the flights followed them once it has
-          handed in the official charts listed here, exactly as downloaded from the publisher. Accounts that already receive the routes hand in nothing.</p>
+        <h1>{{ 'Route charts' | t }}</h1>
+        <p>{{ 'The published routes{0} may not be handed out. A Premium account sees how the flights followed them once it has handed in the official charts listed here, exactly as downloaded from the publisher. Accounts that already receive the routes hand in nothing.' | t:(asked() ? (' ' + ('of {0}' | t:(asked()!.airport))) : '') }}</p>
       </div>
     </header>
 
     @if (asked(); as a) {
       <div class="tiles">
-        <div class="tile"><b>{{ a.documents.length }}</b><span>{{ a.documents.length === 1 ? 'chart asked for' : 'charts asked for' }}</span></div>
-        <div class="tile"><b>{{ a.accounts }}</b><span>{{ a.accounts === 1 ? 'account handed them all in' : 'accounts handed them all in' }}</span></div>
-        <div class="tile"><b>{{ a.setUtc ? (a.setUtc | date:'d MMM y') : '—' }}</b><span>{{ a.setUtc ? 'last change' : 'nothing asked for: the check is closed' }}</span></div>
+        <div class="tile"><b>{{ a.documents.length }}</b><span>{{ a.documents.length === 1 ? ('chart asked for' | t) : ('charts asked for' | t) }}</span></div>
+        <div class="tile"><b>{{ a.accounts }}</b><span>{{ a.accounts === 1 ? ('account handed them all in' | t) : ('accounts handed them all in' | t) }}</span></div>
+        <div class="tile"><b>{{ a.setUtc ? (a.setUtc | date:'d MMM y') : '—' }}</b><span>{{ a.setUtc ? ('last change' | t) : ('nothing asked for: the check is closed' | t) }}</span></div>
       </div>
 
-      <section class="card" aria-label="Charts asked for">
-        <header class="card__head"><h2>Charts asked for</h2><span>{{ rows().length }} of {{ max }} · the fingerprint comes from the file, it is never typed</span></header>
+      <section class="card" [attr.aria-label]="'Charts asked for' | t">
+        <header class="card__head"><h2>{{ 'Charts asked for' | t }}</h2><span>{{ '{0} of {1} · the fingerprint comes from the file, it is never typed' | t:(rows().length):max }}</span></header>
 
         <ol class="charts">
           @for (r of rows(); track $index; let i = $index) {
             <li class="chart">
-              <label class="chart__f chart__f--id">Short name
+              <label class="chart__f chart__f--id">{{ 'Short name' | t }}
                 <input [value]="r.id" (input)="set(i, 'id', $event)" maxlength="24" placeholder="SID01" autocomplete="off" spellcheck="false" />
               </label>
-              <label class="chart__f chart__f--title">Title shown to the account
-                <input [value]="r.title" (input)="set(i, 'title', $event)" maxlength="80" placeholder="Departures, runway 06" autocomplete="off" />
+              <label class="chart__f chart__f--title">{{ 'Title shown to the account' | t }}
+                <input [value]="r.title" (input)="set(i, 'title', $event)" maxlength="80" [placeholder]="'Departures, runway 06' | t" autocomplete="off" />
               </label>
-              <label class="chart__f chart__f--url">Address of the file at the publisher
+              <label class="chart__f chart__f--url">{{ 'Address of the file at the publisher' | t }}
                 <input [value]="r.url" (input)="set(i, 'url', $event)" maxlength="300" placeholder="https://…/chart_v01.pdf" autocomplete="off" spellcheck="false" inputmode="url" />
               </label>
               <div class="chart__f chart__f--file">
-                <span>File in force</span>
+                <span>{{ 'File in force' | t }}</span>
                 <div class="chart__print">
                   <label class="b chart__pick">
-                    <input type="file" accept="application/pdf,.pdf" (change)="choose(i, $event)" [attr.aria-label]="'File in force of chart ' + (r.id || i + 1)" />
-                    {{ r.sha256 ? 'Replace the file' : 'Choose the file' }}
+                    <input type="file" accept="application/pdf,.pdf" (change)="choose(i, $event)" [attr.aria-label]="(('File in force of chart {0}' | t:(r.id || i + 1)))" />
+                    {{ r.sha256 ? ('Replace the file' | t) : ('Choose the file' | t) }}
                   </label>
                   @if (r.sha256) {
                     <code [title]="r.sha256">{{ r.sha256.slice(0, 12) }}…{{ r.sha256.slice(-6) }}</code>
                     @if (r.file) { <small>{{ r.file }}</small> }
-                  } @else { <small>▲ no file yet</small> }
+                  } @else { <small>▲ {{ 'no file yet' | t }}</small> }
                 </div>
               </div>
-              <button type="button" class="b chart__remove" (click)="remove(i)" [attr.aria-label]="'Remove chart ' + (r.id || i + 1)">Remove</button>
+              <button type="button" class="b chart__remove" (click)="remove(i)" [attr.aria-label]="(('Remove chart {0}' | t:(r.id || i + 1)))">{{ 'Remove' | t }}</button>
             </li>
           } @empty {
-            <li class="chart chart--none">No chart is asked for: only the accounts that already receive the routes see how they are followed.</li>
+            <li class="chart chart--none">{{ 'No chart is asked for: only the accounts that already receive the routes see how they are followed.' | t }}</li>
           }
         </ol>
 
-        <button type="button" class="b" (click)="add()" [disabled]="rows().length >= max">+ Add a chart</button>
+        <button type="button" class="b" (click)="add()" [disabled]="rows().length >= max">+ {{ 'Add a chart' | t }}</button>
 
-        <label class="chart__f chart__f--page">Page of the airport at the publisher — shown when a link no longer answers
+        <label class="chart__f chart__f--page">{{ 'Page of the airport at the publisher — shown when a link no longer answers' | t }}
           <input [value]="page()" (input)="page.set($any($event.target).value)" maxlength="300" placeholder="https://…" autocomplete="off" spellcheck="false" inputmode="url" />
         </label>
 
         @if (replaced().length) {
-          <p class="note note--warn" role="status">▲ New file for {{ replaced().join(', ') }}: the accounts that handed in the former one lose their access until they send the new file.</p>
+          <p class="note note--warn" role="status">▲ {{ 'New file for {0}: the accounts that handed in the former one lose their access until they send the new file.' | t:(replaced().join(', ')) }}</p>
         }
         <div class="charts__actions">
-          <button type="button" class="b b--main" (click)="save()" [disabled]="busy() || !changed() || !!problem()">Save</button>
+          <button type="button" class="b b--main" (click)="save()" [disabled]="busy() || !changed() || !!problem()">{{ 'Save' | t }}</button>
           @if (changed() && rows().length && problem()) { <span class="charts__problem">{{ problem() }}</span> }
           <span class="charts__spacer"></span>
-          @if (a.documents.length) { <button type="button" class="b b--bad" (click)="askNothing()" [disabled]="busy()">Ask for nothing</button> }
+          @if (a.documents.length) { <button type="button" class="b b--bad" (click)="askNothing()" [disabled]="busy()">{{ 'Ask for nothing' | t }}</button> }
         </div>
       </section>
 
-      <section class="card how" aria-label="How it works">
-        <header class="card__head"><h2>How it works</h2></header>
+      <section class="card how" [attr.aria-label]="'How it works' | t">
+        <header class="card__head"><h2>{{ 'How it works' | t }}</h2></header>
         <ol>
-          <li>Download each chart from the publisher and choose it here: its fingerprint (SHA-256) is computed in this browser. The file is not sent.</li>
-          <li>The account finds the same links in its profile, downloads the files and hands them in. A file is accepted only when it is, bit for bit, the one chosen here.</li>
-          <li>Only a receipt is kept: which chart, which fingerprint, when. The file itself is not stored.</li>
-          <li>When the publisher issues a new version of a chart, replace its address and its file: the access closes until the account sends the new one.</li>
+          <li>{{ 'Download each chart from the publisher and choose it here: its fingerprint (SHA-256) is computed in this browser. The file is not sent.' | t }}</li>
+          <li>{{ 'The account finds the same links in its profile, downloads the files and hands them in. A file is accepted only when it is, bit for bit, the one chosen here.' | t }}</li>
+          <li>{{ 'Only a receipt is kept: which chart, which fingerprint, when. The file itself is not stored.' | t }}</li>
+          <li>{{ 'When the publisher issues a new version of a chart, replace its address and its file: the access closes until the account sends the new one.' | t }}</li>
         </ol>
       </section>
-    } @else if (!error()) { <p class="admin-loading">Loading…</p> }
+    } @else if (!error()) { <p class="admin-loading">{{ 'Loading…' | t }}</p> }
   </main>
 </div>

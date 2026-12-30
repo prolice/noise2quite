@@ -1,3 +1,4 @@
+import { fromServer } from '../shared/server-texts';
 import { DecimalPipe } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterNextRender, computed, inject, signal } from '@angular/core';
@@ -8,6 +9,7 @@ import { Station } from '../../../core/models/station.models';
 import { AdminService } from '../../../core/services/admin.service';
 import { ThemeService } from '../../../core/theme.service';
 import { FeedState, LIVE_S, STATE_TEXT, WIND_LIMIT, bandPath, inside, localStamp, veils, bytes, compass, feedState, fieldOf, lasting, latestOf, levelAxis, linePath, rampStep, shareStep, short, spark, ticks } from './measure-figures';
+import { locale, TextPipe, tr } from '../../../core/i18n/i18n';
 
 const POLL_MS = 15_000, DAY_EVERY_S = 60;
 type Sort = 'station' | 'leq' | 'coverage';
@@ -16,7 +18,7 @@ type Sort = 'station' | 'leq' | 'coverage';
 @Component({
   selector: 'app-admin-measures',
   standalone: true,
-  imports: [DecimalPipe, RouterLink],
+  imports: [DecimalPipe, RouterLink, TextPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './measures.component.html',
   styleUrls: ['../_admin-shared.scss', './measures.component.scss'],
@@ -82,7 +84,7 @@ export class AdminMeasuresComponent {
         if (date && (date !== this.dayOf || (date === last && (o.store.lastAt ?? 0) - this.dayAt >= DAY_EVERY_S))) this.loadDay(date, o.store.lastAt ?? 0);
         if (!date) this.day.set(null);
       },
-      error: e => this.error.set(e?.status === 0 ? 'The server does not answer.' : `The measures cannot be read (${e?.status ?? '?'}).`),
+      error: e => this.error.set(e?.status === 0 ? tr('The server does not answer.') : tr('The measures cannot be read ({0}).', e?.status ?? '?')),
     });
   }
 
@@ -126,9 +128,9 @@ export class AdminMeasuresComponent {
   // ── State of the feed ─────────────────────────────────────────────────────
 
   readonly zone = computed(() => this.overview()?.timezone ?? 'UTC');
-  private readonly clockFormat = computed(() => new Intl.DateTimeFormat('en-GB', { timeZone: this.zone(), hour: '2-digit', minute: '2-digit' }));
-  private readonly secondFormat = computed(() => new Intl.DateTimeFormat('en-GB', { timeZone: this.zone(), hour: '2-digit', minute: '2-digit', second: '2-digit' }));
-  private readonly dateFormat = computed(() => new Intl.DateTimeFormat('en-GB', { timeZone: this.zone(), weekday: 'short', day: 'numeric', month: 'short' }));
+  private readonly clockFormat = computed(() => new Intl.DateTimeFormat(locale(), { timeZone: this.zone(), hour: '2-digit', minute: '2-digit' }));
+  private readonly secondFormat = computed(() => new Intl.DateTimeFormat(locale(), { timeZone: this.zone(), hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+  private readonly dateFormat = computed(() => new Intl.DateTimeFormat(locale(), { timeZone: this.zone(), weekday: 'short', day: 'numeric', month: 'short' }));
   clock(unix: number): string { return this.clockFormat().format(unix * 1000); }
   clockS(unix: number): string { return this.secondFormat().format(unix * 1000); }
   dayName(date: string): string { return this.dateFormat().format(new Date(`${date}T12:00:00Z`)); }
@@ -166,13 +168,13 @@ export class AdminMeasuresComponent {
     if (!at) return;
     this.busy.set(true);
     this.api.setMeasureCampaign(at).subscribe({
-      next: c => { this.busy.set(false); this.answer.set({ bad: false, text: `Measures are recorded until ${this.when(c.until)}.` }); this.load(); },
-      error: e => { this.busy.set(false); this.answer.set({ bad: true, text: e?.error?.detail ?? (e?.status === 403 ? 'Your account may not manage the public stations.' : `The stop time could not be set (${e?.status ?? '?'}).`) }); },
+      next: c => { this.busy.set(false); this.answer.set({ bad: false, text: tr('Measures are recorded until {0}.', this.when(c.until)) }); this.load(); },
+      error: e => { this.busy.set(false); this.answer.set({ bad: true, text: fromServer(e?.error?.detail) ?? (e?.status === 403 ? tr('Your account may not manage the public stations.') : tr('The stop time could not be set ({0}).', e?.status ?? '?')) }); },
     });
   }
   stopNow(): void {
-    if (!confirm('Nothing more will be kept and the collectors will stop listening within a minute. Stop the campaign now?')) return;
-    this.api.stopMeasureCampaign().subscribe({ next: () => { this.answer.set({ bad: false, text: 'Campaign stopped.' }); this.load(); }, error: e => this.say(e, 'The campaign could not be stopped') });
+    if (!confirm(tr('Nothing more will be kept and the collectors will stop listening within a minute. Stop the campaign now?'))) return;
+    this.api.stopMeasureCampaign().subscribe({ next: () => { this.answer.set({ bad: false, text: tr('Campaign stopped.') }); this.load(); }, error: e => this.say(e, tr('The campaign could not be stopped')) });
   }
   readonly stateText = computed(() => STATE_TEXT[this.state()]);
   readonly age = computed(() => { const at = this.overview()?.store.lastAt; return at == null ? null : Math.max(0, this.now() - at); });
@@ -186,7 +188,7 @@ export class AdminMeasuresComponent {
   }));
   readonly alive = computed(() => this.collectors().filter(c => c.state === 'live').length);
 
-  nameOf(station: number): string { return this.points().find(p => p.id === `F${station}`)?.name ?? 'No virtual station at this meter'; }
+  nameOf(station: number): string { return this.points().find(p => p.id === `F${station}`)?.name ?? tr('No virtual station at this meter'); }
   hasTwin(station: number): boolean { return this.points().some(p => p.id === `F${station}`); }
 
   // ── Where the meters stand ────────────────────────────────────────────────
@@ -226,7 +228,7 @@ export class AdminMeasuresComponent {
     const d = this.day();
     if (!d) return [];
     const list = veils(d.ranges, d.start, d.end), later = this.running() && this.now() < d.end;
-    return list.map((v, i) => ({ ...v, text: v.width < 6 ? '' : i === list.length - 1 && v.from + v.width > 99.9 && later ? 'not yet' : 'not recorded', right: v.from + v.width > 50 }));
+    return list.map((v, i) => ({ ...v, text: v.width < 6 ? '' : i === list.length - 1 && v.from + v.width > 99.9 && later ? tr('not yet') : tr('not recorded'), right: v.from + v.width > 50 }));
   });
 
   readonly sorted = computed(() => {
@@ -263,7 +265,7 @@ export class AdminMeasuresComponent {
     if (!c || !d || !s) return null;
     const from = d.start + c.bucket * d.bucket, span = this.spanOf(d, c.bucket);
     return { x: c.x, y: c.y, station: c.station, time: `${this.clock(from)}–${this.clock(from + d.bucket)}`, seconds: s.bucketSeconds[c.bucket], span, leq: s.bucketLeq[c.bucket],
-      outside: span > 0 ? '' : from >= d.until && this.running() && this.now() < d.end ? 'Not yet reached' : 'Nothing was to be recorded' };
+      outside: span > 0 ? '' : from >= d.until && this.running() && this.now() < d.end ? tr('Not yet reached') : tr('Nothing was to be recorded') };
   });
 
   moveHeat(event: PointerEvent, station: number): void {
@@ -381,16 +383,16 @@ export class AdminMeasuresComponent {
   // ── Key of the collectors, files ──────────────────────────────────────────
 
   newKey(): void {
-    if (this.overview()?.keyCreatedUtc && !confirm('The present key will stop working at once: every collector must be given the new one. Make a new key?')) return;
+    if (this.overview()?.keyCreatedUtc && !confirm(tr('The present key will stop working at once: every collector must be given the new one. Make a new key?'))) return;
     this.busy.set(true);
     this.api.newMeasureKey().subscribe({
       next: k => { this.key.set(k.key); this.copied.set(false); this.busy.set(false); this.answer.set(null); this.load(); },
-      error: e => { this.busy.set(false); this.say(e, 'The key could not be made'); },
+      error: e => { this.busy.set(false); this.say(e, tr('The key could not be made')); },
     });
   }
   removeKey(): void {
-    if (!confirm('No collector will be able to send any more. Remove the key?')) return;
-    this.api.removeMeasureKey().subscribe({ next: () => { this.key.set(null); this.answer.set({ bad: false, text: 'Key removed.' }); this.load(); }, error: e => this.say(e, 'The key could not be removed') });
+    if (!confirm(tr('No collector will be able to send any more. Remove the key?'))) return;
+    this.api.removeMeasureKey().subscribe({ next: () => { this.key.set(null); this.answer.set({ bad: false, text: tr('Key removed.') }); this.load(); }, error: e => this.say(e, tr('The key could not be removed')) });
   }
   copyKey(): void { const k = this.key(); if (k) navigator.clipboard?.writeText(k).then(() => this.copied.set(true), () => {}); }
 
@@ -403,18 +405,18 @@ export class AdminMeasuresComponent {
         link.href = URL.createObjectURL(file); link.download = `${this.overview()?.airport ?? 'measures'}-${station}-${date}.csv`;
         link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
       },
-      error: e => this.say(e, 'The file could not be made'),
+      error: e => this.say(e, tr('The file could not be made')),
     });
   }
   removeDay(): void {
     const date = this.date();
-    if (!date || !confirm(`Remove every measure of ${this.dayName(date)}? This cannot be undone.`)) return;
+    if (!date || !confirm(tr('Remove every measure of {0}? This cannot be undone.', this.dayName(date)))) return;
     this.api.removeMeasureDay(date).subscribe({
       next: () => { this.answer.set({ bad: false, text: `${this.dayName(date)} removed.` }); this.date.set(null); this.day.set(null); this.hour.set(null); this.dayOf = ''; this.load(); },
-      error: e => this.say(e, 'The day could not be removed'),
+      error: e => this.say(e, tr('The day could not be removed')),
     });
   }
   private say(e: { status?: number }, text: string): void {
-    this.answer.set({ bad: true, text: e?.status === 403 ? `${text}: your account may not manage the public stations.` : `${text} (${e?.status ?? '?'}).` });
+    this.answer.set({ bad: true, text: e?.status === 403 ? `${text}. ${tr('Your account may not manage the public stations.')}` : `${text} (${e?.status ?? '?'}).` });
   }
 }

@@ -41,5 +41,5 @@ export class ReleaseListComponent {
   @Input() running: string | null = null;
   @Input() runningSays = 'This version';
   readonly stageOf = stageOf;
-  readonly names = { new: 'New', better: 'Better', fixed: 'Fixed' };
+  @Input() names = { new: 'New', better: 'Better', fixed: 'Fixed' };
 }

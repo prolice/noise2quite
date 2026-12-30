@@ -37,6 +37,7 @@ export const PRIVACY_FR: PrivacyText = {
       'Le site et ses données sont hébergés par Microsoft Azure, dans la région Europe de l’Ouest.',
       'Les fonds de carte et les photos d’avions viennent directement d’autres services, comme OpenStreetMap, CARTO, VersaTiles, la NASA ou Planespotters. Comme pour toute page web, ils reçoivent votre adresse IP. Certains sont hors de l’Union européenne.',
       'Le texte d’une adresse que vous cherchez est envoyé à Nominatim, le service d’OpenStreetMap.',
+      'Le lieu que vous donnez dans « Quel était cet avion ? » est arrondi à 10 m environ, ne sert qu’à la réponse, et n’est écrit ni dans notre base de données ni dans les journaux. La position de votre appareil n’est utilisée que si vous appuyez sur le bouton et si votre navigateur l’autorise.',
     ]],
     ['Avions', [
       'Les positions affichées sont envoyées par les avions eux-mêmes et reçues par des réseaux publics. Un avion peut appartenir à un particulier : si le vôtre est affiché et que cela vous pose problème, écrivez-nous.',

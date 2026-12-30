@@ -37,6 +37,7 @@ export const PRIVACY_NL: PrivacyText = {
       'De site en haar gegevens staan bij Microsoft Azure, in de regio West-Europa.',
       'De achtergronden van de kaart en de foto’s van vliegtuigen komen rechtstreeks van andere diensten, zoals OpenStreetMap, CARTO, VersaTiles, NASA of Planespotters. Zoals bij elke webpagina krijgen zij uw IP-adres. Sommige zijn buiten de Europese Unie.',
       'De tekst van een adres dat u zoekt, wordt naar Nominatim gestuurd, de dienst van OpenStreetMap.',
+      'De plaats die u opgeeft in “Welk vliegtuig was dat?” wordt afgerond op ongeveer 10 m, dient alleen voor het antwoord, en wordt noch in onze database noch in de logboeken geschreven. De positie van uw toestel wordt alleen gebruikt als u op de knop drukt en uw browser het toestaat.',
     ]],
     ['Vliegtuigen', [
       'De getoonde posities worden door de vliegtuigen zelf uitgezonden en door openbare netwerken ontvangen. Een vliegtuig kan van een particulier zijn: als het uwe getoond wordt en dat voor u een probleem is, schrijf ons.',

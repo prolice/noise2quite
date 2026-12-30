@@ -37,7 +37,7 @@ import { AircraftLabel, placeLabels } from './aircraft-label';
 import { ReplayNoiseService } from '../../services/replay-noise.service';
 import { ReplayService } from '../../services/replay.service';
 import { TrackHistoryService } from '../../services/track-history.service';
-import { HistoryTrack } from '../../../../core/models/history.models';
+import { HistoryTrack, PlaceAircraft } from '../../../../core/models/history.models';
 import { ReplayBarComponent } from '../replay-bar/replay-bar.component';
 import { keepPopupFitted } from '../../services/popup-fit';
 import { TrafficOrchestrationService } from '../../services/traffic-orchestration.service';
@@ -97,6 +97,10 @@ import { AeroLayersService } from '../../aero/aero-layers.service';
 import { AERO_LAYERS } from '../../../../core/models/aero.models';
 import { ModalFocusDirective } from '../../../../shared/directives/modal-focus.directive';
 import { weatherText } from './weather-text';
+import { shieldWindows } from '../../services/window-shield';
+import { ForecastStore } from '../../../forecast/forecast-store';
+import { ForecastWindowComponent } from '../../../forecast/forecast-window.component';
+import { WhichAircraftWindow, WhichAircraftWindowComponent } from '../../../which-aircraft/which-aircraft-window.component';
 
 // ── Leaflet default icon fix ──────────────────────────────────────────────────
 function fixLeafletIconPaths(): void {
@@ -208,7 +212,7 @@ const POPUP_HANDLES = '.acp__header, .acp__compact, .npp__header, .npp__compact,
   selector: 'app-map',
   standalone: true,
   providers: [MapSceneService],
-  imports: [CommonModule, FormsModule, DatePipe, ListeningConeComponent, TrackBundleComponent, TrackFilterComponent, ReplayBarComponent, DraggableDirective, Map3dComponent, BarMenuComponent, WhatsNewComponent, ReliabilityComponent, StationTableComponent, AirportLayersComponent, ModalFocusDirective, HelpComponent, FlagComponent, TextPipe],
+  imports: [CommonModule, FormsModule, DatePipe, ListeningConeComponent, TrackBundleComponent, TrackFilterComponent, ReplayBarComponent, DraggableDirective, Map3dComponent, BarMenuComponent, WhatsNewComponent, ReliabilityComponent, ForecastWindowComponent, WhichAircraftWindowComponent, StationTableComponent, AirportLayersComponent, ModalFocusDirective, HelpComponent, FlagComponent, TextPipe],
   templateUrl: './map.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./map.component.scss', './top-bar.scss'],
@@ -449,6 +453,19 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     this.setMode('replay');
   }
 
+  /** Both draw on the map and stand at the same place: one at a time. */
+  toggleFeature(which: 'forecast' | 'which'): void {
+    const [asked, other] = which === 'forecast' ? [this.forecastStore, this.whichWindow] : [this.whichWindow, this.forecastStore];
+    other.open.set(false);
+    asked.open.update(on => !on);
+  }
+
+  /** The replay a little before this aircraft is the nearest to the place asked. */
+  watchAircraft(aircraft: PlaceAircraft): void {
+    this.replay.ask(aircraft.nearestUtc - 30, aircraft.icao24);
+    this.setMode('replay');
+  }
+
   /** Keeps the mode and the moment in the address, so that a link or a refresh finds them again. */
   private setAddress(queryParams: Params | null): void {
     void this.router.navigate(['/map'], { queryParams: queryParams ?? {}, replaceUrl: true });
@@ -465,6 +482,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   /** How far the levels can be trusted: told at the first visit. */
   readonly reliability    = inject(Reliability);
   readonly stationTable   = inject(StationTable);
+  readonly forecastStore  = inject(ForecastStore);
+  readonly whichWindow    = inject(WhichAircraftWindow);
   /** Runways, beacons, routes and airspace of the airport, behind the noise. */
   readonly aero           = inject(AeroLayersService);
   readonly aeroLayers     = AERO_LAYERS;
@@ -577,6 +596,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   readonly canEditVnp     = computed(() => this.authSvc.hasPermission('Feature.EditVnp'));
   readonly canDeleteVnp   = computed(() => this.authSvc.hasPermission('Feature.DeleteVnp'));
   /** Without it, the points of this user disappear when they sign out. */
+  readonly canForecast    = computed(() => this.authSvc.hasPermission('Feature.ViewNoiseForecast'));
+  readonly canIdentify    = computed(() => this.authSvc.hasPermission('Feature.IdentifyAircraft'));
   readonly canKeepVnp     = computed(() => this.authSvc.hasPermission('Feature.KeepVnp'));
   /** The three above are for the user's own points; this one for those that everybody sees. */
   readonly canManagePublicVnp = computed(() => this.authSvc.hasPermission('Feature.ManagePublicVnp'));
@@ -922,6 +943,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     this.traffic.disable();
     this.orchestration.disable();
     this.footprint.detach();
+    this.unshield?.();
     this.map?.remove();
   }
 
@@ -1825,12 +1847,14 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     return ((wdir ?? 0) + 180) % 360;
   }
 
+  private unshield?: () => void;
   private initMap(): void {
     this.map = L.map(this.mapContainer.nativeElement, {
       center:      [50.455, 4.430],
       zoom:        11,
       zoomControl: false,   // we add our own, offset below the topbar
     });
+    this.unshield = shieldWindows(this.map);
     this.pins = new PinnedPopups(this.mapContainer.nativeElement, POPUP_HANDLES);
     // The popups can be moved like the other windows. They still follow what they are about.
     this.map.on('popupopen', ({ popup }) => {

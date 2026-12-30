@@ -28,6 +28,8 @@ public class AuthorizationPolicyTests
         "EditVnp",
         "DeleteVnp",
         "ManagePublicVnp",
+        "IdentifyAircraft",
+        "ViewNoiseForecast",
     ];
 
     // ── Permission codes expected in the Permissions catalog ─────────────────
@@ -43,6 +45,8 @@ public class AuthorizationPolicyTests
         "Feature.KeepVnp",
         "Feature.ViewAirportProcedures",
         "Feature.CheckAirportRoutes",
+        "Feature.IdentifyAircraft",
+        "Feature.ViewNoiseForecast",
         "Feature.SavePersonalConfig",
         "Feature.ManageSharedConfig",
         "Feature.ExportData",
@@ -73,6 +77,8 @@ public class AuthorizationPolicyTests
         ["EditVnp"]           = "Feature.EditVnp",
         ["DeleteVnp"]         = "Feature.DeleteVnp",
         ["ManagePublicVnp"]   = "Feature.ManagePublicVnp",
+        ["IdentifyAircraft"]  = "Feature.IdentifyAircraft",
+        ["ViewNoiseForecast"] = "Feature.ViewNoiseForecast",
     };
 
     // ── PermissionRequirement unit tests ──────────────────────────────────────
@@ -181,12 +187,12 @@ public class AuthorizationPolicyTests
     // ── Catalog completeness ──────────────────────────────────────────────────
 
     [Fact]
-    public void PermissionCatalog_Contains22Permissions()
+    public void PermissionCatalog_Contains24Permissions()
     {
-        // The seed data defines exactly 22 permissions (IDs 1-22).
+        // The seed data defines exactly 24 permissions (IDs 1-24).
         // If a permission is added, this test will remind the developer to also
         // add a policy and update the frontend permission constants.
-        Assert.Equal(22, ExpectedPermissionCodes.Length);
+        Assert.Equal(24, ExpectedPermissionCodes.Length);
     }
 
     // ── Access level / permission membership ─────────────────────────────────

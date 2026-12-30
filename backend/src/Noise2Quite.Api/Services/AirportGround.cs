@@ -5,10 +5,13 @@ using Noise2Quite.Api.Common;
 namespace Noise2Quite.Api.Services;
 
 /// <param name="Along">Unit vector (east, north) from the start to the other end.</param>
-public sealed record Runway((double X, double Y) Start, (double X, double Y) Along, double Length)
+/// <param name="Name">Of the direction in which it is used: "06". Empty when the file does not say.</param>
+public sealed record Runway((double X, double Y) Start, (double X, double Y) Along, double Length, string Name = "", string Other = "")
 {
     /// <summary>The same runway used the other way.</summary>
-    public Runway Reversed => new(At(Length), (-Along.X, -Along.Y), Length);
+    public Runway Reversed => new(At(Length), (-Along.X, -Along.Y), Length, Other, Name);
+    /// <summary>Degrees from true north.</summary>
+    public double Bearing => (Math.Atan2(Along.X, Along.Y) * 180 / Math.PI + 360) % 360;
     public (double X, double Y) At(double metres) => (Start.X + Along.X * metres, Start.Y + Along.Y * metres);
     public double DistanceOf((double X, double Y) p) => (p.X - Start.X) * Along.X + (p.Y - Start.Y) * Along.Y;
 }
@@ -50,7 +53,8 @@ public sealed class GroundMap
             var (from, to) = (Place(r.GetProperty("from")), Place(r.GetProperty("to")));
             var (a, b)     = (ToMetres(from.Lat, from.Lon), ToMetres(to.Lat, to.Lon));
             var length     = Distance(a, b);
-            return new Runway(a, ((b.X - a.X) / length, (b.Y - a.Y) / length), length);
+            var names      = r.TryGetProperty("name", out var n) ? (n.GetString() ?? "").Split('/') : [];
+            return new Runway(a, ((b.X - a.X) / length, (b.Y - a.Y) / length), length, names.Length == 2 ? names[0] : "", names.Length == 2 ? names[1] : "");
         }).ToList();
         var stands = file.GetProperty("stands").EnumerateArray()
             .ToLookup(s => s.GetProperty("terminal").GetBoolean(), s => s.GetProperty("node").GetInt32());

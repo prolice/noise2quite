@@ -244,6 +244,8 @@ var policyMap = new (string Policy, string Permission)[]
     (Policies.EditVnp,           PermissionCodes.EditVnp),
     (Policies.DeleteVnp,         PermissionCodes.DeleteVnp),
     (Policies.ManagePublicVnp,   PermissionCodes.ManagePublicVnp),
+    (Policies.IdentifyAircraft,  PermissionCodes.IdentifyAircraft),
+    (Policies.ViewNoiseForecast, PermissionCodes.ViewNoiseForecast),
 };
 
 var authBuilderPolicies = builder.Services.AddAuthorizationBuilder()
@@ -274,6 +276,12 @@ builder.Services.AddScoped<Noise2Quite.Api.Corridors.RouteCheckService>();
 builder.Services.AddSingleton<Noise2Quite.Api.Corridors.RouteCheckDailyState>();
 builder.Services.AddScoped<Noise2Quite.Api.Corridors.RouteCheckArchive>();
 builder.Services.AddHostedService<Noise2Quite.Api.Corridors.RouteCheckDailyService>();
+builder.Services.AddScoped<SettingStore>();
+builder.Services.AddScoped<PlaceService>();
+builder.Services.AddSingleton<Noise2Quite.Api.Forecast.ForecastState>();
+builder.Services.AddSingleton<Noise2Quite.Api.Forecast.TafClient>();
+builder.Services.AddScoped<Noise2Quite.Api.Forecast.ForecastArchive>();
+builder.Services.AddHostedService<Noise2Quite.Api.Forecast.ForecastDailyService>();
 builder.Services.AddScoped<MeasureStore>();
 builder.Services.AddScoped<AdminGuard>();
 builder.Services.AddScoped<AccountRemoval>();
@@ -624,6 +632,9 @@ app.MapAcousticEndpoints();
 app.MapMetarEndpoints();
 app.MapTracksEndpoints();
 app.MapHistoryEndpoints();
+app.MapPlaceEndpoints();      // /api/history/place
+app.MapForecastEndpoints();   // /api/forecast
+app.MapFeatureSettingEndpoints();   // /api/admin/forecast, /api/admin/which-aircraft
 app.MapDebugEndpoints();
 app.MapOverlayEndpoints();
 

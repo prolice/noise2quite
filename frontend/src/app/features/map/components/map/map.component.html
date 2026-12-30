@@ -98,6 +98,18 @@
           <button type="button" class="bar-item" data-closes (click)="news.show()"><i>✨</i><span>{{ 'What’s new' | t }}<small>{{ 'Version {0}' | t:news.version }}</small></span></button>
         </app-bar-menu>
 
+        <!-- ── What an account can ask, each in its window ── -->
+        @if (canForecast() || canIdentify()) {
+          <app-bar-menu name="features" icon="✨" [label]="'Explore' | t" [hint]="'Forecast, and the aircraft you heard' | t" [active]="forecastStore.open() || whichWindow.open()">
+            @if (canForecast()) {
+              <button type="button" class="bar-item" data-closes [attr.aria-pressed]="forecastStore.open()" (click)="toggleFeature('forecast')"><i>🌦</i><span>{{ 'Noise forecast' | t }}<small>{{ 'Calm or busy, today and tomorrow' | t }}</small></span></button>
+            }
+            @if (canIdentify()) {
+              <button type="button" class="bar-item" data-closes [attr.aria-pressed]="whichWindow.open()" (click)="toggleFeature('which')"><i>🔎</i><span>{{ 'Which aircraft was that?' | t }}<small>{{ 'From a place and a time' | t }}</small></span></button>
+            }
+          </app-bar-menu>
+        }
+
         <!-- ── The airport behind the noise: runways, beacons, routes ── -->
           <app-bar-menu name="airport-layers" icon="🧭" [label]="'Airport' | t" [hint]="'Runways, beacons and routes of the airport' | t" [active]="aero.open()">
             <button type="button" class="bar-item" data-closes [attr.aria-pressed]="aero.open()" (click)="aero.open.set(!aero.open())">
@@ -2214,6 +2226,8 @@
       }
     }
 
+    @if (canForecast() && forecastStore.open()) { @defer (on immediate) { <app-forecast-window appDraggable=".mw__head" [map]="in3d() ? null : leafletMap()"/> } }
+    @if (canIdentify() && whichWindow.open()) { @defer (on immediate) { <app-which-aircraft-window appDraggable=".mw__head" [map]="in3d() ? null : leafletMap()" (watch)="watchAircraft($event)"/> } }
     @if (stationTable.open()) { <app-station-table appDraggable=".st__head" /> }
     @if (aero.open()) { <app-airport-layers appDraggable=".al__head" /> }
     @if (news.open()) { <app-whats-new /> }

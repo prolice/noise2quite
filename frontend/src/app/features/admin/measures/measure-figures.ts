@@ -1,4 +1,5 @@
 import { MeasureLatest } from '../../../core/models/measure.models';
+import { locale, tr, figure } from '../../../core/i18n/i18n';
 
 /** Whether the levels still arrive: collectors push every minute or so. */
 export type FeedState = 'none' | 'live' | 'late' | 'stopped' | 'over';
@@ -10,7 +11,7 @@ export function feedState(lastAt: number | null | undefined, now: number, runnin
   const age = now - lastAt;
   return age <= LIVE_S ? 'live' : age <= LATE_S ? 'late' : 'stopped';
 }
-export const STATE_TEXT: Record<FeedState, string> = { none: 'Waiting for the first measures', live: 'Receiving', late: 'Late', stopped: 'Stopped', over: 'No campaign runs' };
+export const STATE_TEXT: Record<FeedState, string> = { none: tr('Waiting for the first measures'), live: tr('Receiving'), late: tr('Late'), stopped: tr('Stopped'), over: tr('No campaign runs') };
 
 /** "12 s", "4 min", "3 h 05", "2 d 4 h". */
 export function lasting(seconds: number): string {
@@ -22,12 +23,12 @@ export function lasting(seconds: number): string {
 }
 
 export function bytes(n: number): string {
-  return n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} kB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(2)} GB`;
+  return n < 1024 ? `${n} B` : n < 1048576 ? `${figure(n / 1024, 0)} kB` : n < 1073741824 ? `${figure(n / 1048576, 1)} MB` : `${figure(n / 1073741824, 2)} GB`;
 }
 
 /** 12 345 678 → "12.3 M": for the tiles. The exact number stays in the title. */
 export function short(n: number): string {
-  return n < 10_000 ? n.toLocaleString('en-GB') : n < 1_000_000 ? `${(n / 1000).toFixed(n < 100_000 ? 1 : 0)} k` : `${(n / 1_000_000).toFixed(n < 10_000_000 ? 2 : 1)} M`;
+  return n < 10_000 ? n.toLocaleString(locale()) : n < 1_000_000 ? `${figure(n / 1000, n < 100_000 ? 1 : 0)} k` : `${figure(n / 1_000_000, n < 10_000_000 ? 2 : 1)} M`;
 }
 
 /** Step of the sequential ramp, 0 to 5: quiet below 40 dB(A), then one step per 8 dB. */

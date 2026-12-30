@@ -3,10 +3,16 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { LEVEL_WORDS } from '../../features/map/components/station-table/station-table.component';
 import { WEATHER_WORDS, weatherText } from '../../features/map/components/map/weather-text';
+import { AGENT_RELEASES } from '../../features/admin/nights/agent-releases';
+import { DE_ADMIN } from '../../features/admin/i18n/de';
+import { FR_ADMIN } from '../../features/admin/i18n/fr';
+import { NL_ADMIN } from '../../features/admin/i18n/nl';
+import { SERVER_TEXTS } from '../../features/admin/shared/server-texts';
 import { DE } from './de';
 import { FR } from './fr';
 import { ACCESS_LEVEL_WORDS, preferredLanguage, readLanguage, tr, useLanguage } from './i18n';
 import { NL } from './nl';
+import { rawTexts } from './raw-texts';
 import { usedTexts } from './used-texts';
 
 function filesOf(folder: string): string[] {
@@ -17,13 +23,25 @@ const values = (text: string) => (text.match(/\{\d\}/g) ?? []).sort().join();
 
 describe('translations', () => {
   const used = new Set<string>([...WEATHER_WORDS, ...Object.values(LEVEL_WORDS), ...Object.values(ACCESS_LEVEL_WORDS)]);
-  for (const f of filesOf('src')) for (const text of usedTexts(f, readFileSync(f, 'utf8'))) used.add(text);
+  const admin = new Set<string>([...SERVER_TEXTS, ...AGENT_RELEASES.flatMap(r => [r.title, ...r.changes.map(c => c.text)])]);
+  const files = filesOf('src').map(f => ({ f, source: readFileSync(f, 'utf8'), admin: f.includes(join('features', 'admin')) }));
+  for (const { f, source, admin: inAdmin } of files) for (const text of usedTexts(f, source)) (inAdmin ? admin : used).add(text);
 
-  it.each([['French', FR], ['Dutch', NL], ['German', DE]])('has every text in %s, and none that is not used', (_, texts) => {
+  it.each([['French', FR, FR_ADMIN], ['Dutch', NL, NL_ADMIN], ['German', DE, DE_ADMIN]])('has every text in %s, and none that is not used', (_, texts, more) => {
     expect(used.size).toBeGreaterThan(700);
     expect([...used].filter(text => !texts[text])).toEqual([]);
-    expect(Object.keys(texts).filter(text => !used.has(text))).toEqual([]);
-    expect(Object.entries(texts).filter(([english, text]) => values(english) !== values(text))).toEqual([]);
+    expect(Object.keys(texts).filter(text => !used.has(text) && !admin.has(text))).toEqual([]);
+    expect(Object.entries({ ...texts, ...more }).filter(([english, text]) => values(english) !== values(text))).toEqual([]);
+  });
+
+  it.each([['French', FR, FR_ADMIN], ['Dutch', NL, NL_ADMIN], ['German', DE, DE_ADMIN]])('has the whole administration in %s, in its own file unless the site says it too', (_, texts, more) => {
+    expect(admin.size).toBeGreaterThan(1200);
+    expect([...admin].filter(text => !texts[text] && !more[text])).toEqual([]);
+    expect(Object.keys(more).filter(text => !admin.has(text) || texts[text])).toEqual([]);
+  });
+
+  it('leaves no English word in the pages of the administration', () => {
+    expect(files.filter(x => x.admin).flatMap(x => rawTexts(x.f, x.source).map(text => `${x.f}: ${text}`))).toEqual([]);
   });
 });
 

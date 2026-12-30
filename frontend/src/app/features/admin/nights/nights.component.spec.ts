@@ -93,7 +93,7 @@ describe('AdminNightsComponent', () => {
     Object.assign(o.days[3], { missing: 2, rebuilt: 13 });
     api.getNights.mockReturnValue(of(o));
     const f = make();
-    expect(text(f)).toContain('Tracks missing on 2 days: 23 aircraft, the most on 21 Dec (21). “Read flights again” rebuilds most of them.');
+    expect(text(f)).toContain('Tracks missing on 2 day(s): 23 aircraft, the most on 21 Dec (21). “Read flights again” rebuilds most of them.');
     expect(text(f)).toContain('13 rebuilt');
     f.componentInstance.go('tracks'); f.detectChanges();
     const states = [...(f.nativeElement as HTMLElement).querySelectorAll('.col__state')];
@@ -108,7 +108,7 @@ describe('AdminNightsComponent', () => {
     const f = make('noise');
     expect(f.nativeElement.querySelectorAll('td .cell--none')).toHaveLength(1);
     f.componentInstance.go('overview'); f.detectChanges();
-    expect(f.nativeElement.textContent).toContain('1 station-day missing');
+    expect(f.nativeElement.textContent).toContain('1 station-day(s) missing');
     button(f, 'Catch up what is missing').click();
     expect(api.askNightRun).toHaveBeenCalledWith({ from: '2026-12-20', to: '2026-12-24', onlyMissing: true });
   });

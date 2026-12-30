@@ -2,6 +2,7 @@ import { NoisePass } from '../../../core/models/geo-json.models';
 import { HistoryTrack } from '../../../core/models/history.models';
 import { Listening, Station, StationSettings } from '../../../core/models/station.models';
 import { LocalFrame } from '../../map/three-d/local-frame';
+import { tr, figure } from '../../../core/i18n/i18n';
 
 /** What is drawn around a station (m). */
 export const AROUND_M = 14_000;
@@ -11,18 +12,18 @@ export type KnobKey = Exclude<keyof StationSettings, 'zone'>;
 export interface Knob { key: KnobKey; label: string; unit: string; min: number; max: number; step: number; hint: string }
 /** Same limits as StationSettings.Error. */
 export const KNOBS: Knob[] = [
-  { key: 'micHeightM',        label: 'Microphone height', unit: 'm',     min: 1.2, max: 30,  step: 0.1, hint: '4 m is the height of the EU directive; 1.2 m is ear height.' },
-  { key: 'softGroundPercent', label: 'Soft ground',       unit: '%',     min: 0,   max: 100, step: 5,   hint: '100 % is grass, as in ECAC Doc 29. Lower for concrete or water: low aircraft get louder.' },
-  { key: 'softGroundLandingPercent', label: 'Soft ground, landings', unit: '%', min: 0, max: 100, step: 5, hint: 'For the aircraft that do not climb. It follows the setting above until it is moved.' },
-  { key: 'correctionDb',      label: 'Level correction',  unit: 'dB',    min: -10, max: 10,  step: 0.5, hint: 'Added to every aircraft, to follow a real microphone at the same place.' },
-  { key: 'passLevelDb',       label: 'Pass from',         unit: 'dB(A)', min: 35,  max: 80,  step: 1,   hint: 'A quieter aircraft stays in the Lden, but is not counted as a pass.' },
-  { key: 'passSeconds',       label: 'Shortest pass',     unit: 's',     min: 1,   max: 60,  step: 1,   hint: 'An aircraft heard for less time is not counted as a pass.' },
+  { key: 'micHeightM',        label: tr('Microphone height'), unit: 'm',     min: 1.2, max: 30,  step: 0.1, hint: tr('4 m is the height of the EU directive; 1.2 m is ear height.') },
+  { key: 'softGroundPercent', label: tr('Soft ground'),       unit: '%',     min: 0,   max: 100, step: 5,   hint: tr('100 % is grass, as in ECAC Doc 29. Lower for concrete or water: low aircraft get louder.') },
+  { key: 'softGroundLandingPercent', label: tr('Soft ground, landings'), unit: '%', min: 0, max: 100, step: 5, hint: tr('For the aircraft that do not climb. It follows the setting above until it is moved.') },
+  { key: 'correctionDb',      label: tr('Level correction'),  unit: 'dB',    min: -10, max: 10,  step: 0.5, hint: tr('Added to every aircraft, to follow a real microphone at the same place.') },
+  { key: 'passLevelDb',       label: tr('Pass from'),         unit: 'dB(A)', min: 35,  max: 80,  step: 1,   hint: tr('A quieter aircraft stays in the Lden, but is not counted as a pass.') },
+  { key: 'passSeconds',       label: tr('Shortest pass'),     unit: 's',     min: 1,   max: 60,  step: 1,   hint: tr('An aircraft heard for less time is not counted as a pass.') },
 ];
 export const PRESETS: { name: string; angle: number; hint: string }[] = [
-  { name: 'Overhead', angle: 30, hint: 'Only aircraft at 60° or more above the horizon: usual practice of the UK CAA.' },
-  { name: 'ISO view', angle: 70, hint: 'From 20° above the horizon: the clear view asked of a real microphone.' },
-  { name: 'Standard', angle: 80, hint: 'From 10° above the horizon: the default here, so that low arrivals count.' },
-  { name: 'Open sky', angle: 90, hint: 'Down to the horizon: for a station beside the runway.' },
+  { name: tr('Overhead'), angle: 30, hint: tr('Only aircraft at 60° or more above the horizon: usual practice of the UK CAA.') },
+  { name: tr('ISO view'), angle: 70, hint: tr('From 20° above the horizon: the clear view asked of a real microphone.') },
+  { name: tr('Standard'), angle: 80, hint: tr('From 10° above the horizon: the default here, so that low arrivals count.') },
+  { name: tr('Open sky'), angle: 90, hint: tr('Down to the horizon: for a station beside the runway.') },
 ];
 
 /** Value of a setting. The landings have the soft ground of the others when they have none of their own. */
@@ -84,4 +85,4 @@ export function nextId(ids: string[]): string {
   return `${last[1]}${+last[2] + 1}`;
 }
 
-export const signed = (v: number): string => `${v > 0 ? '+' : v < 0 ? '−' : '±'}${Math.abs(v).toFixed(1)}`;
+export const signed = (v: number): string => `${v > 0 ? '+' : v < 0 ? '−' : '±'}${figure(Math.abs(v), 1)}`;

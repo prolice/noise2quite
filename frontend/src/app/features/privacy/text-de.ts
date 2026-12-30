@@ -37,6 +37,7 @@ export const PRIVACY_DE: PrivacyText = {
       'Die Website und ihre Daten liegen bei Microsoft Azure, in der Region Westeuropa.',
       'Die Kartenhintergründe und die Fotos von Flugzeugen kommen direkt von anderen Diensten wie OpenStreetMap, CARTO, VersaTiles, NASA oder Planespotters. Wie bei jeder Webseite erhalten sie Ihre IP-Adresse. Einige befinden sich außerhalb der Europäischen Union.',
       'Der Text einer Adresse, die Sie suchen, wird an Nominatim gesendet, den Dienst von OpenStreetMap.',
+      'Der Ort, den Sie bei „Welches Flugzeug war das?“ angeben, wird auf etwa 10 m gerundet, dient nur der Antwort und wird weder in unserer Datenbank noch in den Protokollen gespeichert. Die Position Ihres Geräts wird nur verwendet, wenn Sie auf den Knopf drücken und Ihr Browser es erlaubt.',
     ]],
     ['Flugzeuge', [
       'Die gezeigten Positionen werden von den Flugzeugen selbst gesendet und von öffentlichen Netzen empfangen. Ein Flugzeug kann einer Privatperson gehören: Wenn Ihres gezeigt wird und das für Sie ein Problem ist, schreiben Sie uns.',

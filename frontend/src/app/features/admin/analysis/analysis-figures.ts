@@ -1,4 +1,5 @@
 import { NoisePass } from '../../../core/models/geo-json.models';
+import { figure } from '../../../core/i18n/i18n';
 
 /** Seconds of a period, one value each; NaN where nothing is known or nothing is heard. */
 export type Series = Float32Array;
@@ -156,7 +157,7 @@ export function flightOf<T extends { icao24: string; startUtc: number; endUtc: n
 }
 
 export function signed(value: number | null, digits = 1): string {
-  return value == null ? '–' : `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toFixed(digits)}`;
+  return value == null ? '–' : `${value > 0 ? '+' : value < 0 ? '−' : ''}${figure(Math.abs(value), digits)}`;
 }
 export function lasting(seconds: number): string {
   if (seconds >= 3600) return `${Math.floor(seconds / 3600)} h ${String(Math.floor(seconds % 3600 / 60)).padStart(2, '0')} min`;

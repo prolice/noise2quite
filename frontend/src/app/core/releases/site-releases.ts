@@ -6,6 +6,32 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.37.0-alpha', date: '2026-12-30', title: 'Forecast and aircraft on the map',
+    changes: [
+      { kind: 'new', text: 'Premium accounts: the new menu Explore of the map opens "Noise forecast" and "Which aircraft was that?" in their own windows, over the map. Their pages are still there.' },
+      { kind: 'new', text: 'Noise forecast: a moving picture of the hours chosen, with the aircraft expected, the wind and the light of the day. On the map, a halo on each station, the wind and the runway in use. A button plays the whole day.' },
+      { kind: 'new', text: 'Which aircraft was that: the place can be chosen on the map, and the answer is a film. The sky above you with the way of each aircraft, and the same aircraft on the map with its distance.' },
+      { kind: 'new', text: 'Administrators: two new pages, Forecast and Which aircraft, to set how each one works. Every change is tried at once on the past days, beside the settings in use, before it is saved.' },
+      { kind: 'new', text: 'Administrators: all the pages of the administration are now in French, Dutch and German too, with the dates and figures written the way of each language.' },
+      { kind: 'better', text: 'Noise forecast: weeks with the wind on one side only no longer teach a wrong link between the wind and the runway.' },
+      { kind: 'fixed', text: 'Map: inside a window, the wheel, a drag or a double click no longer move or zoom the map behind it.' },
+    ],
+  },
+  {
+    version: '0.36.0-alpha', date: '2026-12-30', title: 'Noise forecast',
+    changes: [
+      { kind: 'new', text: 'Premium accounts: a forecast for today and tomorrow. For each station and each three hours it says calm, medium or busy, about how many aircraft, and whether they should be takeoffs or landings, from the usual traffic and the wind expected. It is in the View menu of the map.' },
+      { kind: 'new', text: 'The same page puts the forecasts of the last days beside what the stations heard, and says how often they were right.' },
+    ],
+  },
+  {
+    version: '0.35.0-alpha', date: '2026-12-30', title: 'Which aircraft was that?',
+    changes: [
+      { kind: 'new', text: 'Premium accounts: a page that finds the aircraft you heard. Give an address, or your position, and a time: it lists the aircraft that flew there, with their distance, height and computed level, and opens the replay at that moment. It is in the View menu of the map.' },
+      { kind: 'new', text: 'The same page counts the aircraft that fly over an address during the last 7 or 30 days, by hour, by height and by day. Your address is not saved.' },
+    ],
+  },
+  {
     version: '0.34.0-alpha', date: '2026-12-30', title: 'Sessions of 12 hours',
     changes: [
       { kind: 'better', text: 'You stay signed in for 12 hours after each sign-in, then the site asks for it again. Until now, a session that was used every week never ended. The map stays open when a session ends.' },

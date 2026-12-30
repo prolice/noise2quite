@@ -1,24 +1,26 @@
+import { fromServer } from '../shared/server-texts';
 import { DatePipe, DecimalPipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, EventEmitter, Input, LOCALE_ID, Output, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { RouteCheckDayState, RouteCheckDays } from '../../../core/models/route-check.models';
 import { ApiService } from '../../../core/services/api.service';
+import { locale, TextPipe, tr, colon } from '../../../core/i18n/i18n';
 
 /** What the tab of the page says of the daily route check. */
 export function routeCheckBadge(d: RouteCheckDays | null): { state: 'ok' | 'bad' | 'run' | 'none'; say: string } {
   if (!d) return { state: 'none', say: '…' };
-  if (!d.routesLoaded) return { state: 'none', say: 'no route loaded' };
-  if (d.running) return { state: 'run', say: 'judging' };
+  if (!d.routesLoaded) return { state: 'none', say: tr('no route loaded') };
+  if (d.running) return { state: 'run', say: tr('judging') };
   const late = d.days.filter(x => x.saved && !x.stored).length;
-  if (d.lastError) return { state: 'bad', say: 'error' };
-  return late ? { state: 'bad', say: `${late} day${late > 1 ? 's' : ''} to judge` } : { state: 'ok', say: 'up to date' };
+  if (d.lastError) return { state: 'bad', say: tr('error') };
+  return late ? { state: 'bad', say: tr(late > 1 ? '{0} days to judge' : '{0} day to judge', late) } : { state: 'ok', say: tr('up to date') };
 }
 
 const PARTS = [
-  { key: 'followed',      name: 'Route followed', sign: '✓' },
-  { key: 'deviated',      name: 'Deviation',      sign: '▲' },
-  { key: 'notAssessable', name: 'Not assessable', sign: '◌' },
-  { key: 'noRoute',       name: 'No route flown', sign: '∅' },
+  { key: 'followed',      name: tr('Route followed'), sign: '✓' },
+  { key: 'deviated',      name: tr('Deviation'),      sign: '▲' },
+  { key: 'notAssessable', name: tr('Not assessable'), sign: '◌' },
+  { key: 'noRoute',       name: tr('No route flown'), sign: '∅' },
 ] as const;
 
 /**
@@ -29,34 +31,33 @@ const PARTS = [
   selector: 'app-route-check-days',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, DecimalPipe, RouterLink],
-  providers: [{ provide: LOCALE_ID, useValue: 'en' }],   // the pages of the administrators are in English
+  imports: [DatePipe, DecimalPipe, RouterLink, TextPipe],
   template: `
     @if (data(); as d) {
       <section class="card">
         <header class="head">
           <div>
-            <h2>Daily route check</h2>
+            <h2>{{ 'Daily route check' | t }}</h2>
             <p class="lead" [attr.data-state]="status().state">{{ status().sign }} {{ status().text }}</p>
           </div>
           <div class="do">
-            @if (toJudge().length) { <button type="button" class="b b--main" [disabled]="busy() || !d.routesLoaded" (click)="compute(toJudge())">Judge the {{ toJudge().length }} missing day(s)</button> }
-            @if (older().length) { <button type="button" class="b" [disabled]="busy()" (click)="compute(older())" title="These days were judged with other routes or another corridor than today's">↻ Judge again the {{ older().length }} day(s) kept with older rules</button> }
-            <button type="button" class="b" [disabled]="busy()" (click)="again.emit()">Refresh</button>
+            @if (toJudge().length) { <button type="button" class="b b--main" [disabled]="busy() || !d.routesLoaded" (click)="compute(toJudge())">{{ 'Judge the {0} missing day(s)' | t:(toJudge().length) }}</button> }
+            @if (older().length) { <button type="button" class="b" [disabled]="busy()" (click)="compute(older())" [title]="'These days were judged with other routes or another corridor than today\\'s' | t">↻ {{ 'Judge again the {0} day(s) kept with older rules' | t:(older().length) }}</button> }
+            <button type="button" class="b" [disabled]="busy()" (click)="again.emit()">{{ 'Refresh' | t }}</button>
           </div>
         </header>
         @if (message(); as m) { <p class="note" role="status">{{ m }}</p> }
 
         <dl class="facts">
-          <div><dt>Days judged</dt><dd>{{ storedDays().length }}<small> of {{ savedDays().length }} saved</small></dd></div>
-          <div><dt>Flights judged</dt><dd>{{ total().flights | number }}</dd></div>
-          <div><dt>Deviations</dt><dd>{{ total().deviated | number }}<small> · {{ total().share | number:'1.1-1' }} % of those judged</small></dd></div>
-          <div><dt>Routes loaded</dt><dd>{{ d.departureRoutes }}<small> departures</small> · {{ d.approachRoutes }}<small> approaches</small></dd></div>
-          <div><dt>Rules of today</dt><dd class="mono">{{ d.fingerprint ?? '–' }}</dd></div>
+          <div><dt>{{ 'Days judged' | t }}</dt><dd>{{ storedDays().length }}<small> {{ 'of {0} saved' | t:(savedDays().length) }}</small></dd></div>
+          <div><dt>{{ 'Flights judged' | t }}</dt><dd>{{ total().flights | number }}</dd></div>
+          <div><dt>{{ 'Deviations' | t }}</dt><dd>{{ total().deviated | number }}<small> · {{ '{0} % of those judged' | t:(total().share | number:'1.1-1') }}</small></dd></div>
+          <div><dt>{{ 'Routes loaded' | t }}</dt><dd>{{ d.departureRoutes }}<small> {{ 'departures' | t }}</small> · {{ d.approachRoutes }}<small> {{ 'approaches' | t }}</small></dd></div>
+          <div><dt>{{ 'Rules of today' | t }}</dt><dd class="mono">{{ d.fingerprint ?? '–' }}</dd></div>
         </dl>
 
         <div class="plot-wrap">
-          <ol class="cols" [style.--n]="days().length" aria-label="Flights judged, day by day">
+          <ol class="cols" [style.--n]="days().length" [attr.aria-label]="'Flights judged, day by day' | t">
             @for (x of days(); track x.date; let i = $index) {
               <li><button type="button" class="col" [attr.aria-pressed]="x.date === day()?.date" [title]="say(x)" (click)="chosen.set(x.date)">
                 <span class="sr">{{ say(x) }}</span>
@@ -73,38 +74,38 @@ const PARTS = [
         </div>
         <ul class="legend">
           @for (p of parts; track p.key) { <li><i class="k k--{{ p.key }}"></i>{{ p.sign }} {{ p.name }}</li> }
-          <li><b class="state">✓</b>judged with today's rules</li><li><b class="state state--old">↻</b>judged with older rules</li>
-          <li><b class="state state--wait">!</b>flights saved, not judged yet</li><li><b class="state state--wait">–</b>flights not saved</li>
+          <li><b class="state">✓</b>{{ 'judged with today\\'s rules' | t }}</li><li><b class="state state--old">↻</b>{{ 'judged with older rules' | t }}</li>
+          <li><b class="state state--wait">!</b>{{ 'flights saved, not judged yet' | t }}</li><li><b class="state state--wait">–</b>{{ 'flights not saved' | t }}</li>
         </ul>
-        <p class="hint">The figure above a column is its number of deviations (▲). Click a day to see it.</p>
+        <p class="hint">{{ 'The figure above a column is its number of deviations (▲). Click a day to see it.' | t }}</p>
 
         @if (day(); as x) {
           <div class="detail">
             <h3>{{ x.date | date:'EEEE d MMMM' }}</h3>
             @if (x.stored) {
               <dl>
-                <div><dt>✓ Followed</dt><dd>{{ x.followed }}</dd></div><div><dt>▲ Deviations</dt><dd>{{ x.deviated }}</dd></div>
-                <div><dt>◌ Not assessable</dt><dd>{{ x.notAssessable }}</dd></div><div><dt>∅ No route flown</dt><dd>{{ x.noRoute }}</dd></div>
-                <div><dt>Not compared</dt><dd>{{ x.overflights }}<small> overflights</small> · {{ x.local }}<small> local</small>@if (x.light != null) { · {{ x.light }}<small> under 10 t</small> }</dd></div>
-                <div><dt>Judged</dt><dd>{{ x.computedAtUtc! * 1000 | date:'d MMM HH:mm' }}<small> by {{ x.by }}, in {{ x.millis! / 1000 | number:'1.1-1' }} s</small></dd></div>
+                <div><dt>✓ {{ 'Followed' | t }}</dt><dd>{{ x.followed }}</dd></div><div><dt>▲ {{ 'Deviations' | t }}</dt><dd>{{ x.deviated }}</dd></div>
+                <div><dt>{{ '◌ Not assessable' | t }}</dt><dd>{{ x.notAssessable }}</dd></div><div><dt>{{ '∅ No route flown' | t }}</dt><dd>{{ x.noRoute }}</dd></div>
+                <div><dt>{{ 'Not compared' | t }}</dt><dd>{{ x.overflights }}<small> {{ 'overflights' | t }}</small> · {{ x.local }}<small> {{ 'local' | t }}</small>@if (x.light != null) { · {{ x.light }}<small> {{ 'under 10 t' | t }}</small> }</dd></div>
+                <div><dt>{{ 'Judged' | t }}</dt><dd>{{ x.computedAtUtc! * 1000 | date:'d MMM HH:mm' }}<small> {{ 'by {0}, in {1} s' | t:x.by:(x.millis! / 1000 | number:'1.1-1') }}</small></dd></div>
               </dl>
-              @if (!x.current) { <p>↻ Judged with other routes or another corridor than today's. It stays as it was judged until it is judged again.</p> }
+              @if (!x.current) { <p>↻ {{ 'Judged with other routes or another corridor than today\\'s. It stays as it was judged until it is judged again.' | t }}</p> }
             } @else {
-              <p>{{ x.saved ? (d.routesLoaded ? 'Its flights are saved: it is judged at the next look, within ' + d.everyMinutes + ' minutes.' : 'Its flights are saved, but no route is loaded for this airport.') : 'Its flights are not saved yet: see the Tracks tab.' }}</p>
+              <p>{{ x.saved ? (d.routesLoaded ? ('Its flights are saved: it is judged at the next look, within {0} minutes.' | t:d.everyMinutes) : ('Its flights are saved, but no route is loaded for this airport.' | t)) : ('Its flights are not saved yet: see the Tracks tab.' | t) }}</p>
             }
             <div class="do">
-              @if (x.saved && d.routesLoaded) { <button type="button" class="b b--main" [disabled]="busy()" (click)="compute([x])">{{ x.stored ? '↻ Judge this day again' : 'Judge this day now' }}</button> }
-              @if (x.stored) { <a class="b" routerLink="/admin/route-check" [queryParams]="{ day: x.date }">Its analysis in Route check</a> }
-              <a class="b" routerLink="/map" [queryParams]="{ mode: 'tracks', day: x.date }">Its tracks on the map</a>
+              @if (x.saved && d.routesLoaded) { <button type="button" class="b b--main" [disabled]="busy()" (click)="compute([x])">{{ x.stored ? ('↻ Judge this day again' | t) : ('Judge this day now' | t) }}</button> }
+              @if (x.stored) { <a class="b" routerLink="/admin/route-check" [queryParams]="{ day: x.date }">{{ 'Its analysis in Route check' | t }}</a> }
+              <a class="b" routerLink="/map" [queryParams]="{ mode: 'tracks', day: x.date }">{{ 'Its tracks on the map' | t }}</a>
             </div>
           </div>
         }
 
-        <details class="table"><summary>The same as a table</summary>
+        <details class="table"><summary>{{ 'The same as a table' | t }}</summary>
           <div class="scroll"><table>
-            <thead><tr><th>Day</th><th>State</th><th class="num">Followed</th><th class="num">Deviations</th><th class="num">Not assessable</th><th class="num">No route</th><th>Judged</th><th>By</th></tr></thead>
+            <thead><tr><th>{{ 'Day' | t }}</th><th>{{ 'State' | t }}</th><th class="num">{{ 'Followed' | t }}</th><th class="num">{{ 'Deviations' | t }}</th><th class="num">{{ 'Not assessable' | t }}</th><th class="num">{{ 'No route' | t }}</th><th>{{ 'Judged' | t }}</th><th>{{ 'By' | t }}</th></tr></thead>
             <tbody>@for (x of d.days; track x.date) {
-              <tr><td>{{ x.date }}</td><td>{{ x.stored ? (x.current ? '✓ judged' : '↻ older rules') : x.saved ? '! to judge' : '– not saved' }}</td>
+              <tr><td>{{ x.date }}</td><td>{{ x.stored ? (x.current ? ('✓ judged' | t) : ('↻ older rules' | t)) : x.saved ? ('! to judge' | t) : ('– not saved' | t) }}</td>
                 <td class="num">{{ x.followed ?? '' }}</td><td class="num">{{ x.deviated ?? '' }}</td><td class="num">{{ x.notAssessable ?? '' }}</td><td class="num">{{ x.noRoute ?? '' }}</td>
                 <td>{{ x.computedAtUtc ? (x.computedAtUtc * 1000 | date:'d MMM HH:mm') : '' }}</td><td>{{ x.by ?? '' }}</td></tr>
             }</tbody>
@@ -113,19 +114,19 @@ const PARTS = [
       </section>
 
       <section class="card how">
-        <h2>How it works</h2>
+        <h2>{{ 'How it works' | t }}</h2>
         <ol>
-          <li><b>Every {{ d.everyMinutes }} minutes</b><p>The site looks for past days whose flights are saved by the night agent and that are not judged yet.</p></li>
-          <li><b>Each departure and arrival</b><p>is given its nearest published route, then judged position by position against the corridor of that route.</p></li>
-          <li><b>The verdicts are kept</b><p>for {{ d.keepDays }} days. The map and the aircraft window read them: a day, once judged, stays as it was judged.</p></li>
-          <li><b>New routes, another corridor</b><p>do not rewrite the past. The days concerned are marked ↻ here, and are judged again only when asked.</p></li>
+          <li><b>{{ 'Every {0} minutes' | t:d.everyMinutes }}</b><p>{{ 'The site looks for past days whose flights are saved by the night agent and that are not judged yet.' | t }}</p></li>
+          <li><b>{{ 'Each departure and arrival' | t }}</b><p>{{ 'is given its nearest published route, then judged position by position against the corridor of that route.' | t }}</p></li>
+          <li><b>{{ 'The verdicts are kept' | t }}</b><p>{{ 'for {0} days. The map and the aircraft window read them: a day, once judged, stays as it was judged.' | t:d.keepDays }}</p></li>
+          <li><b>{{ 'New routes, another corridor' | t }}</b><p>{{ 'do not rewrite the past. The days concerned are marked ↻ here, and are judged again only when asked.' | t }}</p></li>
         </ol>
-        <p class="hint">It runs on the site and not in the agent: the published routes are loaded here only.</p>
+        <p class="hint">{{ 'It runs on the site and not in the agent: the published routes are loaded here only.' | t }}</p>
       </section>
     } @else if (failed()) {
-      <section class="card"><p class="lead" data-state="bad">⚠ The daily route check could not be read.</p></section>
+      <section class="card"><p class="lead" data-state="bad">⚠ {{ 'The daily route check could not be read.' | t }}</p></section>
     } @else {
-      <section class="card"><p class="lead">Reading…</p></section>
+      <section class="card"><p class="lead">{{ 'Reading…' | t }}</p></section>
     }
   `,
   styles: [`
@@ -206,17 +207,17 @@ export class RouteCheckDaysComponent {
   });
   readonly status = computed(() => {
     const d = this.data()!;
-    if (!d.routesLoaded) return { state: 'none', sign: '–', text: 'No route is loaded for this airport: nothing can be judged.' };
-    if (d.running) return { state: 'run', sign: '●', text: `Judging ${d.running}…` };
-    if (d.lastError) return { state: 'bad', sign: '⚠', text: `The last look failed: ${d.lastError}` };
+    if (!d.routesLoaded) return { state: 'none', sign: '–', text: tr('No route is loaded for this airport: nothing can be judged.') };
+    if (d.running) return { state: 'run', sign: '●', text: tr('Judging {0}…', d.running) };
+    if (d.lastError) return { state: 'bad', sign: '⚠', text: tr('The last look failed: {0}', d.lastError) };
     const late = this.toJudge().length;
-    const last = d.lastPassUtc ? `Last look at ${new Date(d.lastPassUtc).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}${d.lastStored ? `, ${d.lastStored} day(s) judged` : ''}.` : 'The first look comes a minute after the site starts.';
-    return late ? { state: 'bad', sign: '!', text: `${late} day(s) saved and not judged yet. ${last}` } : { state: 'ok', sign: '✓', text: `Every saved day is judged. ${last}` };
+    const last = d.lastPassUtc ? tr(d.lastStored ? 'Last look at {0}, {1} day(s) judged.' : 'Last look at {0}.', new Date(d.lastPassUtc).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }), d.lastStored) : tr('The first look comes a minute after the site starts.');
+    return late ? { state: 'bad', sign: '!', text: `${tr('{0} day(s) saved and not judged yet.', late)} ${last}` } : { state: 'ok', sign: '✓', text: tr('Every saved day is judged. {0}', last) };
   });
 
   say(x: RouteCheckDayState): string {
-    return !x.stored ? `${x.date}: ${x.saved ? 'flights saved, not judged yet' : 'flights not saved'}`
-      : `${x.date}: ${x.followed} followed, ${x.deviated} deviations, ${x.notAssessable} not assessable, ${x.noRoute} no route flown${x.current ? '' : ', judged with older rules'}`;
+    return !x.stored ? `${x.date}${colon()}${x.saved ? tr('flights saved, not judged yet') : tr('flights not saved')}`
+      : `${x.date}${colon()}${tr('{0} followed, {1} deviations, {2} not assessable, {3} no route flown', x.followed, x.deviated, x.notAssessable, x.noRoute)}${x.current ? '' : `, ${tr('judged with older rules')}`}`;
   }
 
   /** The days asked follow one another or not: the server takes a range, and skips what is not ready. */
@@ -224,10 +225,10 @@ export class RouteCheckDaysComponent {
     if (!days.length || this.busy()) return;
     const dates = days.map(d => d.date).sort();
     this.busy.set(true);
-    this.message.set(`Judging ${dates.length === 1 ? dates[0] : `${dates[0]} to ${dates.at(-1)}`}…`);
+    this.message.set(tr('Judging {0}…', dates.length === 1 ? dates[0] : `${dates[0]} → ${dates.at(-1)}`));
     this.api.computeRouteCheckDays(dates[0], dates.at(-1)!).subscribe({
-      next: answer => { this.busy.set(false); this.message.set(`${answer.done.length} day(s) judged and kept${answer.skipped.length ? `, ${answer.skipped.length} skipped (not saved)` : ''}.`); this.again.emit(); },
-      error: e => { this.busy.set(false); this.message.set(e?.error?.detail ?? 'The days could not be judged.'); },
+      next: answer => { this.busy.set(false); this.message.set(tr('{0} day(s) judged and kept.', answer.done.length) + (answer.skipped.length ? ` ${tr('{0} skipped (not saved)', answer.skipped.length)}.` : '')); this.again.emit(); },
+      error: e => { this.busy.set(false); this.message.set(fromServer(e?.error?.detail) ?? tr('The days could not be judged.')); },
     });
   }
 }

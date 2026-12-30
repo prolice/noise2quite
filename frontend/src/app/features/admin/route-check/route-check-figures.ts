@@ -1,9 +1,10 @@
 import { CorridorSettings, RouteAssignment, RouteCheckFlight, RouteExcursion, RouteVerdict } from '../../../core/models/route-check.models';
+import { locale, tr, figure } from '../../../core/i18n/i18n';
 
 /** Figures and sentences of the Route check console. Nothing here knows a published route: only what the flights did. */
 
 export const VERDICTS: RouteVerdict[] = ['Followed', 'Deviated', 'NotAssessable', 'NoRoute'];
-export const VERDICT_NAME: Record<RouteVerdict, string> = { Followed: 'Followed', Deviated: 'Deviation', NotAssessable: 'Not assessable', NoRoute: 'Not compared' };
+export const VERDICT_NAME: Record<RouteVerdict, string> = { Followed: tr('Followed'), Deviated: tr('Deviation'), NotAssessable: tr('Not assessable'), NoRoute: tr('Not compared') };
 export const VERDICT_SIGN: Record<RouteVerdict, string> = { Followed: '✓', Deviated: '▲', NotAssessable: '◌', NoRoute: '∅' };
 
 export type Confidence = 'high' | 'medium' | 'low';
@@ -13,52 +14,52 @@ export function confidenceOf(value: number): Confidence { return value >= .6 ? '
 export function routeName(a: Pick<RouteAssignment, 'route' | 'same'> | null, most = 2): string {
   if (!a) return '—';
   const others = a.same.slice(0, most - 1), more = a.same.length - others.length;
-  return [a.route, ...others].join(' or ') + (more > 0 ? ` (+${more})` : '');
+  return [a.route, ...others].join(` ${tr('or')} `) + (more > 0 ? ` (+${more})` : '');
 }
 
 /** Why the assignment has this confidence, in one sentence. */
 export function whyAssigned(a: RouteAssignment, s: CorridorSettings): string {
-  const base = `Nearest route over the ${a.trackNm.toFixed(1)} NM recorded along it (${a.positions} positions): ${a.offsetNm.toFixed(2)} NM from its axis on average.`;
-  const same = a.same.length ? ` ${a.same.length === 1 ? 'One other route follows' : `${a.same.length} other routes follow`} the same line that far (within ${s.sameRouteNm} NM): ${a.same.join(', ')}.` : '';
-  const next = a.next ? ` The next different route, ${a.next}, is ${a.nextOffsetNm!.toFixed(2)} NM away on average.` : ' No other route of this kind is within reach.';
+  const base = tr('Nearest route over the {0} NM recorded along it ({1} positions): {2} NM from its axis on average.', figure(a.trackNm, 1), a.positions, figure(a.offsetNm, 2));
+  const same = a.same.length ? ` ${a.same.length === 1 ? tr('One other route follows the same line that far (within {0} NM): {1}.', s.sameRouteNm, a.same[0]) : tr('{0} other routes follow the same line that far (within {1} NM): {2}.', a.same.length, s.sameRouteNm, a.same.join(', '))}` : '';
+  const next = a.next ? ` ${tr('The next different route, {0}, is {1} NM away on average.', a.next, figure(a.nextOffsetNm!, 2))}` : ` ${tr('No other route of this kind is within reach.')}`;
   return base + same + next;
 }
 
-const side = (e: RouteExcursion) => e.side > 0 ? 'right' : 'left';
+const side = (e: RouteExcursion) => e.side > 0 ? tr('right') : tr('left');
 const seconds = (s: number) => s >= 90 ? `${Math.floor(s / 60)} min ${String(Math.round(s % 60)).padStart(2, '0')} s` : `${Math.round(s)} s`;
-const feet = (ft: number) => `${Math.round(ft).toLocaleString('en-GB')} ft`;
+const feet = (ft: number) => `${Math.round(ft).toLocaleString(locale())} ft`;
 
 /** One stay outside, said in words. */
 export function excursionText(e: RouteExcursion, f: Pick<RouteCheckFlight, 'kind'>, s: CorridorSettings): string {
-  const where = f.kind === 'Departure' ? `${e.fromNm.toFixed(1)} NM after the runway` : `${e.fromNm.toFixed(1)} NM before the threshold`;
+  const where = f.kind === 'Departure' ? tr('{0} NM after the runway', figure(e.fromNm, 1)) : tr('{0} NM before the threshold', figure(e.fromNm, 1));
   if (!e.vertical)
-    return `Left the corridor to the ${side(e)} ${where} and stayed outside for ${seconds(e.seconds)}: up to ${e.max.toFixed(2)} NM from the axis at ${feet(e.heightFt)}, ${e.over.toFixed(2)} NM beyond the limit.`;
+    return tr(e.side > 0 ? 'Left the corridor to the right {0} and stayed outside for {1}: up to {2} NM from the axis at {3}, {4} NM beyond the limit.' : 'Left the corridor to the left {0} and stayed outside for {1}: up to {2} NM from the axis at {3}, {4} NM beyond the limit.', where, seconds(e.seconds), figure(e.max, 2), feet(e.heightFt), figure(e.over, 2));
   return f.kind === 'Departure'
-    ? `Climbed under the floor of ${s.floorFtPerNm} ft per NM from ${where}, for ${seconds(e.seconds)}: up to ${feet(e.max)} under it, ${feet(e.over)} beyond the tolerance.`
-    : `${e.side > 0 ? 'Above' : 'Under'} the ${s.slopeDeg}° slope from ${where}, for ${seconds(e.seconds)}: up to ${feet(e.max)} off, ${feet(e.over)} beyond the tolerance.`;
+    ? tr('Climbed under the floor of {0} ft per NM from {1}, for {2}: up to {3} under it, {4} beyond the tolerance.', s.floorFtPerNm, where, seconds(e.seconds), feet(e.max), feet(e.over))
+    : tr(e.side > 0 ? 'Above the {0}° slope from {1}, for {2}: up to {3} off, {4} beyond the tolerance.' : 'Under the {0}° slope from {1}, for {2}: up to {3} off, {4} beyond the tolerance.', s.slopeDeg, where, seconds(e.seconds), feet(e.max), feet(e.over));
 }
 
 /** Why a flight has its verdict: one sentence per fact. */
 export function explain(f: RouteCheckFlight, s: CorridorSettings): string[] {
-  const stretch = f.kind === 'Departure' ? `from the runway up to ${feet(s.ceilingFt)}` : `on the last ${s.approachNm} NM before the threshold`;
+  const stretch = f.kind === 'Departure' ? tr('from the runway up to {0}', feet(s.ceilingFt)) : tr('on the last {0} NM before the threshold', s.approachNm);
   const kept = f.excursions.filter(e => e.kept), short = f.excursions.length - kept.length;
-  const ignored = short ? [`${short} shorter ${short === 1 ? 'stay' : 'stays'} outside (under ${s.minSeconds} s) ${short === 1 ? 'was' : 'were'} not counted.`] : [];
+  const ignored = short ? [tr(short === 1 ? '{0} shorter stay outside (under {1} s) was not counted.' : '{0} shorter stays outside (under {1} s) were not counted.', short, s.minSeconds)] : [];
   switch (f.reason) {
-    case 'rebuilt': return ['The track was put together from scattered positions: its turns are not its own, so nothing is judged.'];
-    case 'no-height': return ['No position in the air has a usable height.'];
-    case 'no-route': return [`No ${f.kind === 'Departure' ? 'departure route' : 'approach'} is loaded for this airport.`];
+    case 'rebuilt': return [tr('The track was put together from scattered positions: its turns are not its own, so nothing is judged.')];
+    case 'no-height': return [tr('No position in the air has a usable height.')];
+    case 'no-route': return [f.kind === 'Departure' ? tr('No departure route is loaded for this airport.') : tr('No approach is loaded for this airport.')];
     case 'off-routes': {
       const c = f.candidates[0];
-      return [`Flew none of the published ${f.kind === 'Departure' ? 'departure routes' : 'approaches'}: ${c ? `${c.trackOffsetNm.toFixed(1)} NM from the nearest one on average, over ${c.trackPositions} positions` : 'far from all of them'}. Circuits, visual approaches and training flights are in this case.`];
+      return [tr(f.kind === 'Departure' ? 'Flew none of the published departure routes: {0}. Circuits, visual approaches and training flights are in this case.' : 'Flew none of the published approaches: {0}. Circuits, visual approaches and training flights are in this case.', c ? tr('{0} NM from the nearest one on average, over {1} positions', figure(c.trackOffsetNm, 1), c.trackPositions) : tr('far from all of them'))];
     }
     case 'not-in-reach': return [f.kind === 'Departure'
-      ? `Fewer than ${s.minPositions} positions were recorded ${stretch}: the track starts at ${f.firstHeightFt == null ? 'an unknown height' : feet(f.firstHeightFt)} above the runway.`
-      : `Fewer than ${s.minPositions} positions were recorded ${stretch}: the track ends at ${f.lastHeightFt == null ? 'an unknown height' : feet(f.lastHeightFt)} above the runway.`];
-    case 'holes': return [`${Math.round(f.gapShare * 100)} % of the stretch judged has no position (${f.gaps.length} ${f.gaps.length === 1 ? 'hole' : 'holes'} over ${s.gapSeconds} s), more than the ${Math.round(s.gapShare * 100)} % accepted.`, ...ignored];
+      ? tr('Fewer than {0} positions were recorded {1}: the track starts at {2} above the runway.', s.minPositions, stretch, f.firstHeightFt == null ? tr('an unknown height') : feet(f.firstHeightFt))
+      : tr('Fewer than {0} positions were recorded {1}: the track ends at {2} above the runway.', s.minPositions, stretch, f.lastHeightFt == null ? tr('an unknown height') : feet(f.lastHeightFt))];
+    case 'holes': return [tr(f.gaps.length === 1 ? '{0} % of the stretch judged has no position ({1} hole over {2} s), more than the {3} % accepted.' : '{0} % of the stretch judged has no position ({1} holes over {2} s), more than the {3} % accepted.', Math.round(f.gapShare * 100), f.gaps.length, s.gapSeconds, Math.round(s.gapShare * 100)), ...ignored];
   }
   if (f.verdict === 'Deviated') return [...kept.map(e => excursionText(e, f, s)), ...ignored];
-  const doubt = f.benefitOfDoubt ? [`It left the corridor of ${f.assignment?.route}, but stayed inside ${f.route}, which cannot be told from it: not marked.`] : [];
-  return [`Stayed inside the corridor ${stretch}: ${f.judged} positions, ${(f.meanOffsetNm ?? 0).toFixed(2)} NM from the axis on average.`, ...doubt, ...ignored];
+  const doubt = f.benefitOfDoubt ? [tr('It left the corridor of {0}, but stayed inside {1}, which cannot be told from it: not marked.', f.assignment?.route, f.route)] : [];
+  return [tr('Stayed inside the corridor {0}: {1} positions, {2} NM from the axis on average.', stretch, f.judged, figure(f.meanOffsetNm ?? 0, 2)), ...doubt, ...ignored];
 }
 
 /** How far beyond the limit, as a number that orders lateral and vertical stays together: 1 NM counts as 1 000 ft. */
@@ -93,7 +94,7 @@ export function groups(flights: RouteCheckFlight[], key: (f: RouteCheckFlight) =
   })).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
 }
 export const byRoute = (flights: RouteCheckFlight[]) =>
-  groups(flights, f => f.assignment ? routeName(f.assignment, 3) : null, f => `${f.kind === 'Departure' ? 'Departure' : 'Approach'} · runway ${f.assignment!.runway || '?'}`);
+  groups(flights, f => f.assignment ? routeName(f.assignment, 3) : null, f => `${f.kind === 'Departure' ? tr('Departure') : tr('Approach')} · ${tr('runway {0}', f.assignment!.runway || '?')}`);
 /** The three letters of the operator in a callsign, when it has them. */
 export const operatorOf = (f: RouteCheckFlight) => /^[A-Z]{3}\d/.test(f.callsign?.trim() ?? '') ? f.callsign!.trim().slice(0, 3) : null;
 

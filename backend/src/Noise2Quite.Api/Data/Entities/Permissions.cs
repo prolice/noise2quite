@@ -59,6 +59,11 @@ public static class PermissionCodes
     /// <summary>See how the flights followed the published routes, once the official charts were handed in (<c>RouteProofService</c>).</summary>
     public const string CheckAirportRoutes    = "Feature.CheckAirportRoutes";
 
+    /// <summary>Ask which aircraft flew over an address, and count those that do.</summary>
+    public const string IdentifyAircraft      = "Feature.IdentifyAircraft";
+    /// <summary>See how busy each station should be in the coming hours.</summary>
+    public const string ViewNoiseForecast     = "Feature.ViewNoiseForecast";
+
     // ── Developer ────────────────────────────────────────────────────────────
     public const string DebugMode             = "Feature.DebugMode";
 }
@@ -82,4 +87,6 @@ public static class Policies
     public const string DeleteVnp          = "DeleteVnp";
     public const string ManagePublicVnp    = "ManagePublicVnp";
     public const string DebugMode          = "DebugMode";
+    public const string IdentifyAircraft   = "IdentifyAircraft";
+    public const string ViewNoiseForecast  = "ViewNoiseForecast";
 }

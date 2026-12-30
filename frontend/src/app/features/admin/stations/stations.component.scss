@@ -19,7 +19,8 @@
   &__pick { display: grid; gap: .6rem; label { display: grid; gap: .2rem; font-size: .7rem; color: #c5d6f7; } .pick { max-width: none; width: 100%; } }
   .pick, .pick option { background: #17234a; border-color: rgba(255, 255, 255, .2); color: #fff; }
   fieldset { min-width: 0; margin: 0; padding: 0; border: 0; } legend, summary { margin: 0 0 .5rem; padding: 0; font-size: .8rem; font-weight: 700; color: #fff; }
-  .b { background: rgba(255, 255, 255, .1); border-color: rgba(255, 255, 255, .25); color: #fff; &:hover:not(:disabled) { background: rgba(255, 255, 255, .2); } }
+  a.lab__map { color: #9fdcff; font-size: .85rem; }
+  .b { background: rgba(255, 255, 255, .1); border-color: rgba(255, 255, 255, .25); color: #fff; white-space: normal; &:hover:not(:disabled) { background: rgba(255, 255, 255, .2); } }
   :is(button, select, summary, input):focus-visible { outline: 2px solid #59d0ff; outline-offset: 2px; }
 }
 .s-heard { background: #59d0ff; } .s-gained { background: #ffb224; } .s-lost { background: #ff6b8a; } .s-none { background: #6b7c99; } .s-ghost { background: none; border-top: 2px dotted #fff; border-radius: 0 !important; }

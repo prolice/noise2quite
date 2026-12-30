@@ -5,7 +5,8 @@ import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { NoiseMeasurementCollection, NoiseMeasurementFeature, PointNoiseResponse, NoiseIndicators, PointNoiseHistoryResponse, StationNoise, NoiseDebugRequest, NoiseDebugResult, PeriodNoise } from '../models/geo-json.models';
 import { TrackLevel, DelayedTrafficResponse, SmoothedTrafficResponse, LiveView, NoiseTimeline } from '../models/traffic.models';
-import { FlightNoise, HistoryDays, HistoryTracks } from '../models/history.models';
+import { NoiseForecast } from '../models/forecast.models';
+import { FlightNoise, HistoryDays, HistoryTracks, PlaceAnswer, PlaceDay, PlaceOptions } from '../models/history.models';
 import { NoiseDataResponse } from '../models/noise.models';
 import { AircraftTypeResponse, FlightRouteInfo } from '../models/aircraft.models';
 import { AirportDto, ActiveAirportDto, SetActiveAirportRequest } from '../models/airport.models';
@@ -163,6 +164,26 @@ export class ApiService {
   /** GET /api/history/flight/noise – the stations that a past flight made react, in the order it reached them. */
   getHistoryFlightNoise(icao24: string, start: number): Observable<FlightNoise[]> {
     return this.http.get<FlightNoise[]>(`${this.base}/api/history/flight/noise`, { params: { icao24, start } });
+  }
+
+  /** POST /api/history/place/aircraft – the aircraft around a past time at a place. Premium. The place is in the body: addresses are written in logs. */
+  askWhichAircraft(lat: number, lon: number, at: number, minutes: number): Observable<PlaceAnswer> {
+    return this.http.post<PlaceAnswer>(`${this.base}/api/history/place/aircraft`, { lat, lon, at, minutes });
+  }
+
+  /** GET /api/history/place/options – what can be asked there. Premium. */
+  getPlaceOptions(): Observable<PlaceOptions> {
+    return this.http.get<PlaceOptions>(`${this.base}/api/history/place/options`);
+  }
+
+  /** POST /api/history/place/day – the flights that went over a place during one day. Premium. */
+  askPlaceDay(lat: number, lon: number, date: string): Observable<PlaceDay> {
+    return this.http.post<PlaceDay>(`${this.base}/api/history/place/day`, { lat, lon, date });
+  }
+
+  /** GET /api/forecast – how busy each station should be today and tomorrow, and the last forecasts beside what was heard. Premium. */
+  getForecast(): Observable<NoiseForecast> {
+    return this.http.get<NoiseForecast>(`${this.base}/api/forecast`);
   }
 
   /** GET /api/history/route – origin and destination of a past flight. Null when unknown. */

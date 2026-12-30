@@ -1,0 +1,84 @@
+@if (store.problem(); as p) { <p class="warn" role="alert">{{ p }}</p> }
+@else if (!forecast()) { <p role="status" class="wait"><i aria-hidden="true"></i>{{ 'Loading…' | t }}</p> }
+
+@if (forecast(); as f) {
+  @if (day(); as d) {
+    <div class="days" role="group" [attr.aria-label]="'Day' | t">
+      @for (x of f.days; track x.date) { <button type="button" class="go" [attr.aria-pressed]="x === d" (click)="store.show(x.date)">{{ title(x.date) }}</button> }
+      <select name="past" [attr.aria-label]="'Past days' | t" (change)="$any($event.target).value && store.show($any($event.target).value)" [class.on]="isPast()">
+        <option value="" [selected]="!isPast()">{{ 'Past days' | t }}</option>
+        @for (x of f.past; track x.date) { <option [value]="x.date" [selected]="x === d">{{ title(x.date) }}</option> }
+      </select>
+    </div>
+    <label class="station"><span class="hidden">{{ 'Station' | t }}</span><span aria-hidden="true">📡</span>
+      <select name="station" (change)="choose($any($event.target).value)">
+        @for (s of f.stations; track s.id) { <option [value]="s.id" [selected]="s.id === station()?.id">{{ s.name }}</option> }
+      </select></label>
+
+    @if (store.block(); as b) {
+      <div class="stage">
+        <app-forecast-scene [date]="d.date" [block]="b" [cell]="store.cell()" [hours]="d.blockHours" [runway]="f.runway" [station]="station()"/>
+        <div class="now" aria-live="polite">
+          <span class="when">{{ span(b) }}</span>
+          @if (store.cell(); as c) {
+            @if (c.level) {
+              <strong>{{ c.passes }}</strong><span class="level" [attr.data-level]="c.level">{{ level(c.level) }}</span>
+            } @else { <strong>?</strong> }
+          }
+        </div>
+      </div>
+      @if (store.cell(); as c) {
+        <p class="said"><b>{{ c.level ? expect(c) : ('Not known: this runway direction was used too little in the past days.' | t) }}</b>
+          @if (isPast()) { <strong>{{ c.heard === null ? ('heard: data missing' | t) : ('heard: {0}' | t:c.heard) }}@if (c.heardLevel && c.heardLevel !== c.level) { ({{ level(c.heardLevel) }}) }</strong> }
+          <small>{{ wind(b) }}</small></p>
+      }
+    }
+
+    <div class="time">
+      <button type="button" class="play" (click)="store.play()" [attr.aria-label]="(store.playing() ? 'Pause' : 'Play the day') | t" [title]="(store.playing() ? 'Pause' : 'Play the day') | t">{{ store.playing() ? '❚❚' : '▶' }}</button>
+      <div class="bars" role="group" [attr.aria-label]="'Hours of the day' | t">
+        @for (b of d.blocks; track b.hour; let i = $index) {
+          @let c = cells()[i];
+          <button type="button" [attr.aria-pressed]="i === store.index()" [attr.aria-label]="spoken(b, c)" [title]="spoken(b, c)" (click)="pick(i)">
+            <span class="col"><em>{{ c?.passes ?? '?' }}</em><i [attr.data-level]="c?.level" [style.height.%]="100 * (c?.passes ?? 0) / most()"></i>
+              @if (isPast() && c?.heard !== null && c?.heard !== undefined) { <u [style.bottom.%]="100 * c.heard! / most()"></u> }</span>
+            <span class="hour">{{ b.hour }}</span>
+          </button>
+        }
+      </div>
+    </div>
+    <p class="legend"><span data-level="Calm">{{ 'Calm' | t }}</span> {{ 'fewer than {0} aircraft in {1} hours' | t:f.calmBelow:f.blockHours }} <span data-level="Medium">{{ 'Medium|level' | t }}</span> <span data-level="Busy">{{ 'Busy' | t }}</span> {{ '{0} or more' | t:f.busyFrom }}
+      @if (isPast()) { · <u></u> {{ 'heard that day' | t }} }</p>
+    @if (isPast()) { <p class="note">{{ (d.rebuilt ? 'Forecast made again afterwards, with the weather bulletin of the evening before and the earlier days only.' : 'Forecast as it was the evening before.') | t }}</p> }
+    @if (inWindow()) { <p class="note">{{ 'On the map: the number of aircraft expected at each station, the wind and the direction of the runway. Click on a station to choose it.' | t }}</p> }
+
+    <details [open]="!inWindow()">
+      <summary>{{ 'All the stations' | t }}</summary>
+      <div class="wide" tabindex="0" role="region" [attr.aria-label]="'All the stations' | t">
+        <table>
+          <thead><tr><th scope="col">{{ 'Station' | t }}</th>@for (b of d.blocks; track b.hour; let i = $index) { <th scope="col" [class.at]="i === store.index()">{{ b.hour }} h</th> }</tr></thead>
+          <tbody>
+            @for (s of f.stations; track s.id) {
+              @if (d.stations[s.id]; as row) {
+                <tr [class.mine]="s.id === station()?.id"><th scope="row"><button type="button" (click)="choose(s.id)">{{ s.name }}</button></th>
+                  @for (c of row; track $index) { <td [attr.data-level]="c.level" [class.at]="$index === store.index()" [title]="c.level ? level(c.level) : ''">{{ c.passes ?? '?' }}@if (isPast()) { <small>{{ c.heard ?? '–' }}</small> }</td> }
+                </tr>
+              }
+            }
+          </tbody>
+        </table>
+      </div>
+      @if (isPast()) { <p class="note">{{ 'Large: forecast. Small: heard.' | t }}</p> }
+    </details>
+  }
+
+  <details [open]="!inWindow()">
+    <summary>{{ 'How reliable is it?' | t }}@if (percent(); as p) { <span class="ring" [style.--share]="p.right" aria-hidden="true">{{ p.right }}</span> }</summary>
+    @if (percent(); as p) {
+      <p>{{ 'Over the last {0} days, from {1} to midnight, the level was right {2} times out of 100. It said calm when it was busy, or the contrary, {3} times out of 100.' | t:f.score!.days:hour(f.score!.fromHour):p.right:p.opposite }}</p>
+    }
+    <p>{{ 'The traffic is the usual one of the same hours, over the last {0} days; the same day of the week counts more. The wind tells in which direction the runway will be used, and so whether a station hears takeoffs or landings.' | t:f.learnedDays }}</p>
+    <p>{{ 'The site knows no timetable: a public holiday, a strike or a closed runway are not foreseen.' | t }}</p>
+    @if (f.bulletinUtc !== null) { <p class="note">{{ 'Wind: aviation weather bulletin (TAF) of {0}, from aviationweather.gov.' | t:time(f.bulletinUtc) }}</p> }
+  </details>
+}
