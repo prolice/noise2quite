@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
+import { Router } from '@angular/router';
 import { TestBed } from '@angular/core/testing';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AuthService } from './auth/auth.service';
@@ -8,12 +9,14 @@ import { ProfileThemeService, ThemeService, readTheme } from './theme.service';
 
 describe('light or dark', () => {
   const signedIn = signal(false);
+  const navigation = signal<object | null>(null);
   let http: HttpTestingController, theme: ThemeService;
 
   beforeEach(() => {
     localStorage.clear();
     signedIn.set(false);
-    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), { provide: AuthService, useValue: { isLoggedIn: signedIn } }] });
+    navigation.set(null);
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), { provide: AuthService, useValue: { isLoggedIn: signedIn } }, { provide: Router, useValue: { currentNavigation: navigation } }] });
     http  = TestBed.inject(HttpTestingController);
     theme = TestBed.inject(ThemeService);
   });
@@ -55,5 +58,18 @@ describe('light or dark', () => {
     theme.toggle();
     TestBed.tick();
     http.verify();
+  });
+
+  it('takes the language of the profile only once the page asked for is open', () => {
+    const chosen = () => localStorage.getItem('n2q.language');
+    signedIn.set(true);
+    navigation.set({});                               // from the sign-in page to the map
+    start();
+    http.expectOne({ method: 'GET' }).flush({ preferredLanguage: 'fr' });
+    TestBed.tick();
+    expect(chosen()).toBeNull();
+    navigation.set(null);
+    TestBed.tick();
+    expect(chosen()).toBe('fr');
   });
 });

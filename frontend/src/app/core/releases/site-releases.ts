@@ -6,6 +6,12 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.33.1-alpha', date: '2026-12-30', title: 'Sign-in on a new device',
+    changes: [
+      { kind: 'fixed', text: 'On a new device where the language of your profile is not the one of the browser, the site stayed on the sign-in page although you were signed in. It now opens the map in your language.' },
+    ],
+  },
+  {
     version: '0.33.0-alpha', date: '2026-12-30', title: 'A second step to sign in',
     changes: [
       { kind: 'new', text: 'My Account: a second step can be turned on for the sign-in. After your password, or Google, Facebook or X, the site asks for a code from an application on your phone. Ten recovery codes serve if you lose it.' },
