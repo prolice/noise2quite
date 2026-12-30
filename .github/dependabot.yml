@@ -1,0 +1,29 @@
+# Updates of the dependencies, as pull requests: the tests run on them, nothing is merged alone.
+# Known vulnerabilities also need "Dependabot alerts" and "security updates" in the settings of the repository.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule: { interval: weekly }
+    groups:
+      # Its packages ask for the exact same version of each other.
+      angular:
+        patterns: ["@angular/*", "@angular-devkit/*"]
+      others:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: nuget
+    directories: ["/backend/src/*"]
+    schedule: { interval: weekly }
+    groups:
+      dotnet:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      actions:
+        patterns: ["*"]
