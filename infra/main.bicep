@@ -251,6 +251,7 @@ resource apiApp 'Microsoft.Web/sites@2023-01-01' = {
   properties: {
     serverFarmId: appServicePlan.id
     httpsOnly: true
+    clientAffinityEnabled: false   // one server only: no cookie, as the privacy page says
     siteConfig: {
       linuxFxVersion: 'DOTNETCORE|10.0'
       alwaysOn: false         // F1 does not support alwaysOn
