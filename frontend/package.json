@@ -27,12 +27,12 @@
   "private": true,
   "packageManager": "npm@10.9.2",
   "dependencies": {
-    "@angular/common": "^21.2.28",
-    "@angular/compiler": "^21.2.28",
-    "@angular/core": "^21.2.28",
-    "@angular/forms": "^21.2.28",
-    "@angular/platform-browser": "^21.2.28",
-    "@angular/router": "^21.2.28",
+    "@angular/common": "^22.3.4",
+    "@angular/compiler": "^22.3.4",
+    "@angular/core": "^22.3.4",
+    "@angular/forms": "^22.3.4",
+    "@angular/platform-browser": "^22.3.4",
+    "@angular/router": "^22.3.4",
     "@azure/msal-angular": "^6.4.1",
     "@azure/msal-browser": "^5.32.0",
     "@types/leaflet": "^1.9.23",
@@ -45,14 +45,14 @@
     "tslib": "^2.9.1"
   },
   "devDependencies": {
-    "@angular/build": "^21.2.34",
-    "@angular/cli": "^21.2.34",
-    "@angular/compiler-cli": "^21.2.28",
+    "@angular/build": "^22.3.2",
+    "@angular/cli": "^22.3.2",
+    "@angular/compiler-cli": "^22.3.4",
     "@types/three": "^0.188.0",
     "jsdom": "^27.1.0",
     "png-to-ico": "^3.0.2",
     "sharp": "^0.35.6",
-    "typescript": "~5.9.2",
+    "typescript": "~6.0.0",
     "vitest": "^4.0.8"
   },
   "optionalDependencies": {

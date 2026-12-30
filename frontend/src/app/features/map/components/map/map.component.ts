@@ -14,6 +14,7 @@ import {
   createComponent,
   EnvironmentInjector,
   HostListener,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { CommonModule, DatePipe } from '@angular/common';
 import { FormsModule }  from '@angular/forms';
@@ -209,6 +210,7 @@ const POPUP_HANDLES = '.acp__header, .acp__compact, .npp__header, .npp__compact,
   providers: [MapSceneService],
   imports: [CommonModule, FormsModule, DatePipe, ListeningConeComponent, TrackBundleComponent, TrackFilterComponent, ReplayBarComponent, DraggableDirective, Map3dComponent, BarMenuComponent, WhatsNewComponent, ReliabilityComponent, StationTableComponent, AirportLayersComponent, ModalFocusDirective, HelpComponent, FlagComponent, TextPipe],
   templateUrl: './map.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./map.component.scss', './top-bar.scss'],
 })
 export class MapComponent implements AfterViewInit, OnDestroy {

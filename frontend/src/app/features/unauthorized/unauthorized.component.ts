@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TextPipe } from '../../core/i18n/i18n';
 
@@ -18,6 +18,7 @@ import { TextPipe } from '../../core/i18n/i18n';
       </div>
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
     @use '../auth/auth-shared' as *;
   `],

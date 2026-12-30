@@ -1,4 +1,4 @@
-import { Component, inject, OnInit, signal } from '@angular/core';
+import { Component, inject, OnInit, signal, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
 import { AdminService } from '../../../core/services/admin.service';
@@ -117,6 +117,7 @@ import { AccessLevelDto, PermissionDto } from '../../../core/models/admin.models
       </div><!-- /.admin-content -->
     </div><!-- /.admin-page -->
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
     @use '../admin-shared' as *;
 
