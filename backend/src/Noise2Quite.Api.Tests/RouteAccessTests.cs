@@ -109,7 +109,7 @@ public class RouteAccessTests(ApiFactory api) : IClassFixture<ApiFactory>
         client.DefaultRequestHeaders.Add(ApiFactory.PeerHeader, $"10.0.0.{Interlocked.Increment(ref _members)}");
         var name   = $"member{Guid.NewGuid():N}"[..20];
         var answer = await client.PostAsJsonAsync("/api/auth/register",
-            new { Email = $"{name}@example.com", Username = name, Password = "Passw0rdPassw0rd" });
+            new { Email = $"{name}@example.com", Username = name, Password = "only-for-the-tests" });
         var token  = await answer.Content.ReadFromJsonAsync<TokenResponse>();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token!.AccessToken);
         return client;

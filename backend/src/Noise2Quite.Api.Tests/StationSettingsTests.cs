@@ -14,7 +14,7 @@ namespace Noise2Quite.Api.Tests;
 /// <summary>Settings of the stations: the default ones change nothing, the others change the level and the name of the series.</summary>
 public sealed class StationSettingsTests : IDisposable
 {
-    private const string Password = "Passw0rdPassw0rd";
+    private const string Password = "only-for-the-tests";
     private readonly ApiFactory _api = new("Development", ("RateLimiting:Login", "1000"));
     public void Dispose() => _api.Dispose();
 

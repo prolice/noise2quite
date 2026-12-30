@@ -14,7 +14,7 @@ namespace Noise2Quite.Api.Tests;
 public sealed class RouteProofTests : IAsyncLifetime
 {
     private const int Member = 2, Premium = 3, PowerUser = 4;
-    private const string Password = "Passw0rdPassw0rd", Mine = "/api/user/route-proof", Asked = "/api/admin/route-documents";
+    private const string Password = "only-for-the-tests", Mine = "/api/user/route-proof", Asked = "/api/admin/route-documents";
 
     private readonly ApiFactory _api = new("Development", ("RateLimiting:Login", "1000"));
     private HttpClient _admin = null!, _member = null!, _premium = null!, _other = null!, _power = null!;

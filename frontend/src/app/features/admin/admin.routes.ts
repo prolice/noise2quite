@@ -1,14 +1,21 @@
-import { Routes } from '@angular/router';
+import { inject } from '@angular/core';
+import { Router, Routes } from '@angular/router';
+import { AuthService } from '../../core/auth/auth.service';
 import { permissionGuard } from '../../core/auth/permission.guard';
 
 export const ADMIN_ROUTES: Routes = [
   {
+    // The accounts and their addresses: only for whoever manages them. The others start with the night runs.
     path: '',
+    pathMatch: 'full',
+    canMatch: [() => inject(AuthService).hasPermission('Feature.ManageUsers') || inject(Router).createUrlTree(['/admin/nights'])],
     loadComponent: () =>
       import('./user-list/user-list.component').then(m => m.AdminUserListComponent),
   },
   {
     path: 'users/:id',
+    canMatch: [permissionGuard],
+    data: { permission: 'Feature.ManageUsers' },
     loadComponent: () =>
       import('./user-detail/user-detail.component').then(m => m.AdminUserDetailComponent),
   },

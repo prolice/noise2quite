@@ -5,7 +5,7 @@ import { Router } from '@angular/router';
 import { HttpClient } from '@angular/common/http';
 import { ThemeService, readTheme } from '../../core/theme.service';
 import { AuthService } from '../../core/auth/auth.service';
-import { UserProfile, ChangePasswordRequest, TokenResponse, UpdateProfileRequest } from '../../core/auth/auth.models';
+import { MIN_PASSWORD_LENGTH, UserProfile, ChangePasswordRequest, TokenResponse, UpdateProfileRequest } from '../../core/auth/auth.models';
 import { HasPermissionDirective } from '../../shared/directives/has-permission.directive';
 import { environment } from '../../../environments/environment';
 import { refusalMessage } from '../../core/services/refusal-message';
@@ -168,7 +168,7 @@ import { ACCESS_LEVEL_WORDS, LANGUAGES, TextPipe, chooseLanguage, language, read
               <input [type]="showPasswords() ? 'text' : 'password'" [(ngModel)]="currentPassword" name="currentPassword" required autocomplete="current-password" />
             </label>
             <label>{{ 'New Password' | t }}
-              <input [type]="showPasswords() ? 'text' : 'password'" [(ngModel)]="newPassword" name="newPassword" required minlength="8" autocomplete="new-password" />
+              <input [type]="showPasswords() ? 'text' : 'password'" [(ngModel)]="newPassword" name="newPassword" required minlength="12" autocomplete="new-password" [placeholder]="'Min. 12 characters' | t" />
             </label>
             <label>{{ 'Confirm New Password' | t }}
               <input [type]="showPasswords() ? 'text' : 'password'" [(ngModel)]="confirmPassword" name="confirmPassword" required autocomplete="new-password" />
@@ -337,6 +337,10 @@ export class AccountComponent implements OnInit {
     }
     if (this.newPassword !== this.confirmPassword) {
       this.pwMsg.set(tr('The two new passwords are not the same.'));
+      return;
+    }
+    if (this.newPassword.length < MIN_PASSWORD_LENGTH) {
+      this.pwMsg.set(tr('Password must be at least 12 characters.'));
       return;
     }
     if (this.saving()) return;

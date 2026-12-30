@@ -1,3 +1,6 @@
+/** The same as PasswordRules.MinLength on the server. */
+export const MIN_PASSWORD_LENGTH = 12;
+
 // ── Auth request/response DTOs ────────────────────────────────────────────────
 
 export interface LoginRequest {

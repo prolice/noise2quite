@@ -51,7 +51,7 @@ public sealed class ExternalLoginTests : IDisposable
     private async Task RegisterAsync(bool confirmed)
     {
         (await _api.CreateClient().PostAsJsonAsync("/api/auth/register",
-            new { Email = Mail, Username = "local", Password = "Abcdefg1" })).EnsureSuccessStatusCode();
+            new { Email = Mail, Username = "local", Password = "a-first-secret" })).EnsureSuccessStatusCode();
         if (!confirmed) return;
         using var scope = _api.Services.CreateScope();
         await scope.ServiceProvider.GetRequiredService<AppDbContext>().Users

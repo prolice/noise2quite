@@ -7,7 +7,10 @@
  * - Access-levels sub-route requires Feature.ManageRoles
  * - permissionGuard redirects correctly for missing permissions
  */
+import { TestBed } from '@angular/core/testing';
+import { UrlTree, provideRouter } from '@angular/router';
 import { describe, it, expect } from 'vitest';
+import { AuthService } from './auth.service';
 import { routes } from '../../app.routes';
 
 // ── Route guard configuration ─────────────────────────────────────────────────
@@ -70,12 +73,17 @@ describe('Admin sub-route permission guard — access-levels requires ManageRole
     expect(route?.data?.['permission']).toBe('Feature.ManageRoles');
   });
 
-  it('user-list sub-route must NOT require extra permission (inherits parent ViewAdminPanel)', async () => {
+  it('the accounts are for whoever manages them; the others start with the night runs', async () => {
     const { ADMIN_ROUTES } = await import('../../features/admin/admin.routes');
-    const route = ADMIN_ROUTES.find(r => r.path === '');
-    // The user-list route has no explicit permission guard — it relies on the
-    // parent /admin route's Feature.ViewAdminPanel check.
-    expect(route?.data?.['permission']).toBeUndefined();
+    expect(ADMIN_ROUTES.find(r => r.path === 'users/:id')?.data?.['permission']).toBe('Feature.ManageUsers');
+
+    let held: string[] = [];
+    TestBed.configureTestingModule({ providers: [provideRouter([]), { provide: AuthService, useValue: { hasPermission: (p: string) => held.includes(p) } }] });
+    const guard = ADMIN_ROUTES.find(r => r.path === '')!.canMatch![0] as () => boolean | UrlTree;
+    const open  = () => TestBed.runInInjectionContext(guard);
+    expect(String(open())).toBe('/admin/nights');
+    held = ['Feature.ManageUsers'];
+    expect(open()).toBe(true);
   });
 });
 

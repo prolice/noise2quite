@@ -14,7 +14,7 @@ public static class AdminSeeder
 {
     public const string Section                = "InitialAdmin";
     public const string DevelopmentPassword    = "Admin123!";
-    public const int    MinInitialPasswordSize = 12;
+    public const int    MinInitialPasswordSize = PasswordRules.MinLength;
 
     public static async Task EnsureAdminAsync(
         AppDbContext db, UserManager<AppUser> users, IConfiguration config, bool isDevelopment, ILogger log)
@@ -57,7 +57,9 @@ public static class AdminSeeder
             EmailConfirmed  = true,
             IsSystemAccount = true,   // cannot be deleted
         };
-        var result = await users.CreateAsync(admin, password);
+        // The known password of a developer's computer follows no rule.
+        if (!mustChange) admin.PasswordHash = users.PasswordHasher.HashPassword(admin, password);
+        var result = mustChange ? await users.CreateAsync(admin, password) : await users.CreateAsync(admin);
         if (result.Succeeded && mustChange)
             result = await users.AddClaimAsync(admin, new Claim(PasswordChange.ClaimType, "true"));
 

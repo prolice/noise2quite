@@ -6,6 +6,14 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.30.0-alpha', date: '2026-12-30', title: 'Safer accounts',
+    changes: [
+      { kind: 'better', text: 'A new password has 12 characters or more and is not one that is easy to guess. Capitals and digits are no longer asked for. The passwords in use stay valid.' },
+      { kind: 'better', text: 'After five wrong passwords, only the connection they came from has to wait 15 minutes: nobody can lock your account any more by trying passwords.' },
+      { kind: 'better', text: 'Administrators: the list of the accounts asks for the permission Manage Users, and a permission taken from a level stops at once for all its members.' },
+    ],
+  },
+  {
     version: '0.29.0-alpha', date: '2026-12-27', title: 'How reliable the levels are',
     changes: [{ kind: 'new', text: 'Results of the first validity tests, against class 1 measuring stations in real conditions: 79 % of 1,457 aircraft passes calculated within 3 dB. They are in “How reliable are the levels?”, in the documentation and in the PDF report of a station.' }],
   },
