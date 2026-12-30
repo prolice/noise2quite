@@ -230,9 +230,43 @@ Start-Process "https://ashy-dune-0178fc103.1.azurestaticapps.net"
 
 Accounts are in one SQLite file, `/home/data/noise2quite.db`, and uploaded overlays in
 `/home/data/overlays`. Deployments only replace `/home/site/wwwroot`, so both survive them. They are
-lost if the App Service itself is deleted: copy the file first (App Service → SSH, or the Kudu site).
+lost if the App Service itself is deleted, except for the daily copies below.
 
 The schema is updated when the API starts. SQLite allows one instance only: do not scale out.
+
+### Daily copies
+
+`AccountsBackupService` saves one checked copy a day in the private container `accounts-backup` of the
+storage account made by `infra/main.bicep`, for 30 days (and 7 more after a deletion). It starts with
+the setting `AccountsBackup__ContainerUrl`, given by the same file. The uploaded overlays are not in it.
+A failure is an error `[Backup]` in the logs. The copies are in the resource group of the site: deleting
+that group deletes them too.
+
+### Restore a copy
+
+Everything done since the copy is lost. Your own account needs the role "Storage Blob Data Reader" on
+the storage account (Owner is not enough to read the content).
+
+```bash
+RG=noise2quite-rg; APP=noise2quite-api; DAY=2026-12-30
+STORE=$(az storage account list -g $RG --query "[?starts_with(name,'n2q')].name | [0]" -o tsv)
+
+az storage blob list --account-name $STORE -c accounts-backup --auth-mode login --query "[].name" -o tsv
+az storage blob download --account-name $STORE -c accounts-backup --auth-mode login \
+  -n noise2quite-$DAY.db.gz -f restore.db.gz
+gunzip restore.db.gz
+sqlite3 restore.db "PRAGMA integrity_check; SELECT COUNT(*) FROM AspNetUsers;"   # ok, and the accounts
+
+az webapp stop -g $RG -n $APP
+KUDU=https://$APP.scm.azurewebsites.net/api/vfs/data
+TOKEN=$(az account get-access-token --query accessToken -o tsv)
+curl -fH "Authorization: Bearer $TOKEN" $KUDU/noise2quite.db -o before-restore.db   # keep the present one
+curl -fH "Authorization: Bearer $TOKEN" -H "If-Match: *" -T restore.db $KUDU/noise2quite.db
+az webapp start -g $RG -n $APP
+```
+
+If a file `noise2quite.db-journal` is beside the database, delete it before the start: it belongs to the
+old one. These files hold personal data: delete them from your computer afterwards.
 
 ---
 

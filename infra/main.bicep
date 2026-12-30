@@ -90,6 +90,8 @@ var siteUrl = empty(siteDomain) ? 'https://${staticWebApp.properties.defaultHost
 
 // Built-in role "Storage Table Data Contributor"
 var storageTableDataContributor = '0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3'
+// Built-in role "Storage Blob Data Contributor"
+var storageBlobDataContributor = 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
 
 // ============================================================================
 // Azure Static Web App – Angular frontend (Free tier)
@@ -169,6 +171,46 @@ resource noiseStorage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
     minimumTlsVersion: 'TLS1_2'
     supportsHttpsTrafficOnly: true
   }
+
+  // Daily copies of the accounts database (AccountsBackupService). A deleted copy can be brought
+  // back for 7 days, so that an intruder in the API cannot erase them at once.
+  resource blobs 'blobServices' = {
+    name: 'default'
+    properties: { deleteRetentionPolicy: { enabled: true, days: 7 } }
+    resource backups 'containers' = {
+      name: 'accounts-backup'
+      properties: { publicAccess: 'None' }
+    }
+  }
+
+  resource oldBackups 'managementPolicies' = {
+    name: 'default'
+    properties: {
+      policy: {
+        rules: [
+          {
+            name: 'accounts-backup-30-days'
+            type: 'Lifecycle'
+            definition: {
+              filters: { blobTypes: [ 'blockBlob' ], prefixMatch: [ 'accounts-backup/' ] }
+              actions: { baseBlob: { delete: { daysAfterCreationGreaterThan: 30 } } }
+            }
+          }
+        ]
+      }
+    }
+    dependsOn: [ blobs ]
+  }
+}
+
+resource apiWritesBackups 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(noiseStorage::blobs::backups.id, apiApp.id, storageBlobDataContributor)
+  scope: noiseStorage::blobs::backups
+  properties: {
+    principalId: apiApp.identity.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', storageBlobDataContributor)
+  }
 }
 
 resource apiWritesNoise 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
@@ -220,6 +262,7 @@ resource apiApp 'Microsoft.Web/sites@2023-01-01' = {
         { name: 'WEBSITE_RUN_FROM_PACKAGE',                value: '1' }
         // Without it, the API does not start on a new database.
         { name: 'MIGRATE_ON_STARTUP',                      value: 'true' }
+        { name: 'AccountsBackup__ContainerUrl',            value: '${noiseStorage.properties.primaryEndpoints.blob}accounts-backup' }
         { name: 'NoiseArchive__Endpoint',                  value: noiseStorage.properties.primaryEndpoints.table }
         { name: 'TrackHistory__CosmosEndpoint',            value: empty(tracksAccount) ? '' : 'https://${tracksAccount}.documents.azure.com:443/' }
         { name: 'Metar__RefreshIntervalMinutes',           value: '15' }
