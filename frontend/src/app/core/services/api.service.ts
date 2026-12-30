@@ -5,6 +5,7 @@ import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { NoiseMeasurementCollection, NoiseMeasurementFeature, PointNoiseResponse, NoiseIndicators, PointNoiseHistoryResponse, StationNoise, NoiseDebugRequest, NoiseDebugResult, PeriodNoise } from '../models/geo-json.models';
 import { TrackLevel, DelayedTrafficResponse, SmoothedTrafficResponse, LiveView, NoiseTimeline } from '../models/traffic.models';
+import { NoiseForecast } from '../models/forecast.models';
 import { FlightNoise, HistoryDays, HistoryTracks, PlaceAnswer, PlaceDay } from '../models/history.models';
 import { NoiseDataResponse } from '../models/noise.models';
 import { AircraftTypeResponse, FlightRouteInfo } from '../models/aircraft.models';
@@ -173,6 +174,11 @@ export class ApiService {
   /** POST /api/history/place/day – the flights that went over a place during one day. Premium. */
   askPlaceDay(lat: number, lon: number, date: string): Observable<PlaceDay> {
     return this.http.post<PlaceDay>(`${this.base}/api/history/place/day`, { lat, lon, date });
+  }
+
+  /** GET /api/forecast – how busy each station should be today and tomorrow, and the last forecasts beside what was heard. Premium. */
+  getForecast(): Observable<NoiseForecast> {
+    return this.http.get<NoiseForecast>(`${this.base}/api/forecast`);
   }
 
   /** GET /api/history/route – origin and destination of a past flight. Null when unknown. */

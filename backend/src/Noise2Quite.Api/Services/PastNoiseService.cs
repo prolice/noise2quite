@@ -110,6 +110,13 @@ public sealed class PastNoiseService(
             return (value, value.Gaps.Count == 0);
         });
 
+    /// <summary>What the agent saved of a whole day. Null when it is not there: nothing is computed.</summary>
+    public Task<StationNoise?> SavedDayAsync(ActiveAirport airport, VirtualNoisePoint point, DateOnly date, CancellationToken ct)
+    {
+        var (from, to) = TrackHistoryService.PeriodOf(airport, date);
+        return SavedAsync(airport, point, from, to, ct);
+    }
+
     private async Task<StationNoise?> SavedAsync(ActiveAirport airport, VirtualNoisePoint point, long fromUtc, long toUtc, CancellationToken ct)
     {
         var date = TrackHistoryService.DateAt(airport, DateTimeOffset.FromUnixTimeSeconds(fromUtc));
