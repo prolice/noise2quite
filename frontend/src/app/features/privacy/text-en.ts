@@ -43,7 +43,7 @@ export const PRIVACY_EN: PrivacyText = {
     ]],
     ['How long', [
       'Account and what belongs to it: until you delete it. We delete no account for lack of use.',
-      'Session: 7 days after its last use.',
+      'Session: 12 hours after you sign in.',
       'Logs of the server: 90 days.',
       'Safety copies of the accounts: one a day, erased for good after 37 days at most. A deleted account stays in them until then.',
     ]],

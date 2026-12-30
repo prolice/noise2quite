@@ -133,6 +133,34 @@ describe('Session and guards', () => {
       expect(auth.isLoggedIn()).toBe(kept);
     });
 
+  it.each([['/map', '/map'], ['/account', '/login?returnUrl=%2Faccount']])('a session over on %s leads to %s, and says so', async (page, then) => {
+    signedInWith(token([]));
+    start();
+    await router.navigateByUrl(page);
+    const auth  = TestBed.inject(AuthService);
+    const asked = auth.refreshAccessToken();
+    http.expectOne(() => true).flush(null, { status: 401, statusText: 'x' });
+    await asked;
+    await vi.waitFor(() => expect(router.url).toBe(then));
+    expect(auth.sessionOver()).toBe(true);
+  });
+
+  it('asks the server at the end of the last token, without anybody doing anything', async () => {
+    vi.useFakeTimers();
+    try {
+      signedInWith(token([], 40));
+      localStorage.setItem('n2q_token_expiry', new Date(Date.now() + 40_000).toISOString());
+      start();
+      const auth = TestBed.inject(AuthService);
+      await vi.advanceTimersByTimeAsync(39_000);
+      http.expectNone(() => true);
+      await vi.advanceTimersByTimeAsync(1_500);
+      http.expectOne(r => r.url.endsWith('/refresh')).flush(null, { status: 401, statusText: 'x' });
+      await vi.advanceTimersByTimeAsync(0);
+      expect([auth.isLoggedIn(), auth.sessionOver()]).toEqual([false, true]);
+    } finally { vi.useRealTimers(); }
+  });
+
   /** What another tab does: it writes the storage, then this one hears of it. */
   const otherTab = (access: string | null, refresh: string | null) => {
     if (access) localStorage.setItem('n2q_access_token', access); else localStorage.removeItem('n2q_access_token');

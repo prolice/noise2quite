@@ -43,7 +43,7 @@ export const PRIVACY_NL: PrivacyText = {
     ]],
     ['Hoelang', [
       'Account en wat erbij hoort: tot u het verwijdert. Wij verwijderen geen account omdat het niet gebruikt wordt.',
-      'Sessie: 7 dagen na het laatste gebruik.',
+      'Sessie: 12 uur na het aanmelden.',
       'Logboeken van de server: 90 dagen.',
       'Veiligheidskopieën van de accounts: één per dag, definitief gewist na hoogstens 37 dagen. Een verwijderd account blijft er tot dan in staan.',
     ]],
