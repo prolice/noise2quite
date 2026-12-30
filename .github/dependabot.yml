@@ -1,9 +1,12 @@
 # Updates of the dependencies, as pull requests: the tests run on them, nothing is merged alone.
+# They go to develop, which goes to main in one pull request. GitHub reads this file on main only,
+# and always sends the security updates to main.
 # Known vulnerabilities also need "Dependabot alerts" and "security updates" in the settings of the repository.
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /frontend
+    target-branch: develop
     schedule: { interval: weekly }
     groups:
       # Its packages ask for the exact same version of each other.
@@ -15,6 +18,7 @@ updates:
 
   - package-ecosystem: nuget
     directories: ["/backend/src/*"]
+    target-branch: develop
     schedule: { interval: weekly }
     groups:
       dotnet:
@@ -23,6 +27,7 @@ updates:
 
   - package-ecosystem: github-actions
     directory: /
+    target-branch: develop
     schedule: { interval: weekly }
     groups:
       actions:

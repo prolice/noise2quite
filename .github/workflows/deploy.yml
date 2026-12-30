@@ -20,7 +20,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, develop]
   # ⏸ Keep-warm cron disabled while service is intentionally stopped (POC pause)
   # Re-enable by uncommenting the schedule block below when restarting the service.
   # schedule:
