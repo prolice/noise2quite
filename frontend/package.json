@@ -56,6 +56,6 @@
     "vitest": "^4.0.8"
   },
   "optionalDependencies": {
-    "@rollup/rollup-linux-x64-gnu": "^4.60.4"
+    "@rollup/rollup-linux-x64-gnu": "^5.2.1"
   }
 }
