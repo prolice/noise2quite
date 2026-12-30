@@ -1,8 +1,11 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Noise2Quite.Api.Data;
@@ -36,6 +39,7 @@ public static class AuthEndpoints
         group.MapPost("exchange-code",    ExchangeCode).WithName("ExchangeCode")
              .RequireRateLimiting(RateLimits.Sensitive);
 
+        group.MapGet("providers",           Providers).WithName("ExternalProviders");
         group.MapGet("external/{provider}", ExternalLogin).WithName("ExternalLogin");
         group.MapGet("external/callback",   ExternalCallback).WithName("ExternalCallback")
              .ExcludeFromDescription();  // Internal redirect, not a user-facing API
@@ -223,28 +227,45 @@ public static class AuthEndpoints
 
     // ── External login (redirect to provider) ─────────────────────────────────
 
+    private static readonly string[] Schemes = ["Google", "Facebook", "Twitter"];
+
+    /// <summary>Those that can be used here: the site shows no button that leads nowhere.</summary>
+    private static async Task<IResult> Providers(IAuthenticationSchemeProvider schemes)
+    {
+        var usable = new List<string>();
+        foreach (var name in Schemes) if (await schemes.GetSchemeAsync(name) is not null) usable.Add(name.ToLowerInvariant());
+        return Results.Ok(usable);
+    }
+
+    /// <summary>
+    /// What is kept of a sign-in code. It holds the challenge of the browser that asked, whose secret comes
+    /// with the code: a link sent by somebody else cannot open their account in this browser.
+    /// </summary>
+    private static string KeptCode(string code, string challenge)
+        => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{code}.{challenge}")));
+
+    private const string ChallengeItem = "challenge";
+    private const int    ChallengeSize = 43;   // SHA-256 in base64url
+
     private static async Task<IResult> ExternalLogin(
         string provider,
+        string? challenge,
         IAuthenticationSchemeProvider schemes,
         IOptions<ExternalAuthSettings> extSettings)
     {
-        var scheme = provider.ToLowerInvariant() switch
-        {
-            "google"   => "Google",
-            "facebook" => "Facebook",
-            "twitter"  => "Twitter",
-            _ => null
-        };
+        var scheme = Schemes.FirstOrDefault(s => s.Equals(provider, StringComparison.OrdinalIgnoreCase));
 
         // Only the providers with a client id are registered.
         if (scheme is null || await schemes.GetSchemeAsync(scheme) is null)
             return BackToLogin(extSettings, "error=provider_unavailable");
+        if (challenge is not { Length: ChallengeSize })
+            return BackToLogin(extSettings, "error=external_login_failed");
 
         var properties = new AuthenticationProperties
         {
             // Relative: the Host header is written by the client.
             RedirectUri = "/api/auth/external/callback",
-            Items       = { ["LoginProvider"] = scheme },
+            Items       = { ["LoginProvider"] = scheme, [ChallengeItem] = challenge },
         };
 
         return Results.Challenge(properties, [scheme]);
@@ -266,9 +287,9 @@ public static class AuthEndpoints
         var info = await signInManager.GetExternalLoginInfoAsync();
         // Its cookie has served: nobody must be able to come back here with it.
         await ctx.SignOutAsync(IdentityConstants.ExternalScheme);
-        if (info is null)
+        if (info?.AuthenticationProperties?.Items.TryGetValue(ChallengeItem, out var challenge) is not true || challenge is null)
         {
-            log.LogWarning("[Auth] External login info is null");
+            log.LogWarning("[Auth] External login without information");
             return BackToLogin(extSettings, "error=external_login_failed");
         }
 
@@ -304,14 +325,12 @@ public static class AuthEndpoints
 
         if (user is null)
         {
-            // 3. Create new user from external login
-            var localPart = !string.IsNullOrWhiteSpace(email) && email.Contains('@')
-                ? email[..email.IndexOf('@')]
-                : null;
-            var providerSuffix = providerKey.Length >= 8 ? providerKey[..8] : providerKey;
-            var username = !string.IsNullOrWhiteSpace(localPart)
-                ? localPart!
-                : $"{provider}_{providerSuffix}";
+            // An account needs an address. Facebook and X do not always have one, and one may refuse to give it.
+            if (string.IsNullOrWhiteSpace(email)) return BackToLogin(extSettings, "error=email_missing");
+
+            // 3. Create new user from external login. An address may hold signs that a username may not.
+            var username = string.Concat(email.Split('@')[0].Where(c => char.IsAsciiLetterOrDigit(c) || "-._+".Contains(c)));
+            if (username.Length < 3) username = $"{provider}_{username}";
 
             // Ensure username uniqueness
             var baseUsername = username;
@@ -355,7 +374,7 @@ public static class AuthEndpoints
         var code = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N");
         db.ExternalAuthCodes.Add(new ExternalAuthCode
         {
-            Code      = code,
+            Code      = KeptCode(code, challenge),
             UserId    = user.Id,
             ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(5),
         });
@@ -374,8 +393,10 @@ public static class AuthEndpoints
         TokenService tokenService,
         ILoggerFactory loggers)
     {
-        var authCode = await db.ExternalAuthCodes.AsNoTracking()
-            .FirstOrDefaultAsync(c => c.Code == req.Code && !c.IsUsed);
+        var challenge = WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.UTF8.GetBytes(req.Verifier)));
+        var kept      = KeptCode(req.Code, challenge);
+        var authCode  = await db.ExternalAuthCodes.AsNoTracking()
+            .FirstOrDefaultAsync(c => c.Code == kept && !c.IsUsed);
 
         if (authCode is null || authCode.ExpiresAt < DateTimeOffset.UtcNow)
             return Results.Unauthorized();

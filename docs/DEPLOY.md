@@ -270,6 +270,24 @@ old one. These files hold personal data: delete them from your computer afterwar
 
 ---
 
+## Sign-in with Google, Facebook or X
+
+Each button shows once its service has a client id in the settings of the API. Create the application at the
+service, with this return address, then put its id and secret in the settings (not in the repository):
+
+| Service | Where | Return address |
+|---|---|---|
+| Google | console.cloud.google.com, "OAuth client ID", type "Web application" | `https://noise2quite-api.azurewebsites.net/signin-google` |
+| Facebook | developers.facebook.com, product "Facebook Login" | `https://noise2quite-api.azurewebsites.net/signin-facebook` |
+| X | console.x.com, OAuth 2.0, "Request email from users" | `https://noise2quite-api.azurewebsites.net/signin-twitter` |
+
+Settings: `ExternalAuth__Google__ClientId`, `ExternalAuth__Google__ClientSecret`, and the same with `Facebook` and
+`Twitter`. Put them in `infra/parameters.json` too (`googleClientId`…): a deployment of `main.bicep` empties what
+it does not know. Google and Facebook ask for the address of a page about privacy; Facebook also for one that says
+how to have an account deleted. X is paid for by request.
+
+---
+
 ## Updating app settings at runtime
 
 ```powershell

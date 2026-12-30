@@ -49,6 +49,7 @@ export class AuthCallbackComponent implements OnInit {
         account_creation_failed: tr('Could not create your account. Please try again.'),
         provider_unavailable:    tr('This sign-in method is not available.'),
         email_already_used:      tr('An account already uses this email address. Sign in with its password.'),
+        email_missing:           tr('This service did not give your email address, which an account needs. Create an account with your address and a password.'),
         account_disabled:        tr('Your account has been disabled. Contact support.'),
       };
       this.error.set(errorMap[params['error']] ?? tr('Authentication error: {0}', params['error']));

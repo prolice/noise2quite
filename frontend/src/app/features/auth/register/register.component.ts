@@ -5,12 +5,13 @@ import { RouterLink } from '@angular/router';
 import { MIN_PASSWORD_LENGTH } from '../../../core/auth/auth.models';
 import { AuthService } from '../../../core/auth/auth.service';
 import { refusalMessage } from '../../../core/services/refusal-message';
+import { SocialButtonsComponent } from '../social-buttons.component';
 import { TextPipe, tr } from '../../../core/i18n/i18n';
 
 @Component({
   selector: 'app-register',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, TextPipe],
+  imports: [CommonModule, FormsModule, RouterLink, TextPipe, SocialButtonsComponent],
   template: `
     <div class="auth-page">
       <div class="auth-card">
@@ -82,19 +83,7 @@ import { TextPipe, tr } from '../../../core/i18n/i18n';
           </button>
         </form>
 
-        <div class="auth-card__divider"><span>{{ 'or sign up with' | t }}</span></div>
-
-        <div class="auth-card__social">
-          <button class="auth-card__social-btn" (click)="socialLogin('google')">
-            <span>🔵</span> Google
-          </button>
-          <button class="auth-card__social-btn" (click)="socialLogin('facebook')">
-            <span>🔷</span> Facebook
-          </button>
-          <button class="auth-card__social-btn" (click)="socialLogin('twitter')">
-            <span>🐦</span> X (Twitter)
-          </button>
-        </div>
+        <app-social-buttons />
 
         <div class="auth-card__links">
           <a routerLink="/login" queryParamsHandling="preserve">{{ 'Already have an account? Sign In' | t }}</a>
@@ -147,10 +136,6 @@ export class RegisterComponent {
       this.errorMsg.set(refusalMessage(err, tr('Registration failed.')));
       this.loading.set(false);
     }
-  }
-
-  socialLogin(provider: 'google' | 'facebook' | 'twitter'): void {
-    this.auth.loginWithProvider(provider);
   }
 }
 

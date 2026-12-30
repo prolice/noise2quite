@@ -19,8 +19,14 @@ const ACCESS_TOKEN_KEY  = 'n2q_access_token';
 const REFRESH_TOKEN_KEY = 'n2q_refresh_token';
 const TOKEN_EXPIRY_KEY  = 'n2q_token_expiry';
 const RETURN_URL_KEY    = 'n2q_return_url';
+const VERIFIER_KEY      = 'n2q_sign_in_secret';
 /** One tab at a time renews the session. */
 const REFRESH_LOCK      = 'n2q_refresh';
+
+export type SocialProvider = 'google' | 'facebook' | 'twitter';
+
+const base64Url = (bytes: Uint8Array): string =>
+  btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
 /**
  * AuthService – manages JWT-based authentication.
@@ -85,18 +91,31 @@ export class AuthService implements OnDestroy {
     this.openRequestedPage();
   }
 
-  /** Redirect to backend OAuth flow for a social provider. */
-  loginWithProvider(provider: 'google' | 'facebook' | 'twitter'): void {
+  /** The services that the server can use to sign in; none when it does not answer. */
+  async socialProviders(): Promise<SocialProvider[]> {
+    try { return await firstValueFrom(this.http.get<SocialProvider[]>(`${this.base}/api/auth/providers`)); } catch { return []; }
+  }
+
+  /**
+   * Redirect to backend OAuth flow for a social provider. The secret stays in this tab, only its digest leaves:
+   * the code that comes back is worth nothing in another browser.
+   */
+  async loginWithProvider(provider: SocialProvider): Promise<void> {
+    const verifier  = base64Url(crypto.getRandomValues(new Uint8Array(32)));
+    const challenge = base64Url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
+    sessionStorage.setItem(VERIFIER_KEY, verifier);
     // The browser leaves the application: the requested page has to survive that.
     const asked = this.requestedPage();
     if (asked) sessionStorage.setItem(RETURN_URL_KEY, asked);
     else sessionStorage.removeItem(RETURN_URL_KEY);
-    window.location.href = `${this.base}/api/auth/external/${provider}`;
+    window.location.href = `${this.base}/api/auth/external/${provider}?challenge=${challenge}`;
   }
 
   /** Exchange a one-time OAuth callback code for JWT tokens. */
   async handleAuthCallback(code: string): Promise<void> {
-    const body: ExchangeCodeRequest = { code };
+    const verifier = sessionStorage.getItem(VERIFIER_KEY) ?? '';
+    sessionStorage.removeItem(VERIFIER_KEY);
+    const body: ExchangeCodeRequest = { code, verifier };
     const tokens = await firstValueFrom(
       this.http.post<TokenResponse>(`${this.base}/api/auth/exchange-code`, body)
     );

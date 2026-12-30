@@ -6,6 +6,12 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.31.0-alpha', date: '2026-12-30', title: 'Sign in with Google, Facebook or X',
+    changes: [
+      { kind: 'fixed', text: 'Sign-in and registration pages: the buttons of Google, Facebook and X have their real logos, and are shown only when the service can be used.' },
+    ],
+  },
+  {
     version: '0.30.0-alpha', date: '2026-12-30', title: 'Safer accounts',
     changes: [
       { kind: 'better', text: 'A new password has 12 characters or more and is not one that is easy to guess. Capitals and digits are no longer asked for. The passwords in use stay valid.' },

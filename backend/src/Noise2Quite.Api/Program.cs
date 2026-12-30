@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Noise2Quite.Tracks;
 using Microsoft.Extensions.Options;
 using Microsoft.Azure.Cosmos;
@@ -211,6 +212,10 @@ if (!string.IsNullOrEmpty(extAuth.Twitter.ClientId))
 {
     authBuilder.AddTwitter("Twitter", options =>
     {
+        // An account needs an address, which X gives only when asked.
+        options.Scope.Add("users.email");
+        options.UserFields.Add("confirmed_email");
+        options.ClaimActions.MapJsonSubKey(ClaimTypes.Email, "data", "confirmed_email");
         options.ClientId     = extAuth.Twitter.ClientId;
         options.ClientSecret = extAuth.Twitter.ClientSecret;
         options.SignInScheme  = IdentityConstants.ExternalScheme;

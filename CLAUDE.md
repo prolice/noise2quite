@@ -96,6 +96,7 @@ Permission-based, not role-based. Defined in `AppDbContext.cs` seed data:
 - Endpoints organized by feature in `backend/src/Noise2Quite.Api/Endpoints/` as extension methods (`MapAuthEndpoints`, `MapPointsEndpoints`, etc.)
 - Spatial data returned as GeoJSON (`GeoJsonFeatureCollection<PointProperties>`)
 - Auth flow: JWT access tokens (15 min) + refresh tokens (7 days), with optional OAuth (Google, Facebook, Twitter)
+- Google, Facebook, X: `GET /api/auth/providers` says which are configured, the site shows only their buttons (`social-buttons.component.ts`, logos not to be changed). The browser keeps a secret and sends its digest (`challenge`); the code that comes back works only with that secret. No address, no account
 - Sessions: whatever changes a password, or an account status, saves a new security stamp, then calls `TokenService.RevokeAllAsync` / `SessionCheck.Forget`: access tokens carry its mark and are refused at once. Refresh tokens rotate; the browser tabs share one (`auth.service.ts`). They stay in `localStorage`: site and API are on different domains, where a cookie would be a third-party one, blocked by some browsers
 - Frontend `ApiService` (`frontend/src/app/core/services/api.service.ts`) mirrors all backend endpoints
 

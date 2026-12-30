@@ -27,6 +27,7 @@ export interface RefreshRequest {
 
 export interface ExchangeCodeRequest {
   code: string;
+  verifier: string;
 }
 
 export interface ForgotPasswordRequest {

@@ -54,6 +54,10 @@ public sealed record ExchangeCodeRequest
 {
     [Required]
     public string Code { get; init; } = string.Empty;
+
+    /// <summary>The secret whose SHA-256 the browser gave when it left for the provider.</summary>
+    [Required, MaxLength(128)]
+    public string Verifier { get; init; } = string.Empty;
 }
 
 // ── Change password ───────────────────────────────────────────────────────────

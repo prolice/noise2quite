@@ -19,11 +19,14 @@ public sealed class ExternalLoginTests : IDisposable
 
     public void Dispose() => _api.Dispose();
 
-    private HttpClient Browser(bool verified)
+    private const string Secret = "the-secret-of-this-browser";
+    private static readonly string Challenge = WebEncoders.Base64UrlEncode(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Secret)));
+
+    private HttpClient Browser(bool verified, string? mail = Mail)
     {
         var google = new FakeWeb(request => FakeWeb.Json(request.RequestUri!.AbsolutePath.Contains("token")
             ? """{"access_token":"t","token_type":"Bearer"}"""
-            : $$"""{"sub":"g-1","name":"Someone","email":"{{Mail}}","email_verified":{{(verified ? "true" : "false")}}}"""));
+            : $$"""{"sub":"g-1","name":"Someone",{{(mail is null ? "" : $"\"email\":\"{mail}\",")}}"email_verified":{{(verified ? "true" : "false")}}}"""));
         return _api
             .WithWebHostBuilder(b => b.ConfigureTestServices(s => s.PostConfigure<GoogleOptions>("Google",
                 o => o.Backchannel = google.CreateClient("google"))))
@@ -33,7 +36,7 @@ public sealed class ExternalLoginTests : IDisposable
     /// <summary>What the frontend receives: "code" or the error.</summary>
     private static async Task<(string Key, string Value)> SignInAsync(HttpClient browser)
     {
-        var toGoogle = await browser.GetAsync("/api/auth/external/google");
+        var toGoogle = await browser.GetAsync($"/api/auth/external/google?challenge={Challenge}");
         var state    = QueryHelpers.ParseQuery(toGoogle.Headers.Location!.Query)["state"];
         var back     = await browser.GetAsync($"/signin-google?code=c&state={Uri.EscapeDataString(state!)}");
         Assert.Equal("/api/auth/external/callback", back.Headers.Location!.OriginalString);
@@ -92,12 +95,70 @@ public sealed class ExternalLoginTests : IDisposable
         var browser = Browser(true);
         var (_, code) = await SignInAsync(browser);
         var answers = await Task.WhenAll(Enumerable.Range(0, 4)
-            .Select(_ => browser.PostAsJsonAsync("/api/auth/exchange-code", new { Code = code })));
+            .Select(_ => browser.PostAsJsonAsync("/api/auth/exchange-code", new { Code = code, Verifier = Secret })));
         Assert.Single(answers, a => a.StatusCode == HttpStatusCode.OK);
         Assert.Equal(3, answers.Count(a => a.StatusCode == HttpStatusCode.Unauthorized));
 
         // The cookie of the provider is gone: the callback cannot be replayed.
         Assert.Equal(("error", "external_login_failed"), Result(await browser.GetAsync("/api/auth/external/callback")));
+    }
+
+    [Fact]
+    public async Task CodeOfSomebodyElse_OpensNothing()
+    {
+        var browser   = Browser(true);
+        var (_, code) = await SignInAsync(browser);
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await browser.PostAsJsonAsync("/api/auth/exchange-code", new { Code = code, Verifier = "another-browser" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await browser.PostAsJsonAsync("/api/auth/exchange-code", new { Code = code })).StatusCode);
+        Assert.Equal(("error", "external_login_failed"), Result(await browser.GetAsync("/api/auth/external/google")));
+        Assert.Equal(0, await ReadAsync(db => db.ExternalAuthCodes.CountAsync(c => c.Code == code)));   // not kept as it is
+    }
+
+    [Fact]
+    public async Task WithoutAddress_NoAccountIsMade()
+    {
+        Assert.Equal(("error", "email_missing"), await SignInAsync(Browser(true, mail: null)));
+        Assert.Equal(1, await ReadAsync(db => db.Users.CountAsync()));   // the administrator
+    }
+
+    [Theory]
+    [InlineData("o'neil&co@example.org", "oneilco")]
+    [InlineData("al@example.org", "Google_al")]
+    public async Task AnyAddress_GivesAUsername(string mail, string username)
+    {
+        Assert.Equal("code", (await SignInAsync(Browser(true, mail))).Key);
+        Assert.Equal(username, await ReadAsync(db => db.Users.Where(u => u.Email == mail).Select(u => u.UserName).SingleAsync()));
+    }
+
+    [Fact]
+    public async Task OnlyTheProvidersThatWork_AreOffered()
+        => Assert.Equal(["google"], (await _api.CreateClient().GetFromJsonAsync<string[]>("/api/auth/providers"))!);
+
+    /// <summary>X, unlike the two others, gives the address only when its scope and its field are asked for.</summary>
+    [Fact]
+    public async Task X_IsAskedForTheAddress()
+    {
+        var asked = "";
+        var x = new FakeWeb(request =>
+        {
+            if (request.RequestUri!.AbsolutePath.Contains("token")) return FakeWeb.Json("""{"access_token":"t","token_type":"bearer"}""");
+            asked = Uri.UnescapeDataString(request.RequestUri.Query);
+            return FakeWeb.Json("""{"data":{"id":"x-1","name":"Someone","username":"someone","confirmed_email":"MAIL"}}""".Replace("MAIL", Mail));
+        });
+        using var api = new ApiFactory("Development", ("ExternalAuth:Twitter:ClientId", "id"), ("ExternalAuth:Twitter:ClientSecret", "secret"));
+        var browser = api.WithWebHostBuilder(b => b.ConfigureTestServices(s => s.PostConfigure<AspNet.Security.OAuth.Twitter.TwitterAuthenticationOptions>("Twitter",
+                o => o.Backchannel = x.CreateClient("x"))))
+            .CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost") });
+
+        var toX   = (await browser.GetAsync($"/api/auth/external/twitter?challenge={Challenge}")).Headers.Location!;
+        var query = QueryHelpers.ParseQuery(toX.Query);
+        Assert.Contains("users.email", query["scope"].ToString());
+        var back = await browser.GetAsync($"/signin-twitter?code=c&state={Uri.EscapeDataString(query["state"]!)}");
+        Assert.Equal("code", Result(await browser.GetAsync(back.Headers.Location)).Item1);
+        Assert.Contains("confirmed_email", asked);
+        using var scope = api.Services.CreateScope();
+        Assert.True(await scope.ServiceProvider.GetRequiredService<AppDbContext>().Users.AnyAsync(u => u.Email == Mail && !u.EmailConfirmed));
     }
 
     [Theory]
