@@ -128,6 +128,7 @@ export const NL: Texts = {
   'Delete my account': 'Mijn account verwijderen',
   'Second step: your code': 'Tweede stap: uw code',
   'Code of the application on your phone, or a recovery code': 'Code van de app op uw telefoon, of een herstelcode',
+  'Your session is over. Sign in again.': 'Uw sessie is afgelopen. Meld u opnieuw aan.',
   'The time to type the code is over. Sign in again.': 'De tijd om de code te typen is voorbij. Meld u opnieuw aan.',
   'Turn on the second step of the sign-in, below, to open the administration.': 'Zet hieronder de tweede stap van het aanmelden aan om het beheer te openen.',
   'Second step of the sign-in': 'Tweede stap van het aanmelden',

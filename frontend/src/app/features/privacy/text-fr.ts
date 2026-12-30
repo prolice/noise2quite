@@ -43,7 +43,7 @@ export const PRIVACY_FR: PrivacyText = {
     ]],
     ['Combien de temps', [
       'Compte et ce qui lui appartient : jusqu’à ce que vous le supprimiez. Nous ne supprimons aucun compte faute d’usage.',
-      'Session : 7 jours après sa dernière utilisation.',
+      'Session : 12 heures après la connexion.',
       'Journaux du serveur : 90 jours.',
       'Copies de sécurité des comptes : une par jour, effacées définitivement après 37 jours au maximum. Un compte supprimé y reste jusque-là.',
     ]],

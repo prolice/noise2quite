@@ -207,6 +207,46 @@ public sealed class SessionTests : IAsyncLifetime
         Assert.Null(await RenewAsync(next!));
     }
 
+    private Task EndsInAsync(TimeSpan left) => DbAsync(async db =>
+    {
+        foreach (var t in await db.RefreshTokens.Where(t => t.RevokedAt == null).ToListAsync()) t.ExpiresAt = DateTimeOffset.UtcNow + left;
+        await db.SaveChangesAsync();
+    });
+
+    private async Task<TimeSpan> LeftAsync()
+    {
+        DateTimeOffset end = default;
+        await DbAsync(async db => end = (await db.RefreshTokens.SingleAsync(t => t.UserId == _id && t.RevokedAt == null)).ExpiresAt);
+        return end - DateTimeOffset.UtcNow;
+    }
+
+    [Fact]
+    public async Task Session_LastsTwelveHoursFromTheSignIn_HoweverOftenItIsRenewed()
+    {
+        var session = await SignInAsync();
+        Assert.InRange(await LeftAsync(), TimeSpan.FromHours(11.9), TimeSpan.FromHours(12));
+
+        await EndsInAsync(TimeSpan.FromMinutes(5));
+        for (var i = 0; i < 3; i++) session = (await RenewAsync(session))!;
+        Assert.InRange(await LeftAsync(), TimeSpan.FromMinutes(4), TimeSpan.FromMinutes(5));
+        // The access token does not outlive it either.
+        var inside = new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler().ReadJwtToken(session.AccessToken).ValidTo;
+        Assert.InRange(inside - DateTime.UtcNow, TimeSpan.FromMinutes(4), TimeSpan.FromMinutes(5));
+        Assert.InRange(session.ExpiresAt - DateTimeOffset.UtcNow, TimeSpan.FromMinutes(4), TimeSpan.FromMinutes(5));
+
+        await EndsInAsync(TimeSpan.FromSeconds(2));
+        Assert.Null(await RenewAsync(session));
+    }
+
+    [Fact]
+    public async Task SessionOpenedWhenItLastedSevenDays_IsShortened()
+    {
+        var session = await SignInAsync();
+        await EndsInAsync(TimeSpan.FromDays(6));
+        Assert.NotNull(await RenewAsync(session));
+        Assert.InRange(await LeftAsync(), TimeSpan.FromHours(11.9), TimeSpan.FromHours(12));
+    }
+
     [Fact]
     public async Task Cleanup_DeletesOnlyWhatHasExpired()
     {

@@ -128,6 +128,7 @@ export const DE: Texts = {
   'Delete my account': 'Mein Konto löschen',
   'Second step: your code': 'Zweiter Schritt: Ihr Code',
   'Code of the application on your phone, or a recovery code': 'Code der App auf Ihrem Telefon oder ein Wiederherstellungscode',
+  'Your session is over. Sign in again.': 'Ihre Sitzung ist abgelaufen. Melden Sie sich erneut an.',
   'The time to type the code is over. Sign in again.': 'Die Zeit für die Eingabe des Codes ist abgelaufen. Melden Sie sich erneut an.',
   'Turn on the second step of the sign-in, below, to open the administration.': 'Schalten Sie unten den zweiten Anmeldeschritt ein, um die Verwaltung zu öffnen.',
   'Second step of the sign-in': 'Zweiter Anmeldeschritt',

@@ -6,6 +6,12 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.34.0-alpha', date: '2026-12-30', title: 'Sessions of 12 hours',
+    changes: [
+      { kind: 'better', text: 'You stay signed in for 12 hours after each sign-in, then the site asks for it again. Until now, a session that was used every week never ended. The map stays open when a session ends.' },
+    ],
+  },
+  {
     version: '0.33.1-alpha', date: '2026-12-30', title: 'Sign-in on a new device',
     changes: [
       { kind: 'fixed', text: 'On a new device where the language of your profile is not the one of the browser, the site stayed on the sign-in page although you were signed in. It now opens the map in your language.' },

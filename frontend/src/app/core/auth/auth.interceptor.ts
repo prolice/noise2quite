@@ -50,7 +50,6 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
               });
               return next(retryReq);
             }
-            if (!auth.getAccessToken()) auth.logout();   // refused, not merely unanswered
             return throwError(() => error);
           }),
         );

@@ -43,7 +43,7 @@ export const PRIVACY_DE: PrivacyText = {
     ]],
     ['Wie lange', [
       'Konto und was dazu gehört: bis Sie es löschen. Wir löschen kein Konto, weil es nicht genutzt wird.',
-      'Sitzung: 7 Tage nach der letzten Nutzung.',
+      'Sitzung: 12 Stunden nach der Anmeldung.',
       'Protokolle des Servers: 90 Tage.',
       'Sicherungskopien der Konten: eine pro Tag, nach höchstens 37 Tagen endgültig gelöscht. Ein gelöschtes Konto bleibt bis dahin darin.',
     ]],

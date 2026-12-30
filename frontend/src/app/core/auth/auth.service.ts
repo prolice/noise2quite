@@ -51,6 +51,12 @@ export class AuthService implements OnDestroy {
   private readonly _ticket = signal<string | null>(null);
   readonly codeAsked       = computed(() => this._ticket() !== null);
 
+  /** The session ended by itself, not by signing out: the sign-in page says so. */
+  private readonly _sessionOver = signal(false);
+  readonly sessionOver          = this._sessionOver.asReadonly();
+  /** When the access token expires. */
+  private expiresMs = 0;
+
   private refreshTimer: ReturnType<typeof setTimeout> | null = null;
   private refreshing: Promise<boolean> | null = null;
 
@@ -172,6 +178,7 @@ export class AuthService implements OnDestroy {
   async logout(): Promise<void> {
     const refreshToken = storage.getItem(REFRESH_TOKEN_KEY);
     this.clearSession();
+    this._sessionOver.set(false);
     this.router.navigate(['/login']);
     if (refreshToken) await this.revoke(refreshToken);
   }
@@ -234,9 +241,17 @@ export class AuthService implements OnDestroy {
     } catch (err) {
       if (replaced()) return this.takeStoredSession();
       // Only a refusal ends the session: a server that is down, slow or busy says nothing about it.
-      if ([400, 401, 403].includes((err as HttpErrorResponse).status)) this.clearSession();
+      if ([400, 401, 403].includes((err as HttpErrorResponse).status)) this.endSession();
       return false;
     }
+  }
+
+  /** The session is over. A public page stays open, as for any visitor; the others need a new sign-in, which comes back to them. */
+  private endSession(): void {
+    this.clearSession();
+    this._sessionOver.set(true);
+    const url = this.router.url;
+    if (/^\/(account|admin)\b/.test(url)) this.router.navigate(['/login'], { queryParams: { returnUrl: url } });
   }
 
   ngOnDestroy(): void {
@@ -251,6 +266,7 @@ export class AuthService implements OnDestroy {
     storage.setItem(TOKEN_EXPIRY_KEY, tokens.expiresAt);
     storage.setItem(REFRESH_TOKEN_KEY, tokens.refreshToken);   // last: the other tabs read all three when it changes
 
+    this._sessionOver.set(false);
     const payload = this.decodeToken(tokens.accessToken);
     if (payload) {
       this._user.set(this.toUser(payload));
@@ -263,6 +279,7 @@ export class AuthService implements OnDestroy {
   private readonly onOtherTab = (e: StorageEvent): void => {
     if (e.key !== REFRESH_TOKEN_KEY && e.key !== null) return;
     if (storage.getItem(REFRESH_TOKEN_KEY)) this.takeStoredSession();
+    else if (this.isLoggedIn() && Date.now() > this.expiresMs - 5_000) this.endSession();   // over in every tab at once
     else if (this.isLoggedIn()) {
       this.clearSession();
       this.router.navigate(['/login']);
@@ -316,12 +333,11 @@ export class AuthService implements OnDestroy {
   private scheduleRefresh(expiresAt: string): void {
     if (this.refreshTimer) clearTimeout(this.refreshTimer);
 
-    const expiresMs = new Date(expiresAt).getTime();
-    // Refresh 60 seconds before expiry
-    const refreshAt = expiresMs - Date.now() - 60_000;
-    if (refreshAt > 0) {
-      this.refreshTimer = setTimeout(() => this.refreshAccessToken(), refreshAt);
-    }
+    this.expiresMs = new Date(expiresAt).getTime();
+    const left = this.expiresMs - Date.now();
+    // 60 seconds before it expires. The last one of a session is shorter: at its end, the server says that it is over.
+    const wait = left > 60_000 ? left - 60_000 : left;
+    if (wait > 0) this.refreshTimer = setTimeout(() => this.refreshAccessToken(), wait);
   }
 
   private decodeToken(token: string): JwtPayload | null {

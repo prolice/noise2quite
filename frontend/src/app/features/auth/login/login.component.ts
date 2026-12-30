@@ -17,6 +17,10 @@ import { TextPipe, tr } from '../../../core/i18n/i18n';
         <h1 class="auth-card__title">{{ 'Sign In' | t }}</h1>
         <p class="auth-card__subtitle">{{ (auth.codeAsked() ? 'Second step: your code' : 'Welcome back to Noise2Quite') | t }}</p>
 
+        @if (auth.sessionOver() && !auth.codeAsked() && !errorMsg()) {
+          <p class="auth-card__subtitle" role="status">{{ 'Your session is over. Sign in again.' | t }}</p>
+        }
+
         @if (errorMsg()) {
           <div class="auth-card__error">{{ errorMsg() }}</div>
         }
