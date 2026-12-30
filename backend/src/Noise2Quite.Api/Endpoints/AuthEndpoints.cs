@@ -29,6 +29,8 @@ public static class AuthEndpoints
              .RequireRateLimiting(RateLimits.Sensitive);
         group.MapPost("login",            Login).WithName("Login")
              .RequireRateLimiting(RateLimits.Login);
+        group.MapPost("two-factor",       SecondStep).WithName("SecondStep")
+             .RequireRateLimiting(RateLimits.Login);
         group.MapPost("refresh",          Refresh).WithName("RefreshToken")
              .RequireRateLimiting(RateLimits.Login);
         group.MapPost("revoke",           Revoke).WithName("RevokeToken");
@@ -101,6 +103,7 @@ public static class AuthEndpoints
         UserManager<AppUser> userManager,
         SignInThrottle throttle,
         TokenService tokenService,
+        TwoFactor twoFactor,
         ILoggerFactory loggers)
     {
         var log = loggers.CreateLogger(AdminGuard.AuditCategory);
@@ -130,6 +133,7 @@ public static class AuthEndpoints
             return Results.Unauthorized();
         }
         throttle.Succeeded(user.Id, context.Connection.RemoteIpAddress);
+        if (user.TwoFactorEnabled) return Results.Ok(new TwoFactorNeeded(twoFactor.TicketOf(user)));
 
         user.LastLoginAt = DateTimeOffset.UtcNow;
         await userManager.UpdateAsync(user);
@@ -138,6 +142,33 @@ public static class AuthEndpoints
 
         var tokens = await tokenService.CreateTokenPairAsync(user);
         return Results.Ok(tokens);
+    }
+
+    // ── Second step ───────────────────────────────────────────────────────────
+
+    private static async Task<IResult> SecondStep(
+        SecondStepRequest req,
+        HttpContext context,
+        UserManager<AppUser> userManager,
+        TwoFactor twoFactor,
+        TokenService tokenService,
+        ILoggerFactory loggers)
+    {
+        var log = loggers.CreateLogger(AdminGuard.AuditCategory);
+        if (await twoFactor.OwnerOfAsync(req.Ticket) is not { } user) return Results.Unauthorized();   // begin again
+
+        var answer = await twoFactor.CheckAsync(user, req.Code, context.Connection.RemoteIpAddress);
+        if (answer != TwoFactor.Answer.Right)
+        {
+            // The password was right: somebody may have it who should not.
+            log.LogWarning("[Auth] Second step refused for {UserId}: {Reason}", user.Id, answer);
+            return UserEndpoints.CodeRefused(answer);
+        }
+
+        user.LastLoginAt = DateTimeOffset.UtcNow;
+        await userManager.UpdateAsync(user);
+        log.LogInformation("[Auth] User {UserId} logged in with a second step", user.Id);
+        return Results.Ok(await tokenService.CreateTokenPairAsync(user));
     }
 
     // ── Refresh ───────────────────────────────────────────────────────────────
@@ -391,6 +422,7 @@ public static class AuthEndpoints
         AppDbContext db,
         UserManager<AppUser> userManager,
         TokenService tokenService,
+        TwoFactor twoFactor,
         ILoggerFactory loggers)
     {
         var challenge = WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.UTF8.GetBytes(req.Verifier)));
@@ -410,6 +442,7 @@ public static class AuthEndpoints
         var user = await userManager.FindByIdAsync(authCode.UserId);
         if (user is null || user.AccountStatus != AccountStatus.Active)
             return Results.Unauthorized();
+        if (user.TwoFactorEnabled) return Results.Ok(new TwoFactorNeeded(twoFactor.TicketOf(user)));
 
         loggers.CreateLogger(AdminGuard.AuditCategory).LogInformation("[Auth] User {UserId} logged in with an external account", user.Id);
         var tokens = await tokenService.CreateTokenPairAsync(user);

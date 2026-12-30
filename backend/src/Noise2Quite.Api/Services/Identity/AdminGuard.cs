@@ -45,7 +45,7 @@ public sealed class AdminGuard(
     public async Task<IResult?> TakeOverAsync(AppUser target, string action)
     {
         if (await ActOnAsync(target, action) is { } refused) return refused;
-        var held = await permissions.GetEffectivePermissionsAsync(target.Id);
+        var held = await permissions.GetHeldPermissionsAsync(target.Id);   // those it waits for too
         return (await ActorAsync()).Permissions.IsSupersetOf(held) ? null : Refuse(action, target.Id, NotYours);
     }
 

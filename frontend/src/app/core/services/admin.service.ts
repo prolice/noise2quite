@@ -121,6 +121,10 @@ export class AdminService {
     return this.http.post<void>(`${this.base}/users/${userId}/reset-password`, {});
   }
 
+  resetTwoFactor(userId: string): Observable<void> {
+    return this.http.delete<void>(`${this.base}/users/${userId}/two-factor`);
+  }
+
   deleteUser(userId: string): Observable<void> {
     return this.http.delete<void>(`${this.base}/users/${userId}`);
   }

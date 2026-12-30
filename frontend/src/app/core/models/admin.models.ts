@@ -46,6 +46,7 @@ export interface AdminUserDetail {
   externalProviders: ExternalProvider[];
   effectivePermissions: string[];
   permissionOverrides: PermissionOverride[];
+  twoFactorEnabled: boolean;
 }
 
 // ── Permission override ───────────────────────────────────────────────────────

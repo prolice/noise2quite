@@ -67,6 +67,12 @@ import {
                   {{ user()!.accountStatus }}
                 </span>
               </dd>
+              <dt>Second step</dt>
+              <dd>
+                @if (user()!.twoFactorEnabled) {
+                  On <button class="admin-btn admin-btn--sm" (click)="onResetTwoFactor()">Turn off (lost phone)</button>
+                } @else { Off }
+              </dd>
               <dt>System Account</dt>
               <dd>
                 @if (user()!.isSystemAccount) {
@@ -286,6 +292,15 @@ export class AdminUserDetailComponent implements OnInit {
     this.resetSent.set(false);
     this.admin.triggerPasswordReset(this.userId).subscribe({
       next:  () => { this.actionError.set(null); this.resetSent.set(true); },
+      error: err => this.showRefusal(err),
+    });
+  }
+
+  onResetTwoFactor(): void {
+    const u = this.user();
+    if (!u || !confirm(`Turn off the second step of "${u.username}"? Their password alone will open the account. Make sure that it is really them who ask.`)) return;
+    this.admin.resetTwoFactor(this.userId).subscribe({
+      next:  () => { this.actionError.set(null); this.user.set({ ...u, twoFactorEnabled: false }); },
       error: err => this.showRefusal(err),
     });
   }

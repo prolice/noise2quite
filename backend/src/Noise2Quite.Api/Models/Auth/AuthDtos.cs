@@ -40,6 +40,43 @@ public sealed record TokenResponse(
     DateTimeOffset ExpiresAt
 );
 
+/// <summary>Instead of the tokens: the first step was passed, the code comes next.</summary>
+public sealed record TwoFactorNeeded(string TwoFactorTicket);
+
+public sealed record SecondStepRequest
+{
+    [Required, MaxLength(2048)]
+    public string Ticket { get; init; } = string.Empty;
+
+    [Required, MaxLength(32)]
+    public string Code { get; init; } = string.Empty;
+}
+
+// ── Second step of the sign-in ────────────────────────────────────────────────
+
+/// <param name="Required">An administrator who has none gets nothing of the administration.</param>
+public sealed record TwoFactorState(bool Enabled, bool Required, int RecoveryCodesLeft);
+
+public sealed record TwoFactorBegin
+{
+    /// <summary>The password; empty for an account that has none.</summary>
+    [MaxLength(1024)]
+    public string Password { get; init; } = string.Empty;
+}
+
+public sealed record TwoFactorSetup(string Secret, string Uri);
+
+public sealed record TwoFactorCode
+{
+    [Required, MaxLength(32)]
+    public string Code { get; init; } = string.Empty;
+}
+
+/// <param name="Tokens">The other sessions have ended; this browser goes on with these.</param>
+public sealed record TwoFactorEnabled(IReadOnlyList<string> RecoveryCodes, TokenResponse Tokens);
+
+public sealed record NewRecoveryCodes(IReadOnlyList<string> RecoveryCodes);
+
 // ── Refresh ───────────────────────────────────────────────────────────────────
 
 public sealed record RefreshRequest

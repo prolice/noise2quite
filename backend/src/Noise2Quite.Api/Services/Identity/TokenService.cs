@@ -50,7 +50,7 @@ public sealed class TokenService
         var accessLevel = await _db.AccessLevels.FindAsync(user.AccessLevelId);
 
         var accessToken = GenerateAccessToken(user, accessLevel?.Name ?? "Member", effectivePermissions,
-            await _permissions.MustChangePasswordAsync(user.Id));
+            await _permissions.MustChangePasswordAsync(user.Id), await _permissions.MustEnableTwoFactorAsync(user.Id));
         var (refreshTokenRaw, refreshTokenHash) = GenerateRefreshToken();
 
         var refreshEntity = new RefreshToken
@@ -202,7 +202,7 @@ public sealed class TokenService
 
     // ── Private helpers ───────────────────────────────────────────────────────
 
-    private string GenerateAccessToken(AppUser user, string accessLevel, IReadOnlyList<string> permissions, bool mustChangePassword)
+    private string GenerateAccessToken(AppUser user, string accessLevel, IReadOnlyList<string> permissions, bool mustChangePassword, bool mustEnableTwoFactor)
     {
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_jwt.SecretKey));
         var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
@@ -224,6 +224,7 @@ public sealed class TokenService
             claims.Add(new Claim("permission", p));
 
         if (mustChangePassword) claims.Add(new Claim(PasswordChange.ClaimType, "true"));
+        if (mustEnableTwoFactor) claims.Add(new Claim(TwoFactor.MissingClaim, "true"));
 
         var token = new JwtSecurityToken(
             issuer:   _jwt.Issuer,

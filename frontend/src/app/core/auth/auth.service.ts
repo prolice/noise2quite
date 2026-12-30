@@ -13,6 +13,7 @@ import {
   ExchangeCodeRequest,
   ForgotPasswordRequest,
   ResetPasswordRequest,
+  TwoFactorNeeded,
 } from './auth.models';
 
 const ACCESS_TOKEN_KEY  = 'n2q_access_token';
@@ -46,6 +47,10 @@ export class AuthService implements OnDestroy {
   readonly isLoggedIn    = computed(() => this._user() !== null);
   readonly permissions   = computed(() => this._user()?.permissions ?? []);
 
+  /** The first step was passed: the sign-in page asks for the code. In memory only. */
+  private readonly _ticket = signal<string | null>(null);
+  readonly codeAsked       = computed(() => this._ticket() !== null);
+
   private refreshTimer: ReturnType<typeof setTimeout> | null = null;
   private refreshing: Promise<boolean> | null = null;
 
@@ -63,18 +68,38 @@ export class AuthService implements OnDestroy {
   async login(emailOrUsername: string, password: string): Promise<void> {
     const body: LoginRequest = { emailOrUsername, password };
     const tokens = await firstValueFrom(
-      this.http.post<TokenResponse>(`${this.base}/api/auth/login`, body)
+      this.http.post<TokenResponse | TwoFactorNeeded>(`${this.base}/api/auth/login`, body)
     );
+    if (this.signedIn(tokens)) this.openRequestedPage();
+  }
+
+  /** The code of the application on the phone, or a recovery code. */
+  async sendCode(code: string): Promise<void> {
+    const tokens = await firstValueFrom(
+      this.http.post<TokenResponse>(`${this.base}/api/auth/two-factor`, { ticket: this._ticket(), code })
+    );
+    this._ticket.set(null);
     this.handleTokens(tokens);
     this.openRequestedPage();
+  }
+
+  /** Back to the first step. */
+  forgetCode(): void { this._ticket.set(null); }
+
+  /** False when a code is still to be typed. */
+  private signedIn(answer: TokenResponse | TwoFactorNeeded): boolean {
+    if ('twoFactorTicket' in answer) { this._ticket.set(answer.twoFactorTicket); return false; }
+    this.handleTokens(answer);
+    return true;
   }
 
   /** After signing in: the page that asked for it, otherwise the map. */
   openRequestedPage(): void {
     const asked = this.requestedPage() ?? sessionStorage.getItem(RETURN_URL_KEY);
     sessionStorage.removeItem(RETURN_URL_KEY);
+    const user = this.currentUser();
     this.router.navigateByUrl(
-      this.currentUser()?.mustChangePassword ? '/account' : asked?.startsWith('/') ? asked : '/map');
+      user?.mustChangePassword || user?.mustEnableTwoFactor ? '/account' : asked?.startsWith('/') ? asked : '/map');
   }
 
   private requestedPage(): string | null {
@@ -111,15 +136,15 @@ export class AuthService implements OnDestroy {
     window.location.href = `${this.base}/api/auth/external/${provider}?challenge=${challenge}`;
   }
 
-  /** Exchange a one-time OAuth callback code for JWT tokens. */
-  async handleAuthCallback(code: string): Promise<void> {
+  /** Exchange a one-time OAuth callback code for JWT tokens. False when the second step comes next. */
+  async handleAuthCallback(code: string): Promise<boolean> {
     const verifier = sessionStorage.getItem(VERIFIER_KEY) ?? '';
     sessionStorage.removeItem(VERIFIER_KEY);
     const body: ExchangeCodeRequest = { code, verifier };
     const tokens = await firstValueFrom(
-      this.http.post<TokenResponse>(`${this.base}/api/auth/exchange-code`, body)
+      this.http.post<TokenResponse | TwoFactorNeeded>(`${this.base}/api/auth/exchange-code`, body)
     );
-    this.handleTokens(tokens);
+    return this.signedIn(tokens);
   }
 
   /** Tokens received outside a sign-in: a changed password ends the session it was changed in. */
@@ -320,6 +345,7 @@ export class AuthService implements OnDestroy {
       accessLevel: payload.access_level,
       permissions: this.normalizePermissions(payload.permission),
       mustChangePassword: payload.must_change_password === 'true',
+      mustEnableTwoFactor: payload.must_enable_two_factor === 'true',
     };
   }
 

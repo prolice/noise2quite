@@ -48,6 +48,32 @@ describe('Session and guards', () => {
   beforeEach(() => { localStorage.clear(); sessionStorage.clear(); });
   afterEach(() => { http.verify(); TestBed.inject(AuthService).ngOnDestroy(); localStorage.clear(); });
 
+  it('asks for a code when the account has a second step, then opens the page asked for', async () => {
+    start();
+    await router.navigateByUrl('/admin/users/7');
+    const auth  = TestBed.inject(AuthService);
+    const login = auth.login('me', 'secret');
+    http.expectOne(r => r.url.endsWith('/login')).flush({ twoFactorTicket: 'T' });
+    await login;
+    expect([auth.codeAsked(), auth.isLoggedIn()]).toEqual([true, false]);
+    expect(router.url).toContain('/login');
+
+    const code = auth.sendCode('123456');
+    const sent = http.expectOne(r => r.url.endsWith('/api/auth/two-factor'));
+    expect(sent.request.body).toEqual({ ticket: 'T', code: '123456' });
+    sent.flush(tokens('Feature.ViewAdminPanel'));
+    await code;
+    await vi.waitFor(() => expect(router.url).toBe('/admin/users/7'));
+    expect(auth.codeAsked()).toBe(false);
+  });
+
+  it('sends an administrator without a second step to their account', async () => {
+    signedInWith(token([], 900, { must_enable_two_factor: 'true' }));
+    start();
+    await router.navigateByUrl('/admin/users/7');
+    expect(router.url).toBe('/account');
+  });
+
   it('sends a visitor to the login page, then back to the page they asked for', async () => {
     start();
     await router.navigateByUrl('/admin/users/7?tab=vnp');

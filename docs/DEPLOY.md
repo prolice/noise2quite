@@ -270,6 +270,22 @@ old one. These files hold personal data: delete them from your computer afterwar
 
 ---
 
+## Second step of the sign-in
+
+Administrators must turn it on in My Account: until then the site gives them the map, not the administration.
+Another administrator can turn it off for somebody who lost both phone and recovery codes (Admin, page of the user).
+
+When the only administrator is locked out, whoever manages the App Service turns it off with a setting. The
+password is still asked. Remove the setting at once, otherwise it works again at each start:
+
+```bash
+az webapp config appsettings set    -g noise2quite-rg -n noise2quite-api --settings TwoFactor__ResetFor=ADDRESS_OF_THE_ACCOUNT -o none
+# sign in, turn the second step on again, then:
+az webapp config appsettings delete -g noise2quite-rg -n noise2quite-api --setting-names TwoFactor__ResetFor
+```
+
+---
+
 ## Sign-in with Google, Facebook or X
 
 Each button shows once its service has a client id in the settings of the API. Create the application at the
