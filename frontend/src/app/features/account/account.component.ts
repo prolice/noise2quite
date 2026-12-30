@@ -10,13 +10,14 @@ import { HasPermissionDirective } from '../../shared/directives/has-permission.d
 import { environment } from '../../../environments/environment';
 import { refusalMessage } from '../../core/services/refusal-message';
 import { DeleteAccountComponent } from './delete-account.component';
+import { TwoFactorComponent } from './two-factor.component';
 import { RouteProofComponent } from './route-proof.component';
 import { ACCESS_LEVEL_WORDS, LANGUAGES, TextPipe, chooseLanguage, language, readLanguage, tr } from '../../core/i18n/i18n';
 
 @Component({
   selector: 'app-account',
   standalone: true,
-  imports: [CommonModule, FormsModule, HasPermissionDirective, RouteProofComponent, DeleteAccountComponent, RouterLink, TextPipe],
+  imports: [CommonModule, FormsModule, HasPermissionDirective, RouteProofComponent, DeleteAccountComponent, TwoFactorComponent, RouterLink, TextPipe],
   template: `
     <div class="account-page">
       <div class="account-card">
@@ -38,6 +39,10 @@ import { ACCESS_LEVEL_WORDS, LANGUAGES, TextPipe, chooseLanguage, language, read
         @if (auth.currentUser()?.mustChangePassword) {
           <p class="account-card__notice" role="alert">
             {{ 'This password was chosen for you. Change it below to get your permissions.' | t }}
+          </p>
+        } @else if (auth.currentUser()?.mustEnableTwoFactor) {
+          <p class="account-card__notice" role="alert">
+            {{ 'Turn on the second step of the sign-in, below, to open the administration.' | t }}
           </p>
         }
 
@@ -180,6 +185,9 @@ import { ACCESS_LEVEL_WORDS, LANGUAGES, TextPipe, chooseLanguage, language, read
             </label>
             <button type="submit" class="account-card__btn account-card__btn--save" [disabled]="saving()">{{ 'Change Password' | t }}</button>
           </form>
+
+          <hr class="account-card__divider"/>
+          <app-two-factor [hasPassword]="profile()!.hasPassword" />
 
           <hr class="account-card__divider"/>
           <app-delete-account [hasPassword]="profile()!.hasPassword" />

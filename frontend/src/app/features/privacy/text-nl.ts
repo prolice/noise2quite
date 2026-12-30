@@ -20,6 +20,7 @@ export const PRIVACY_NL: PrivacyText = {
     ['Met een account', [
       'Wij bewaren uw gebruikersnaam, uw e-mailadres, uw wachtwoord in een vorm die niet terug te lezen is, de datum van aanmaak en van de laatste aanmelding, en uw toegangsniveau. De naam, het telefoonnummer en de andere velden van het profiel zijn niet verplicht.',
       'Uw instellingen en de punten die u opslaat worden ook bewaard. Als u officiële kaarten indient, worden alleen de naam en de vingerafdruk van het bestand bewaard, niet het bestand.',
+      'Als u de tweede stap van het aanmelden aanzet, wordt ook het geheim bewaard dat met de app op uw telefoon gedeeld is, en uw herstelcodes in een vorm die niet terug te lezen is.',
       'Uw e-mailadres dient om u aan te melden en uw account te herstellen. Het dient voor geen enkel reclamebericht.',
       'Als u zich aanmeldt met Google, Facebook of X, geeft die dienst ons uw identificatie daar, uw naam en uw e-mailadres. Hij verneemt dat u deze site gebruikt. Wij zien nooit het wachtwoord ervan.',
       'Uw aanmeldingen, de geweigerde pogingen en de wijzigingen aan accounts worden genoteerd met het nummer van het account, zonder uw naam of uw adres.',

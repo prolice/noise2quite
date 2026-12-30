@@ -20,6 +20,7 @@ export const PRIVACY_FR: PrivacyText = {
     ['Avec un compte', [
       'Nous gardons votre nom d’utilisateur, votre adresse e-mail, votre mot de passe sous une forme impossible à relire, les dates de création et de dernière connexion, et votre niveau d’accès. Le nom, le téléphone et les autres champs du profil sont facultatifs.',
       'Vos réglages et les points que vous enregistrez sont gardés aussi. Si vous remettez des cartes officielles, seuls le nom et l’empreinte du fichier sont gardés, pas le fichier.',
+      'Si vous activez la deuxième étape de connexion, le secret partagé avec l’application de votre téléphone est gardé aussi, et vos codes de secours sous une forme impossible à relire.',
       'Votre adresse e-mail sert à vous connecter et à récupérer votre compte. Elle ne sert à aucun message publicitaire.',
       'Si vous vous connectez avec Google, Facebook ou X, ce service nous donne votre identifiant chez lui, votre nom et votre adresse e-mail. Il apprend que vous utilisez ce site. Nous ne voyons jamais son mot de passe.',
       'Vos connexions, les essais refusés et les changements faits aux comptes sont notés avec le numéro du compte, sans votre nom ni votre adresse.',

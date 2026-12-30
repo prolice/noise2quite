@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Noise2Quite.Api.Data;
+using Noise2Quite.Api.Data.Entities;
 
 namespace Noise2Quite.Api.Services.Identity;
 
@@ -13,10 +15,30 @@ public sealed class PermissionService
 {
     private readonly AppDbContext _db;
 
-    public PermissionService(AppDbContext db) => _db = db;
+    private readonly bool _askSecondStep;
 
-    /// <summary>Returns the list of effective permission codes for a user.</summary>
+    public PermissionService(AppDbContext db, IOptions<TwoFactorSettings> twoFactor)
+        => (_db, _askSecondStep) = (db, twoFactor.Value.RequiredForAdministrators);
+
+    /// <summary>
+    /// The permissions that the account can use now: none while its password is one to change, none of the
+    /// administration while an administrator has no second step.
+    /// </summary>
     public async Task<IReadOnlyList<string>> GetEffectivePermissionsAsync(string userId)
+    {
+        if (await MustChangePasswordAsync(userId)) return [];
+        var held = await GetHeldPermissionsAsync(userId);
+        return await LacksSecondStepAsync(userId, held) ? held.Where(p => !PermissionCodes.Administration.Contains(p)).ToList() : held;
+    }
+
+    /// <summary>True for an administrator who must turn the second step on to get the administration.</summary>
+    public async Task<bool> MustEnableTwoFactorAsync(string userId) => await LacksSecondStepAsync(userId, await GetHeldPermissionsAsync(userId));
+
+    private async Task<bool> LacksSecondStepAsync(string userId, IReadOnlyList<string> held)
+        => _askSecondStep && held.Contains(PermissionCodes.ViewAdminPanel) && !await _db.Users.AnyAsync(u => u.Id == userId && u.TwoFactorEnabled);
+
+    /// <summary>All that the account was given, also what it cannot use yet.</summary>
+    public async Task<IReadOnlyList<string>> GetHeldPermissionsAsync(string userId)
     {
         // 1. Access-level permissions
         var user = await _db.Users
@@ -25,7 +47,7 @@ public sealed class PermissionService
             .Select(u => new { u.AccessLevelId })
             .FirstOrDefaultAsync();
 
-        if (user is null || await MustChangePasswordAsync(userId)) return [];
+        if (user is null) return [];
 
         var levelPermissions = await _db.AccessLevelPermissions
             .AsNoTracking()

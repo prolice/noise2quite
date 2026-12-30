@@ -14,6 +14,12 @@ namespace Noise2Quite.Api.Data.Entities;
 /// </summary>
 public static class PermissionCodes
 {
+    /// <summary>What an administrator gets only once the second step of the sign-in is on.</summary>
+    public static readonly IReadOnlySet<string> Administration = new HashSet<string>
+    {
+        ViewAdminPanel, ManageUsers, ManageRoles, ManagePermissions, ManagePublicVnp, ManageSharedConfig, SwitchAirport, UploadOverlay, DebugMode,
+    };
+
     // ── Dashboard ────────────────────────────────────────────────────────────
     public const string ViewDashboard         = "Feature.ViewDashboard";
 

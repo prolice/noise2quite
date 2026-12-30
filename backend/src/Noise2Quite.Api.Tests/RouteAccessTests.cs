@@ -30,7 +30,7 @@ public class RouteAccessTests(ApiFactory api) : IClassFixture<ApiFactory>
         "GET /api/countries/{country}/flag", "GET /api/countries/{country}/flag-url",
         "GET /api/airports/search", "GET /api/airports/active", "GET /api/airports/{icao}",
         "GET /api/overlays/uploads", "GET /api/overlays/uploads/{id}/geojson", "GET /api/overlays/layer-types",
-        "POST /api/auth/register", "POST /api/auth/login", "POST /api/auth/refresh", "POST /api/auth/revoke",
+        "POST /api/auth/register", "POST /api/auth/login", "POST /api/auth/two-factor", "POST /api/auth/refresh", "POST /api/auth/revoke",
         "POST /api/auth/forgot-password", "POST /api/auth/reset-password", "POST /api/auth/exchange-code",
         "GET /api/auth/providers", "GET /api/auth/external/{provider}", "GET /api/auth/external/callback",
         "POST /api/measures/{icao}", "GET /api/measures/{icao}/campaign",   // check the key of the collectors themselves

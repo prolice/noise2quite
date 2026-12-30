@@ -47,7 +47,8 @@ public sealed record AdminUserDetailDto(
     DateTimeOffset? LastLoginAt,
     IReadOnlyList<ExternalProviderDto> ExternalProviders,
     IReadOnlyList<string> EffectivePermissions,
-    IReadOnlyList<PermissionOverrideDto> PermissionOverrides
+    IReadOnlyList<PermissionOverrideDto> PermissionOverrides,
+    bool TwoFactorEnabled
 );
 
 // ── Permission override ───────────────────────────────────────────────────────

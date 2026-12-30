@@ -6,6 +6,13 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.33.0-alpha', date: '2026-12-30', title: 'A second step to sign in',
+    changes: [
+      { kind: 'new', text: 'My Account: a second step can be turned on for the sign-in. After your password, or Google, Facebook or X, the site asks for a code from an application on your phone. Ten recovery codes serve if you lose it.' },
+      { kind: 'new', text: 'Administrators: the second step is required. Without it, the map stays open but the administration does not. In the page of a user, it can be turned off for somebody who lost their phone.' },
+    ],
+  },
+  {
     version: '0.32.0-alpha', date: '2026-12-30', title: 'Your data',
     changes: [
       { kind: 'new', text: 'A page about privacy: what this site keeps about you, why, for how long, and your rights. It is at the bottom of the home page and in the View menu of the map.' },

@@ -40,11 +40,15 @@ public class InitialAdminTests
         Assert.Equal(0, Users(api));
     }
 
-    [Fact]
-    public async Task Production_AdminHasNoPermission_UntilThePasswordIsChanged()
+    /// <summary>And, unless the setting says otherwise, until the second step is on.</summary>
+    [Theory]
+    [InlineData("false", HttpStatusCode.OK)]
+    [InlineData(null, HttpStatusCode.Forbidden)]
+    public async Task Production_AdminHasNoPermission_UntilThePasswordIsChanged(string? secondStepRequired, HttpStatusCode then)
     {
-        using var api = new ApiFactory("Production",
-            ("InitialAdmin:Email", "first@example.com"), ("InitialAdmin:Password", Chosen));
+        (string, string)[] settings = [("InitialAdmin:Email", "first@example.com"), ("InitialAdmin:Password", Chosen)];
+        if (secondStepRequired is not null) settings = [.. settings, ("TwoFactor:RequiredForAdministrators", secondStepRequired)];
+        using var api = new ApiFactory("Production", settings);
         const string own = "MyOwnPassword2026";
 
         var before = await api.SignInAsync("admin", Chosen);
@@ -56,6 +60,6 @@ public class InitialAdminTests
         Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
 
         var after = await api.SignInAsync("admin", own);
-        Assert.Equal(HttpStatusCode.OK, (await after.GetAsync("/api/admin/access-levels")).StatusCode);
+        Assert.Equal(then, (await after.GetAsync("/api/admin/access-levels")).StatusCode);
     }
 }

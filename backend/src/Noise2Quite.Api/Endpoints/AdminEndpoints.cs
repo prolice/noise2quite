@@ -41,6 +41,8 @@ public static class AdminEndpoints
              .RequireAuthorization("ManagePermissions");
         group.MapPost("users/{id}/reset-password",    TriggerPasswordReset).WithName("AdminResetPassword")
              .RequireAuthorization("ManageUsers");
+        group.MapDelete("users/{id}/two-factor",      ResetTwoFactor).WithName("AdminResetTwoFactor")
+             .RequireAuthorization("ManageUsers");
         group.MapDelete("users/{id}",                 DeleteUser).WithName("AdminDeleteUser")
              .RequireAuthorization("ManageUsers");
 
@@ -210,7 +212,8 @@ public static class AdminEndpoints
             LastLoginAt:         user.LastLoginAt,
             ExternalProviders:   providers,
             EffectivePermissions: effectivePerms,
-            PermissionOverrides: overrides
+            PermissionOverrides: overrides,
+            TwoFactorEnabled:    user.TwoFactorEnabled
         ));
     }
 
@@ -275,6 +278,27 @@ public static class AdminEndpoints
         sessions.Forget(id);   // an account active again can be used at once
         guard.Done("SetStatus", id, $"{previous} -> {status}");
 
+        return Results.NoContent();
+    }
+
+    // ── Second step of the sign-in ────────────────────────────────────────────
+
+    /// <summary>For somebody who lost both phone and recovery codes. Their password alone opens the account again.</summary>
+    private static async Task<IResult> ResetTwoFactor(
+        string id,
+        UserManager<AppUser> userManager,
+        TwoFactor twoFactor,
+        TokenService tokens,
+        AdminGuard guard)
+    {
+        if (await userManager.FindByIdAsync(id) is not { } user) return Results.NotFound();
+        // In one's own account a code is asked: an open session is not enough.
+        if (id == guard.ActorId) return Results.BadRequest(new { error = "Turn off your own second step in My Account." });
+        if (await guard.TakeOverAsync(user, "ResetTwoFactor") is { } refused) return refused;
+
+        await twoFactor.DisableAsync(user);
+        await tokens.RevokeAllAsync(id);
+        guard.Done("ResetTwoFactor", id);
         return Results.NoContent();
     }
 

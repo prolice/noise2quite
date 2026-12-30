@@ -63,8 +63,8 @@ export class AuthCallbackComponent implements OnInit {
     }
 
     try {
-      await this.auth.handleAuthCallback(code);
-      this.auth.openRequestedPage();
+      if (await this.auth.handleAuthCallback(code)) this.auth.openRequestedPage();
+      else this.goToLogin();   // asks for the code
     } catch {
       this.error.set(tr('Failed to complete authentication. Please try again.'));
     }

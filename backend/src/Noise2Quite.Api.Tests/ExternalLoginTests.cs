@@ -104,6 +104,18 @@ public sealed class ExternalLoginTests : IDisposable
     }
 
     [Fact]
+    public async Task SecondStep_IsAskedAfterGoogleToo()
+    {
+        var browser = Browser(true);
+        await SignInAsync(browser);
+        await ReadAsync(db => db.Users.Where(u => u.Email == Mail).ExecuteUpdateAsync(u => u.SetProperty(x => x.TwoFactorEnabled, true)));
+        var (_, code) = await SignInAsync(browser);
+        var answer = await (await browser.PostAsJsonAsync("/api/auth/exchange-code", new { Code = code, Verifier = Secret })).Content.ReadAsStringAsync();
+        Assert.Contains("twoFactorTicket", answer);
+        Assert.DoesNotContain("accessToken", answer);
+    }
+
+    [Fact]
     public async Task CodeOfSomebodyElse_OpensNothing()
     {
         var browser   = Browser(true);

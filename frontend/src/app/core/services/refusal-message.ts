@@ -16,4 +16,8 @@ const translated = (text: string): string => ({
   'This is not right. The account was not deleted.': tr('This is not right. The account was not deleted.'),
   'The first administrator account cannot be deleted.': tr('The first administrator account cannot be deleted.'),
   'This is the last active super administrator.': tr('This is the last active super administrator.'),
+  'This code is not right, or has already been used.': tr('This code is not right, or has already been used.'),
+  'Too many wrong codes. Wait 15 minutes and try again.': tr('Too many wrong codes. Wait 15 minutes and try again.'),
+  'This password is not right.': tr('This password is not right.'),
+  'The second step is already on.': tr('The second step is already on.'),
 }[text] ?? text);

@@ -25,5 +25,7 @@ export const permissionGuard: CanMatchFn = async (route) => {
   if (!auth.isLoggedIn()) return login;
 
   const required = route.data?.['permission'] as string | undefined;
-  return !required || auth.hasPermission(required) || router.createUrlTree(['/unauthorized']);
+  if (!required || auth.hasPermission(required)) return true;
+  // They have the permission, once their second step is on: that is done in their account.
+  return router.createUrlTree([auth.currentUser()?.mustEnableTwoFactor ? '/account' : '/unauthorized']);
 };
