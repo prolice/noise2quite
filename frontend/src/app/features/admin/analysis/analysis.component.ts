@@ -1,3 +1,4 @@
+import { fromServer } from '../shared/server-texts';
 import { DecimalPipe, formatNumber } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, LOCALE_ID, afterNextRender, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
@@ -9,13 +10,14 @@ import { ApiService } from '../../../core/services/api.service';
 import { ThemeService } from '../../../core/theme.service';
 import { localStamp } from '../measures/measure-figures';
 import { PassRow, Series, View, axisOf, columns, fit, flightOf, fromHours, fromRuns, lasting, pan, passRow, signed, summary, timeStep, zoom } from './analysis-figures';
+import { locale, TextPipe, tr } from '../../../core/i18n/i18n';
 
 const STRIP = 46, PAD = { l: 46, r: 16, t: 30, b: 26 };
 /** A change of view glides for this long, unless the visitor asked for less motion. */
 const GLIDE_MS = 480;
 /** Seconds shown before the entry and after the exit of a pass that is picked. */
 const MARGIN = 90;
-const SPANS = [{ name: 'Day', seconds: 0 }, { name: '6 h', seconds: 21600 }, { name: '1 h', seconds: 3600 }, { name: '10 min', seconds: 600 }, { name: '2 min', seconds: 120 }];
+const SPANS = [{ name: tr('Day'), seconds: 0 }, { name: '6 h', seconds: 21600 }, { name: '1 h', seconds: 3600 }, { name: '10 min', seconds: 600 }, { name: '2 min', seconds: 120 }];
 
 interface Period { date: string; station: number; start: number; length: number }
 
@@ -27,7 +29,7 @@ interface Period { date: string; station: number; start: number; length: number 
 @Component({
   selector: 'app-admin-analysis',
   standalone: true,
-  imports: [DecimalPipe, RouterLink],
+  imports: [DecimalPipe, RouterLink, TextPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './analysis.component.html',
   styleUrls: ['../_admin-shared.scss', '../measures/measures.component.scss', './analysis.component.scss'],
@@ -87,8 +89,8 @@ export class AdminAnalysisComponent {
   readonly span  = computed(() => this.view().to - this.view().from);
   readonly spanText = computed(() => lasting(Math.round(this.span())));
   readonly whole = computed(() => this.span() >= (this.period()?.length ?? 0));
-  private readonly clockFormat = computed(() => new Intl.DateTimeFormat('en-GB', { timeZone: this.zone(), hour: '2-digit', minute: '2-digit', second: '2-digit' }));
-  private readonly shortFormat = computed(() => new Intl.DateTimeFormat('en-GB', { timeZone: this.zone(), hour: '2-digit', minute: '2-digit' }));
+  private readonly clockFormat = computed(() => new Intl.DateTimeFormat(locale(), { timeZone: this.zone(), hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+  private readonly shortFormat = computed(() => new Intl.DateTimeFormat(locale(), { timeZone: this.zone(), hour: '2-digit', minute: '2-digit' }));
 
   /** What is under the pointer. */
   readonly readout = computed(() => {
@@ -109,7 +111,7 @@ export class AdminAnalysisComponent {
         this.station.set(o.store.stations[0] ?? null);
         this.load();
       },
-      error: e => this.error.set(e?.error?.detail ?? 'The measures cannot be read.'),
+      error: e => this.error.set(fromServer(e?.error?.detail) ?? tr('The measures cannot be read.')),
     });
 
     afterNextRender(() => {
@@ -143,11 +145,11 @@ export class AdminAnalysisComponent {
         // Only the hours between the first and the last measure of the day: the others are not stored.
         for (let h = Math.floor(Math.max(start, day.from) / 3600); h * 3600 < Math.min(day.end, day.until); h++) hours.push(h);
         const until = Math.min(day.end, Math.floor(Date.now() / 1000) - 120), twin = this.points().some(p => p.id === `F${station}`) || !this.points().length;
-        this.noVirtual.set(!twin ? 'No virtual station stands at this meter.' : until <= start ? 'This day has not started.' : '');
+        this.noVirtual.set(!twin ? tr('No virtual station stands at this meter.') : until <= start ? tr('This day has not started.') : '');
         forkJoin({
           hours: !hours.length ? of([]) : forkJoin(hours.map(h => this.admin.getMeasureHour(station, h).pipe(catchError(() => of(null))))),
           noise: twin && until > start
-            ? this.api.getHistoryPointNoise(`F${station}`, start, until).pipe(catchError(e => { this.noVirtual.set(e?.error?.detail ?? 'The computed level cannot be read for this day.'); return of(null); }))
+            ? this.api.getHistoryPointNoise(`F${station}`, start, until).pipe(catchError(e => { this.noVirtual.set(fromServer(e?.error?.detail) ?? tr('The computed level cannot be read for this day.')); return of(null); }))
             : of(null),
         }).subscribe(({ hours: found, noise }) => {
           if (mine !== this.asked) return;
@@ -156,13 +158,13 @@ export class AdminAnalysisComponent {
           this.measured.set(measured);
           this.virtual.set(noise ? fromRuns(noise.runs, length) : null);
           this.rows.set((noise?.levels.passes ?? []).map(p => passRow(p, start, measured)).sort((a, b) => a.enter - b.enter));
-          if (noise && !noise.runs.length && !this.noVirtual()) this.noVirtual.set(until < day.end ? 'The flights of this day are not known yet: they are archived the next morning.' : 'No aircraft was heard at this station that day.');
+          if (noise && !noise.runs.length && !this.noVirtual()) this.noVirtual.set(until < day.end ? tr('The flights of this day are not known yet: they are archived the next morning.') : tr('No aircraft was heard at this station that day.'));
           this.show({ from: 0, to: length }, false);
           this.loading.set(false);
           if (noise?.levels.passes.length) this.nameFlights(mine, start, until);
         });
       },
-      error: e => { if (mine === this.asked) { this.loading.set(false); this.error.set(e?.error?.detail ?? 'This day cannot be read.'); } },
+      error: e => { if (mine === this.asked) { this.loading.set(false); this.error.set(fromServer(e?.error?.detail) ?? tr('This day cannot be read.')); } },
     });
   }
 
@@ -182,7 +184,7 @@ export class AdminAnalysisComponent {
 
   // ── Time ────────────────────────────────────────────────────────────────
   clock(second: number): string { return this.clockFormat().format(((this.period()?.start ?? 0) + second) * 1000); }
-  dayName(date: string): string { return new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${date}T12:00:00Z`)); }
+  dayName(date: string): string { return new Intl.DateTimeFormat(locale(), { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${date}T12:00:00Z`)); }
 
   // ── View ────────────────────────────────────────────────────────────────
   private get length(): number { return this.period()?.length ?? 86400; }
@@ -388,8 +390,8 @@ export class AdminAnalysisComponent {
         g.fillStyle = c.ink; g.beginPath(); g.roundRect(left, PAD.t - 26, wide, 20, 5); g.fill();
         g.fillStyle = c.card; g.textAlign = 'center'; g.fillText(text, left + wide / 2, PAD.t - 15.5);
       };
-      flag(`▶ In ${this.clock(picked.enter)}`, xa, true);
-      flag(`Out ${this.clock(picked.leave)} ◀`, xb, false);
+      flag(`▶ ${tr('In {0}', this.clock(picked.enter))}`, xa, true);
+      flag(`${tr('Out {0}', this.clock(picked.leave))} ◀`, xb, false);
       g.font = '11px system-ui, sans-serif';
       // The two peaks that the list compares, each in the middle of its second.
       if (computedLevel && showV) this.dot(g, x(picked.loudest + .5), y(picked.virtualMax), c.second, c.card);

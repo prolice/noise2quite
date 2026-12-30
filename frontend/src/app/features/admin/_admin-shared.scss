@@ -57,14 +57,19 @@
 
   &__nav {
     display:  flex;
-    gap:      0.2rem;
-    margin-left: 0.5rem;
+    flex:     1;
+    min-width: 0;
+    gap:      0.1rem;
+    margin-left: 0.3rem;
+    overflow-x: auto;   // ten pages, whose names are longer in some languages
+    scrollbar-width: thin;
   }
 
   &__nav-link {
     display:     inline-flex;
     align-items: center;
-    padding:     0.3rem 0.65rem;
+    padding:     0.3rem 0.5rem;
+    white-space: nowrap;
     border-radius: 6px;
     color:       rgba(255,255,255,0.78);
     text-decoration: none;
@@ -75,7 +80,7 @@
     &--active         { background: rgba(255,255,255,0.16); color: #fff; }
   }
 
-  &__spacer { flex: 1; }
+  &__spacer { display: none; }   // the pages take the room
 
   &__back {
     display:     inline-flex;
@@ -210,7 +215,7 @@
 
   th, td {
     text-align:  left;
-    padding:     0.6rem 0.85rem;
+    padding:     0.6rem 0.7rem;
     white-space: nowrap;
   }
 
@@ -233,7 +238,7 @@
     &:last-child  { border-bottom: none; }
   }
 
-  td:last-child { white-space: nowrap; }
+  td:last-child { min-width: 13rem; white-space: normal; .admin-btn { margin: .1rem .2rem .1rem 0; } }
 }
 
 // ── Badges and status pills ───────────────────────────────────────────────────

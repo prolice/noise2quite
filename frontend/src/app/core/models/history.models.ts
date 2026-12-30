@@ -94,7 +94,12 @@ export interface PlaceAircraft {
   estimated: boolean;
   /** Computed there for this flight alone. Null: too far or too quiet to count as a pass. */
   lmax_dB: number | null; loudestUtc: number | null; durationSeconds: number | null;
+  /** Around its nearest point: Unix seconds, latitude, longitude, height above the place (m). */
+  path: [number, number, number, number][];
 }
+
+/** What can be asked about a place, and what overhead means. */
+export interface PlaceOptions { defaultMinutes: number; maxMinutes: number; overheadDeg: number; overheadMaxHeightM: number }
 
 /** The aircraft around a past time at a place, the most likely first. */
 export interface PlaceAnswer {

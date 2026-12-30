@@ -1,37 +1,39 @@
 <div class="admin-page nights">
-  <nav class="admin-topbar" role="navigation" aria-label="Admin navigation">
-    <a class="admin-topbar__brand" routerLink="/map" title="Noise2Quite — back to map">🎧 Noise2Quite</a>
+  <nav class="admin-topbar" role="navigation" [attr.aria-label]="'Admin navigation' | t">
+    <a class="admin-topbar__brand" routerLink="/map" [title]="'Noise2Quite — back to map' | t">🎧 Noise2Quite</a>
     <span class="admin-topbar__sep"></span>
-    <span class="admin-topbar__section">Admin</span>
+    <span class="admin-topbar__section">{{ 'Admin' | t }}</span>
     <div class="admin-topbar__nav">
-      <a class="admin-topbar__nav-link" routerLink="/admin">Users</a>
-      <a class="admin-topbar__nav-link" routerLink="/admin/access-levels">Roles</a>
-      <a class="admin-topbar__nav-link admin-topbar__nav-link--active" routerLink="/admin/nights" aria-current="page">Night runs</a>
-      <a class="admin-topbar__nav-link" routerLink="/admin/stations">Stations</a>
-      <a class="admin-topbar__nav-link" routerLink="/admin/measures">Measures</a>
-      <a class="admin-topbar__nav-link" routerLink="/admin/analysis">Noise analysis</a>
-      <a class="admin-topbar__nav-link" routerLink="/admin/charts">Route charts</a>
-      <a class="admin-topbar__nav-link" routerLink="/admin/route-check">Route check</a>
+      <a class="admin-topbar__nav-link" routerLink="/admin">{{ 'Users' | t }}</a>
+      <a class="admin-topbar__nav-link" routerLink="/admin/access-levels">{{ 'Roles' | t }}</a>
+      <a class="admin-topbar__nav-link admin-topbar__nav-link--active" routerLink="/admin/nights" aria-current="page">{{ 'Night runs' | t }}</a>
+      <a class="admin-topbar__nav-link" routerLink="/admin/stations">{{ 'Stations' | t }}</a>
+      <a class="admin-topbar__nav-link" routerLink="/admin/measures">{{ 'Measures' | t }}</a>
+      <a class="admin-topbar__nav-link" routerLink="/admin/analysis">{{ 'Noise analysis' | t }}</a>
+      <a class="admin-topbar__nav-link" routerLink="/admin/charts">{{ 'Route charts' | t }}</a>
+      <a class="admin-topbar__nav-link" routerLink="/admin/route-check">{{ 'Route check' | t }}</a>
+      <a class="admin-topbar__nav-link" routerLink="/admin/forecast">{{ 'Forecast' | t }}</a>
+      <a class="admin-topbar__nav-link" routerLink="/admin/which-aircraft">{{ 'Which aircraft' | t }}</a>
     </div>
     <span class="admin-topbar__spacer"></span>
     <button type="button" class="admin-topbar__back look" (click)="theme.toggle()"
-            [attr.aria-label]="theme.theme() === 'dark' ? 'Light theme' : 'Dark theme'">{{ theme.theme() === 'dark' ? '☀' : '☾' }}</button>
-    <a class="admin-topbar__back" routerLink="/map">← Map</a>
+            [attr.aria-label]="theme.theme() === 'dark' ? ('Light theme' | t) : ('Dark theme' | t)">{{ theme.theme() === 'dark' ? '☀' : '☾' }}</button>
+    <a class="admin-topbar__back" routerLink="/map">← {{ 'Map' | t }}</a>
   </nav>
 
   <main class="admin-content">
-    @if (error()) { <div class="note note--bad" role="alert">⚠ {{ error() }} <button type="button" class="b" (click)="load()">Try again</button></div> }
+    @if (error()) { <div class="note note--bad" role="alert">⚠ {{ error() }} <button type="button" class="b" (click)="load()">{{ 'Try again' | t }}</button></div> }
 
     <header class="head">
-      <h1>Night runs</h1>
-      <div class="seg" role="group" aria-label="Period">
+      <h1>{{ 'Night runs' | t }}</h1>
+      <div class="seg" role="group" [attr.aria-label]="'Period' | t">
         @for (d of [7, 14, 30]; track d) {
-          <button type="button" [attr.aria-pressed]="period() === d" (click)="setPeriod(d)">{{ d }} days</button>
+          <button type="button" [attr.aria-pressed]="period() === d" (click)="setPeriod(d)">{{ '{0} days' | t:d }}</button>
         }
       </div>
-      <button type="button" class="b" [attr.aria-expanded]="reporting()" (click)="reporting.set(!reporting())">📄 Airport report</button>
+      <button type="button" class="b" [attr.aria-expanded]="reporting()" (click)="reporting.set(!reporting())">📄 {{ 'Airport report' | t }}</button>
     </header>
-    <div class="tabs" role="tablist" aria-label="Parts of the night runs" (keydown)="moveTab($event)">
+    <div class="tabs" role="tablist" [attr.aria-label]="'Parts of the night runs' | t" (keydown)="moveTab($event)">
       @for (x of tabs(); track x.id) {
         <button type="button" role="tab" [id]="'tab-' + x.id" [attr.aria-selected]="tab() === x.id" [tabindex]="tab() === x.id ? 0 : -1" aria-controls="night-panel" (click)="go(x.id)">
           <span class="tabs__name">{{ x.name }}</span>
@@ -48,20 +50,20 @@
     @if (waiting(); as w) {
       <section class="run" aria-live="polite">
         <header><span class="pulse"></span><h2>{{ titleOf(w) }}</h2><span>{{ daysOf(w) }}</span></header>
-        <p>Waiting for the agent, which wakes up on Azure. This usually takes less than a minute.</p>
+        <p>{{ 'Waiting for the agent, which wakes up on Azure. This usually takes less than a minute.' | t }}</p>
         <div class="bar bar--wait"><i></i></div>
       </section>
     }
     @if (active(); as r) {
-      <section class="run" aria-label="Run in progress">
+      <section class="run" [attr.aria-label]="'Run in progress' | t">
         <header><span class="pulse"></span><h2>{{ titleOf(r.request) }}</h2><span>{{ daysOf(r.request) }}</span>
           <span class="run__time">{{ elapsed(r) }}</span></header>
         <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="progressOf(r) * 100 | number:'1.0-0'">
           <i [style.width.%]="progressOf(r) * 100"></i></div>
-        <p>Step {{ r.steps.length }} of {{ r.planned || '…' }}{{ r.current ? ' · ' + r.current : '' }}</p>
-        <ol class="term" tabindex="0" aria-label="Journal of the run">
+        <p>{{ 'Step {0} of {1}{2}' | t:r.steps.length:(r.planned || '…'):(r.current ? ' · ' + stepName(r.current) : '') }}</p>
+        <ol class="term" tabindex="0" [attr.aria-label]="'Journal of the run' | t">
           @for (l of (live()?.lines ?? []).slice(-12); track $index) {
-            <li [class.warn]="l.level === 'Warning'" [class.err]="l.level === 'Error'"><time>{{ l.utc | date:'HH:mm:ss' }}</time> {{ l.text }}</li>
+            <li [class.warn]="l.level === 'Warning'" [class.err]="l.level === 'Error'"><time>{{ l.utc | date:'HH:mm:ss' }}</time> {{ said(l.text) }}</li>
           }
           <li class="term__cursor" aria-hidden="true">▌</li>
         </ol>
@@ -72,10 +74,10 @@
       <div id="night-panel" class="panel" role="tabpanel" [attr.aria-labelledby]="'tab-' + tab()">
       @if (tab() === 'overview') {
         <!-- ── Dial: one ray per day, one ring per source ──────────────────── -->
-        <section class="hero" aria-label="State of the nights">
+        <section class="hero" [attr.aria-label]="'State of the nights' | t">
           <div class="dial">
             <div class="dial__sweep" aria-hidden="true"></div>
-            <svg viewBox="0 0 400 400" role="group" aria-label="One ray per day: tracks outside, then weather, then noise. Arrow keys change the day.">
+            <svg viewBox="0 0 400 400" role="group" [attr.aria-label]="'One ray per day: tracks outside, then weather, then noise. Arrow keys change the day.' | t">
               @for (r of dial(); track r.date; let i = $index) {
                 <g class="ray" role="button" [attr.data-ray]="i" [attr.tabindex]="r.date === day()!.date ? 0 : -1" [class.ray--on]="r.date === day()!.date" [attr.aria-pressed]="r.date === day()!.date"
                    [attr.aria-label]="r.label" [style.animation-delay.ms]="i * 28" (click)="showDay(r.date)" (keydown)="moveDay($event, i)">
@@ -88,19 +90,19 @@
                 </g>
               }
             </svg>
-            <div class="dial__text"><strong>{{ percent() }}<small>%</small></strong><span>complete</span></div>
-            <p class="dial__foot">{{ o.days.length }} nights, clockwise from {{ $safeNavigationMigration(o.days[0]?.date) | date:'d MMM' }}</p>
+            <div class="dial__text"><strong>{{ figure(percent()) }}<small>%</small></strong><span>{{ 'complete' | t }}</span></div>
+            <p class="dial__foot">{{ '{0} nights, clockwise from {1}' | t:o.days.length:($safeNavigationMigration(o.days[0]?.date) | date:'d MMM') }}</p>
           </div>
 
           <div class="hero__main">
             <p class="hero__say">
-              @if (missing() === 0) { ✓ Every night is there: {{ o.stations.length }} stations over {{ o.days.length }} days. }
-              @else { ⚠ {{ missing() }} station-day{{ missing() > 1 ? 's' : '' }} missing{{ daysWithoutFlights() ? ', ' + daysWithoutFlights() + ' day(s) without all their flights' : '' }}. }
+              @if (missing() === 0) { ✓ {{ 'Every night is there: {0} stations over {1} days.' | t:o.stations.length:o.days.length }} }
+              @else { ⚠ {{ '{0} station-day(s) missing{1}.' | t:missing():(daysWithoutFlights() ? (', ' + ('{0} day(s) without all their flights' | t:daysWithoutFlights())) : '') }} }
             </p>
             <p class="hero__say">
-              @if (tracks().days) { ⚠ Tracks missing on {{ tracks().days }} day{{ tracks().days > 1 ? 's' : '' }}: {{ tracks().aircraft }} aircraft{{ tracks().days > 1 ? ', the most on ' + (tracks().worst!.date | date:'d MMM') + ' (' + tracks().worst!.missing + ')' : ' on ' + (tracks().worst!.date | date:'d MMM') }}.
-                @if (tracks().old) { “Read flights again” rebuilds most of them. } }
-              @else if (daysWithoutFlights() < o.days.length) { ✓ Every aircraft seen has its track. }
+              @if (tracks().days) { ⚠ {{ 'Tracks missing on {0} day(s): {1} aircraft{2}.' | t:(tracks().days):(tracks().aircraft):(tracks().days > 1 ? (', ' + ('the most on {0} ({1})' | t:((tracks().worst!.date | date:'d MMM')):(tracks().worst!.missing))) : (' ' + ('on {0}' | t:((tracks().worst!.date | date:'d MMM'))))) }}
+                @if (tracks().old) { {{ '“Read flights again” rebuilds most of them.' | t }} } }
+              @else if (daysWithoutFlights() < o.days.length) { ✓ {{ 'Every aircraft seen has its track.' | t }} }
             </p>
             <div class="sources">
               @for (x of sources(); track x.id) {
@@ -116,42 +118,42 @@
                   @for (s of d.says; track s.source) { <li [attr.data-state]="s.state"><b>{{ s.state === 'ok' ? '✓' : s.state === 'bad' ? '⚠' : '~' }} {{ s.name }}</b> {{ s.say }}</li> }
                 </ul>
                 <div class="hero__do">
-                  <a class="b b--main" routerLink="/map" [queryParams]="replayOf(d.date)">▶ Watch the replay</a>
-                  <a class="b b--ghost" routerLink="/map" [queryParams]="{ mode: 'tracks', day: d.date }">Its tracks on the map</a>
-                  @if (canAsk && d.fix) { <button type="button" class="b b--ghost" (click)="fix(d)" [disabled]="busy() || sending() || !!runsError()">↻ {{ d.fix === 'catch' ? 'Catch up this day' : 'Repair this day' }}</button> }
+                  <a class="b b--main" routerLink="/map" [queryParams]="replayOf(d.date)">▶ {{ 'Watch the replay' | t }}</a>
+                  <a class="b b--ghost" routerLink="/map" [queryParams]="{ mode: 'tracks', day: d.date }">{{ 'Its tracks on the map' | t }}</a>
+                  @if (canAsk && d.fix) { <button type="button" class="b b--ghost" (click)="fix(d)" [disabled]="busy() || sending() || !!runsError()">↻ {{ d.fix === 'catch' ? ('Catch up this day' | t) : ('Repair this day' | t) }}</button> }
                 </div>
               </article>
             }
           </div>
 
           <dl class="tiles">
-            <div><dt>Next run in</dt><dd>{{ nextIn() }}</dd><dd class="sub">{{ $safeNavigationMigration(runs()?.nextUtc) | date:'EEE HH:mm' }} · {{ $safeNavigationMigration(runs()?.nextUtc) | date:'HH:mm':'UTC' }} UTC</dd></div>
-            <div><dt>Last run</dt>
+            <div><dt>{{ 'Next run in' | t }}</dt><dd>{{ nextIn() }}</dd><dd class="sub">{{ '{0} · {1} UTC' | t:($safeNavigationMigration(runs()?.nextUtc) | date:'EEE HH:mm'):($safeNavigationMigration(runs()?.nextUtc) | date:'HH:mm':'UTC') }}</dd></div>
+            <div><dt>{{ 'Last run' | t }}</dt>
               @if (last(); as l) {
-                <dd [class.bad]="l.run.state === 'Failed'">{{ l.run.state === 'Failed' ? '✕ Errors' : '✓ Success' }}</dd>
+                <dd [class.bad]="l.run.state === 'Failed'">{{ l.run.state === 'Failed' ? ('✕ Errors' | t) : ('✓ Success' | t) }}</dd>
                 <dd class="sub">{{ l.run.endUtc | date:'d MMM HH:mm' }} · {{ lengthOf(l.run) }}</dd>
-              } @else { <dd>–</dd><dd class="sub">no journal yet</dd> }
+              } @else { <dd>–</dd><dd class="sub">{{ 'no journal yet' | t }}</dd> }
             </div>
-            <div><dt>Flights kept</dt><dd>{{ flights() | number }}</dd><dd class="sub">over {{ period() }} days{{ tracks().rebuilt ? ' · ' + tracks().rebuilt + ' rebuilt' : '' }}</dd></div>
-            <div><dt>Free Azure quota</dt><dd>{{ quota() * 100 | number:'1.0-1' }} %</dd>
-              <dd class="sub"><span class="meter"><i [style.width.%]="quota() * 100"></i></span>{{ $safeNavigationMigration(runs()?.gbSeconds) | number:'1.0-0' }} GB·s this month, estimated</dd></div>
+            <div><dt>{{ 'Flights kept' | t }}</dt><dd>{{ flights() | number }}</dd><dd class="sub">{{ 'over {0} days{1}' | t:period():(tracks().rebuilt ? (' · ' + ('{0} rebuilt' | t:(tracks().rebuilt))) : '') }}</dd></div>
+            <div><dt>{{ 'Free Azure quota' | t }}</dt><dd>{{ quota() * 100 | number:'1.0-1' }} %</dd>
+              <dd class="sub"><span class="meter"><i [style.width.%]="quota() * 100"></i></span>{{ '{0} GB·s this month, estimated' | t:($safeNavigationMigration(runs()?.gbSeconds) | number:'1.0-0') }}</dd></div>
           </dl>
         </section>
 
         <section class="card">
           <header class="card__head">
-            <div><h2>Days to look at</h2><p>{{ toLook().length ? toLook().length + ' of ' + o.days.length + ' days ' + (toLook().length === 1 ? 'lacks' : 'lack') + ' something.' : '✓ Nothing is missing over this period.' }}</p></div>
+            <div><h2>{{ 'Days to look at' | t }}</h2><p>{{ toLook().length ? ((toLook().length === 1 ? '{0} of {1} days lacks something.' : '{0} of {1} days lack something.') | t:toLook().length:o.days.length) : ('✓ Nothing is missing over this period.' | t) }}</p></div>
             @if (canAsk && missing()) {
               <button type="button" class="b b--main" (click)="catchUp()" [disabled]="busy() || sending() || !!runsError()"
-                      title="Reads the missing flights and computes the missing noise. Nothing that exists is changed.">▶ Catch up what is missing</button>
+                      [title]="'Reads the missing flights and computes the missing noise. Nothing that exists is changed.' | t">▶ {{ 'Catch up what is missing' | t }}</button>
             }
           </header>
           <ul class="look-at">
             @for (d of toLook(); track d.date) {
               <li><b>{{ d.date | date:'EEE d MMM' }}</b>
-                <span>@for (s of d.says; track s.source) { @if (s.state !== 'ok') { <button type="button" [attr.data-state]="s.state" (click)="showDay(d.date); go(s.source)">{{ s.state === 'bad' ? '⚠' : '~' }} {{ s.name }}: {{ s.say }}</button> } }</span>
-                <span class="look-at__do"><a class="b" routerLink="/map" [queryParams]="replayOf(d.date)" [attr.aria-label]="'Replay of ' + d.date">▶ Replay</a>
-                  @if (canAsk && d.fix) { <button type="button" class="b" (click)="fix(d)" [disabled]="busy() || sending() || !!runsError()">↻ {{ d.fix === 'catch' ? 'Catch up' : 'Repair' }}</button> }</span></li>
+                <span>@for (s of d.says; track s.source) { @if (s.state !== 'ok') { <button type="button" [attr.data-state]="s.state" (click)="showDay(d.date); go(s.source)">{{ s.state === 'bad' ? '⚠' : '~' }} {{ s.name }}{{ colon() }}{{ s.say }}</button> } }</span>
+                <span class="look-at__do"><a class="b" routerLink="/map" [queryParams]="replayOf(d.date)" [attr.aria-label]="'Replay of {0}' | t:d.date">▶ {{ 'Replay' | t }}</a>
+                  @if (canAsk && d.fix) { <button type="button" class="b" (click)="fix(d)" [disabled]="busy() || sending() || !!runsError()">↻ {{ d.fix === 'catch' ? ('Catch up' | t) : ('Repair' | t) }}</button> }</span></li>
             }
           </ul>
         </section>
@@ -159,8 +161,8 @@
 
       @if (tab() === 'tracks') {
         <section class="card tracks">
-          <header class="card__head"><div><h2>Flights of each day</h2>
-            <p>@if (tracks().days) { ⚠ {{ tracks().aircraft }} aircraft without a track over {{ tracks().days }} day(s). } @else { ✓ Every aircraft seen has its track. } Click a day to see it.</p></div></header>
+          <header class="card__head"><div><h2>{{ 'Flights of each day' | t }}</h2>
+            <p>@if (tracks().days) { ⚠ {{ '{0} aircraft without a track over {1} day(s).' | t:(tracks().aircraft):(tracks().days) }} } @else { ✓ {{ 'Every aircraft seen has its track.' | t }} } {{ 'Click a day to see it.' | t }}</p></div></header>
           <div class="grid-wrap">
             <ol class="cols" [style.--n]="o.days.length">
               @for (d of o.days; track d.date; let i = $index) {
@@ -174,15 +176,15 @@
               }
             </ol>
           </div>
-          <ul class="legend"><li><i class="k-noise"></i>flights recorded</li><li><i class="k-rebuilt"></i>rebuilt from the positions received</li><li><i class="cell--none">!</i>aircraft seen, without a track</li></ul>
+          <ul class="legend"><li><i class="k-noise"></i>{{ 'flights recorded' | t }}</li><li><i class="k-rebuilt"></i>{{ 'rebuilt from the positions received' | t }}</li><li><i class="cell--none">!</i>{{ 'aircraft seen, without a track' | t }}</li></ul>
           @if (trackDay(); as d) {
             <div class="detail">
               <h3>{{ d.date | date:'EEEE d MMMM' }}</h3>
-              <dl><div><dt>Flights</dt><dd>{{ d.flights }}{{ d.saved ? '' : ', not all saved' }}</dd></div><div><dt>Day recorded</dt><dd>{{ d.recorded * 100 | number:'1.0-0' }} %</dd></div>
-                <div><dt>Rebuilt</dt><dd>{{ d.rebuilt ?? 'not tried' }}</dd></div><div><dt>Without a track</dt><dd>{{ d.missing }}</dd></div></dl>
-              @if (d.missing) { <p>{{ d.rebuilt == null ? 'Reading the flights again rebuilds most of them.' : 'Too few positions were received to rebuild them.' }}</p> }
-              <div class="detail__do"><a class="b b--main" routerLink="/map" [queryParams]="replayOf(d.date)">▶ Watch the replay</a><a class="b" routerLink="/map" [queryParams]="{ mode: 'tracks', day: d.date }">Its tracks on the map</a>
-                @if (canAsk) { <button type="button" class="b" (click)="choose(d.date)">↻ Read this day again…</button> }</div>
+              <dl><div><dt>{{ 'Flights' | t }}</dt><dd>{{ d.flights }}{{ d.saved ? '' : (', not all saved' | t) }}</dd></div><div><dt>{{ 'Day recorded' | t }}</dt><dd>{{ d.recorded * 100 | number:'1.0-0' }} %</dd></div>
+                <div><dt>{{ 'Rebuilt' | t }}</dt><dd>{{ d.rebuilt ?? ('not tried' | t) }}</dd></div><div><dt>{{ 'Without a track' | t }}</dt><dd>{{ d.missing }}</dd></div></dl>
+              @if (d.missing) { <p>{{ d.rebuilt == null ? ('Reading the flights again rebuilds most of them.' | t) : ('Too few positions were received to rebuild them.' | t) }}</p> }
+              <div class="detail__do"><a class="b b--main" routerLink="/map" [queryParams]="replayOf(d.date)">▶ {{ 'Watch the replay' | t }}</a><a class="b" routerLink="/map" [queryParams]="{ mode: 'tracks', day: d.date }">{{ 'Its tracks on the map' | t }}</a>
+                @if (canAsk) { <button type="button" class="b" (click)="choose(d.date)">↻ {{ 'Read this day again…' | t }}</button> }</div>
             </div>
           }
         </section>
@@ -192,20 +194,20 @@
       <!-- ── Matrix ──────────────────────────────────────────────────────── -->
       <section class="card">
         <header class="card__head">
-          <div><h2>Every station, every night</h2><p>Click a cell, a day or a station to compute it again. Shift + click extends to several days.</p></div>
-          <label class="check"><input type="checkbox" [checked]="gaps()" (change)="gaps.set(!gaps())" /> Only stations with gaps</label>
-          <div class="seg" role="group" aria-label="Figure shown">
-            <button type="button" [attr.aria-pressed]="show() === 'lden'" (click)="show.set('lden')">Lden (dB)</button>
-            <button type="button" [attr.aria-pressed]="show() === 'passes'" (click)="show.set('passes')">Passes</button>
+          <div><h2>{{ 'Every station, every night' | t }}</h2><p>{{ 'Click a cell, a day or a station to compute it again. Shift + click extends to several days.' | t }}</p></div>
+          <label class="check"><input type="checkbox" [checked]="gaps()" (change)="gaps.set(!gaps())" /> {{ 'Only stations with gaps' | t }}</label>
+          <div class="seg" role="group" [attr.aria-label]="'Figure shown' | t">
+            <button type="button" [attr.aria-pressed]="show() === 'lden'" (click)="show.set('lden')">{{ 'Lden (dB)' | t }}</button>
+            <button type="button" [attr.aria-pressed]="show() === 'passes'" (click)="show.set('passes')">{{ 'Passes' | t }}</button>
           </div>
         </header>
         <div class="grid-wrap">
           <table class="grid">
             <thead>
-              <tr><th scope="col">Station</th>
+              <tr><th scope="col">{{ 'Station' | t }}</th>
                 @for (d of o.days; track d.date; let i = $index) {
                   <th scope="col"><button type="button" (click)="pick(i, null, $event)" [class.off]="!d.saved"
-                      [title]="d.date + ' · ' + d.flights + ' flights · ' + (d.saved ? 'all saved' : 'flights not all saved') + (d.missing ? ' · ' + d.missing + ' aircraft without a track' : '')">
+                      [title]="(('{0} · {1} flights · {2}{3}' | t:d.date:d.flights:((d.saved ? ('all saved' | t) : ('flights not all saved' | t))):((d.missing ? (' · ' + ('{0} aircraft without a track' | t:d.missing)) : ''))))">
                     <small>{{ d.date | date:'EEEEE' }}</small>{{ d.date | date:'d' }}</button></th>
                 }
               </tr>
@@ -220,13 +222,13 @@
                         (click)="focus.set([r, i]); pick(i, s.id, $event)" (keydown)="move($event, r, i)">{{ c ? textOf(c) : '!' }}</button></td>
                   }
                 </tr>
-              } @empty { <tr><td class="empty" [attr.colspan]="o.days.length + 1">✓ No station has a gap over this period.</td></tr> }
+              } @empty { <tr><td class="empty" [attr.colspan]="o.days.length + 1">✓ {{ 'No station has a gap over this period.' | t }}</td></tr> }
             </tbody>
           </table>
         </div>
         <ul class="legend">
           @for (l of legend(); track l; let i = $index) { <li><i [attr.data-step]="i"></i>{{ l }}</li> }
-          <li><i class="cell--none">!</i>not computed</li>
+          <li><i class="cell--none">!</i>{{ 'not computed' | t }}</li>
         </ul>
       </section>
 
@@ -234,56 +236,56 @@
       <div class="two">
         <section class="card">
           <header class="card__head">
-            <div><h2>Who makes the noise?</h2>
-              @if (lead(); as l) { <p><b>{{ l.name }}</b>: {{ l.noise * 100 | number:'1.0-0' }} % of the noise energy for {{ l.traffic * 100 | number:'1.0-0' }} % of the flights{{ l.ratio && l.ratio >= 1.15 ? ', ' + (l.ratio | number:'1.1-1') + ' times its share' : '' }}.</p> }
+            <div><h2>{{ 'Who makes the noise?' | t }}</h2>
+              @if (lead(); as l) { <p><b>{{ l.name }}</b>{{ colon() }}{{ '{0} % of the noise energy for {1} % of the flights{2}.' | t:(l.noise * 100 | number:'1.0-0'):(l.traffic * 100 | number:'1.0-0'):(l.ratio && l.ratio >= 1.15 ? (', ' + ('{0} times its share' | t:(l.ratio | number:'1.1-1'))) : '') }}</p> }
             </div>
-            <div class="seg" role="group" aria-label="Group by">
-              <button type="button" [attr.aria-pressed]="by() === 'types'" (click)="by.set('types')">Aircraft</button>
-              <button type="button" [attr.aria-pressed]="by() === 'airlines'" (click)="by.set('airlines')">Airline</button>
-              <button type="button" [attr.aria-pressed]="by() === 'kinds'" (click)="by.set('kinds')">Movement</button>
+            <div class="seg" role="group" [attr.aria-label]="'Group by' | t">
+              <button type="button" [attr.aria-pressed]="by() === 'types'" (click)="by.set('types')">{{ 'Aircraft' | t }}</button>
+              <button type="button" [attr.aria-pressed]="by() === 'airlines'" (click)="by.set('airlines')">{{ 'Airline' | t }}</button>
+              <button type="button" [attr.aria-pressed]="by() === 'kinds'" (click)="by.set('kinds')">{{ 'Movement' | t }}</button>
             </div>
           </header>
           @if (o.links.days) {
-            <ul class="legend"><li><i class="k-noise"></i>Share of the noise</li><li><i class="k-traffic"></i>Share of the flights</li></ul>
+            <ul class="legend"><li><i class="k-noise"></i>{{ 'Share of the noise' | t }}</li><li><i class="k-traffic"></i>{{ 'Share of the flights' | t }}</li></ul>
             <ol class="bars">
               @for (b of bars(); track b.name) {
-                <li [title]="b.flights + ' flights · ' + b.passes + ' passes at the stations' + (b.lmax ? ' · loudest ' + b.lmax.toFixed(1) + ' dB(A)' : '')">
+                <li [title]="(('{0} flights · {1} passes at the stations{2}' | t:b.flights:b.passes:((b.lmax ? (' · ' + ('loudest {0} dB(A)' | t:figure(b.lmax, 1))) : ''))))">
                   <span class="bars__name">{{ b.name }}</span>
                   <span class="bars__two"><i class="k-noise" [style.width.%]="b.noise / barMax() * 100"></i><i class="k-traffic" [style.width.%]="b.traffic / barMax() * 100"></i></span>
                   <span class="bars__v">{{ b.noise * 100 | number:'1.0-1' }} %<small>{{ b.traffic * 100 | number:'1.0-1' }} %</small></span>
                 </li>
               }
             </ol>
-            <p class="foot">Over {{ o.links.days }} day{{ o.links.days > 1 ? 's' : '' }}, all stations together, passes above 45 dB(A).</p>
-          } @else { <p class="empty">The next run links the noise to the aircraft.</p> }
+            <p class="foot">{{ 'Over {0} day(s), all stations together, passes above 45 dB(A).' | t:o.links.days }}</p>
+          } @else { <p class="empty">{{ 'The next run links the noise to the aircraft.' | t }}</p> }
         </section>
 
         <section class="card">
           <header class="card__head">
-            <div><h2>More passes, more noise?</h2>
-              @if (scatter()?.fit; as f) { <p>Correlation <b>r = {{ f.r | number:'1.2-2' }}</b>: {{ strength(f.r) }}. One dot is one day.</p> } @else { <p>Five complete days are needed for a correlation.</p> }
+            <div><h2>{{ 'More passes, more noise?' | t }}</h2>
+              @if (scatter()?.fit; as f) { <p>{{ 'Correlation' | t }} <b>r = {{ f.r | number:'1.2-2' }}</b>{{ colon() }}{{ '{0}. One dot is one day.' | t:strength(f.r) }}</p> } @else { <p>{{ 'Five complete days are needed for a correlation.' | t }}</p> }
             </div>
-            <select class="pick" aria-label="Station" (change)="at.set($any($event.target).value || null); hovered.set(null)">
-              <option value="">All stations</option>
+            <select class="pick" [attr.aria-label]="'Station' | t" (change)="at.set($any($event.target).value || null); hovered.set(null)">
+              <option value="">{{ 'All stations' | t }}</option>
               @for (s of o.stations; track s.id) { <option [value]="s.id">{{ s.id }} · {{ s.name }}</option> }
             </select>
           </header>
           @if (scatter(); as p) {
             <div class="plot">
-              <svg [attr.viewBox]="'0 0 ' + plot.w + ' ' + plot.h" role="img" aria-label="Passes and Lden of each day" (mouseleave)="hovered.set(null)">
+              <svg [attr.viewBox]="'0 0 ' + plot.w + ' ' + plot.h" role="img" [attr.aria-label]="'Passes and Lden of each day' | t" (mouseleave)="hovered.set(null)">
                 @for (t of p.ys; track t.v) { <line class="gridline" [attr.x1]="plot.left" [attr.x2]="plot.w - plot.right" [attr.y1]="t.at" [attr.y2]="t.at" /><text class="axis" [attr.x]="plot.left - 6" [attr.y]="t.at + 4" text-anchor="end">{{ t.v }}</text> }
                 @for (t of p.xs; track t.v) { <text class="axis" [attr.x]="t.at" [attr.y]="plot.h - 18" text-anchor="middle">{{ t.v }}</text> }
-                <text class="axis" [attr.x]="plot.w - plot.right" [attr.y]="plot.h - 3" text-anchor="end">passes per day</text>
-                <text class="axis" x="4" y="10">Lden, dB</text>
+                <text class="axis" [attr.x]="plot.w - plot.right" [attr.y]="plot.h - 3" text-anchor="end">{{ 'passes per day' | t }}</text>
+                <text class="axis" x="4" y="10">{{ 'Lden, dB' | t }}</text>
                 @if (p.line; as l) { <line class="fit" [attr.x1]="l.x1" [attr.y1]="l.y1" [attr.x2]="l.x2" [attr.y2]="l.y2" /> }
                 @for (d of p.dots; track d.date) {
                   <circle class="dot" r="5" [attr.cx]="d.x" [attr.cy]="d.y" />
-                  <circle class="hit" r="13" tabindex="0" [attr.cx]="d.x" [attr.cy]="d.y" [attr.aria-label]="d.date + ', ' + d.passes + ' passes, ' + d.lden.toFixed(1) + ' dB'"
+                  <circle class="hit" r="13" tabindex="0" [attr.cx]="d.x" [attr.cy]="d.y" [attr.aria-label]="(('{0}, {1} passes, {2} dB' | t:d.date:d.passes:figure(d.lden, 1)))"
                           (mouseenter)="hovered.set(d)" (focus)="hovered.set(d)" (blur)="hovered.set(null)" />
                 }
               </svg>
               @if (hovered(); as h) {
-                <div class="tip" [class.tip--left]="h.x > plot.w * 0.7" [style.left.%]="h.x / plot.w * 100" [style.top.%]="h.y / plot.h * 100"><b>{{ h.lden | number:'1.1-1' }} dB</b>{{ h.passes }} passes<br />{{ h.date | date:'EEE d MMM' }}</div>
+                <div class="tip" [class.tip--left]="h.x > plot.w * 0.7" [style.left.%]="h.x / plot.w * 100" [style.top.%]="h.y / plot.h * 100"><b>{{ h.lden | number:'1.1-1' }} dB</b>{{ '{0} passes' | t:h.passes }}<br />{{ h.date | date:'EEE d MMM' }}</div>
               }
             </div>
           }
@@ -292,19 +294,19 @@
 
       @if (o.links.days) {
         <section class="card">
-          <header class="card__head"><div><h2>Around the clock</h2>
-            <p><b>{{ nightShare() * 100 | number:'1.0-0' }} %</b> of the noise energy falls at night (23:00–07:00), where the Lden adds 10 dB.</p></div></header>
-          <div class="clock" role="img" aria-label="Flights and noise by hour, listed in the table below">
-            <span class="clock__name">Flights</span>
-            <div class="clock__row">@for (h of hours(); track h.hour) { <span [attr.data-part]="h.part" [title]="h.hour + ':00 · ' + h.flights + ' flights'"><i class="k-traffic" [style.height.%]="h.tall * 100"></i></span> }</div>
-            <span class="clock__name">Noise</span>
-            <div class="clock__row">@for (h of hours(); track h.hour) { <span [attr.data-part]="h.part" [title]="h.hour + ':00 · ' + (h.share * 100).toFixed(1) + ' % of the noise energy'"><i class="k-noise" [style.height.%]="h.loud * 100"></i></span> }</div>
+          <header class="card__head"><div><h2>{{ 'Around the clock' | t }}</h2>
+            <p><b>{{ nightShare() * 100 | number:'1.0-0' }} %</b> {{ 'of the noise energy falls at night (23:00–07:00), where the Lden adds 10 dB.' | t }}</p></div></header>
+          <div class="clock" role="img" [attr.aria-label]="'Flights and noise by hour, listed in the table below' | t">
+            <span class="clock__name">{{ 'Flights' | t }}</span>
+            <div class="clock__row">@for (h of hours(); track h.hour) { <span [attr.data-part]="h.part" [title]="'{0}:00 · {1} flights' | t:h.hour:h.flights"><i class="k-traffic" [style.height.%]="h.tall * 100"></i></span> }</div>
+            <span class="clock__name">{{ 'Noise' | t }}</span>
+            <div class="clock__row">@for (h of hours(); track h.hour) { <span [attr.data-part]="h.part" [title]="(('{0}:00 · {1} % of the noise energy' | t:h.hour:(figure(h.share * 100, 1))))"><i class="k-noise" [style.height.%]="h.loud * 100"></i></span> }</div>
             <span></span>
             <div class="clock__row clock__row--axis">@for (h of hours(); track h.hour) { <span>{{ h.hour % 3 === 0 ? h.hour : '' }}</span> }</div>
           </div>
-          <ul class="legend"><li><i class="p-day"></i>Day</li><li><i class="p-evening"></i>Evening, +5 dB</li><li><i class="p-night"></i>Night, +10 dB</li></ul>
-          <details><summary>Table</summary>
-            <table class="plain"><thead><tr><th>Hour ({{ o.timezone }})</th><th>Flights</th><th>Noise energy</th></tr></thead>
+          <ul class="legend"><li><i class="p-day"></i>{{ 'Day' | t }}</li><li><i class="p-evening"></i>{{ 'Evening, +5 dB' | t }}</li><li><i class="p-night"></i>{{ 'Night, +10 dB' | t }}</li></ul>
+          <details><summary>{{ 'Table' | t }}</summary>
+            <table class="plain"><thead><tr><th>{{ 'Hour ({0})' | t:o.timezone }}</th><th>{{ 'Flights' | t }}</th><th>{{ 'Noise energy' | t }}</th></tr></thead>
               <tbody>@for (h of hours(); track h.hour) { <tr><td>{{ h.hour }}:00</td><td>{{ h.flights }}</td><td>{{ h.share * 100 | number:'1.1-1' }} %</td></tr> }</tbody></table></details>
         </section>
       }
@@ -314,97 +316,97 @@
       <!-- ── Weather ─────────────────────────────────────────────────────── -->
       <section class="card metar">
         <header class="card__head">
-          <div><h2>Weather reports (METAR)</h2>
-            <p>@if (metar().days) { ⚠ {{ metar().expected - metar().received }} half hour(s) without a report and {{ metar().received - metar().whole }} with one that lacks a figure, over {{ metar().days }} day(s). }
-               @else { ✓ Every half hour has its report: {{ metar().expected | number }} over {{ o.days.length }} days. }</p></div>
+          <div><h2>{{ 'Weather reports (METAR)' | t }}</h2>
+            <p>@if (metar().days) { ⚠ {{ '{0} half hour(s) without a report and {1} with one that lacks a figure, over {2} day(s).' | t:(metar().expected - metar().received):(metar().received - metar().whole):(metar().days) }} }
+               @else { ✓ {{ 'Every half hour has its report: {0} over {1} days.' | t:(metar().expected | number):o.days.length }} }</p></div>
         </header>
         <div class="grid-wrap">
           <ol class="metar__days" [style.--n]="o.days.length">
             @for (m of metars(); track m.date) {
               <li><small aria-hidden="true">{{ m.date | date:'EEEEE' }}<br />{{ m.date | date:'d' }}</small>
                 <button type="button" class="cell" [class.metar--all]="m.whole === m.expected" [class.cell--none]="m.whole < m.expected" [class.cell--on]="m.date === metarDay()?.date"
-                        [attr.aria-pressed]="m.date === metarDay()?.date" [attr.aria-label]="m.date + ': ' + m.whole + ' whole reports of ' + m.expected" [title]="m.date + ': ' + m.whole + ' whole reports of ' + m.expected"
+                        [attr.aria-pressed]="m.date === metarDay()?.date" [attr.aria-label]="'{0}: {1} whole reports of {2}' | t:m.date:m.whole:m.expected" [title]="'{0}: {1} whole reports of {2}' | t:m.date:m.whole:m.expected"
                         (click)="showDay(m.date)">{{ m.whole }}</button></li>
             }
           </ol>
         </div>
         @if (metarDay(); as m) {
           <div class="metar__day">
-            <h3>{{ m.date | date:'EEEE d MMMM' }}<span>{{ m.received }} of {{ m.expected }} reports, {{ m.whole }} whole</span>
-              <a routerLink="/map" [queryParams]="replayOf(m.date, $safeNavigationMigration(m.gaps[0]?.from))">▶ {{ m.gaps.length ? 'Replay at ' + m.gaps[0].from : 'Watch the replay' }}</a></h3>
-            <div class="metar__strip" role="img" [attr.aria-label]="m.received + ' half hours of ' + m.expected + ' with a report'">
+            <h3>{{ m.date | date:'EEEE d MMMM' }}<span>{{ '{0} of {1} reports, {2} whole' | t:m.received:m.expected:m.whole }}</span>
+              <a routerLink="/map" [queryParams]="replayOf(m.date, $safeNavigationMigration(m.gaps[0]?.from))">▶ {{ m.gaps.length ? (('Replay at {0}' | t:(m.gaps[0].from))) : ('Watch the replay' | t) }}</a></h3>
+            <div class="metar__strip" role="img" [attr.aria-label]="'{0} half hours of {1} with a report' | t:m.received:m.expected">
               @for (s of m.slots; track $index) {
-                <span><i [attr.data-metar]="s.state" [title]="s.from + '–' + s.to + ': ' + (s.state === '2' ? 'whole report' : s.state === '1' ? 'a figure is missing' : 'no report')">{{ s.state === '2' ? '' : s.state === '1' ? '~' : '!' }}</i>
+                <span><i [attr.data-metar]="s.state" [title]="s.from + '–' + s.to + colon() + (s.state === '2' ? ('whole report' | t) : s.state === '1' ? ('a figure is missing' | t) : ('no report' | t))">{{ s.state === '2' ? '' : s.state === '1' ? '~' : '!' }}</i>
                   <small>{{ $index % 6 === 0 ? s.from : '' }}</small></span>
               }
             </div>
             @if (m.gaps.length) {
-              <p class="metar__gaps">@for (g of m.gaps.slice(0, 8); track g.fromUtc) { <span>{{ g.kind === 'none' ? '! No report' : '~ Figure missing' }} {{ g.from }}–{{ g.to }}</span> }
-                @if (m.gaps.length > 8) { <span>and {{ m.gaps.length - 8 }} more</span> }
-                @if (canAsk) { <button type="button" class="b" (click)="repairMetar()">Choose the days to read again</button> }</p>
+              <p class="metar__gaps">@for (g of m.gaps.slice(0, 8); track g.fromUtc) { <span>{{ g.kind === 'none' ? ('! No report' | t) : ('~ Figure missing' | t) }} {{ g.from }}–{{ g.to }}</span> }
+                @if (m.gaps.length > 8) { <span>{{ 'and {0} more' | t:(m.gaps.length - 8) }}</span> }
+                @if (canAsk) { <button type="button" class="b" (click)="repairMetar()">{{ 'Choose the days to read again' | t }}</button> }</p>
             }
           </div>
         }
-        <ul class="legend"><li><i data-metar="2"></i>whole report</li><li><i data-metar="1">~</i>temperature, humidity or pressure missing</li><li><i data-metar="0">!</i>no report</li></ul>
-        <p class="foot">The airport sends a report every 30 minutes; times are those of the airport. The noise uses the last report before each second: a gap makes it use an older one.</p>
+        <ul class="legend"><li><i data-metar="2"></i>{{ 'whole report' | t }}</li><li><i data-metar="1">~</i>{{ 'temperature, humidity or pressure missing' | t }}</li><li><i data-metar="0">!</i>{{ 'no report' | t }}</li></ul>
+        <p class="foot">{{ 'The airport sends a report every 30 minutes; times are those of the airport. The noise uses the last report before each second: a gap makes it use an older one.' | t }}</p>
       </section>
       }
       </div>
 
       @if (chosen(); as c) {
-        <section class="act" aria-label="Chosen days">
+        <section class="act" [attr.aria-label]="'Chosen days' | t">
           <div class="act__what">
-            <strong>{{ c.station ? c.station.id + ' · ' + c.station.name : 'All stations' }}</strong>
-            <span>{{ c.days === 1 ? (c.from | date:'EEEE d MMMM') : (c.from | date:'d MMM') + ' → ' + (c.to | date:'d MMM') + ' · ' + c.days + ' days' }}
-              @if (c.cell; as v) { · {{ v.lden_dB === null ? 'no noise' : 'Lden ' + v.lden_dB + ' dB' }} · {{ v.passes }} passes }
-              @if (c.day; as d) { · {{ d.flights }} flights, {{ d.recorded * 100 | number:'1.0-0' }} % of the day recorded{{ d.missing ? ' · ' + d.missing + ' aircraft without a track' : '' }}{{ d.rebuilt ? ' · ' + d.rebuilt + ' rebuilt' : '' }} }</span>
-            @if (sure()) { <em>⚠ This downloads the archives again (about 3.5 GB per day, {{ c.flightTime }}) and replaces the flights and the noise of all stations.</em> }
-            @else if (!c.saved) { <em>⚠ Some flights are not saved: catch up, or read them again, before the noise.</em> }
+            <strong>{{ c.station ? c.station.id + ' · ' + c.station.name : ('All stations' | t) }}</strong>
+            <span>{{ c.days === 1 ? (c.from | date:'EEEE d MMMM') : (('{0} → {1} · {2} days' | t:(c.from | date:'d MMM'):(c.to | date:'d MMM'):c.days)) }}
+              @if (c.cell; as v) { · {{ '{0} · {1} passes' | t:(v.lden_dB === null ? ('no noise' | t) : ('Lden {0} dB' | t:v.lden_dB)):v.passes }} }
+              @if (c.day; as d) { · {{ '{0} flights, {1} % of the day recorded{2}{3}' | t:d.flights:(d.recorded * 100 | number:'1.0-0'):(d.missing ? (' · ' + ('{0} aircraft without a track' | t:d.missing)) : ''):(d.rebuilt ? (' · ' + ('{0} rebuilt' | t:d.rebuilt)) : '') }} }</span>
+            @if (sure()) { <em>⚠ {{ 'This downloads the archives again (about 3.5 GB per day, {0}) and replaces the flights and the noise of all stations.' | t:c.flightTime }}</em> }
+            @else if (!c.saved) { <em>⚠ {{ 'Some flights are not saved: catch up, or read them again, before the noise.' | t }}</em> }
           </div>
-          @if (c.day) { <a class="b" routerLink="/map" [queryParams]="replayOf(c.from)">▶ Replay</a> }
+          @if (c.day) { <a class="b" routerLink="/map" [queryParams]="replayOf(c.from)">▶ {{ 'Replay' | t }}</a> }
           @if (canAsk) {
             <button type="button" class="b b--main" (click)="recompute()" [disabled]="busy() || sending() || !c.saved || !!runsError()"
-                    [title]="'About ' + c.time + '. Replaces the present figures.'">↻ Recompute Lden <small>~{{ c.time }}</small></button>
+                    [title]="'About {0}. Replaces the present figures.' | t:c.time">↻ {{ 'Recompute Lden' | t }} <small>~{{ c.time }}</small></button>
             <button type="button" class="b" [class.b--warn]="sure()" (click)="readAgain()" [disabled]="busy() || sending() || c.tooLong || !!runsError()"
-                    [title]="c.tooLong ? '3 days at most' : 'Flights from the archives, then the noise of all stations'">✈ {{ sure() ? 'Yes, read them again' : 'Read flights again' }}</button>
-          } @else { <span class="act__no">You may look, not launch.</span> }
-          <button type="button" class="b b--x" (click)="clear()" aria-label="Close">✕</button>
+                    [title]="c.tooLong ? ('3 days at most' | t) : ('Flights from the archives, then the noise of all stations' | t)">✈ {{ sure() ? ('Yes, read them again' | t) : ('Read flights again' | t) }}</button>
+          } @else { <span class="act__no">{{ 'You may look, not launch.' | t }}</span> }
+          <button type="button" class="b b--x" (click)="clear()" [attr.aria-label]="'Close' | t">✕</button>
         </section>
       }
-    } @else if (!error()) { <p class="empty" role="status">Reading the nights…</p> }
+    } @else if (!error()) { <p class="empty" role="status">{{ 'Reading the nights…' | t }}</p> }
 
     @if (tab() === 'journal') {
     <!-- ── Journal ───────────────────────────────────────────────────────── -->
     <section class="card">
-      <header class="card__head"><div><h2>Journal</h2><p>The runs of the last two weeks at least: every day at 04:30 and 10:30 UTC, and those asked here.</p></div>
-        <label class="check"><input type="checkbox" [checked]="onlyBad()" (change)="onlyBad.set(!onlyBad())" /> Only errors</label></header>
+      <header class="card__head"><div><h2>{{ 'Journal' | t }}</h2><p>{{ 'The runs of the last two weeks at least: every day at 04:30 and 10:30 UTC, and those asked here.' | t }}</p></div>
+        <label class="check"><input type="checkbox" [checked]="onlyBad()" (change)="onlyBad.set(!onlyBad())" /> {{ 'Only errors' | t }}</label></header>
       <ol class="runs">
         @for (r of history(); track r.run.id) {
           <li>
             <div class="runs__line">
               <button type="button" class="runs__open" (click)="open(r.run)" [attr.aria-expanded]="opened()?.id === r.run.id">
-                <span class="state" [attr.data-state]="r.cut ? 'Cut' : r.run.state">{{ r.cut ? '⚡ Cut' : r.run.state === 'Done' ? '✓ Done' : r.run.state === 'Failed' ? '✕ Errors' : '● Running' }}</span>
+                <span class="state" [attr.data-state]="r.cut ? 'Cut' : r.run.state">{{ r.cut ? ('⚡ Cut' | t) : r.run.state === 'Done' ? ('✓ Done' | t) : r.run.state === 'Failed' ? ('✕ Errors' | t) : ('● Running' | t) }}</span>
                 <time>{{ r.run.startUtc | date:'EEE d MMM, HH:mm' }}</time>
-                <span class="runs__what"><b>{{ titleOf(r.run.request) }}</b> {{ daysOf(r.run.request) }}{{ r.run.request?.askedBy ? ' · by ' + r.run.request?.askedBy : '' }}</span>
+                <span class="runs__what"><b>{{ titleOf(r.run.request) }}</b> {{ daysOf(r.run.request) }}{{ r.run.request?.askedBy ? (' · ' + ('by {0}' | t:(r.run.request?.askedBy))) : '' }}</span>
                 <span class="runs__got">{{ resultOf(r.run) }}</span><span class="runs__long">{{ lengthOf(r.run) }}</span>
               </button>
-              @if (r.run.agent; as v) { <span class="runs__agent" title="Version of the agent">{{ v.split('+')[0] }}</span> }
-              @if (canAsk && (r.cut || r.run.state === 'Failed')) { <button type="button" class="b" (click)="replay(r.run)" [disabled]="busy() || sending() || !overview()">↻ Replay</button> }
+              @if (r.run.agent; as v) { <span class="runs__agent" [title]="'Version of the agent' | t">{{ v.split('+')[0] }}</span> }
+              @if (canAsk && (r.cut || r.run.state === 'Failed')) { <button type="button" class="b" (click)="replay(r.run)" [disabled]="busy() || sending() || !overview()">↻ {{ 'Replay' | t }}</button> }
             </div>
             @if (opened()?.id === r.run.id && opened(); as full) {
               <div class="runs__more">
                 @if (full.steps.length) {
-                  <table class="plain"><thead><tr><th>Step</th><th>Day</th><th>Result</th><th>Time</th></tr></thead><tbody>
-                    @for (s of full.steps; track $index) { <tr><td>{{ s.kind }}</td><td>{{ s.date }}</td>
-                      <td>{{ s.state === 'Done' ? '✓ ' + s.count + (s.kind === 'Flights' ? ' flights' : ' stations') + (s.message ? ' · ' + s.message : '') : (s.state === 'Failed' ? '✕ ' : '– ') + s.message }}</td><td>{{ lasting(s.seconds) }}</td></tr> }
+                  <table class="plain"><thead><tr><th>{{ 'Step' | t }}</th><th>{{ 'Day' | t }}</th><th>{{ 'Result' | t }}</th><th>{{ 'Time' | t }}</th></tr></thead><tbody>
+                    @for (s of full.steps; track $index) { <tr><td>{{ kinds[s.kind] ?? s.kind }}</td><td>{{ s.date }}</td>
+                      <td>{{ s.state === 'Done' ? '✓ ' + ((s.kind === 'Flights' ? '{0} flights' : '{0} stations') | t:s.count) + (s.message ? ' · ' + said(s.message) : '') : (s.state === 'Failed' ? '✕ ' : '– ') + (said(s.message ?? '')) }}</td><td>{{ lasting(s.seconds) }}</td></tr> }
                   </tbody></table>
                 }
-                <ol class="term" tabindex="0" aria-label="Journal of the run">@for (l of full.lines ?? []; track $index) {
-                  <li [class.warn]="l.level === 'Warning'" [class.err]="l.level === 'Error'"><time>{{ l.utc | date:'HH:mm:ss' }}</time> {{ l.text }}</li> }</ol>
+                <ol class="term" tabindex="0" [attr.aria-label]="'Journal of the run' | t">@for (l of full.lines ?? []; track $index) {
+                  <li [class.warn]="l.level === 'Warning'" [class.err]="l.level === 'Error'"><time>{{ l.utc | date:'HH:mm:ss' }}</time> {{ said(l.text) }}</li> }</ol>
               </div>
             }
           </li>
-        } @empty { <li class="empty">{{ onlyBad() ? '✓ No error.' : 'The journal starts with the next run.' }}</li> }
+        } @empty { <li class="empty">{{ onlyBad() ? ('✓ No error.' | t) : ('The journal starts with the next run.' | t) }}</li> }
       </ol>
     </section>
     }
@@ -416,44 +418,44 @@
     @if (tab() === 'agent') {
     <!-- ── Agent ─────────────────────────────────────────────────────────── -->
     @let a = agent();
-    <section class="hero agent" aria-label="The night agent">
+    <section class="hero agent" [attr.aria-label]="'The night agent' | t">
       <div class="agent__id">
         <span class="agent__orb" [class.agent__orb--on]="!!active()" aria-hidden="true">☾</span>
-        <div><h2>Night agent <em>alpha</em></h2>
-          <p class="agent__version">{{ a.version ?? 'Version not known yet' }}</p>
-          <p>@if (active()) { ● At work now } @else { Asleep until {{ $safeNavigationMigration(runs()?.nextUtc) | date:'EEEE HH:mm' }} ({{ nextIn() }}) }</p></div>
+        <div><h2>{{ 'Night agent' | t }} <em>{{ 'alpha' | t }}</em></h2>
+          <p class="agent__version">{{ a.version ?? ('Version not known yet' | t) }}</p>
+          <p>@if (active()) { ● {{ 'At work now' | t }} } @else { {{ 'Asleep until {0} ({1})' | t:($safeNavigationMigration(runs()?.nextUtc) | date:'EEEE HH:mm'):nextIn() }} }</p></div>
       </div>
       <p class="hero__say">
-        @if (!runs()) { Reading its journal… }
-        @else if (!a.version) { ~ Its last run did not say its version: this starts with {{ releases[0].version }}, once it is deployed on Azure and has run. }
-        @else if (a.late) { ⚠ Version {{ releases[0].version }} is written, but its last run was still with {{ a.version }}. It has to be deployed on Azure, then to run once. }
-        @else { ✓ Its last run was with the latest version, seen since {{ a.sinceUtc | date:'d MMM HH:mm' }}. }
+        @if (!runs()) { {{ 'Reading its journal…' | t }} }
+        @else if (!a.version) { {{ '~ Its last run did not say its version: this starts with {0}, once it is deployed on Azure and has run.' | t:(releases[0].version) }} }
+        @else if (a.late) { ⚠ {{ 'Version {0} is written, but its last run was still with {1}. It has to be deployed on Azure, then to run once.' | t:(releases[0].version):a.version }} }
+        @else { ✓ {{ 'Its last run was with the latest version, seen since {0}.' | t:(a.sinceUtc | date:'d MMM HH:mm') }} }
       </p>
       <dl class="tiles">
-        <div><dt>Commit</dt><dd>{{ a.commit ?? '–' }}</dd><dd class="sub">of the source code on GitHub</dd></div>
-        <div><dt>Runs without error</dt><dd [class.bad]="a.good < a.runs">{{ a.runs ? a.good + ' of ' + a.runs : '–' }}</dd><dd class="sub">of the journal, {{ a.asked }} asked here</dd></div>
-        <div><dt>Free Azure quota</dt><dd>{{ quota() * 100 | number:'1.0-1' }} %</dd><dd class="sub">used this month, estimated</dd></div>
-        <div><dt>Version of the site</dt><dd>{{ siteVersion }}</dd><dd class="sub">its notes: View menu of the map</dd></div>
+        <div><dt>{{ 'Commit' | t }}</dt><dd>{{ a.commit ?? '–' }}</dd><dd class="sub">{{ 'of the source code on GitHub' | t }}</dd></div>
+        <div><dt>{{ 'Runs without error' | t }}</dt><dd [class.bad]="a.good < a.runs">{{ a.runs ? ('{0} of {1}' | t:a.good:a.runs) : '–' }}</dd><dd class="sub">{{ 'of the journal, {0} asked here' | t:a.asked }}</dd></div>
+        <div><dt>{{ 'Free Azure quota' | t }}</dt><dd>{{ quota() * 100 | number:'1.0-1' }} %</dd><dd class="sub">{{ 'used this month, estimated' | t }}</dd></div>
+        <div><dt>{{ 'Version of the site' | t }}</dt><dd>{{ siteVersion }}</dd><dd class="sub">{{ 'its notes: View menu of the map' | t }}</dd></div>
       </dl>
     </section>
 
     <section class="card">
-      <header class="card__head"><div><h2>What it does at each run</h2><p>Every day at 04:30 UTC, again at 10:30 UTC for late archives, and when an administrator asks. Only what is missing is done.</p></div></header>
+      <header class="card__head"><div><h2>{{ 'What it does at each run' | t }}</h2><p>{{ 'Every day at 04:30 UTC, again at 10:30 UTC for late archives, and when an administrator asks. Only what is missing is done.' | t }}</p></div></header>
       <ol class="agent__steps">
-        <li><b>Flights and weather</b><p>Reads the daily archive of adsb.lol, keeps the aircraft around the airport and rebuilds those without a trace. Adds the weather reports (METAR) of the Iowa Environmental Mesonet.</p>
-          <small>{{ a.steps[0].count ? 'About ' + lasting(a.steps[0].seconds) + ' per day, over ' + a.steps[0].count + ' days read' : 'No day read in this journal' }}</small></li>
-        <li><b>Noise</b><p>Asks the site for its public stations and their settings, then computes the level of every second at each one, with the same code as the site.</p>
-          <small>{{ a.steps[1].count ? 'About ' + lasting(a.steps[1].seconds) + ' per day, over ' + a.steps[1].count + ' days computed' : 'No day computed in this journal' }}</small></li>
-        <li><b>Links</b><p>Shares the noise of the day between aircraft types, airlines, movements and hours: the figures of the Noise tab and of the airport report.</p>
-          <small>{{ a.steps[2].count ? 'About ' + lasting(a.steps[2].seconds) + ' per day, over ' + a.steps[2].count + ' days' : 'Nothing in this journal' }}</small></li>
+        <li><b>{{ 'Flights and weather' | t }}</b><p>{{ 'Reads the daily archive of adsb.lol, keeps the aircraft around the airport and rebuilds those without a trace. Adds the weather reports (METAR) of the Iowa Environmental Mesonet.' | t }}</p>
+          <small>{{ a.steps[0].count ? (('About {0} per day, over {1} days read' | t:(lasting(a.steps[0].seconds)):(a.steps[0].count))) : ('No day read in this journal' | t) }}</small></li>
+        <li><b>{{ 'Noise' | t }}</b><p>{{ 'Asks the site for its public stations and their settings, then computes the level of every second at each one, with the same code as the site.' | t }}</p>
+          <small>{{ a.steps[1].count ? (('About {0} per day, over {1} days computed' | t:(lasting(a.steps[1].seconds)):(a.steps[1].count))) : ('No day computed in this journal' | t) }}</small></li>
+        <li><b>{{ 'Links' | t }}</b><p>{{ 'Shares the noise of the day between aircraft types, airlines, movements and hours: the figures of the Noise tab and of the airport report.' | t }}</p>
+          <small>{{ a.steps[2].count ? (('About {0} per day, over {1} days' | t:(lasting(a.steps[2].seconds)):(a.steps[2].count))) : ('Nothing in this journal' | t) }}</small></li>
       </ol>
-      <p class="agent__more">It runs on Azure Functions, in .NET, and is deployed apart from the site: merging a pull request does not update it.
-        <button type="button" class="b" (click)="go('journal')">Open the journal</button></p>
+      <p class="agent__more">{{ 'It runs on Azure Functions, in .NET, and is deployed apart from the site: merging a pull request does not update it.' | t }}
+        <button type="button" class="b" (click)="go('journal')">{{ 'Open the journal' | t }}</button></p>
     </section>
 
     <section class="card">
-      <header class="card__head"><div><h2>Release notes of the agent</h2><p>The date is that of the program. The versions before 0.6.1 were numbered afterwards: the agent did not say them.</p></div></header>
-      <app-release-list [releases]="releases" [running]="a.version" runningSays="Running on Azure" />
+      <header class="card__head"><div><h2>{{ 'Release notes of the agent' | t }}</h2><p>{{ 'The date is that of the program. The versions before 0.6.1 were numbered afterwards: the agent did not say them.' | t }}</p></div></header>
+      <app-release-list [releases]="releases" [running]="a.version" [runningSays]="'Running on Azure' | t" [names]="releaseNames" />
     </section>
     }
   </main>

@@ -1,0 +1,13 @@
+/* A floating window of the map: blue head that moves it, body that scrolls. */
+:host { position: absolute; z-index: 1001; top: 58px; left: 10px; display: flex; width: min(460px, calc(100% - 20px)); max-height: calc(100% - 74px - var(--replay-h, 0px)); cursor: default;
+  font: .86rem/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+section { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: 14px; background: #f6f8fc; box-shadow: 0 16px 44px rgba(2, 8, 23, .38); }
+:host-context([data-theme='dark']) section { background: #0b1424; }
+.mw__head { display: flex; align-items: center; gap: .5rem; min-height: 46px; padding: 0 .6rem 0 .9rem; color: #fff; background: linear-gradient(120deg, #14285f, #1d4ed8 70%, #2f7bf0); cursor: move; user-select: none; touch-action: none; }
+h2 { flex: 1; margin: 0; font-size: .98rem; }
+.mw__head :is(a, button) { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; color: #fff; background: rgba(255, 255, 255, .15); border: 0; border-radius: 8px; font: inherit; text-decoration: none; cursor: pointer; }
+.mw__head :is(a, button):hover { background: rgba(255, 255, 255, .3); }
+.mw__head :focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.mw__body { overflow: hidden auto; padding: .8rem .9rem 1.1rem; overscroll-behavior: contain; scrollbar-width: thin; }
+:host(.is-folded) .mw__body { display: none; }
+@media (max-width: 640px) { :host { top: auto; bottom: 8px; max-height: 58%; } }

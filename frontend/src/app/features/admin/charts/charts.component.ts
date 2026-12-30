@@ -1,3 +1,4 @@
+import { fromServer } from '../shared/server-texts';
 import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
@@ -5,6 +6,7 @@ import { MAX_CHART_BYTES, MAX_CHARTS, RouteDocument, RouteDocumentsAsked, charts
 import { AdminService } from '../../../core/services/admin.service';
 import { refusalMessage } from '../../../core/services/refusal-message';
 import { ThemeService } from '../../../core/theme.service';
+import { TextPipe, tr } from '../../../core/i18n/i18n';
 
 type Row = RouteDocument & { file: string };
 const same = (a: Row[], b: RouteDocument[]) => a.length === b.length && a.every((r, i) => (['id', 'title', 'url', 'sha256'] as const).every(k => r[k].trim() === b[i][k]));
@@ -16,7 +18,7 @@ const same = (a: Row[], b: RouteDocument[]) => a.length === b.length && a.every(
 @Component({
   selector: 'app-admin-charts',
   standalone: true,
-  imports: [DatePipe, RouterLink],
+  imports: [DatePipe, RouterLink, TextPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './charts.component.html',
   styleUrls: ['../_admin-shared.scss', '../measures/measures.component.scss', './charts.component.scss'],
@@ -51,7 +53,7 @@ export class AdminChartsComponent {
     this.error.set('');
     this.api.getRouteDocuments().subscribe({
       next: a => { this.asked.set(a); this.rows.set(a.documents.map(d => ({ ...d, file: '' }))); this.page.set(a.sourcePage ?? ''); },
-      error: err => this.error.set(refusalMessage(err, 'The charts could not be read.')),
+      error: err => this.error.set(fromServer(refusalMessage(err, tr('The charts could not be read.')))),
     });
   }
 
@@ -68,9 +70,9 @@ export class AdminChartsComponent {
     input.value = '';
     if (!file) return;
     this.answer.set(null);
-    if (file.size > MAX_CHART_BYTES) { this.answer.set({ bad: true, text: `${file.name} is larger than the ${MAX_CHART_BYTES / 1e6} MB an account may send.` }); return; }
+    if (file.size > MAX_CHART_BYTES) { this.answer.set({ bad: true, text: tr('{0} is larger than the {1} MB an account may send.', file.name, MAX_CHART_BYTES / 1e6) }); return; }
     const content = await file.arrayBuffer();
-    if (!looksLikePdf(content)) { this.answer.set({ bad: true, text: `${file.name} is not a PDF file.` }); return; }
+    if (!looksLikePdf(content)) { this.answer.set({ bad: true, text: tr('{0} is not a PDF file.', file.name) }); return; }
     const sha256 = await fingerprint(content);
     this.rows.update(rows => rows.map((r, j) => j === i ? { ...r, sha256, file: file.name } : r));
   }
@@ -78,22 +80,22 @@ export class AdminChartsComponent {
   save(): void {
     if (this.busy() || this.problem()) return;
     const replaced = this.replaced();
-    if (replaced.length && !confirm(`The file of ${replaced.join(', ')} changes. The accounts that handed in the former one lose their access until they send the new file. Go on?`)) return;
+    if (replaced.length && !confirm(tr('The file of {0} changes. The accounts that handed in the former one lose their access until they send the new file. Go on?', replaced.join(', ')))) return;
     this.busy.set(true);
     this.answer.set(null);
     const documents = this.rows().map(r => ({ id: r.id.trim(), title: r.title.trim(), url: r.url.trim(), sha256: r.sha256.trim().toLowerCase() }));
     this.api.setRouteDocuments(this.page().trim() || null, documents).subscribe({
-      next: () => { this.busy.set(false); this.answer.set({ bad: false, text: 'Saved. These are the charts asked for from now on.' }); this.load(); },
-      error: err => { this.busy.set(false); this.answer.set({ bad: true, text: refusalMessage(err, 'The charts could not be saved.') }); },
+      next: () => { this.busy.set(false); this.answer.set({ bad: false, text: tr('Saved. These are the charts asked for from now on.') }); this.load(); },
+      error: err => { this.busy.set(false); this.answer.set({ bad: true, text: fromServer(refusalMessage(err, tr('The charts could not be saved.'))) }); },
     });
   }
 
   askNothing(): void {
-    if (this.busy() || !confirm('Ask for no chart any more? The check of the routes closes for every account that needed them.')) return;
+    if (this.busy() || !confirm(tr('Ask for no chart any more? The check of the routes closes for every account that needed them.'))) return;
     this.busy.set(true);
     this.api.removeRouteDocuments().subscribe({
-      next: () => { this.busy.set(false); this.answer.set({ bad: false, text: 'No chart is asked for any more.' }); this.load(); },
-      error: err => { this.busy.set(false); this.answer.set({ bad: true, text: refusalMessage(err, 'This could not be done.') }); },
+      next: () => { this.busy.set(false); this.answer.set({ bad: false, text: tr('No chart is asked for any more.') }); this.load(); },
+      error: err => { this.busy.set(false); this.answer.set({ bad: true, text: fromServer(refusalMessage(err, tr('This could not be done.'))) }); },
     });
   }
 }

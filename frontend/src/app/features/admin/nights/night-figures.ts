@@ -1,5 +1,6 @@
 import { NightCell, NightDay, NightOverview, NightRun, NoiseShare } from '../../../core/models/night.models';
 import { AGENT_RELEASES } from './agent-releases';
+import { locale, tr } from '../../../core/i18n/i18n';
 
 /** Lower bound of each step of colour, in dB. */
 export const LDEN_STEPS = [0, 45, 50, 55, 60, 65];
@@ -32,7 +33,7 @@ export interface MetarDay { expected: number; received: number; whole: number; g
 
 /** The half hours of a day, with the time at the airport. */
 export function metarOf(day: Pick<NightDay, 'fromUtc' | 'metar'>, timezone: string): MetarDay {
-  const clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: timezone || 'UTC' });
+  const clock = new Intl.DateTimeFormat(locale(), { hour: '2-digit', minute: '2-digit', timeZone: timezone || 'UTC' });
   const utc = (i: number) => day.fromUtc + i * 1800, at = (i: number) => clock.format(utc(i) * 1000);
   const slots = [...day.metar].map((state, i) => ({ state, from: at(i), to: at(i + 1) }));
   const gaps = [...day.metar.matchAll(/0+|1+/g)].map(m => ({
@@ -57,10 +58,10 @@ export function dayStateOf(d: NightDay, stations: number, metar: Pick<MetarDay, 
   const lack = metar.expected - metar.whole;
   const tracks: SourceState = !d.saved || d.missing && d.rebuilt == null ? 'bad' : d.missing ? 'part' : 'ok';
   const says: DayState['says'] = [
-    { source: 'tracks', name: 'Tracks', state: tracks,
-      say: !d.saved ? 'flights not all saved' : d.missing ? `${d.missing} aircraft without a track${tracks === 'part' ? ', too few positions' : ''}` : `${d.flights} flights` },
-    { source: 'weather', name: 'Weather', state: lack ? 'bad' : 'ok', say: lack ? `${lack} half hour${lack > 1 ? 's' : ''} incomplete` : `${metar.whole} reports` },
-    { source: 'noise', name: 'Noise', state: d.stations < stations ? 'bad' : 'ok', say: d.stations < stations ? `${stations - d.stations} of ${stations} stations not computed` : `${stations} stations` },
+    { source: 'tracks', name: tr('Tracks'), state: tracks,
+      say: !d.saved ? tr('flights not all saved') : d.missing ? tracks === 'part' ? tr('{0} aircraft without a track, too few positions', d.missing) : tr('{0} aircraft without a track', d.missing) : tr('{0} flights', d.flights) },
+    { source: 'weather', name: tr('Weather'), state: lack ? 'bad' : 'ok', say: lack ? tr(lack > 1 ? '{0} half hours incomplete' : '{0} half hour incomplete', lack) : tr('{0} reports', metar.whole) },
+    { source: 'noise', name: tr('Noise'), state: d.stations < stations ? 'bad' : 'ok', say: d.stations < stations ? tr('{0} of {1} stations not computed', stations - d.stations, stations) : tr('{0} stations', stations) },
   ];
   return { date: d.date, says, ok: says.every(s => s.state === 'ok'), fix: !d.saved || d.stations < stations ? 'catch' : tracks === 'bad' || lack ? 'read' : null };
 }
@@ -86,21 +87,24 @@ export function fitOf(dots: Dot[]): Fit | null {
 
 export const strength = (r: number): string => {
   const a = Math.abs(r);
-  return a >= 0.8 ? 'very strong' : a >= 0.6 ? 'strong' : a >= 0.4 ? 'moderate' : a >= 0.2 ? 'weak' : 'almost none';
+  return a >= 0.8 ? tr('very strong') : a >= 0.6 ? tr('strong') : a >= 0.4 ? tr('moderate') : a >= 0.2 ? tr('weak') : tr('almost none');
 };
 
-export interface Bar { name: string; noise: number; traffic: number; flights: number; passes: number; lmax: number | null }
+export interface Bar { name: string; noise: number; traffic: number; flights: number; passes: number; lmax: number | null; /** Not one type or airline: the others together, or not known. */ group: boolean }
 
 /** Share of the noise beside share of the flights, the loudest first, the small ones together. */
 export function barsOf(shares: NoiseShare[], most: number): Bar[] {
   const energy = shares.reduce((s, x) => s + x.energy, 0) || 1, flights = shares.reduce((s, x) => s + x.flights, 0) || 1;
   const head = shares.length > most ? shares.slice(0, most - 1) : shares, rest = shares.slice(head.length);
   const all = rest.length
-    ? [...head, rest.reduce((a, b) => ({ name: a.name, flights: a.flights + b.flights, passes: a.passes + b.passes, energy: a.energy + b.energy, lmax_dB: Math.max(a.lmax_dB ?? 0, b.lmax_dB ?? 0) || null }),
-        { name: `${rest.length} others`, flights: 0, passes: 0, energy: 0, lmax_dB: null } as NoiseShare)]
+    ? [...head, rest.reduce((a, b) => ({ ...a, flights: a.flights + b.flights, passes: a.passes + b.passes, energy: a.energy + b.energy, lmax_dB: Math.max(a.lmax_dB ?? 0, b.lmax_dB ?? 0) || null }),
+        { name: tr('{0} others', rest.length), rest: true, flights: 0, passes: 0, energy: 0, lmax_dB: null } as NoiseShare & { rest: boolean })]
     : head;
-  return all.map(s => ({ name: s.name === '?' ? 'Unknown' : s.name, noise: s.energy / energy, traffic: s.flights / flights, flights: s.flights, passes: s.passes, lmax: s.lmax_dB }));
+  return all.map(s => ({ name: s.name === '?' ? tr('Unknown') : fromLinks(s.name), group: s.name === '?' || 'rest' in s, noise: s.energy / energy, traffic: s.flights / flights, flights: s.flights, passes: s.passes, lmax: s.lmax_dB }));
 }
+
+/** Names that the agent gives itself (NoiseLinks); the others are those of types and airlines. */
+const fromLinks = (name: string): string => ({ 'Private or other': tr('Private or other') }[name] ?? name);
 
 /** 0 to 1. Steps appear while it runs: the flights first, then the noise. */
 export const progressOf = (run: NightRun): number => run.planned ? run.steps.length / run.planned : run.endUtc ? 1 : 0;

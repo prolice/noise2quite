@@ -1,0 +1,10 @@
+.asked { display: flex; flex-wrap: wrap; align-items: end; gap: .8rem; label { display: grid; gap: .2rem; color: var(--soft); font-size: .78rem; } }
+:host-context([data-theme='dark']) input[type='time'] { color-scheme: dark; }
+.cone { fill: #f5b83d; fill-opacity: .22; stroke: #c27803; stroke-width: 2; } .cone--was { fill: none; stroke: var(--was); stroke-dasharray: 5 4; }
+.arc { fill: none; stroke: var(--accent); stroke-width: 2; } .arc--was { stroke: var(--was); stroke-dasharray: 5 4; }
+.flight { stroke: var(--card); stroke-width: 1.2; } .flight[data-kind='both'], .k-both { fill: #c27803; background: #c27803 !important; } .flight[data-kind='new'], .k-new { fill: #15a34a; background: #15a34a !important; }
+.flight[data-kind='lost'], .k-lost { fill: #dc2626; background: #dc2626 !important; } .flight[data-kind='out'], .k-out { fill: var(--was); background: var(--was) !important; }
+.home { fill: var(--ink); }
+.ranks { min-width: 640px; margin-top: .5rem; rect { fill: var(--over); stroke: var(--line); } .top rect { stroke: #c27803; stroke-width: 2; } .fresh rect { stroke: #15a34a; stroke-width: 2; } .gone { opacity: .5; } .gone rect { stroke: #dc2626; stroke-dasharray: 4 3; } }
+.tie { fill: none; stroke: var(--line); stroke-width: 2; } .tie--moved { stroke: var(--accent); stroke-width: 2.6; }
+section:has(> .ranks) { overflow-x: auto; }

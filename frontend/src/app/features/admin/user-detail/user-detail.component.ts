@@ -1,3 +1,4 @@
+import { fromServer, levelName } from '../shared/server-texts';
 import { Component, inject, OnInit, signal, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -10,83 +11,86 @@ import {
   PermissionDto,
   PermissionOverride,
 } from '../../../core/models/admin.models';
+import { TextPipe, tr } from '../../../core/i18n/i18n';
 
 @Component({
   selector: 'app-admin-user-detail',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, TextPipe],
   template: `
     <div class="admin-page">
 
       <!-- ── Topbar ──────────────────────────────────────────────────── -->
-      <nav class="admin-topbar" role="navigation" aria-label="Admin navigation">
+      <nav class="admin-topbar" role="navigation" [attr.aria-label]="'Admin navigation' | t">
         <a class="admin-topbar__brand" routerLink="/map">🎧 Noise2Quite</a>
         <span class="admin-topbar__sep"></span>
-        <span class="admin-topbar__section">Admin</span>
+        <span class="admin-topbar__section">{{ 'Admin' | t }}</span>
         <div class="admin-topbar__nav">
           <a class="admin-topbar__nav-link admin-topbar__nav-link--active"
-             routerLink="/admin">Users</a>
-          <a class="admin-topbar__nav-link" routerLink="/admin/access-levels">Roles</a>
-          <a class="admin-topbar__nav-link" routerLink="/admin/nights">Night runs</a>
-          <a class="admin-topbar__nav-link" routerLink="/admin/stations">Stations</a>
-          <a class="admin-topbar__nav-link" routerLink="/admin/measures">Measures</a>
-          <a class="admin-topbar__nav-link" routerLink="/admin/analysis">Noise analysis</a>
-          <a class="admin-topbar__nav-link" routerLink="/admin/charts">Route charts</a>
-          <a class="admin-topbar__nav-link" routerLink="/admin/route-check">Route check</a>
+             routerLink="/admin">{{ 'Users' | t }}</a>
+          <a class="admin-topbar__nav-link" routerLink="/admin/access-levels">{{ 'Roles' | t }}</a>
+          <a class="admin-topbar__nav-link" routerLink="/admin/nights">{{ 'Night runs' | t }}</a>
+          <a class="admin-topbar__nav-link" routerLink="/admin/stations">{{ 'Stations' | t }}</a>
+          <a class="admin-topbar__nav-link" routerLink="/admin/measures">{{ 'Measures' | t }}</a>
+          <a class="admin-topbar__nav-link" routerLink="/admin/analysis">{{ 'Noise analysis' | t }}</a>
+          <a class="admin-topbar__nav-link" routerLink="/admin/charts">{{ 'Route charts' | t }}</a>
+          <a class="admin-topbar__nav-link" routerLink="/admin/route-check">{{ 'Route check' | t }}</a>
+          <a class="admin-topbar__nav-link" routerLink="/admin/forecast">{{ 'Forecast' | t }}</a>
+          <a class="admin-topbar__nav-link" routerLink="/admin/which-aircraft">{{ 'Which aircraft' | t }}</a>
         </div>
         <span class="admin-topbar__spacer"></span>
-        <a class="admin-topbar__back" routerLink="/map">← Map</a>
+        <a class="admin-topbar__back" routerLink="/map">← {{ 'Map' | t }}</a>
       </nav>
 
       <div class="admin-content">
         <div class="admin-panel">
           <div class="admin-panel__header">
-            <h1>User Detail</h1>
-            <button class="admin-btn admin-btn--back" (click)="goBack()">← Back to Users</button>
+            <h1>{{ 'User Detail' | t }}</h1>
+            <button class="admin-btn admin-btn--back" (click)="goBack()">← {{ 'Back to Users' | t }}</button>
           </div>
 
           @if (loading()) {
-            <p class="admin-loading" aria-live="polite">Loading user…</p>
+            <p class="admin-loading" aria-live="polite">{{ 'Loading user…' | t }}</p>
           } @else if (user()) {
             <!-- Basic info -->
             <dl class="admin-dl">
-              <dt>ID</dt>           <dd style="font-family:monospace;font-size:0.72rem">{{ user()!.id }}</dd>
-              <dt>Username</dt>     <dd>{{ user()!.username }}</dd>
-              <dt>Email</dt>        <dd>{{ user()!.email }}</dd>
-              <dt>Display Name</dt> <dd>{{ user()!.displayName ?? '—' }}</dd>
-              <dt>First Name</dt>   <dd>{{ user()!.firstName ?? '—' }}</dd>
-              <dt>Last Name</dt>    <dd>{{ user()!.lastName ?? '—' }}</dd>
-              <dt>Phone</dt>        <dd>{{ user()!.phone ?? '—' }}</dd>
-              <dt>Status</dt>
+              <dt>{{ 'ID' | t }}</dt>           <dd style="font-family:monospace;font-size:0.72rem">{{ user()!.id }}</dd>
+              <dt>{{ 'Username' | t }}</dt>     <dd>{{ user()!.username }}</dd>
+              <dt>{{ 'Email' | t }}</dt>        <dd>{{ user()!.email }}</dd>
+              <dt>{{ 'Display Name' | t }}</dt> <dd>{{ user()!.displayName ?? '—' }}</dd>
+              <dt>{{ 'First Name' | t }}</dt>   <dd>{{ user()!.firstName ?? '—' }}</dd>
+              <dt>{{ 'Last Name' | t }}</dt>    <dd>{{ user()!.lastName ?? '—' }}</dd>
+              <dt>{{ 'Phone' | t }}</dt>        <dd>{{ user()!.phone ?? '—' }}</dd>
+              <dt>{{ 'Status' | t }}</dt>
               <dd>
                 <span class="admin-status"
                       [class.admin-status--active]="user()!.accountStatus === 'Active'"
                       [class.admin-status--disabled]="user()!.accountStatus === 'Disabled'"
                       [class.admin-status--pending]="user()!.accountStatus === 'Pending'"
                       [class.admin-status--locked]="user()!.accountStatus === 'Locked'">
-                  {{ user()!.accountStatus }}
+                  {{ said(user()!.accountStatus) }}
                 </span>
               </dd>
-              <dt>Second step</dt>
+              <dt>{{ 'Second step' | t }}</dt>
               <dd>
                 @if (user()!.twoFactorEnabled) {
-                  On <button class="admin-btn admin-btn--sm" (click)="onResetTwoFactor()">Turn off (lost phone)</button>
-                } @else { Off }
+                  {{ 'On' | t }} <button class="admin-btn admin-btn--sm" (click)="onResetTwoFactor()">{{ 'Turn off (lost phone)' | t }}</button>
+                } @else { {{ 'Off' | t }} }
               </dd>
-              <dt>System Account</dt>
+              <dt>{{ 'System Account' | t }}</dt>
               <dd>
                 @if (user()!.isSystemAccount) {
-                  <span class="admin-badge admin-badge--system">🔒 Protected</span>
+                  <span class="admin-badge admin-badge--system">🔒 {{ 'Protected' | t }}</span>
                 } @else { — }
               </dd>
-              <dt>Created</dt>    <dd>{{ user()!.createdAt | date:'medium' }}</dd>
-              <dt>Last Login</dt> <dd>{{ user()!.lastLoginAt ? (user()!.lastLoginAt | date:'medium') : '—' }}</dd>
+              <dt>{{ 'Created' | t }}</dt>    <dd>{{ user()!.createdAt | date:'medium' }}</dd>
+              <dt>{{ 'Last Login' | t }}</dt> <dd>{{ user()!.lastLoginAt ? (user()!.lastLoginAt | date:'medium') : '—' }}</dd>
             </dl>
 
             <!-- Linked providers -->
             @if (user()!.externalProviders.length) {
               <div class="admin-section">
-                <h2>Linked Login Providers</h2>
+                <h2>{{ 'Linked Login Providers' | t }}</h2>
                 <div style="display:flex;flex-wrap:wrap;gap:0.4rem">
                   @for (p of user()!.externalProviders; track p.providerKey) {
                     <span class="admin-badge">{{ p.provider }}</span>
@@ -101,48 +105,48 @@ import {
 
             <!-- Access level -->
             <div class="admin-section">
-              <h2>Access Level</h2>
+              <h2>{{ 'Access Level' | t }}</h2>
               <div style="display:flex;gap:0.65rem;align-items:center;flex-wrap:wrap">
-                <select [(ngModel)]="selectedLevelId" class="admin-select" aria-label="Select access level">
+                <select [(ngModel)]="selectedLevelId" class="admin-select" [attr.aria-label]="'Select access level' | t">
                   @for (lvl of accessLevels(); track lvl.id) {
-                    <option [ngValue]="lvl.id">{{ lvl.name }}</option>
+                    <option [ngValue]="lvl.id">{{ levelName(lvl.name) }}</option>
                   }
                 </select>
                 <button class="admin-btn admin-btn--primary admin-btn--sm"
-                        (click)="onChangeLevel()">Save</button>
+                        (click)="onChangeLevel()">{{ 'Save' | t }}</button>
               </div>
             </div>
 
             <!-- Account status -->
             <div class="admin-section">
-              <h2>Account Status</h2>
+              <h2>{{ 'Account Status' | t }}</h2>
               <div style="display:flex;gap:0.5rem;flex-wrap:wrap">
                 <button class="admin-btn admin-btn--success admin-btn--sm"
                         [disabled]="user()!.accountStatus === 'Active'"
-                        (click)="setStatus('Active')">✓ Activate</button>
+                        (click)="setStatus('Active')">✓ {{ 'Activate' | t }}</button>
                 <button class="admin-btn admin-btn--danger admin-btn--sm"
                         [disabled]="user()!.isSystemAccount"
-                        (click)="setStatus('Disabled')">✕ Disable</button>
+                        (click)="setStatus('Disabled')">✕ {{ 'Disable' | t }}</button>
                 <button class="admin-btn admin-btn--sm"
                         [disabled]="user()!.isSystemAccount"
-                        (click)="setStatus('Locked')">🔒 Lock</button>
+                        (click)="setStatus('Locked')">🔒 {{ 'Lock' | t }}</button>
               </div>
             </div>
 
             <!-- Password reset -->
             <div class="admin-section">
-              <h2>Password Reset</h2>
+              <h2>{{ 'Password Reset' | t }}</h2>
               @if (resetSent()) {
                 <p style="font-size:0.78rem;color:#16a34a;margin:0 0 0.5rem">
-                  Link sent to {{ user()!.email }}. It works for one hour.
+                  {{ 'Link sent to {0}. It works for one hour.' | t:(user()!.email) }}
                 </p>
               }
-              <button class="admin-btn admin-btn--sm" (click)="onResetPassword()">Send Reset Link</button>
+              <button class="admin-btn admin-btn--sm" (click)="onResetPassword()">{{ 'Send Reset Link' | t }}</button>
             </div>
 
             <!-- Effective permissions -->
             <div class="admin-section">
-              <h2>Effective Permissions ({{ user()!.effectivePermissions.length }})</h2>
+              <h2>{{ 'Effective Permissions ({0})' | t:(user()!.effectivePermissions.length) }}</h2>
               <div style="display:flex;flex-wrap:wrap;gap:0.4rem">
                 @for (p of user()!.effectivePermissions; track p) {
                   <span class="admin-badge">{{ p }}</span>
@@ -152,39 +156,40 @@ import {
 
             <!-- Permission overrides -->
             <div class="admin-section">
-              <h2>Permission Overrides</h2>
+              <h2>{{ 'Permission Overrides' | t }}</h2>
               <table class="admin-perm-table">
                 <thead>
                   <tr>
-                    <th>Permission</th>
-                    <th>Override</th>
-                    <th>Actions</th>
+                    <th>{{ 'Permission' | t }}</th>
+                    <th>{{ 'Override' | t }}</th>
+                    <th>{{ 'Actions' | t }}</th>
                   </tr>
                 </thead>
                 <tbody>
                   @for (perm of allPermissions(); track perm.id) {
                     <tr>
                       <td>
-                        <span style="font-weight:600">{{ perm.code }}</span>
-                        <br><small style="color:#9ca3af;font-size:0.7rem">{{ perm.category }}</small>
+                        <span style="font-weight:600">{{ said(perm.displayName) }}</span>
+                        <br><small style="color:#9ca3af;font-size:0.7rem">{{ perm.code }}</small>
+                        <br><small style="color:#9ca3af;font-size:0.7rem">{{ said(perm.category) }}</small>
                       </td>
                       <td>
                         @if (getOverride(perm.id); as o) {
                           <span class="admin-status"
                                 [class.admin-status--active]="o.type === 'Grant'"
-                                [class.admin-status--disabled]="o.type === 'Deny'">{{ o.type }}</span>
+                                [class.admin-status--disabled]="o.type === 'Deny'">{{ o.type === 'Grant' ? ('Grant' | t) : ('Deny' | t) }}</span>
                         } @else {
-                          <span style="color:#9ca3af;font-size:0.72rem">Inherited</span>
+                          <span style="color:#9ca3af;font-size:0.72rem">{{ 'Inherited' | t }}</span>
                         }
                       </td>
                       <td style="display:flex;gap:0.3rem">
                         <button class="admin-btn admin-btn--sm admin-btn--success"
-                                (click)="setOverride(perm.id, 'Grant')">Grant</button>
+                                (click)="setOverride(perm.id, 'Grant')">{{ 'Grant' | t }}</button>
                         <button class="admin-btn admin-btn--sm admin-btn--danger"
-                                (click)="setOverride(perm.id, 'Deny')">Deny</button>
+                                (click)="setOverride(perm.id, 'Deny')">{{ 'Deny' | t }}</button>
                         @if (getOverride(perm.id)) {
                           <button class="admin-btn admin-btn--sm"
-                                  (click)="removeOverride(perm.id)">Clear</button>
+                                  (click)="removeOverride(perm.id)">{{ 'Clear' | t }}</button>
                         }
                       </td>
                     </tr>
@@ -195,17 +200,17 @@ import {
 
             <!-- Delete user (danger zone) -->
             <div class="admin-section">
-              <h2>Danger Zone</h2>
+              <h2>{{ 'Danger Zone' | t }}</h2>
               @if (deleteError()) {
                 <div class="admin-error" role="alert">⚠ {{ deleteError() }}</div>
               }
               @if (user()!.isSystemAccount) {
                 <p style="font-size:0.78rem;color:#9ca3af">
-                  🔒 This is a protected system account and cannot be deleted.
+                  🔒 {{ 'This is a protected system account and cannot be deleted.' | t }}
                 </p>
               } @else {
                 <button class="admin-btn admin-btn--danger"
-                        (click)="onDeleteUser()">🗑 Delete User</button>
+                        (click)="onDeleteUser()">🗑 {{ 'Delete User' | t }}</button>
               }
             </div>
           }
@@ -230,6 +235,8 @@ export class AdminUserDetailComponent implements OnInit {
   loading        = signal(true);
   resetSent      = signal(false);
   deleteError    = signal<string | null>(null);
+  readonly said = fromServer;
+  readonly levelName = levelName;
   actionError    = signal<string | null>(null);
   selectedLevelId = 2;
 
@@ -285,7 +292,7 @@ export class AdminUserDetailComponent implements OnInit {
   }
 
   private showRefusal(err: { error?: { error?: string } }): void {
-    this.actionError.set(err?.error?.error ?? 'The change was not made. Please try again.');
+    this.actionError.set(fromServer(err?.error?.error) ?? tr('The change was not made. Please try again.'));
   }
 
   onResetPassword(): void {
@@ -298,7 +305,7 @@ export class AdminUserDetailComponent implements OnInit {
 
   onResetTwoFactor(): void {
     const u = this.user();
-    if (!u || !confirm(`Turn off the second step of "${u.username}"? Their password alone will open the account. Make sure that it is really them who ask.`)) return;
+    if (!u || !confirm(tr('Turn off the second step of "{0}"? Their password alone will open the account. Make sure that it is really them who ask.', u.username))) return;
     this.admin.resetTwoFactor(this.userId).subscribe({
       next:  () => { this.actionError.set(null); this.user.set({ ...u, twoFactorEnabled: false }); },
       error: err => this.showRefusal(err),
@@ -308,11 +315,11 @@ export class AdminUserDetailComponent implements OnInit {
   onDeleteUser(): void {
     const u = this.user();
     if (!u || u.isSystemAccount) return;
-    if (!confirm(`Permanently delete user "${u.username}"? This cannot be undone.`)) return;
+    if (!confirm(tr('Permanently delete user "{0}"? This cannot be undone.', u.username))) return;
     this.deleteError.set(null);
     this.admin.deleteUser(this.userId).subscribe({
       next:  () => this.router.navigate(['/admin']),
-      error: (err) => this.deleteError.set(err?.error?.error ?? 'Failed to delete user.'),
+      error: (err) => this.deleteError.set(fromServer(err?.error?.error) ?? tr('Failed to delete user.')),
     });
   }
 

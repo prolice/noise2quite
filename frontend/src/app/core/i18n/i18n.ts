@@ -27,6 +27,15 @@ export const locale = (): string => LANGUAGES.find(l => l.id === current)!.local
 /** With one decimal, as the language writes it: 57.3 or 57,3. For reading only. */
 export const tenth = (x: number): string => x.toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
+/** A figure as the language writes it, 57.3 or 57,3, without separating the thousands. For reading only. */
+export const figure = (x: number, digits?: number): string => {
+  const text = digits === undefined ? String(x) : x.toFixed(digits);
+  return text.includes('e') ? text : text.replace('.', (1.5).toLocaleString(locale()).charAt(1));
+};
+
+/** What comes between a name and what is said of it: French puts a space before the colon. */
+export const colon = (): string => current === 'fr' ? '\u00a0: ' : ': ';
+
 /** Whatever was typed or received: "FR", "fr-BE"… */
 export const readLanguage = (value: string | null | undefined): Language | null =>
   LANGUAGES.find(l => l.id === value?.trim().slice(0, 2).toLowerCase())?.id ?? null;
@@ -49,6 +58,9 @@ export function useLanguage(id: Language, translated: Texts): void {
   document.documentElement.lang = id;
 }
 
+/** More texts of the same language, for a part of the site that is loaded apart. Before its code: some texts are only looked up once. */
+export function addTexts(more: Texts): void { texts = { ...texts, ...more }; }
+
 export function chooseLanguage(id: Language): void {
   if (id === current) return;
   try { localStorage.setItem(KEY, id); } catch { /* until the page closes */ }
@@ -61,7 +73,7 @@ export function chooseLanguage(id: Language): void {
  */
 export function tr(english: string, ...values: unknown[]): string {
   const text = texts[english] ?? english.split('|')[0];
-  return values.length ? text.replace(/\{(\d)\}/g, (_, i) => String(values[+i] ?? '')) : text;
+  return values.length ? text.replace(/\{(\d)\}/g, (_, i) => { const v = values[+i]; return typeof v === 'number' ? figure(v) : String(v ?? ''); }) : text;
 }
 
 @Pipe({ name: 't', standalone: true })

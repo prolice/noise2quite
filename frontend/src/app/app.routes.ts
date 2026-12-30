@@ -85,7 +85,7 @@ export const routes: Routes = [
     canMatch: [permissionGuard],
     data: { permission: 'Feature.IdentifyAircraft' },
     loadComponent: () =>
-      import('./features/which-aircraft/which-aircraft.component').then((m) => m.WhichAircraftComponent),
+      import('./features/which-aircraft/which-aircraft-page.component').then((m) => m.WhichAircraftPageComponent),
   },
   {
     // Protected, from Premium: how busy each station should be.
@@ -93,15 +93,18 @@ export const routes: Routes = [
     canMatch: [permissionGuard],
     data: { permission: 'Feature.ViewNoiseForecast' },
     loadComponent: () =>
-      import('./features/forecast/forecast.component').then((m) => m.ForecastComponent),
+      import('./features/forecast/forecast-page.component').then((m) => m.ForecastPageComponent),
   },
   {
     // Protected: requires ViewAdminPanel permission
     path: 'admin',
     canMatch: [permissionGuard],
     data: { permission: 'Feature.ViewAdminPanel' },
-    loadChildren: () =>
-      import('./features/admin/admin.routes').then((m) => m.ADMIN_ROUTES),
+    // Its texts first: some are looked up as soon as its code is loaded.
+    loadChildren: async () => {
+      await (await import('./features/admin/i18n/load-admin-texts')).loadAdminTexts();
+      return (await import('./features/admin/admin.routes')).ADMIN_ROUTES;
+    },
   },
   {
     path: '**',

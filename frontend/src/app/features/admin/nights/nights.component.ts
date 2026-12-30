@@ -1,3 +1,4 @@
+import { fromServer } from '../shared/server-texts';
 import { ApiService } from '../../../core/services/api.service';
 import { RouteCheckDays } from '../../../core/models/route-check.models';
 import { RouteCheckDaysComponent, routeCheckBadge } from './route-check-days.component';
@@ -14,6 +15,7 @@ import { SITE_VERSION } from '../../../core/releases/site-releases';
 import { AirportReportComponent } from '../report/airport-report.component';
 import { AGENT_RELEASES } from './agent-releases';
 import { Choice, DayState, Dot, agentOf, LDEN_STEPS, PASS_STEPS, Source, barsOf, dayStateOf, dotsOf, extend, fitOf, lasting, metarOf, progressOf, sector, stepOf, strength } from './night-figures';
+import { locale, TextPipe, tr, figure, colon } from '../../../core/i18n/i18n';
 
 const FAST = 2_000, SLOW = 30_000;
 /** Measured on Azure: 510 days of a station in 11 minutes. */
@@ -23,20 +25,22 @@ const MAX_FLIGHT_DAYS = 3;
 /** Rings of the dial, from the centre. That of the tracks grows with the flights of the day. */
 const RINGS: Record<Source, [number, number]> = { noise: [88, 112], weather: [116, 140], tracks: [144, 194] };
 type Tab = 'overview' | Source | 'routes' | 'journal' | 'agent';
-const TABS: { id: Tab; name: string }[] = [{ id: 'overview', name: 'Overview' }, { id: 'tracks', name: 'Tracks' }, { id: 'weather', name: 'Weather' }, { id: 'noise', name: 'Noise' }, { id: 'routes', name: 'Routes' }, { id: 'journal', name: 'Journal' }, { id: 'agent', name: 'Agent' }];
+const TABS: { id: Tab; name: string }[] = [{ id: 'overview', name: tr('Overview') }, { id: 'tracks', name: tr('Tracks') }, { id: 'weather', name: tr('Weather') }, { id: 'noise', name: tr('Noise') }, { id: 'routes', name: tr('Routes') }, { id: 'journal', name: tr('Journal') }, { id: 'agent', name: tr('Agent') }];
 const PLOT = { w: 520, h: 350, left: 42, right: 14, top: 14, bottom: 34 };
 
 /** Console of the work done every night by the agent on Azure: what is there, what made the noise, and what to run again. */
 @Component({
   selector: 'app-admin-nights',
   standalone: true,
-  imports: [RouteCheckDaysComponent, AirportReportComponent, DatePipe, DecimalPipe, ReleaseListComponent, RouterLink],
+  imports: [RouteCheckDaysComponent, AirportReportComponent, DatePipe, DecimalPipe, ReleaseListComponent, RouterLink, TextPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './nights.component.html',
   styleUrls: ['../_admin-shared.scss', './nights.component.scss'],
   host: { '[attr.data-look]': 'theme.theme()' },
 })
 export class AdminNightsComponent {
+  readonly figure = figure;
+  readonly colon = colon;
   private readonly api  = inject(AdminService);
   private readonly site = inject(ApiService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -76,10 +80,10 @@ export class AdminNightsComponent {
     };
   });
   tracksOf(d: NightDay): string {
-    const all = [`${d.date}: ${d.flights} flights`];
-    if (!d.saved) all.push('not all saved');
-    if (d.missing) all.push(`${d.missing} aircraft without a track${d.rebuilt == null ? ': read the flights again to rebuild them' : ', too few positions to rebuild them'}`);
-    if (d.rebuilt) all.push(`${d.rebuilt} rebuilt`);
+    const all = [`${d.date}${colon()}${tr('{0} flights', d.flights)}`];
+    if (!d.saved) all.push(tr('not all saved'));
+    if (d.missing) all.push(d.rebuilt == null ? tr('{0} aircraft without a track: read the flights again to rebuild them', d.missing) : tr('{0} aircraft without a track, too few positions to rebuild them', d.missing));
+    if (d.rebuilt) all.push(tr('{0} rebuilt', d.rebuilt));
     return all.join(' · ');
   }
 
@@ -97,14 +101,14 @@ export class AdminNightsComponent {
     const of = (id: Tab): { state: 'ok' | 'bad' | 'run' | 'none'; say: string } => {
       if (id === 'journal') {
         const last = this.last();
-        return this.busy() ? { state: 'run', say: 'running' } : last ? { state: last.run.state === 'Failed' ? 'bad' : 'ok', say: last.run.state === 'Failed' ? 'errors' : 'last run' } : { state: 'none', say: '–' };
+        return this.busy() ? { state: 'run', say: tr('running') } : last ? { state: last.run.state === 'Failed' ? 'bad' : 'ok', say: last.run.state === 'Failed' ? tr('errors') : tr('last run') } : { state: 'none', say: '–' };
       }
       if (id === 'routes') return routeCheckBadge(this.routeDays());
-      if (id === 'agent') { const a = this.agent(); return a.version ? { state: a.late ? 'bad' : 'ok', say: a.version } : { state: 'none', say: 'version not known' }; }
+      if (id === 'agent') { const a = this.agent(); return a.version ? { state: a.late ? 'bad' : 'ok', say: a.version } : { state: 'none', say: tr('version not known') }; }
       if (!o) return { state: 'none', say: '…' };
-      if (id === 'overview') return { state: this.toLook().length ? 'bad' : 'ok', say: `${this.percent()} %` };
+      if (id === 'overview') return { state: this.toLook().length ? 'bad' : 'ok', say: `${figure(this.percent())} %` };
       const s = sources.find(x => x.id === id)!;
-      return { state: s.days ? 'bad' : 'ok', say: s.days ? `${s.days} day${s.days > 1 ? 's' : ''}` : 'complete' };
+      return { state: s.days ? 'bad' : 'ok', say: s.days ? tr(s.days > 1 ? '{0} days' : '{0} day', s.days) : tr('complete') };
     };
     return TABS.map(t => ({ ...t, ...of(t.id) }));
   });
@@ -146,9 +150,9 @@ export class AdminNightsComponent {
     const flights = this.flights(), lost = this.tracks().aircraft, cells = n * (o?.stations.length || 1);
     const share = (have: number, all: number) => have < all ? Math.min(99.9, Math.floor(have / all * 1000) / 10) : 100;
     return [
-      { id: 'tracks' as const,  name: 'Tracks',  days: of('tracks'),  percent: Math.min(share(flights, flights + lost), share(n - this.daysWithoutFlights(), n)), say: `${flights.toLocaleString('en')} flights` },
-      { id: 'weather' as const, name: 'Weather', days: of('weather'), percent: this.metar().percent, say: `${this.metar().whole.toLocaleString('en')} of ${this.metar().expected.toLocaleString('en')} half hours` },
-      { id: 'noise' as const,   name: 'Noise',   days: of('noise'),   percent: share(cells - this.missing(), cells), say: `${(cells - this.missing()).toLocaleString('en')} of ${cells.toLocaleString('en')} station-days` },
+      { id: 'tracks' as const,  name: tr('Tracks'),  days: of('tracks'),  percent: Math.min(share(flights, flights + lost), share(n - this.daysWithoutFlights(), n)), say: tr('{0} flights', flights.toLocaleString(locale())) },
+      { id: 'weather' as const, name: tr('Weather'), days: of('weather'), percent: this.metar().percent, say: tr('{0} of {1} half hours', this.metar().whole.toLocaleString(locale()), this.metar().expected.toLocaleString(locale())) },
+      { id: 'noise' as const,   name: tr('Noise'),   days: of('noise'),   percent: share(cells - this.missing(), cells), say: tr('{0} of {1} station-days', (cells - this.missing()).toLocaleString(locale()), cells.toLocaleString(locale())) },
     ];
   });
   readonly dial = computed(() => {
@@ -188,7 +192,8 @@ export class AdminNightsComponent {
   readonly history = computed(() => (this.runs()?.runs ?? []).filter(r => !this.onlyBad() || r.cut || r.run.state === 'Failed'));
 
   // ── Agent ─────────────────────────────────────────────────────────────────
-  readonly releases    = AGENT_RELEASES;
+  readonly releaseNames = { new: tr('New|version'), better: tr('Better'), fixed: tr('Fixed') };
+  readonly releases = AGENT_RELEASES.map(r => ({ ...r, title: tr(r.title), changes: r.changes.map(c => ({ ...c, text: tr(c.text) })) }));
   readonly siteVersion = SITE_VERSION;
   /** The version is that of its last run: a new one shows once it has run. */
   readonly agent = computed(() => agentOf(this.runs()?.runs ?? []));
@@ -245,7 +250,7 @@ export class AdminNightsComponent {
   readonly bars    = computed(() => { const o = this.overview(); return o ? barsOf(o.links[this.by()] as NoiseShare[], 9) : []; });
   readonly barMax  = computed(() => Math.max(0.01, ...this.bars().flatMap(b => [b.noise, b.traffic])));
   readonly lead    = computed(() => {
-    const known = this.bars().filter(b => b.passes > 0 && !/^\d+ others$|^Unknown$/.test(b.name));
+    const known = this.bars().filter(b => b.passes > 0 && !b.group);
     return known.length ? { ...known[0], ratio: known[0].traffic ? known[0].noise / known[0].traffic : null } : null;
   });
   readonly hours   = computed(() => {
@@ -292,7 +297,7 @@ export class AdminNightsComponent {
     const days = this.period();
     this.api.getNights(days).subscribe({
       next:  o => { if (days === this.period()) { this.overview.set(o); this.error.set(''); } },
-      error: e => this.error.set(told(e, 'The nights could not be loaded.')),
+      error: e => this.error.set(told(e, tr('The nights could not be loaded.'))),
     });
   }
 
@@ -312,7 +317,7 @@ export class AdminNightsComponent {
         this.ended = ended?.id ?? null;
         again();
       },
-      error: e => { this.runsError.set(told(e, 'The journal of the runs could not be read.')); again(); },
+      error: e => { this.runsError.set(told(e, tr('The journal of the runs could not be read.'))); again(); },
     });
   }
 
@@ -320,7 +325,7 @@ export class AdminNightsComponent {
     this.live.set(null);
     this.load();
     const bad = run.state === 'Failed';
-    this.answer.set({ bad, text: bad ? 'The run ended with errors: open it in the Journal tab.' : `Done in ${this.lengthOf(run)}. The figures are up to date.` });
+    this.answer.set({ bad, text: bad ? tr('The run ended with errors: open it in the Journal tab.') : tr('Done in {0}. The figures are up to date.', this.lengthOf(run)) });
   }
 
   // ── Choosing ──────────────────────────────────────────────────────────────
@@ -361,7 +366,7 @@ export class AdminNightsComponent {
   }
   textOf(cell: NightCell): string { return this.show() === 'passes' ? `${cell.passes}` : cell.lden_dB === null ? '–' : cell.lden_dB.toFixed(0); }
   labelOf(name: string, date: string, cell: NightCell | null): string {
-    return `${name}, ${date}: ` + (cell ? `${cell.lden_dB === null ? 'no aircraft noise' : `Lden ${cell.lden_dB} dB`}, ${cell.passes} passes` : 'not computed');
+    return `${name}, ${date}${colon()}` + (cell ? `${cell.lden_dB === null ? tr('no aircraft noise') : tr('Lden {0} dB', cell.lden_dB)}, ${tr('{0} passes', cell.passes)}` : tr('not computed'));
   }
 
   // ── Asking ────────────────────────────────────────────────────────────────
@@ -387,7 +392,7 @@ export class AdminNightsComponent {
     this.sending.set(true); this.answer.set(null);
     this.api.askNightRun(ask).subscribe({
       next:  () => { this.sending.set(false); this.clear(); this.follow(); },
-      error: e => { this.sending.set(false); this.answer.set({ bad: true, text: told(e, 'The request could not be sent.') }); },
+      error: e => { this.sending.set(false); this.answer.set({ bad: true, text: told(e, tr('The request could not be sent.')) }); },
     });
   }
 
@@ -397,23 +402,27 @@ export class AdminNightsComponent {
     this.opened.set(run);
     this.api.getNightRun(run.id).subscribe({ next: full => { if (this.opened()?.id === run.id) this.opened.set(full); }, error: () => { /* the steps are there */ } });
   }
+  readonly said = fromServer;
+  readonly kinds: Record<string, string> = { Flights: tr('Flights'), Noise: tr('Noise'), Links: tr('Links') };
+  /** "Flights 2026-12-20", as the agent writes it. */
+  stepName(step: string): string { const [kind, ...day] = step.split(' '); return [this.kinds[kind] ?? kind, ...day].join(' '); }
   titleOf(r: RunRequest | null): string {
-    if (!r) return 'Nightly run';
-    return `${r.onlyMissing ? 'Catch-up' : r.flights ? 'Flights read again' : 'Noise recomputed'}${r.pointId ? ` · ${r.pointId}` : ''}`;
+    if (!r) return tr('Nightly run');
+    return `${r.onlyMissing ? tr('Catch-up') : r.flights ? tr('Flights read again') : tr('Noise recomputed')}${r.pointId ? ` · ${r.pointId}` : ''}`;
   }
-  daysOf(r: RunRequest | null): string { return !r ? 'every missing day' : r.from === r.to ? r.from : `${r.from} → ${r.to}`; }
+  daysOf(r: RunRequest | null): string { return !r ? tr('every missing day') : r.from === r.to ? r.from : `${r.from} → ${r.to}`; }
   lengthOf(run: NightRun): string { return lasting((Date.parse(run.endUtc ?? run.seenUtc) - Date.parse(run.startUtc)) / 1000); }
   elapsed(run: NightRun): string { return lasting((this.now() - Date.parse(run.startUtc)) / 1000); }
   resultOf(run: NightRun): string {
     const of = (kind: string) => run.steps.filter(s => s.kind === kind && s.state === 'Done');
     const parts = [
-      of('Flights').length && `${of('Flights').length} day(s) of flights`,
-      of('Noise').length   && `${of('Noise').reduce((s, x) => s + x.count, 0)} station-day(s)`,
-      of('Links').length   && `${of('Links').length} day(s) linked`,
-      run.steps.filter(s => s.state === 'Skipped').length && `${run.steps.filter(s => s.state === 'Skipped').length} skipped`,
-      run.steps.filter(s => s.state === 'Failed').length  && `${run.steps.filter(s => s.state === 'Failed').length} failed`,
+      of('Flights').length && tr('{0} day(s) of flights', of('Flights').length),
+      of('Noise').length   && tr('{0} station-day(s)', of('Noise').reduce((s, x) => s + x.count, 0)),
+      of('Links').length   && tr('{0} day(s) linked', of('Links').length),
+      run.steps.filter(s => s.state === 'Skipped').length && tr('{0} skipped', run.steps.filter(s => s.state === 'Skipped').length),
+      run.steps.filter(s => s.state === 'Failed').length  && tr('{0} failed', run.steps.filter(s => s.state === 'Failed').length),
     ].filter(Boolean);
-    return parts.join(' · ') || 'nothing was missing';
+    return parts.join(' · ') || tr('nothing was missing');
   }
 }
 
@@ -431,4 +440,4 @@ function ticks(from: number, to: number): number[] {
   for (let v = Math.ceil(from / step) * step; v <= to; v += step) all.push(+v.toFixed(6));
   return all;
 }
-const told = (e: { error?: { detail?: string } }, otherwise: string): string => e?.error?.detail ?? otherwise;
+const told = (e: { error?: { detail?: string } }, otherwise: string): string => fromServer(e?.error?.detail) ?? otherwise;

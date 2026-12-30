@@ -7,6 +7,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { PlaceAnswer, PlaceDay } from '../../core/models/history.models';
 import { ApiService } from '../../core/services/api.service';
 import { countSky } from './sky-count';
+import { momentAt, onSky, skyLine } from './sky-path';
 import { WhichAircraftComponent } from './which-aircraft.component';
 
 const utc = (iso: string) => Date.parse(iso) / 1000;
@@ -27,10 +28,27 @@ describe('the sky above a place', () => {
   });
 });
 
+describe('the sky seen from a place', () => {
+  // From the west to the east, 1 km up, over the place after a minute.
+  const path: [number, number, number, number][] = [[0, 50, 4.4, 1000], [60, 50, 4.5, 1000], [120, 50, 4.6, 1000]];
+  it('puts what is above in the middle, and the north at the top', () => {
+    expect(onSky(0, 0, 10)).toEqual({ x: 0, y: 0 });
+    expect(onSky(0, 1000, 1000)).toEqual({ x: 0, y: -.5 });
+    expect(onSky(1, 0, 0).x).toBeCloseTo(1);
+  });
+  it('follows the aircraft between two points, and not beyond what is known', () => {
+    expect(momentAt(path, 60, 50, 4.5)).toMatchObject({ distance_m: 1000, elevation: 90, heading: 90 });
+    expect(momentAt(path, 30, 50, 4.5)!.sky.x).toBeLessThan(0);
+    expect([momentAt(path, -1, 50, 4.5), momentAt(path, 121, 50, 4.5), momentAt([], 0, 50, 4.5)]).toEqual([null, null, null]);
+    expect(skyLine(path, 50, 4.5, 100)).toMatch(/^M-\d/);
+  });
+});
+
 describe('page "Which aircraft was that?"', () => {
   const near  = { name: 'Rue du Test 1', town: '6000 Charleroi', lat: 50.4, lon: 4.4 };
   const plane = { id: '1_a', icao24: '4ca24e', callsign: 'TST1', aircraftType: 'B738', registration: 'EI-ABC', kind: 'Arrival' as const, startUtc: 1, rebuilt: false,
-    nearestUtc: utc('2026-12-22T11:30:10Z'), distance_m: 1240, side_m: 900, height_m: 850, overhead: true, estimated: false, lmax_dB: 63.6, loudestUtc: 1, durationSeconds: 40 };
+    nearestUtc: utc('2026-12-22T11:30:10Z'), distance_m: 1240, side_m: 900, height_m: 850, overhead: true, estimated: false, lmax_dB: 63.6, loudestUtc: 1, durationSeconds: 40,
+    path: [[utc('2026-12-22T11:29:10Z'), 50.4, 4.3, 850], [utc('2026-12-22T11:31:10Z'), 50.4, 4.5, 850]] as [number, number, number, number][] };
   const answer: PlaceAnswer = { airport: 'EBCI', timezone: 'Europe/Brussels', fromUtc: utc('2026-12-22T11:20:00Z'), toUtc: utc('2026-12-22T11:40:00Z'), passLevelDb: 45, gaps: [], missing: 0, aircraft: [plane] };
 
   beforeAll(() => resolveResources(url => url.endsWith('.scss') ? Promise.resolve('') : readFile(`src/app/features/which-aircraft/${url}`, 'utf8')));
@@ -39,6 +57,7 @@ describe('page "Which aircraft was that?"', () => {
     const api = {
       getActiveAirport: () => of({ lat: 50.46, lon: 4.45, timezone: 'Europe/Brussels' }),
       getHistoryDays:   () => of({ days: [{ date: '2026-12-22', recorded: 1 }, { date: '2026-12-21', recorded: 1 }, { date: '2026-12-20', recorded: 0 }] }),
+      getPlaceOptions: () => of({ defaultMinutes: 10, maxMinutes: 30, overheadDeg: 48.5, overheadMaxHeightM: 2133.6 }),
       askWhichAircraft: vi.fn(() => of(answer)), askPlaceDay: vi.fn((_: number, __: number, date: string) => of(day(date, []))), ...over,
     };
     TestBed.configureTestingModule({ imports: [WhichAircraftComponent], providers: [provideRouter([]), { provide: ApiService, useValue: api }] });

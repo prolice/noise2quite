@@ -6,6 +6,18 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.37.0-alpha', date: '2026-12-30', title: 'Forecast and aircraft on the map',
+    changes: [
+      { kind: 'new', text: 'Premium accounts: the new menu Explore of the map opens "Noise forecast" and "Which aircraft was that?" in their own windows, over the map. Their pages are still there.' },
+      { kind: 'new', text: 'Noise forecast: a moving picture of the hours chosen, with the aircraft expected, the wind and the light of the day. On the map, a halo on each station, the wind and the runway in use. A button plays the whole day.' },
+      { kind: 'new', text: 'Which aircraft was that: the place can be chosen on the map, and the answer is a film. The sky above you with the way of each aircraft, and the same aircraft on the map with its distance.' },
+      { kind: 'new', text: 'Administrators: two new pages, Forecast and Which aircraft, to set how each one works. Every change is tried at once on the past days, beside the settings in use, before it is saved.' },
+      { kind: 'new', text: 'Administrators: all the pages of the administration are now in French, Dutch and German too, with the dates and figures written the way of each language.' },
+      { kind: 'better', text: 'Noise forecast: weeks with the wind on one side only no longer teach a wrong link between the wind and the runway.' },
+      { kind: 'fixed', text: 'Map: inside a window, the wheel, a drag or a double click no longer move or zoom the map behind it.' },
+    ],
+  },
+  {
     version: '0.36.0-alpha', date: '2026-12-30', title: 'Noise forecast',
     changes: [
       { kind: 'new', text: 'Premium accounts: a forecast for today and tomorrow. For each station and each three hours it says calm, medium or busy, about how many aircraft, and whether they should be takeoffs or landings, from the usual traffic and the wind expected. It is in the View menu of the map.' },

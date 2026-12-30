@@ -1,0 +1,67 @@
+<app-admin-page active="/admin/which-aircraft">
+  <h1>{{ 'Which aircraft was that: how it answers' | t }}</h1>
+  <p class="intro">{{ 'Choose a station and a moment, then move a slider: the same question is answered with the settings in use and with yours. Trials are made at the public stations only, never at the address of somebody. Visitors see nothing of it until you save.' | t }}</p>
+  @if (note(); as n) { <p class="tell" [class.tell--bad]="n.bad" role="status">{{ n.text }}</p> }
+
+  @if (draft(); as d) {
+    <div class="lab">
+      <section class="card side" [attr.aria-label]="'Settings' | t">
+        <div class="knobs"><app-setting-knobs [knobs]="knobs()" [texts]="texts" [value]="d" [used]="used()!" [picked]="picked()" (change)="set($event.name, $event.value)" (pick)="picked.set($event)"/></div>
+        <div class="acts">
+          <button type="button" class="b" [disabled]="!changed()" (click)="back(used())">{{ 'Undo my changes' | t }}</button>
+          <button type="button" class="b" [disabled]="usual()" (click)="back(defaults())">{{ 'Original values' | t }}</button>
+          <button type="button" class="b b--main" [disabled]="!changed() || saving() || !canSave" (click)="save()">{{ saving() ? ('Saving…' | t) : ('Use these settings' | t) }}</button>
+          @if (!canSave) { <p class="say">{{ 'Your account can try the settings, not save them.' | t }}</p> }
+        </div>
+      </section>
+
+      <div class="right" [class.is-busy]="busy()">
+        <form class="card all asked" (submit)="$event.preventDefault()">
+          <label>{{ 'Station' | t }} <select class="pick" name="station" (change)="station.set($any($event.target).value); ask()">@for (s of stations(); track s.id) { <option [value]="s.id" [selected]="s.id === station()">{{ s.id }} · {{ s.name }}</option> }</select></label>
+          <label>{{ 'Day' | t }} <select class="pick" name="day" (change)="date.set($any($event.target).value); ask()">@for (x of dates(); track x) { <option [value]="x" [selected]="x === date()">{{ dayLabel(x) }}</option> }</select></label>
+          <label>{{ 'Time given by the visitor' | t }} <input class="pick" type="time" name="time" [value]="time()" (change)="time.set($any($event.target).value); ask()"></label>
+          @if (busy()) { <span class="say" role="status">{{ 'Computing…' | t }}</span> }
+        </form>
+
+        @if (result(); as r) {
+          <div class="tiles">
+            <div class="tile"><span>{{ 'Overhead that day' | t }}</span><strong>{{ r.after.overhead }}</strong><small>{{ 'was {0}' | t:r.before.overhead }}</small></div>
+            <div class="tile"><span>{{ 'Aircraft in the answer' | t }}</span><strong>{{ r.after.aircraft.length }}</strong><small>{{ 'was {0}' | t:r.before.aircraft.length }}</small></div>
+            <div class="tile"><span>{{ 'Most likely' | t }}</span><strong>{{ r.after.aircraft[0]?.name ?? '–' }}</strong><em [class.down]="first()">{{ first() ? (('was {0}' | t:((r.before.aircraft[0]?.name ?? ('nobody' | t))))) : ('the same as now' | t) }}</em></div>
+          </div>
+
+          <section class="card all">
+            <h2>{{ 'What counts as overhead, and as near' | t }}</h2>
+            <p class="say">{{ 'The station is at the bottom left, seen from the side. Each dot is a flight of that day, where it was the nearest. The scale is the same in both directions.' | t }}</p>
+            <svg [attr.viewBox]="'0 0 ' + view.w + ' ' + view.h" role="img" [attr.aria-label]="'{0} flights overhead with these settings, {1} with those in use' | t:r.after.overhead:r.before.overhead">
+              @for (km of kms; track km) { <line class="grid" [attr.x1]="sideX(km * 1000)" [attr.x2]="sideX(km * 1000)" y1="6" [attr.y2]="heightY(0)"/><text [attr.x]="sideX(km * 1000)" [attr.y]="view.h - 9" text-anchor="middle">{{ km }}{{ km === view.km ? ' km' : '' }}</text> }
+              @for (km of heights; track km) { <line class="grid" [attr.x1]="view.left" [attr.x2]="view.w - 10" [attr.y1]="heightY(km * 1000)" [attr.y2]="heightY(km * 1000)"/><text [attr.x]="view.left - 6" [attr.y]="heightY(km * 1000) + 4" text-anchor="end">{{ km }} km</text> }
+              <path class="cone cone--was" [attr.d]="zone(used()!['overheadDeg'], used()!['overheadMaxHeightM'])"/>
+              <path class="cone" [attr.d]="zone(d['overheadDeg'], d['overheadMaxHeightM'])"/>
+              <path class="arc arc--was" [attr.d]="near(used()!['nearM'])"/><path class="arc" [attr.d]="near(d['nearM'])"/>
+              <line class="axis" [attr.x1]="view.left" [attr.x2]="view.w - 10" [attr.y1]="heightY(0)" [attr.y2]="heightY(0)"/>
+              @for (p of dots(); track $index) { <circle class="flight" [attr.data-kind]="p.kind" [attr.cx]="p.x" [attr.cy]="p.y" [attr.r]="p.kind === 'out' ? 3.2 : 4.6"><title>{{ '{0}: {1} m aside, {2} m high' | t:p.f.kind:p.f.side_m:p.f.height_m }}</title></circle> }
+              <path class="home" [attr.transform]="'translate(' + view.left + ' ' + heightY(0) + ')'" d="M-9 0 V-9 L0 -17 L9 -9 V0Z"/>
+            </svg>
+            <p class="key"><span><i class="dot k-both"></i>{{ 'overhead' | t }}</span><span><i class="dot k-new"></i>{{ 'only with your settings' | t }}</span><span><i class="dot k-lost"></i>{{ 'no longer counted' | t }}</span><span><i class="dot k-out"></i>{{ 'not overhead' | t }}</span><span><i></i>{{ 'near: listed even if not heard' | t }}</span><span><i class="was"></i>{{ 'the same, in use now' | t }}</span></p>
+          </section>
+
+          <section class="card all">
+            <h2>{{ 'The answer, from now to yours' | t }}</h2>
+            <p class="say">{{ 'Asked: {0}, give or take {1} minutes. The number after the arrow is the level less the cost of the time: it gives the order.' | t:time():(d['defaultMinutes']) }}</p>
+            @if (list().length) {
+              <svg class="ranks" [attr.viewBox]="'0 0 900 ' + tall()" role="group" [attr.aria-label]="'Order of the aircraft before and after' | t">
+                <text class="name" x="0" y="14">{{ 'In use now' | t }}</text><text class="name" x="540" y="14">{{ 'With your settings' | t }}</text>
+                @for (a of list(); track a.id) {
+                  @if (a.before && a.after) { <path class="tie" [class.tie--moved]="a.from !== a.to" [attr.d]="'M362 ' + (a.from * row + 40) + ' C 440 ' + (a.from * row + 40) + ' 460 ' + (a.to * row + 40) + ' 536 ' + (a.to * row + 40)"/> }
+                  @if (a.before; as b) { <g [attr.transform]="'translate(0 ' + (a.from * row + 26) + ')'" [class.gone]="!a.after"><rect width="360" height="28" rx="7"/><text class="name" x="10" y="19">{{ a.from + 1 }}. {{ b.name }}</text><text x="120" y="19">{{ clock(b.utc) }}</text><text x="350" y="19" text-anchor="end">{{ why(b) }}</text></g> }
+                  @if (a.after; as b) { <g class="move" [attr.transform]="'translate(540 ' + (a.to * row + 26) + ')'" [class.fresh]="!a.before" [class.top]="a.to === 0"><rect width="360" height="28" rx="7"/><text class="name" x="10" y="19">{{ a.to + 1 }}. {{ b.name }}</text><text x="120" y="19">{{ clock(b.utc) }}</text><text x="350" y="19" text-anchor="end">{{ why(b) }}</text></g> }
+                }
+              </svg>
+            } @else { <p class="empty">{{ 'No aircraft around this moment. Try another time.' | t }}</p> }
+          </section>
+        } @else if (!note()?.bad) { <p class="card empty all" role="status">{{ 'Asking the question…' | t }}</p> }
+      </div>
+    </div>
+  }
+</app-admin-page>

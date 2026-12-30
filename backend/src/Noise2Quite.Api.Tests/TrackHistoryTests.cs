@@ -504,6 +504,88 @@ public class TrackHistoryTests
         (await client.PostAsJsonAsync("/api/history/place/day", new { lat = Lat, lon = Lon, date = $"{Today:yyyy-MM-dd}" })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
+    [Fact]
+    public async Task Settings_OfWhichAircraft_AreTriedThenUsed()
+    {
+        var noon = Midnight(1) + 43200;
+        using var history = new History([Fly(noon, -27, 26.1, 2500, 2500), Fly(noon + 1200, -27, 26.1, 10000, 10000)], callsign: "TST1");
+        var (premium, admin) = (await AccountAsync(history, 3), await history.Api.SignInAsync("admin", "Admin123!"));
+        foreach (var path in new[] { "forecast", "which-aircraft" })
+        {
+            (await premium.GetAsync($"/api/admin/{path}/settings")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            (await premium.PutAsJsonAsync($"/api/admin/{path}/settings", new { })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            (await premium.PostAsJsonAsync($"/api/admin/{path}/trial", new { })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            var read = await admin.GetFromJsonAsync<JsonElement>($"/api/admin/{path}/settings");
+            read.GetProperty("used").ToString().Should().Be(read.GetProperty("defaults").ToString());
+            // Each limit is about a setting that exists.
+            read.GetProperty("knobs").EnumerateArray().Select(k => k.GetProperty("name").GetString()).Should().BeEquivalentTo(read.GetProperty("used").EnumerateObject().Select(p => p.Name));
+        }
+
+        (await admin.PostAsJsonAsync("/api/points/admin", new { id = "F900", name = "Here", lat = Lat, lon = Lon, isPublic = true })).EnsureSuccessStatusCode();
+        async Task<JsonElement> Try(object settings) => await (await admin.PostAsJsonAsync("/api/admin/which-aircraft/trial", new { settings, station = "F900", at = noon + 300 })).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
+        var trial = await Try(new { overheadMaxHeightM = 6000, defaultMinutes = 30 });
+        trial.GetProperty("before").GetProperty("overhead").GetInt32().Should().Be(1);
+        trial.GetProperty("after").GetProperty("overhead").GetInt32().Should().Be(2);
+        trial.GetProperty("before").GetProperty("aircraft").GetArrayLength().Should().Be(1);
+        trial.GetProperty("after").GetProperty("aircraft").GetArrayLength().Should().Be(2);
+        (await admin.PostAsJsonAsync("/api/admin/which-aircraft/trial", new { settings = new { }, station = "nowhere", at = noon })).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        // Nothing changed for the visitors until it is saved.
+        async Task<JsonElement> Options() => await premium.GetFromJsonAsync<JsonElement>("/api/history/place/options");
+        (await Options()).GetProperty("maxMinutes").GetInt32().Should().Be(30);
+        (await admin.PutAsJsonAsync("/api/admin/which-aircraft/settings", new { maxMinutes = 45, defaultMinutes = 50 })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await admin.PutAsJsonAsync("/api/admin/which-aircraft/settings", new { maxMinutes = 45, maxShown = 1 })).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await Options()).GetProperty("maxMinutes").GetInt32().Should().Be(45);
+        var answer = await (await premium.PostAsJsonAsync("/api/history/place/aircraft", new { lat = Lat, lon = Lon, at = noon + 600, minutes = 40 })).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
+        var only = answer.GetProperty("aircraft").EnumerateArray().Should().ContainSingle().Subject;
+        var path2 = only.GetProperty("path").EnumerateArray().ToList();
+        path2.Should().HaveCountGreaterThan(3);
+        path2.Should().OnlyContain(p => Math.Abs(p[0].GetDouble() - only.GetProperty("nearestUtc").GetInt64()) <= 91);
+    }
+
+    [Fact]
+    public async Task Forecast_IsTriedOnThePastDays_AndSavedForecastsAreNotRewritten()
+    {
+        using var history = new History([]);
+        var admin = await history.Api.SignInAsync("admin", "Admin123!");
+        (await admin.PostAsJsonAsync("/api/admin/forecast/trial", new { })).StatusCode.Should().Be(HttpStatusCode.NotFound, "no past yet");
+        (await admin.PostAsJsonAsync("/api/points/admin", new { id = "F900", name = "Here", lat = Lat, lon = Lon, isPublic = true })).EnsureSuccessStatusCode();
+
+        // Twelve days: one takeoff heard each hour from 6 to 22, always towards 24, with the wind of the west.
+        using var scope = history.Api.Services.CreateScope();
+        var (db, points, airports) = (scope.ServiceProvider.GetRequiredService<Data.AppDbContext>(), scope.ServiceProvider.GetRequiredService<PointsDataService>(), scope.ServiceProvider.GetRequiredService<AirportSwitchService>());
+        var series = points.SeriesOf(airports.Current.Icao, points.VisibleTo(null).Single(p => p.Id == "F900"));
+        var winds  = Enumerable.Repeat(Forecast.HourWind.Of(240, 10, false), 24).ToArray();
+        var moves  = Enumerable.Range(0, 24).Select(h => h is < 6 or > 22 ? new int[4] : [0, 0, 1, 2]).ToArray();
+        var hours  = moves.Select(m => m[3]).ToArray();
+        var day    = new Forecast.DayTraffic(Enumerable.Repeat(true, 24).ToArray(), moves, winds, new() { ["F900"] = new(series, [0, 0, 0, hours.Sum()], hours, new int[24]) });
+        Forecast.DayForecast Told(bool rebuilt) => new(0, 0, rebuilt, Enumerable.Range(0, 8).Select(_ => new Forecast.BlockWind(winds[0], 0)).ToArray(),
+            new() { ["F900"] = Enumerable.Range(0, 8).Select(_ => (Forecast.BlockNoise?)new(0, 1, 0)).ToArray() }, winds, "old");
+        for (var ago = 12; ago >= 1; ago--)
+            db.ForecastDays.Add(new() { Airport = airports.Current.Icao, Date = $"{Today.AddDays(-ago):yyyy-MM-dd}", Stations = "x", Observed = JsonSerializer.Serialize(day), Forecast = JsonSerializer.Serialize(Told(rebuilt: ago != 1)) });
+        await db.SaveChangesAsync();
+        scope.ServiceProvider.GetRequiredService<Forecast.ForecastState>().Latest = null;
+
+        // The one told before its day stays as it was; those made afterwards follow the settings.
+        var forecast = await admin.GetFromJsonAsync<JsonElement>("/api/forecast");
+        int Noon(JsonElement d) => d.GetProperty("stations").GetProperty("F900")[4].GetProperty("passes").GetInt32();
+        Noon(forecast.GetProperty("past")[0]).Should().Be(1);
+        Noon(forecast.GetProperty("past")[1]).Should().Be(6);
+
+        var trial = await (await admin.PostAsJsonAsync("/api/admin/forecast/trial", new { busyFrom = 6, blockHours = 3 })).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
+        trial.GetProperty("days").GetInt32().Should().Be(5, "seven days are needed before each one");
+        trial.GetProperty("before").GetProperty("right").GetDouble().Should().Be(1);
+        trial.GetProperty("before").GetProperty("matrix")[2].EnumerateArray().Sum(n => n.GetInt32()).Should().Be(0);
+        trial.GetProperty("after").GetProperty("matrix")[2][2].GetInt32().Should().BeGreaterThan(0, "6 is now busy");
+        var sweep = await (await admin.PostAsJsonAsync("/api/admin/forecast/sweep", new { settings = new { }, name = "sameWeekday" })).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
+        sweep.EnumerateArray().Should().HaveCount(9).And.OnlyContain(p => p.GetProperty("right").GetDouble() == 1);
+        (await admin.PostAsJsonAsync("/api/admin/forecast/sweep", new { settings = new { }, name = "x" })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        (await admin.PutAsJsonAsync("/api/admin/forecast/settings", new { blockHours = 6, calmBelow = 5, busyFrom = 15 })).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        forecast = await admin.GetFromJsonAsync<JsonElement>("/api/forecast");
+        forecast.GetProperty("past").EnumerateArray().Take(2).Select(d => d.GetProperty("blockHours").GetInt32()).Should().Equal(3, 6);
+    }
+
     /// <summary>What was computed for one person is kept for the next ones: it must not reach them.</summary>
     [Fact]
     public async Task Noise_OfAPrivatePoint_IsForItsOwnerOnly()

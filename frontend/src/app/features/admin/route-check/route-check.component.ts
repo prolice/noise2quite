@@ -1,8 +1,9 @@
+import { fromServer } from '../shared/server-texts';
 import { DecimalPipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, LOCALE_ID, afterNextRender, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterNextRender, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
-import { LANGUAGES, language } from '../../../core/i18n/i18n';
+import { language, LANGUAGES, locale, TextPipe, tr, figure } from '../../../core/i18n/i18n';
 import { HistoryDay } from '../../../core/models/history.models';
 import { CorridorSettings, RouteCheckFlight, RouteChecks, RouteVerdict } from '../../../core/models/route-check.models';
 import { ApiService } from '../../../core/services/api.service';
@@ -50,9 +51,8 @@ function stretches<T>(rows: T[], inside: (row: T) => boolean, at: (row: T) => [n
 @Component({
   selector: 'app-admin-route-check',
   standalone: true,
-  imports: [DecimalPipe, RouterLink],
+  imports: [DecimalPipe, RouterLink, TextPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  providers: [{ provide: LOCALE_ID, useValue: 'en' }],   // an English page: figures with a point
   templateUrl: './route-check.component.html',
   styleUrls: ['../_admin-shared.scss', '../measures/measures.component.scss', './route-check.component.scss'],
   host: { '[attr.data-look]': 'theme.theme()', '(document:keydown.escape)': 'pick(null)' },
@@ -64,7 +64,7 @@ export class AdminRouteCheckComponent {
   private readonly detailBox = viewChild<ElementRef<HTMLElement>>('detailBox');
 
   readonly verdicts = VERDICTS; readonly verdictName = VERDICT_NAME; readonly sign = VERDICT_SIGN;
-  readonly routeName = routeName; readonly confidenceOf = confidenceOf; readonly lateralBox = LATERAL; readonly verticalBox = VERTICAL; readonly planBox = PLAN;
+  readonly routeName = routeName; readonly confidenceOf = confidenceOf; readonly confidenceWords = { high: tr('high'), medium: tr('medium'), low: tr('low') }; readonly lateralBox = LATERAL; readonly verticalBox = VERTICAL; readonly planBox = PLAN;
 
   readonly days    = signal<HistoryDay[]>([]);
   readonly zone    = signal('UTC');
@@ -111,8 +111,8 @@ export class AdminRouteCheckComponent {
     const s = this.settings();
     if (!s) return [];
     const title: Record<string, string> = {
-      rebuilt: 'Track rebuilt from scattered positions', 'no-height': 'No usable height', 'no-route': 'No route of this kind loaded',
-      'not-in-reach': 'Nothing recorded where routes are judged', 'off-routes': 'Flew none of the published routes', holes: 'Too many holes in the data',
+      rebuilt: tr('Track rebuilt from scattered positions'), 'no-height': tr('No usable height'), 'no-route': tr('No route of this kind loaded'),
+      'not-in-reach': tr('Nothing recorded where routes are judged'), 'off-routes': tr('Flew none of the published routes'), holes: tr('Too many holes in the data'),
     };
     const by = new Map<string, RouteCheckFlight[]>();
     for (const f of this.flights()) if (f.reason) by.set(f.reason, [...(by.get(f.reason) ?? []), f]);
@@ -120,7 +120,7 @@ export class AdminRouteCheckComponent {
       .sort((a, b) => b.flights.length - a.flights.length);
   });
 
-  readonly kindRows  = computed(() => groups(this.flights(), f => f.kind === 'Departure' ? 'Departures' : 'Arrivals'));
+  readonly kindRows  = computed(() => groups(this.flights(), f => f.kind === 'Departure' ? tr('Departures') : tr('Arrivals')));
   readonly routes    = computed(() => byRoute(this.flights()));
   readonly operators = computed(() => groups(this.flights(), operatorOf).slice(0, 8));
   readonly types     = computed(() => groups(this.flights(), f => f.aircraftType?.trim() || null).slice(0, 8));
@@ -133,7 +133,7 @@ export class AdminRouteCheckComponent {
       bars: rows.map((r, hour) => {
         let from = 0;
         const parts = VERDICTS.filter(v => r[v]).map(v => { const part = { verdict: v, y: y(from + r[v]), h: Math.max(0, y(from) - y(from + r[v]) - 2), count: r[v] }; from += r[v]; return part; });
-        return { hour, x: l + hour * slot + 2, w: bar, total: r.total, parts, text: `${String(hour).padStart(2, '0')}:00 — ${r.total} ${r.total === 1 ? 'flight' : 'flights'}` + VERDICTS.filter(v => r[v]).map(v => `, ${r[v]} ${VERDICT_NAME[v].toLowerCase()}`).join('') };
+        return { hour, x: l + hour * slot + 2, w: bar, total: r.total, parts, text: `${String(hour).padStart(2, '0')}:00 — ${tr(r.total === 1 ? '{0} flight' : '{0} flights', r.total)}` + VERDICTS.filter(v => r[v]).map(v => `, ${r[v]} ${VERDICT_NAME[v].toLowerCase()}`).join('') };
       }),
     };
   });
@@ -145,8 +145,8 @@ export class AdminRouteCheckComponent {
     return {
       w, h, base: h - b, count: values.length, median: median(values), within: values.filter(v => v <= .05).length,
       grid: ticks(0, top, 4).map(v => ({ v, y: y(v) })),
-      bars: rows.map((r, i) => ({ x: l + i * slot + 1, w: slot - 2, y: y(r.count), h: h - b - y(r.count), count: r.count, label: i % 3 === 0 ? r.from.toFixed(2) : '',
-        text: `${r.from.toFixed(2)} to ${i === rows.length - 1 ? 'more' : r.to.toFixed(2)} NM — ${r.count} ${r.count === 1 ? 'flight' : 'flights'}` })),
+      bars: rows.map((r, i) => ({ x: l + i * slot + 1, w: slot - 2, y: y(r.count), h: h - b - y(r.count), count: r.count, label: i % 3 === 0 ? figure(r.from, 2) : '',
+        text: `${i === rows.length - 1 ? tr('{0} NM or more', figure(r.from, 2)) : tr('{0} to {1} NM', figure(r.from, 2), figure(r.to, 2))} — ${tr(r.count === 1 ? '{0} flight' : '{0} flights', r.count)}` })),
     };
   });
 
@@ -184,14 +184,14 @@ export class AdminRouteCheckComponent {
       top: line(rows.map(r => [lx(xOf(r)), ly(-r[6])])), bottom: line(rows.map(r => [lx(xOf(r)), ly(r[6])])),
       flight: line(rows.map(r => [lx(xOf(r)), ly(r[5])])), outside: stretches(rows, inStay(false), r => [lx(xOf(r)), ly(r[5])]),
       marks: named(kept.filter(e => !e.vertical).map(e => { const r = rows.filter(x => x[0] >= e.fromUtc && x[0] <= e.toUtc).reduce((a, b) => Math.abs(b[5]) > Math.abs(a[5]) ? b : a);
-        return { x: lx(xOf(r)), y: ly(r[5]), up: r[5] > 0, over: e.over, text: `${e.max.toFixed(2)} NM ${e.side > 0 ? 'right' : 'left'} · ${Math.round(e.seconds)} s` }; })),
+        return { x: lx(xOf(r)), y: ly(r[5]), up: r[5] > 0, over: e.over, text: `${tr(e.side > 0 ? '{0} NM right' : '{0} NM left', figure(e.max, 2))} · ${Math.round(e.seconds)} s` }; })),
     };
 
     // In height: the floor of a climb, or the slope of a landing where it holds.
     const V = VERTICAL, vx = scale(V), hMax = Math.max(1000, ...rows.map(r => r[3] * 1.08)), vy = (v: number) => V.t + (1 - Math.max(0, v) / hMax) * (V.h - V.t - V.b);
     const withLimit = rows.filter(r => r[7] != null), nominal = (r: number[]) => r[3] - r[7];
     const vertical = {
-      x: xTicks(V), y: ticks(0, hMax, 5).map(v => ({ y: vy(v), text: v.toLocaleString('en-GB') })), gaps: gaps(V), has: withLimit.length > 1,
+      x: xTicks(V), y: ticks(0, hMax, 5).map(v => ({ y: vy(v), text: v.toLocaleString(locale()) })), gaps: gaps(V), has: withLimit.length > 1,
       limit: departure ? line(withLimit.map(r => [vx(xOf(r)), vy(nominal(r) - r[8])])) : '',
       under: departure && withLimit.length > 1 ? line([...withLimit.map(r => [vx(xOf(r)), vy(nominal(r) - r[8])] as [number, number]), [vx(xOf(withLimit[withLimit.length - 1])), vy(0)], [vx(xOf(withLimit[0])), vy(0)]]) + 'Z' : '',
       band: !departure && withLimit.length > 1 ? line([...withLimit.map(r => [vx(xOf(r)), vy(nominal(r) + r[8])] as [number, number]), ...[...withLimit].reverse().map(r => [vx(xOf(r)), vy(nominal(r) - r[8])] as [number, number])]) + 'Z' : '',
@@ -210,7 +210,7 @@ export class AdminRouteCheckComponent {
     const at = (r: number[]) => px(flat(r[1], r[2])), barNm = [5, 2, 1, .5].find(n => n * zoom < 110) ?? .5, end = departure ? rows[0] : rows[rows.length - 1];
     const plan = {
       whole: line(points.map(px)), judged: line(rows.map(at)), outside: stretches(rows, inStay(false), at),
-      runway: at(end), runwayText: departure ? 'take-off' : 'landing', bar: barNm * zoom, barText: `${barNm} NM`,
+      runway: at(end), runwayText: departure ? tr('take-off') : tr('landing'), bar: barNm * zoom, barText: `${barNm} NM`,
       worst: kept.filter(e => !e.vertical).map(e => px(flat(e.lat, e.lon))),
     };
     return { rows, departure, lateral, vertical, plan, xOf, lx, ly, vx, vy, at, x0, x1 };
@@ -238,7 +238,7 @@ export class AdminRouteCheckComponent {
         const asked = new URLSearchParams(location.hash.split('?')[1] ?? '').get('day');
         days.length ? this.choose((days.find(x => x.date === asked) ?? days.find(x => x.toUtc <= now) ?? days[0]).date) : this.loading.set(false);
       },
-      error: e => { this.error.set(refusalMessage(e, 'The days could not be read.')); this.loading.set(false); },
+      error: e => { this.error.set(fromServer(refusalMessage(e, tr('The days could not be read.')))); this.loading.set(false); },
     });
 
     effect(() => { this.data(); this.pickedId(); this.theme.theme(); this.drawn(); this.paint(); });
@@ -255,16 +255,16 @@ export class AdminRouteCheckComponent {
   private frame = 0;
 
   dayName(date: string): string {
-    return new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(Date.parse(`${date}T12:00:00Z`));
+    return new Intl.DateTimeFormat(locale(), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(Date.parse(`${date}T12:00:00Z`));
   }
   time(utc: number): string { return airportTime(utc, this.zone()); }
   moment(f: RouteCheckFlight): string { return this.time(f.kind === 'Departure' ? f.startUtc : f.endUtc); }
-  percent(share: number | null): string { return share == null ? '–' : `${(share * 100).toFixed(share > .995 && share < 1 ? 1 : 0)} %`; }
+  percent(share: number | null): string { return share == null ? '–' : `${figure(share * 100, share > .995 && share < 1 ? 1 : 0)} %`; }
   worst(f: RouteCheckFlight): string {
     const kept = f.excursions.filter(e => e.kept);
     if (!kept.length) return '';
     const e = kept.reduce((a, b) => (b.vertical ? b.over / 1000 : b.over) > (a.vertical ? a.over / 1000 : a.over) ? b : a);
-    return e.vertical ? `${Math.round(e.max)} ft ${e.side > 0 ? 'above' : 'under'}` : `${e.max.toFixed(2)} NM ${e.side > 0 ? 'right' : 'left'}`;
+    return e.vertical ? tr(e.side > 0 ? '{0} ft above' : '{0} ft under', Math.round(e.max)) : tr(e.side > 0 ? '{0} NM right' : '{0} NM left', figure(e.max, 2));
   }
 
   choose(date: string): void {
@@ -279,7 +279,7 @@ export class AdminRouteCheckComponent {
         const first = d.flights.filter(f => f.verdict === 'Deviated').sort((a, b) => severity(b) - severity(a))[0];
         if (first) this.pick(first.id, false);
       },
-      error: e => { if (asked === this.asked) { this.data.set(null); this.loading.set(false); this.error.set(refusalMessage(e, 'The day could not be compared with the routes.')); } },
+      error: e => { if (asked === this.asked) { this.data.set(null); this.loading.set(false); this.error.set(fromServer(refusalMessage(e, tr('The day could not be compared with the routes.')))); } },
     });
   }
 
@@ -324,7 +324,7 @@ export class AdminRouteCheckComponent {
   async report(): Promise<void> {
     const d = this.data(), date = this.date();
     if (!d || !date || this.reporting()) return;
-    this.reporting.set(true); this.reportNote.set(null); this.reportStep.set('Preparing…');
+    this.reporting.set(true); this.reportNote.set(null); this.reportStep.set(tr('Preparing…'));
     try {
       // The library, the letters and the report itself are only loaded when one is asked for.
       const [{ newSitePdf }, { writeRouteCheckReport, staysOf }, { drawReportMap, mapDataOf }] =
@@ -336,10 +336,10 @@ export class AdminRouteCheckComponent {
         const read: RouteCheckFlight[] = [];
         // One after the other: the server is small.
         for (const f of wanted) {
-          this.reportStep.set(`Reading the tracks… ${read.length + 1} / ${wanted.length}`);
+          this.reportStep.set(tr('Reading the tracks… {0} / {1}', read.length + 1, wanted.length));
           read.push(await firstValueFrom(this.api.getRouteCheckOfFlight(f.icao24, f.startUtc)));
         }
-        this.reportStep.set('Drawing the map…');
+        this.reportStep.set(tr('Drawing the map…'));
         const stations = points.features.filter(p => p.properties.enabled !== false).map(p => ({ id: p.properties.id, lat: p.geometry.coordinates[1], lon: p.geometry.coordinates[0] }));
         // A flight read alone has its own id: the stays keep the numbers of the day, flight by flight and in order.
         const numbers = new Map<string, number>();
@@ -347,14 +347,14 @@ export class AdminRouteCheckComponent {
         map = await drawReportMap(mapDataOf(read, numbers, corridors.corridors, stations));
         shown = read.length;
       } catch (error) { console.warn('[RouteCheckReport] no map', error); }
-      this.reportStep.set('Writing the report…');
+      this.reportStep.set(tr('Writing the report…'));
       const pdf = await newSitePdf();
       await writeRouteCheckReport(pdf, d, date, Date.now() / 1000, map ? { ...map, shown } : null);
       pdf.save(`route-check-report_${d.airport}_${date}_${language()}.pdf`);
-      this.reportNote.set({ text: map || !stays.length ? '✓ Report downloaded.' : '✓ Report downloaded, without its map: the tracks or the map tiles could not be read.', bad: false });
+      this.reportNote.set({ text: map || !stays.length ? `✓ ${tr('Report downloaded.')}` : `✓ ${tr('Report downloaded, without its map: the tracks or the map tiles could not be read.')}`, bad: false });
     } catch (error) {
       console.error('[RouteCheckReport]', error);
-      this.reportNote.set({ text: 'The report could not be made. Try again in a moment.', bad: true });
+      this.reportNote.set({ text: tr('The report could not be made. Try again in a moment.'), bad: true });
     } finally { this.reporting.set(false); }
   }
 
@@ -417,10 +417,10 @@ export class AdminRouteCheckComponent {
       if (!nm) continue;
       g.fillRect(f.x(nm), f.h - f.b + 4, 1, 5); g.fillText(`${Math.abs(nm)}`, f.x(nm), f.h - f.b + 21);
     }
-    g.textAlign = 'left'; g.fillText('ARRIVALS  ·  NM before the threshold', f.x(f.x0), 14);
-    g.textAlign = 'right'; g.fillText('NM after the runway  ·  DEPARTURES', f.x(f.x1), 14);
+    g.textAlign = 'left'; g.fillText(tr('ARRIVALS  ·  NM before the threshold'), f.x(f.x0), 14);
+    g.textAlign = 'right'; g.fillText(tr('NM after the runway  ·  DEPARTURES'), f.x(f.x1), 14);
     g.textAlign = 'left'; g.fillStyle = 'rgba(185, 200, 228, .75)';
-    g.fillText('left of the route', f.x(f.x0), f.t + 12); g.fillText('right of the route', f.x(f.x0), f.h - f.b - 5);
+    g.fillText(tr('left of the route'), f.x(f.x0), f.t + 12); g.fillText(tr('right of the route'), f.x(f.x0), f.h - f.b - 5);
     // The runway.
     g.fillStyle = '#fff'; g.beginPath(); g.roundRect(f.x(0) - 3, f.y(0) - 13, 6, 26, 3); g.fill();
 

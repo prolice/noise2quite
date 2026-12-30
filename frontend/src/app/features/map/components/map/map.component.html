@@ -91,18 +91,24 @@
           }
           <h3 class="bar-title">{{ 'This site' | t }}</h3>
           <a class="bar-item" data-closes href="#/"><i>🏠</i><span>{{ 'Home page' | t }}<small>{{ 'What this site is, and the choice of the airport' | t }}</small></span></a>
-          @if (canForecast()) {
-            <a class="bar-item" data-closes href="#/forecast" target="_blank" rel="noopener"><i>🌦</i><span>{{ 'Noise forecast' | t }}<small>{{ 'Calm or busy, today and tomorrow' | t }}</small></span></a>
-          }
-          @if (canIdentify()) {
-            <a class="bar-item" data-closes href="#/which-aircraft" target="_blank" rel="noopener"><i>🔎</i><span>{{ 'Which aircraft was that?' | t }}<small>{{ 'From an address and a time' | t }}</small></span></a>
-          }
           <a class="bar-item" data-closes href="#/guide/journey" target="_blank" rel="noopener"><i>💡</i><span>{{ 'Guide' | t }}<small>{{ 'Five short pages to understand, with drawings' | t }}</small></span></a>
           <a class="bar-item" data-closes href="#/docs/top" target="_blank" rel="noopener"><i>📖</i><span>{{ 'Documentation' | t }}<small>{{ 'Understand the noise and this site' | t }}</small></span></a>
           <a class="bar-item" data-closes href="#/privacy" target="_blank" rel="noopener"><i>🔒</i><span>{{ 'Privacy' | t }}</span></a>
           <button type="button" class="bar-item" data-closes (click)="reliability.show()"><i>⚖</i><span>{{ 'How reliable are the levels?' | t }}</span></button>
           <button type="button" class="bar-item" data-closes (click)="news.show()"><i>✨</i><span>{{ 'What’s new' | t }}<small>{{ 'Version {0}' | t:news.version }}</small></span></button>
         </app-bar-menu>
+
+        <!-- ── What an account can ask, each in its window ── -->
+        @if (canForecast() || canIdentify()) {
+          <app-bar-menu name="features" icon="✨" [label]="'Explore' | t" [hint]="'Forecast, and the aircraft you heard' | t" [active]="forecastStore.open() || whichWindow.open()">
+            @if (canForecast()) {
+              <button type="button" class="bar-item" data-closes [attr.aria-pressed]="forecastStore.open()" (click)="toggleFeature('forecast')"><i>🌦</i><span>{{ 'Noise forecast' | t }}<small>{{ 'Calm or busy, today and tomorrow' | t }}</small></span></button>
+            }
+            @if (canIdentify()) {
+              <button type="button" class="bar-item" data-closes [attr.aria-pressed]="whichWindow.open()" (click)="toggleFeature('which')"><i>🔎</i><span>{{ 'Which aircraft was that?' | t }}<small>{{ 'From a place and a time' | t }}</small></span></button>
+            }
+          </app-bar-menu>
+        }
 
         <!-- ── The airport behind the noise: runways, beacons, routes ── -->
           <app-bar-menu name="airport-layers" icon="🧭" [label]="'Airport' | t" [hint]="'Runways, beacons and routes of the airport' | t" [active]="aero.open()">
@@ -2220,6 +2226,8 @@
       }
     }
 
+    @if (canForecast() && forecastStore.open()) { @defer (on immediate) { <app-forecast-window appDraggable=".mw__head" [map]="in3d() ? null : leafletMap()"/> } }
+    @if (canIdentify() && whichWindow.open()) { @defer (on immediate) { <app-which-aircraft-window appDraggable=".mw__head" [map]="in3d() ? null : leafletMap()" (watch)="watchAircraft($event)"/> } }
     @if (stationTable.open()) { <app-station-table appDraggable=".st__head" /> }
     @if (aero.open()) { <app-airport-layers appDraggable=".al__head" /> }
     @if (news.open()) { <app-whats-new /> }

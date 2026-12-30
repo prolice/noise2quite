@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Noise2Quite.Api.Forecast;
+using Noise2Quite.Api.Services;
 
 namespace Noise2Quite.Api.Tests;
 
@@ -52,6 +53,38 @@ public class ForecastTests
     }
 
     [Fact]
+    public async Task Bulletin_StaysWhenTheServiceDoesNotAnswer()
+    {
+        var state = new ForecastState();
+        var now   = new DateTimeOffset(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
+        var taf   = new Taf(now, 0, 1, "", []);
+        var asked = 0;
+        Task<Taf?> Read(Taf? answer) { asked++; return Task.FromResult(answer); }
+        Task<Taf?> At(int minutes, Taf? answer) => state.BulletinAsync("EBCI", TimeSpan.FromMinutes(10), now.AddMinutes(minutes), () => Read(answer));
+
+        (await At(0, null)).Should().BeNull();
+        (await At(0, taf)).Should().Be(taf);
+        (await At(5, null)).Should().Be(taf);
+        asked.Should().Be(2, "it is not asked again so soon");
+        (await At(20, null)).Should().Be(taf);
+        asked.Should().Be(3);
+        var next = taf with { Raw = "next" };
+        (await At(40, next)).Should().Be(next);
+    }
+
+    [Fact]
+    public void WeeksOfWestWind_DoNotTeachTheContraryOfTheWind()
+    {
+        // The other direction is used for one hour, in the strongest west wind.
+        var odd = Day(false, 240);
+        (odd.Wind[12], odd.Moves[12]) = (HourWind.Of(240, 16, false), [1, 0, 0, 0]);
+        var choice = RunwayChoice.Fit([.. Enumerable.Range(0, 9).Select(_ => Day(false, 240)), odd], Runway, new ForecastSettings().WindPull, new ForecastSettings().WindTrust);
+        choice.PerKnot.Should().BeGreaterThan(0.1);
+        choice.First(15).Should().BeGreaterThan(0.5, "a strong east wind");
+        choice.First(-10).Should().BeLessThan(0.1);
+    }
+
+    [Fact]
     public void AMovedStation_AndAPastTooShort_GiveNoForecast()
     {
         Make(Past(BothDirections), null, series: "w2").Should().BeNull();
@@ -65,8 +98,8 @@ public class ForecastTests
         for (var h = 9; h < 12; h++) (holed.Known[h], holed.Moves[h], holed.Stations["W"].Hours[h]) = (false, new int[4], 0);
         Make(Past(Day(false, 240), Day(false, 240), Day(false, 240), holed, Day(false, 240), Day(false, 240), Day(false, 240)), HourWind.Of(240, 10, false))!
             .Stations["W"][3]!.Passes.Should().Be(6);
-        Forecaster.Heard(holed, holed.Stations["W"])[3].Should().BeNull();
-        Forecaster.Heard(holed, holed.Stations["W"])[4].Should().Be(6);
+        Forecaster.Heard(holed, holed.Stations["W"], 3)[3].Should().BeNull();
+        Forecaster.Heard(holed, holed.Stations["W"], 3)[4].Should().Be(6);
     }
 
     [Theory]
@@ -74,7 +107,28 @@ public class ForecastTests
     [InlineData(5, Busy.Medium)]
     [InlineData(14, Busy.Medium)]
     [InlineData(15, Busy.Busy)]
-    public void Levels(int passes, Busy level) => Forecaster.LevelOf(passes).Should().Be(level);
+    public void Levels(int passes, Busy level) => new ForecastSettings().LevelOf(passes, 3).Should().Be(level);
+
+    [Fact]
+    public void Settings_ChangeTheForecast_AndAreCheckedTogether()
+    {
+        var past = Past(BothDirections);
+        DayForecast? With(ForecastSettings s) => Forecaster.Make(Monday, past, new Dictionary<string, string> { ["W"] = "w1" }, Runway, _ => HourWind.Of(240, 12, false), 0, null, false, s);
+        With(new(BlockHours: 6))!.Stations["W"].Should().HaveCount(4);
+        With(new(BlockHours: 6))!.Stations["W"][2]!.Departures.Should().BeApproximately(12, 0.8, "2 each hour, for 6 hours");
+        With(new(LearnDays: 7, MinDays: 7)).Should().NotBeNull();
+        With(new(MinDays: 9)).Should().BeNull();
+        // A forecast frozen with blocks of three hours keeps its level when blocks of one hour are chosen.
+        new ForecastSettings(BlockHours: 1, CalmBelow: 2, BusyFrom: 5).LevelOf(15, 3).Should().Be(Busy.Busy);
+
+        SettingStore.Error(new ForecastSettings()).Should().BeNull("the default ones are fine");
+        SettingStore.Error(new PlaceSettings()).Should().BeNull();
+        foreach (var wrong in new ForecastSettings[] { new(BlockHours: 5), new(CalmBelow: 15), new(MinDays: 20, LearnDays: 10), new(Sure: 0.4) })
+            SettingStore.Error(wrong).Should().NotBeNull();
+        SettingStore.With(new ForecastSettings(), "minMoves", 50)!.MinMoves.Should().Be(50);
+        SettingStore.With(new ForecastSettings(), "busyFrom", 3).Should().BeNull("below calm");
+        SettingStore.With(new ForecastSettings(), "nothing", 3).Should().BeNull();
+    }
 
     /// <summary>In the form of aviationweather.gov.</summary>
     private const string Bulletin = """

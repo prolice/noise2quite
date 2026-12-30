@@ -1,0 +1,113 @@
+<app-admin-page active="/admin/forecast">
+  <h1>{{ 'Noise forecast: how it is made' | t }}</h1>
+  <p class="intro">{{ 'Move a slider: the forecasts of the past days are made again, each with the weather bulletin of the evening before and the earlier days only, then compared with what the stations heard. Visitors see nothing of it until you save.' | t }}</p>
+  @if (note(); as n) { <p class="tell" [class.tell--bad]="n.bad" role="status">{{ n.text }}</p> }
+
+  @if (draft(); as d) {
+    <div class="lab">
+      <section class="card side" [attr.aria-label]="'Settings' | t">
+        <div class="knobs"><app-setting-knobs [knobs]="knobs()" [texts]="texts" [value]="d" [used]="used()!" [picked]="picked()" (change)="set($event.name, $event.value)" (pick)="pick($event)"/></div>
+        <div class="acts">
+          <button type="button" class="b" [disabled]="!changed()" (click)="back(used())">{{ 'Undo my changes' | t }}</button>
+          <button type="button" class="b" [disabled]="usual()" (click)="back(defaults())">{{ 'Original values' | t }}</button>
+          <button type="button" class="b b--main" [disabled]="!changed() || saving() || !canSave" (click)="save()">{{ saving() ? ('Saving…' | t) : ('Use these settings' | t) }}</button>
+          @if (!canSave) { <p class="say">{{ 'Your account can try the settings, not save them.' | t }}</p> }
+        </div>
+      </section>
+
+      <div class="right" [class.is-busy]="busy()">
+        @if (result(); as r) {
+          @if (r.after; as after) {
+            @let before = r.before!;
+            <div class="tiles">
+              <div class="tile"><span>{{ 'Right level' | t }}</span><strong>{{ figure(points(after.right)) }} %</strong><small>{{ 'was {0}' | t:points(before.right) }}</small><em [class]="tone(100 * (after.right - before.right))">{{ '{0} points' | t:(signed(100 * (after.right - before.right))) }}</em></div>
+              <div class="tile"><span>{{ 'Contrary: calm for busy, or the reverse' | t }}</span><strong>{{ figure(points(after.opposite)) }} %</strong><small>{{ 'was {0}' | t:points(before.opposite) }}</small><em [class]="tone(100 * (after.opposite - before.opposite), true)">{{ '{0} points' | t:(signed(100 * (after.opposite - before.opposite))) }}</em></div>
+              <div class="tile"><span>{{ 'Aircraft too many or too few, per block' | t }}</span><strong>{{ figure(after.off) }}</strong><small>{{ 'was {0}' | t:before.off }}</small><em [class]="d['blockHours'] === used()!['blockHours'] ? tone(after.off - before.off, true) : ''">{{ signed(after.off - before.off) }}</em></div>
+              @if (r.usual !== null) { <div class="tile"><span>{{ 'Right level if the wind were ignored' | t }}</span><strong>{{ figure(points(r.usual)) }} %</strong><em>{{ 'the wind brings {0} points' | t:(signed(100 * (after.right - r.usual))) }}</em></div> }
+            </div>
+            <p class="say all">{{ 'Compared on {0} past days and {1} blocks. All the stations hear the same aircraft, so this is little data: a change of a few points can be chance. Moving "calm" and "busy" also changes how easy the question is, so look at the table of errors, not only at the score.' | t:r.days:after.checks }}</p>
+
+            <section class="card">
+              <h2>{{ 'What was said, what was heard' | t }}</h2>
+              <p class="say">{{ 'Each row adds up to 100 %. On the diagonal, the forecast was right.' | t }}</p>
+              <div class="twins">
+                @for (side of [before, after]; track $index) {
+                  <table><caption>{{ $index ? ('With your settings' | t) : ('In use now' | t) }}</caption>
+                    <thead><tr><td></td>@for (l of levels; track l) { <th scope="col">{{ word(l) }}</th> }</tr></thead>
+                    <tbody>@for (row of side.matrix; track $index; let i = $index) {
+                      @let all = row[0] + row[1] + row[2];
+                      <tr><th scope="row">{{ word(levels[i]) }}</th>@for (n of row; track $index; let j = $index) { <td class="move" [class.ok]="i === j" [style.--force]="part(n, all) + '%'" [title]="'{0} blocks' | t:n">{{ all ? part(n, all) + ' %' : '–' }}</td> }</tr>
+                    }</tbody></table>
+                }
+              </div>
+              <p class="say">{{ 'Rows: said. Columns: heard.' | t }}</p>
+            </section>
+
+            <section class="card">
+              <h2>{{ 'From the wind to the runway' | t }}</h2>
+              <p class="say">{{ 'Chance that runway {0} is used, for the wind along it. Dots: what happened, larger for more hours.' | t:r.runway.name }}</p>
+              <svg [attr.viewBox]="'0 0 ' + box.w + ' ' + box.h" role="img" [attr.aria-label]="'Chance of a runway direction for each wind' | t">
+                <rect class="band" [attr.x]="box.left" [attr.y]="yOf(1)" [attr.width]="box.w - box.left - box.right" [attr.height]="yOf(d['sure']) - yOf(1)"/>
+                <rect class="band" [attr.x]="box.left" [attr.y]="yOf(1 - d['sure'])" [attr.width]="box.w - box.left - box.right" [attr.height]="yOf(0) - yOf(1 - d['sure'])"/>
+                @for (q of quarters; track q) { <line class="grid" [attr.x1]="box.left" [attr.x2]="box.w - box.right" [attr.y1]="yOf(q)" [attr.y2]="yOf(q)"/><text [attr.x]="box.left - 5" [attr.y]="yOf(q) + 4" text-anchor="end">{{ q * 100 }} %</text> }
+                @for (kt of [-20, -10, 0, 10, 20]; track kt) { <text [attr.x]="xOf((kt + 20) / 40)" [attr.y]="box.h - 12" text-anchor="middle">{{ kt }}{{ kt === 20 ? ' kt' : '' }}</text> }
+                @for (w of winds(); track w.kt) { <circle class="seen" [attr.cx]="w.x" [attr.cy]="yOf(w.share)" [attr.r]="w.r"><title>{{ '{0} kt: {1} movements on {2}, {3} on {4}, in {5} hours' | t:w.kt:w.first:r.runway.name:w.second:r.runway.other:w.hours }}</title></circle> }
+                <path class="line line--was" [attr.d]="curveLine(before.curve)"/><path class="line" [attr.d]="curveLine(after.curve)"/>
+              </svg>
+              <p class="key"><span><i></i>{{ 'your settings' | t }}</span><span><i class="was"></i>{{ 'in use now' | t }}</span><span><i class="dot was"></i>{{ 'past hours' | t }}</span><span>{{ 'shaded: sure enough to name the runway' | t }}</span></p>
+            </section>
+
+            <section class="card">
+              <h2>{{ 'If only this setting moved' | t }}</h2>
+              <p class="say"><b>{{ texts[picked()].label }}</b>{{ colon() }}{{ 'right level for each value, the others as on the left. Click on another slider to change.' | t }}</p>
+              @if (shape(); as s) {
+                <svg [attr.viewBox]="'0 0 ' + box.w + ' ' + box.h" role="img" [attr.aria-label]="(('Score for each value of: {0}' | t:(texts[picked()].label)))">
+                  @for (q of [0, .5, 1]; track q) { <line class="grid" [attr.x1]="box.left" [attr.x2]="box.w - box.right" [attr.y1]="yOf(q)" [attr.y2]="yOf(q)"/><text [attr.x]="box.left - 5" [attr.y]="yOf(q) + 4" text-anchor="end">{{ figure(points(s.low + q * (s.high - s.low))) }} %</text> }
+                  @if (s.at !== null) { <line class="here" [attr.x1]="s.at" [attr.x2]="s.at" [attr.y1]="yOf(1)" [attr.y2]="yOf(0)"/> }
+                  <path class="line" [attr.d]="s.line"/>
+                  @for (p of s.dots; track p.p.value) {
+                    <g class="dot"><circle class="fill" r="4.5" [attr.cx]="p.x" [attr.cy]="p.y"/><circle r="14" fill="transparent" [attr.cx]="p.x" [attr.cy]="p.y" (click)="set(picked(), p.p.value)"><title>{{ '{0}: right {1} %, contrary {2} %, {3} blocks' | t:p.p.value:points(p.p.right):points(p.p.opposite):p.p.checks }}</title></circle>
+                      <text [attr.x]="p.x" [attr.y]="box.h - 12" text-anchor="middle">{{ p.p.value }}</text></g>
+                  }
+                </svg>
+                <p class="say">{{ 'Dashed: the value on the left. Click on a dot to take its value.' | t }}</p>
+              } @else { <p class="empty">{{ 'Computing…' | t }}</p> }
+            </section>
+
+            <section class="card">
+              <h2>{{ 'Along the day' | t }}</h2>
+              <p class="say">{{ 'Right level for each block, all the stations together.' | t }}</p>
+              <div class="hours">
+                @for (b of after.byBlock; track b.name) {
+                  @let old = before.byBlock.length === after.byBlock.length ? before.byBlock[$index] : null;
+                  <div [title]="b.name + ' h' + colon() + figure(points(b.right)) + ' %' + (old ? (', ' + ('was {0} %' | t:points(old.right))) : '')"><span class="col">@if (old) { <i class="was move" [style.height.%]="100 * old.right"></i> }<i class="move" [style.height.%]="100 * b.right"></i></span><b>{{ part(b.right, 1) }}</b><small>{{ b.name }} h</small></div>
+                }
+              </div>
+              <p class="key"><span><i></i>{{ 'your settings' | t }}</span>@if (before.byBlock.length === after.byBlock.length) { <span><i class="was"></i>{{ 'in use now' | t }}</span> }</p>
+            </section>
+
+            <section class="card all">
+              <h2>{{ 'Tomorrow, with your settings' | t }}</h2>
+              @if (after.tomorrow; as t) {
+                <p class="say">@if (moved() !== null) { {{ '{0} blocks change their level: they have a frame.' | t:moved() }} } @else { {{ 'The blocks do not have the same length as now: they cannot be compared one by one.' | t }} }</p>
+                <div class="wide" tabindex="0" role="region" [attr.aria-label]="'Forecast of tomorrow' | t"><table class="next">
+                  <thead><tr><td></td>@for (b of t.blocks; track b.hour) { <th scope="col">{{ b.hour }} h</th> }</tr></thead>
+                  <tbody>@for (s of r.stations; track s.id) { @if (t.stations[s.id]; as cells) {
+                    <tr><th scope="row">{{ s.name }}</th>@for (c of cells; track $index) { <td [attr.data-level]="c.level" [class.moved]="moved() !== null && c.level !== blockLevel(s.id, $index)" [title]="c.level ? word(c.level) : ('Not known' | t)">{{ c.passes ?? '?' }}</td> }</tr> } }</tbody>
+                </table></div>
+                <p class="key"><span data-level="Calm">{{ 'Calm' | t }}</span><span data-level="Medium">{{ 'Medium|level' | t }}</span><span data-level="Busy">{{ 'Busy' | t }}</span></p>
+              } @else { <p class="empty">{{ 'No forecast can be made for tomorrow with these settings.' | t }}</p> }
+            </section>
+
+            <section class="card all">
+              <h2>{{ 'Station by station' | t }}</h2>
+              <p class="say">{{ 'Share of right levels: from the grey dot (in use now) to the blue one (your settings).' | t }}</p>
+              <ul class="pairs">@for (p of station(); track p.name) {
+                <li><span>{{ p.name }}</span><span class="rail"><i class="move link" [style.left.%]="100 * (p.before < p.after ? p.before : p.after)" [style.width.%]="100 * (p.before < p.after ? p.after - p.before : p.before - p.after)"></i><i class="move was" [style.left.%]="100 * p.before"></i><i class="move" [style.left.%]="100 * p.after"></i></span><b>{{ part(p.after, 1) }} %</b></li> }</ul>
+            </section>
+          } @else { <p class="card empty all">{{ 'No past day can be forecast with these settings: ask for fewer days, or fewer movements.' | t }}</p> }
+        } @else if (!note()?.bad) { <p class="card empty all" role="status">{{ 'Making the past forecasts again…' | t }}</p> }
+      </div>
+    </div>
+  }
+</app-admin-page>

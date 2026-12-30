@@ -1,15 +1,3 @@
-<header>
-  <a routerLink="/map"><span aria-hidden="true">←</span> {{ 'Back to map' | t }}</a>
-  <div role="group" [attr.aria-label]="'Language' | t">
-    @for (l of languages; track l.id) {
-      <button type="button" [attr.lang]="l.id" [attr.aria-pressed]="l.id === language" [attr.aria-label]="l.name" [title]="l.name" (click)="chooseLanguage(l.id)"><app-flag [language]="l.id"/></button>
-    }
-  </div>
-</header>
-<main>
-  <h1>{{ 'Which aircraft was that?' | t }}</h1>
-  <p class="lead">{{ 'Give a place and a time: the site looks for the aircraft that flew there, and computes how loud each one was.' | t }}</p>
-
   <section class="box">
     <h2>{{ 'Where?' | t }}</h2>
     @if (place(); as p) {
@@ -19,6 +7,7 @@
         <input #text type="search" name="place" autocomplete="street-address" [attr.aria-label]="'Street, number, town' | t" [placeholder]="'Street, number, town' | t">
         <button type="submit" class="go">{{ 'Search|an address' | t }}</button>
         <button type="button" class="go go--soft" (click)="locate()">{{ 'Use my position' | t }}</button>
+        @if (canPick()) { <button type="button" class="go go--soft" [attr.aria-pressed]="picking()" (click)="picking.set(!picking())">🎯 {{ (picking() ? 'Click on the map…' : 'Choose on the map') | t }}</button> }
       </form>
       @if (searching(); as s) { <p role="status">{{ s }}</p> }
       <ul class="found">
@@ -35,7 +24,7 @@
       <label>{{ 'Time' | t }} <input type="time" name="time" required [value]="time()" (input)="time.set($any($event.target).value)"></label>
       <label>{{ 'Give or take' | t }}
         <select name="minutes" (change)="minutes.set(+$any($event.target).value)">
-          @for (m of spans; track m) { <option [value]="m" [selected]="m === minutes()">{{ '{0} min' | t:m }}</option> }
+          @for (m of spans(); track m) { <option [value]="m" [selected]="m === minutes()">{{ '{0} min' | t:m }}</option> }
         </select></label>
       <button type="submit" class="go" [disabled]="!ready()">{{ (asking() ? 'Searching…' : 'Find the aircraft') | t }}</button>
     </form>
@@ -45,23 +34,49 @@
   @if (problem(); as p) { <p class="warn" role="alert">{{ p }}</p> }
 
   @if (answer(); as a) {
-    <section aria-live="polite" class="answer">
+    <section aria-live="polite" class="answer" #found>
       <h2>{{ '{0}, from {1} to {2}' | t:dayLabel(date()):hour(a.fromUtc):hour(a.toUtc) }}</h2>
       @for (g of a.gaps; track g.fromUtc) {
         <p class="warn">{{ 'Data missing from {0} to {1}: an aircraft can have passed without being in this list.' | t:hour(g.fromUtc):hour(g.toUtc) }}</p>
       }
+      @if (a.aircraft.length && place(); as p) {
+        <div class="film">
+          <app-sky-dome [aircraft]="a.aircraft" [lat]="p.lat" [lon]="p.lon" [now]="now()" [selected]="selected()" [angle]="options().overheadDeg" (choose)="select($event)"/>
+          <div class="film__side">
+            <p class="clock">{{ clock(now()) }}</p>
+            @if (best(); as f) { <p class="film__name">{{ name(f) }}</p> }
+            @if (seen(); as m) {
+              <dl><div><dt>{{ 'Distance' | t }}</dt><dd>{{ far(m.distance_m) }}</dd></div><div><dt>{{ 'Height above you' | t }}</dt><dd>{{ far(m.height_m) }}</dd></div>
+                <div><dt>{{ 'Above the horizon' | t }}</dt><dd>{{ round(m.elevation) }}°</dd></div></dl>
+            } @else { <p class="note">{{ 'Not in sight at this moment.' | t }}</p> }
+          </div>
+          <div class="film__time">
+            <button type="button" class="play" (click)="playing() ? pause() : play()" [attr.aria-label]="(playing() ? 'Pause' : 'Play') | t" [title]="(playing() ? 'Pause' : 'Play') | t">{{ playing() ? '❚❚' : '▶' }}</button>
+            <div class="track">
+              @for (f of a.aircraft; track f.id) { <i [style.left.%]="where(f.nearestUtc)" [class.on]="f.id === selected()"></i> }
+              <input type="range" name="moment" [min]="a.fromUtc" [max]="a.toUtc" step="1" [value]="round(now())" (input)="seek(+$any($event.target).value)" [attr.aria-label]="'Moment shown' | t" [attr.aria-valuetext]="clock(now())">
+              <span>{{ hour(a.fromUtc) }}</span><span>{{ hour(a.toUtc) }}</span>
+            </div>
+          </div>
+          <p class="note">{{ 'The whole sky laid flat: straight up in the middle, the horizon around. Inside the dashed circle, an aircraft is overhead.' | t }}</p>
+        </div>
+      }
       @for (f of a.aircraft; track f.id; let first = $first) {
-        <article [class.best]="first && f.lmax_dB !== null">
-          @if (first && f.lmax_dB !== null) { <p class="tag">{{ 'Most likely' | t }}</p> }
+        <article [class.best]="f.id === selected()">
+          @if (first && f.lmax_dB !== null) { <p class="tag">★ {{ 'Most likely' | t }}</p> }
           <h3>{{ name(f) }} <small>{{ about(f) }}</small></h3>
+          @if (f.lmax_dB !== null) {
+            <p class="level"><span><i [style.width.%]="loud(f.lmax_dB)"></i></span><b>{{ round(f.lmax_dB) }} dB(A)</b></p>
+          }
           <dl>
             <div><dt>{{ 'Closest at' | t }}</dt><dd>{{ clock(f.nearestUtc) }}</dd></div>
             <div><dt>{{ 'Distance' | t }}</dt><dd>{{ far(f.distance_m) }}</dd></div>
             <div><dt>{{ 'Height above you' | t }}</dt><dd>{{ far(f.height_m) }}</dd></div>
-            <div><dt>{{ 'Computed level' | t }}</dt><dd>@if (f.lmax_dB !== null) { {{ round(f.lmax_dB) }} dB(A) } @else { – }</dd></div>
           </dl>
           <p class="note">{{ kind(f.kind) }}@if (f.overhead) { · {{ 'right overhead' | t }} }@if (f.lmax_dB === null) { · {{ 'too far or too quiet to be counted' | t }} }@if (f.estimated || f.rebuilt) { · {{ 'position estimated' | t }} }</p>
-          <p><a routerLink="/map" [queryParams]="replay(f.nearestUtc)">▶ {{ 'Watch the replay' | t }}</a></p>
+          <p class="line"><button type="button" class="link" (click)="select(f.id)">{{ 'See it in the sky' | t }}</button>
+            @if (inWindow()) { <button type="button" class="link" (click)="watch.emit(f)">▶ {{ 'Watch the replay' | t }}</button> }
+            @else { <a routerLink="/map" [queryParams]="replay(f.nearestUtc)">▶ {{ 'Watch the replay' | t }}</a> }</p>
         </article>
       } @empty {
         <p>{{ (a.gaps.length ? 'No aircraft in the data that we have.' : 'No aircraft recorded near this place at that time. Try with more minutes.') | t }}</p>
@@ -97,8 +112,7 @@
           <table><tbody>@for (d of s.days; track d.date) { <tr><th scope="row">{{ dayLabel(d.date) }}</th><td class="bar"><i [style.width.%]="share(d.count, counts())"></i></td><td>{{ d.count }}@if (!d.whole) { <span [title]="'Data missing during a part of this day' | t"> *</span> }</td></tr> }</tbody></table>
           @if (partial()) { <p class="note">{{ '* Data is missing during a part of this day: the real number can be higher, and the day is left out of the average.' | t }}</p> }
         }
-        <p class="note">{{ 'Overhead: seen at more than 48.5° above the horizon and lower than 7,000 ft (2,134 m), one of the two definitions of the British Civil Aviation Authority (CAP 1498).' | t }}</p>
+        <p class="note">@if (usualSky()) { {{ 'Overhead: seen at more than 48.5° above the horizon and lower than 7,000 ft (2,134 m), one of the two definitions of the British Civil Aviation Authority (CAP 1498).' | t }} } @else { {{ 'Overhead: seen at more than {0}° above the horizon and lower than {1} m.' | t:options().overheadDeg:round(options().overheadMaxHeightM) }} }</p>
       }
     </section>
   }
-</main>
