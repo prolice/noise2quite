@@ -15,7 +15,7 @@ describe('a floating window', () => {
     document.querySelector('.map-container')!.getBoundingClientRect = () => rect(0, 0, 1000, 800);
     document.querySelector('.topbar')!.getBoundingClientRect = () => rect(0, 0, 1000, 48);
     panel.getBoundingClientRect = () => {
-      const [x, y] = (panel.style.transform.match(/-?\d+/g) ?? ['0', '0']).map(Number);
+      const [x, y = 0] = (panel.style.transform.match(/-?\d+/g) ?? ['0', '0']).map(Number);
       return rect(50 + x, 500 + y, 200, 100);
     };
     stop = makeDraggable(panel, '.head');
@@ -46,7 +46,7 @@ describe('a floating window', () => {
     stop();
     stop = makeDraggable(panel, '.head', false, true);
     expect(panel.style.zIndex).toBe('1001');
-    expect(panel.style.transform).toBe('translate(0px, 0px)');
+    expect(panel.style.transform).toMatch(/^translate\(0px(, 0px)?\)$/);   // jsdom 31 leaves out a second zero
     drag(panel.querySelector('.head')!, 100, -50);
     expect(panel.style.transform).toBe('translate(100px, -50px)');
   });
