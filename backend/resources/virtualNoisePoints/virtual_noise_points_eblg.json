@@ -1,0 +1,19 @@
+[
+  { "id": "F001", "name": "Rue Franquet, Houtain", "lat": 50.738047, "lon": 5.608836, "groundM": 149.1, "enabled": true },
+  { "id": "F002", "name": "Rue Noiset, St Georges", "lat": 50.588414, "lon": 5.370525, "groundM": 201.1, "enabled": true },
+  { "id": "F003", "name": "Rue Fond Méan, St Georges", "lat": 50.601167, "lon": 5.381400, "groundM": 170.8, "enabled": true },
+  { "id": "F004", "name": "Vinâve des Stréats, Verlaine", "lat": 50.605414, "lon": 5.321408, "groundM": 178.7, "enabled": true },
+  { "id": "F005", "name": "Rue Caquin, Haneffe", "lat": 50.639333, "lon": 5.323522, "groundM": 149.7, "enabled": true },
+  { "id": "F006", "name": "Rue Bolly Chapon, Seraing", "lat": 50.609597, "lon": 5.271403, "groundM": 183.6, "enabled": true },
+  { "id": "F007", "name": "Rue Yernawe, St Georges", "lat": 50.590758, "lon": 5.345225, "groundM": 199.1, "enabled": true },
+  { "id": "F008", "name": "Rue Warfusée, St Georges", "lat": 50.594878, "lon": 5.358950, "groundM": 173.6, "enabled": true },
+  { "id": "F009", "name": "Place Verte, Stockay", "lat": 50.580833, "lon": 5.355417, "groundM": 205.1, "enabled": true },
+  { "id": "F010", "name": "Rue Haute Voie, Verlaine", "lat": 50.599392, "lon": 5.313492, "groundM": 180.1, "enabled": true },
+  { "id": "F011", "name": "Rue Albert 1er, St Georges", "lat": 50.601142, "lon": 5.356006, "groundM": 182.9, "enabled": true },
+  { "id": "F012", "name": "Rue Barbe d'Or, Aineffe", "lat": 50.621917, "lon": 5.254750, "groundM": 182.1, "enabled": true },
+  { "id": "F013", "name": "Rue Bois Léon, Verlaine", "lat": 50.586914, "lon": 5.308678, "groundM": 193.3, "enabled": true },
+  { "id": "F014", "name": "Rue Léon Labaye, Juprelle", "lat": 50.718897, "lon": 5.573164, "groundM": 150.3, "enabled": true },
+  { "id": "F015", "name": "Rue du Brouck, Juprelle", "lat": 50.688839, "lon": 5.526217, "groundM": 158.8, "enabled": true },
+  { "id": "F016", "name": "Rue de Chapon-Seraing, Verlaine", "lat": 50.619617, "lon": 5.295347, "groundM": 173.2, "enabled": true },
+  { "id": "F017", "name": "Rue de la Pommeraie, Wonck", "lat": 50.764885, "lon": 5.630607, "groundM": 70.9, "enabled": true }
+]
