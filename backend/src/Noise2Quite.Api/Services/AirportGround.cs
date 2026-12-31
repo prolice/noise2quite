@@ -14,6 +14,8 @@ public sealed record Runway((double X, double Y) Start, (double X, double Y) Alo
     public double Bearing => (Math.Atan2(Along.X, Along.Y) * 180 / Math.PI + 360) % 360;
     public (double X, double Y) At(double metres) => (Start.X + Along.X * metres, Start.Y + Along.Y * metres);
     public double DistanceOf((double X, double Y) p) => (p.X - Start.X) * Along.X + (p.Y - Start.Y) * Along.Y;
+    /// <summary>Metres from its axis, on either side.</summary>
+    public double AsideOf((double X, double Y) p) => Math.Abs((p.X - Start.X) * Along.Y - (p.Y - Start.Y) * Along.X);
 }
 
 /// <summary>Runways, taxiways and stands of one airport, in metres east and north of its first node.</summary>

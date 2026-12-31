@@ -6,6 +6,10 @@ import { Release } from '../../../core/releases/release.model';
  */
 export const AGENT_RELEASES: Release[] = [
   {
+    version: '0.10.1-alpha', date: '2026-12-31', title: 'Two runways side by side',
+    changes: [{ kind: 'fixed', text: 'The noise of a landing or a takeoff at an airport with two parallel runways is computed on the runway really used. The days of Liège saved before are to be computed again; those of Charleroi do not change.' }],
+  },
+  {
     version: '0.10.0-alpha', date: '2026-12-31', title: 'Several airports',
     changes: [
       { kind: 'new', text: 'Records every airport chosen in the page Airports, not only Charleroi. The archive of a day is downloaded once for all of them.' },
