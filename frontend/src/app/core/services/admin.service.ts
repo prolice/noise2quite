@@ -22,11 +22,36 @@ import { AirportReportDay, AirportReportHead, NightAsk, NightOverview, NightRun,
 /**
  * AdminService – wraps all /api/admin endpoints for the admin panel.
  */
+import { AirportProposal, AirportSheet, AirportState, AirportSurvey } from '../models/airport-admin.models';
 import { RouteDocument, RouteDocumentsAsked } from '../models/route-proof.models';
 @Injectable({ providedIn: 'root' })
 export class AdminService {
   private readonly http = inject(HttpClient);
   private readonly base = `${environment.apiBaseUrl}/api/admin`;
+
+  // ── Airports ────────────────────────────────────────────────────────────────
+
+  getAirportStates(): Observable<AirportState[]> {
+    return this.http.get<AirportState[]>(`${this.base}/airports`);
+  }
+
+  /** The sheet of an airport that is not on the site yet, filled in from the world list. */
+  proposeAirport(icao: string): Observable<AirportProposal> {
+    return this.http.get<AirportProposal>(`${this.base}/airports/${encodeURIComponent(icao)}/proposal`);
+  }
+
+  saveAirport(sheet: AirportSheet): Observable<AirportState> {
+    return this.http.put<AirportState>(`${this.base}/airports/${sheet.icao}`, sheet);
+  }
+
+  /** Reads its runways and stands in OpenStreetMap. */
+  surveyAirport(icao: string): Observable<AirportSurvey> {
+    return this.http.post<AirportSurvey>(`${this.base}/airports/${icao}/ground`, null);
+  }
+
+  deleteAirport(icao: string): Observable<void> {
+    return this.http.delete<void>(`${this.base}/airports/${icao}`);
+  }
 
   // ── Settings ────────────────────────────────────────────────────────────────
 

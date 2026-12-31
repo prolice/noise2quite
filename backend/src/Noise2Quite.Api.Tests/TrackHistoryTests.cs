@@ -693,7 +693,7 @@ public class TrackHistoryTests
     }
 
     /// <summary>The runner of the agent on the folder of this history. The archives are never reached.</summary>
-    private static Task<bool> Run(History history, RunRequest? request, Func<CancellationToken, Task>? stations = null)
+    private static Task<bool> Run(History history, RunRequest? request, Func<CancellationToken, Task<IReadOnlyList<ActiveAirport>>>? recorded = null)
     {
         var services = history.Api.Services;
         var logs     = LoggerFactory.Create(b => b.AddProvider(new RunLogProvider()));
@@ -701,7 +701,7 @@ public class TrackHistoryTests
         var recorder = new TrackRecorder(new HttpClient(new NoWeb()), logs.CreateLogger<TrackRecorder>(), new TrackedAirport("EBCI", Lat, Lon, ElevationM), new TrackArea()) { RetryDelay = TimeSpan.Zero };
         var noise    = ActivatorUtilities.CreateInstance<NoiseRecorder>(services, logs.CreateLogger<NoiseRecorder>());
         return new NightRunner(recorder, tracks, services.GetRequiredService<TrackHistoryService>(), noise, services.GetRequiredService<Airports>(),
-            services.GetRequiredService<IRunStore>(), logs.CreateLogger<NightRunner>(), stations ?? (_ => Task.CompletedTask)).RunAsync(request, 3, default);
+            services.GetRequiredService<IRunStore>(), logs.CreateLogger<NightRunner>(), recorded ?? (_ => Task.FromResult<IReadOnlyList<ActiveAirport>>([services.GetRequiredService<Airports>().Default]))).RunAsync(request, 3, default);
     }
 
     private sealed class NoWeb : HttpMessageHandler

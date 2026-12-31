@@ -58,6 +58,7 @@ public static class NightEndpoints
                         NightAnswer.Asked     => Results.Accepted(),
                         NightAnswer.Busy      => Results.Problem("A run is already in progress or waiting. Try again when it has ended.", statusCode: 409),
                         NightAnswer.NoStation => Results.NotFound(),
+                        NightAnswer.NotRecorded => Results.Problem("This airport is not recorded at night: turn it on in the page Airports.", statusCode: 400),
                         _ => Results.Problem($"Ask for past days that are still kept, and {NightConsoleService.MaxFlightDays} days at most when the flights are read again.", statusCode: 400),
                     };
                 }

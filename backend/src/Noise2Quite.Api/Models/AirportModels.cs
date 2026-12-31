@@ -16,7 +16,7 @@ public sealed record AirportRecord(
     double? ElevationM = null
 );
 
-/// <summary>One direction of a runway, at its threshold.</summary>
+/// <summary>One direction of a runway, where it begins.</summary>
 /// <param name="Bearing">Degrees from true north, in the direction of use.</param>
 public sealed record RunwayEnd(string Id, double Lat, double Lon, double Bearing, double? ElevationFt = null);
 public sealed record AirportRunway(string Id, double LengthM, double? WidthM, IReadOnlyList<RunwayEnd> Ends);
@@ -48,6 +48,8 @@ public sealed record AirportSheet
     public IReadOnlyList<AirportRunway> Runways { get; init; } = [];
     /// <summary>Visitors may choose it. Otherwise only administrators see it, while they prepare it.</summary>
     public bool    Open     { get; init; }
+    /// <summary>The night agent saves its flights and computes its noise. Without it, the airport only has what is already saved.</summary>
+    public bool    Nightly  { get; init; }
 
     /// <summary>Why this sheet cannot be used, null when it can.</summary>
     public string? Error()
@@ -90,8 +92,15 @@ public sealed record ActiveAirport
     public double? GeoidUndulationM { get; init; }
     public string  Timezone   { get; init; } = "Europe/Brussels";
     public bool    Open       { get; init; } = true;
+    public bool    Nightly    { get; init; } = true;
     public IReadOnlyList<AirportRunway> Runways { get; init; } = [];
     public string? Iata       { get; init; }
+
+    public AirportSheet Sheet => new()
+    {
+        Icao = Icao, Iata = Iata, Name = Name, City = City, Country = Country, Lat = Lat, Lon = Lon, RadiusKm = RadiusKm,
+        ElevationM = ElevationM, GeoidUndulationM = GeoidUndulationM, Timezone = Timezone, Open = Open, Nightly = Nightly, Runways = Runways,
+    };
 
     private const double KmPerDegLat = 111.32;
     public double Lamin => Math.Round(Lat - RadiusKm / KmPerDegLat, 6);
@@ -102,7 +111,7 @@ public sealed record ActiveAirport
     public static ActiveAirport Of(AirportSheet s) => new()
     {
         Icao = s.Icao, Iata = s.Iata, Name = s.Name, City = s.City, Country = s.Country, Lat = s.Lat, Lon = s.Lon, RadiusKm = s.RadiusKm,
-        ElevationM = s.ElevationM, GeoidUndulationM = s.GeoidUndulationM, Timezone = s.Timezone, Open = s.Open, Runways = s.Runways,
+        ElevationM = s.ElevationM, GeoidUndulationM = s.GeoidUndulationM, Timezone = s.Timezone, Open = s.Open, Nightly = s.Nightly, Runways = s.Runways,
     };
 }
 

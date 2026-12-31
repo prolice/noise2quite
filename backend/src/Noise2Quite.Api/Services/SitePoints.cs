@@ -8,16 +8,19 @@ public static class SitePoints
 {
     /// <summary>The public stations of the site near an airport, for who has no database: Noise2Quite.TrackAgent.</summary>
     public static async Task<IReadOnlyList<VirtualNoisePoint>> ReadAsync(HttpClient http, string siteApi, double lat, double lon, double radiusKm, CancellationToken ct)
+        => Read(await GetAsync(http, siteApi, "/api/points", ct), lat, lon, radiusKm);
+
+    public static async Task<string> GetAsync(HttpClient http, string siteApi, string path, CancellationToken ct)
     {
         // The API sleeps without visitors: it can take a minute to wake up.
         for (var attempt = 1; ; attempt++)
             try
             {
-                using var answer = await http.GetAsync(siteApi.TrimEnd('/') + "/api/points", ct);
+                using var answer = await http.GetAsync(siteApi.TrimEnd('/') + path, ct);
                 answer.EnsureSuccessStatusCode();
-                return Read(await answer.Content.ReadAsStringAsync(ct), lat, lon, radiusKm);
+                return await answer.Content.ReadAsStringAsync(ct);
             }
-            catch (Exception ex) when (attempt < 4 && !ct.IsCancellationRequested && ex is HttpRequestException or TaskCanceledException)
+            catch (Exception ex) when (attempt < 4 && !ct.IsCancellationRequested && ex is HttpRequestException { StatusCode: not System.Net.HttpStatusCode.NotFound } or TaskCanceledException)
             {
                 await Task.Delay(TimeSpan.FromSeconds(20), ct);
             }

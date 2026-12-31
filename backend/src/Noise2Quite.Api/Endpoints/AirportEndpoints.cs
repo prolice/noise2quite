@@ -31,6 +31,13 @@ public static class AirportEndpoints
              .WithSummary("The airport of the request, or the default one, with its bounding box and stations.")
              .Produces<ActiveAirportDto>(200);
 
+        // Asked by the night agent, which has no account. It names the airports being prepared too: nothing here is secret or personal.
+        group.MapGet("/recorded", (Airports airports, PointsDataService points, Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions> json) =>
+                Results.Ok(RecordedAirports.Of(airports, points, json.Value.SerializerOptions)))
+             .WithName("GetRecordedAirports").AllowAnonymous().RequireRateLimiting(RateLimits.Expensive)
+             .WithSummary("The airports whose flights are saved at night, with their ground map and their public stations.")
+             .Produces<IReadOnlyList<RecordedAirport>>(200);
+
         // GET /api/airports/{icao}
         group.MapGet("/{icao}", GetByIcao)
              .WithName("GetAirportByIcao").AllowAnonymous()

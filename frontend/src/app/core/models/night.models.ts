@@ -17,9 +17,9 @@ export interface NightOverview {
 
 export type RunState = 'Running' | 'Done' | 'Failed' | 'Skipped';
 export interface RunRequest {
-  id: string; askedUtc: string; askedBy: string | null; from: string; to: string; flights: boolean; pointId: string | null; onlyMissing: boolean;
+  id: string; askedUtc: string; askedBy: string | null; from: string; to: string; flights: boolean; pointId: string | null; onlyMissing: boolean; airport?: string | null;
 }
-export interface RunStep { kind: 'Flights' | 'Noise' | 'Links'; date: string; state: RunState; count: number; seconds: number; message: string | null }
+export interface RunStep { kind: 'Flights' | 'Noise' | 'Links'; date: string; state: RunState; count: number; seconds: number; message: string | null; airport?: string | null }
 export interface RunLine { utc: string; level: string; text: string }
 export interface NightRun {
   id: string; request: RunRequest | null; startUtc: string; endUtc: string | null; seenUtc: string; state: RunState;

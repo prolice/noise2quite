@@ -339,13 +339,13 @@ export class ApiService {
   // ── VNP CRUD ────────────────────────────────────────────────────────────────
 
   /** GET /api/points/admin – the points this user sees, including disabled */
-  getAllPointsRaw(): Observable<NoisePointList> {
-    return this.http.get<NoisePointList>(`${this.base}/api/points/admin`);
+  getAllPointsRaw(airport?: string): Observable<NoisePointList> {
+    return this.http.get<NoisePointList>(`${this.base}/api/points/admin`, { params: airport ? { airport } : {} });
   }
 
   /** POST /api/points/admin – create */
-  createPoint(p: VirtualNoisePointRaw): Observable<VirtualNoisePointRaw> {
-    return this.http.post<VirtualNoisePointRaw>(`${this.base}/api/points/admin`, p);
+  createPoint(p: VirtualNoisePointRaw, airport?: string): Observable<VirtualNoisePointRaw> {
+    return this.http.post<VirtualNoisePointRaw>(`${this.base}/api/points/admin`, p, { params: airport ? { airport } : {} });
   }
 
   /** PUT /api/points/admin/{id} – update */
@@ -355,9 +355,9 @@ export class ApiService {
   }
 
   /** DELETE /api/points/admin/{id} – delete */
-  deletePoint(id: string): Observable<void> {
+  deletePoint(id: string, airport?: string): Observable<void> {
     return this.http.delete<void>(
-      `${this.base}/api/points/admin/${encodeURIComponent(id)}`);
+      `${this.base}/api/points/admin/${encodeURIComponent(id)}`, { params: airport ? { airport } : {} });
   }
 
   // ── Footprint profile ────────────────────────────────────────────────────

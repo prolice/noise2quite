@@ -19,5 +19,6 @@
       ]
     }
   ],
-  "open": true
+  "open": true,
+  "nightly": true
 }

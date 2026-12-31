@@ -19,8 +19,9 @@ public sealed class TrackAgentOptions
     /// </summary>
     public int    KeepDays       { get; init; } = 31;
 
+    /// <summary>For "record", and the place of the journal. The airports recorded are those chosen on the site.</summary>
     public string Airport        { get; init; } = "EBCI";
-    /// <summary>Address of the API, which knows the stations changed online. Empty: those of the shipped file.</summary>
+    /// <summary>Address of the API, which knows the airports to record and their stations. Empty: the first airport, with its shipped files.</summary>
     public string SiteApi        { get; init; } = "";
 
     public double Lat            { get; init; } = 50.4592;

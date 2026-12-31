@@ -8,6 +8,8 @@ import { AuthService } from '../../../core/auth/auth.service';
 import { HistoryDay, HistoryTrack } from '../../../core/models/history.models';
 import { DEFAULT_SETTINGS, Listening, PrivateStation, Station, StationTrial, StationZone } from '../../../core/models/station.models';
 import { AdminService } from '../../../core/services/admin.service';
+import { aeroOf } from '../../../core/airport/aero-of-sheet';
+import { AirportService } from '../../../core/services/airport.service';
 import { ApiService } from '../../../core/services/api.service';
 import { ThemeService } from '../../../core/theme.service';
 import { LocalFrame } from '../../map/three-d/local-frame';
@@ -17,8 +19,6 @@ import type { StationScene } from './station-scene';
 import { locale, TextPipe, tr, colon } from '../../../core/i18n/i18n';
 
 const PLOT = { w: 700, h: 210, left: 38, right: 12, top: 12, bottom: 26 };
-/** The highest ground around Charleroi, when that of a station is not known. */
-const GROUND_M = 187;
 /** A station that loses this share of its passes is probably not meant to have these settings. */
 const TOO_MANY_LOST = 0.3;
 
@@ -75,6 +75,11 @@ export class AdminStationsComponent {
   setZone(zone: string): void { this.setOnly({ zone: (zone || null) as StationZone | null }); }
   accept(s: Suggestion): void { this.change(t => ({ ...t, settings: { ...t.settings, ...s.settings } })); this.run(); }
 
+  private readonly airport = inject(AirportService);
+  private stripsOfSheet = (): RunwayStrip[] => (aeroOf(this.airport.active())?.runways ?? []).map(r => ({ id: r.id, pavement: r.pavement! }));
+  /** When the ground of a station is not known: that of the others. */
+  private readonly groundM = computed(() => Math.max(0, ...this.stations().map(s => s.groundM ?? 0)));
+
   // ── Flights ───────────────────────────────────────────────────────────────
   private readonly tracks = signal<HistoryTrack[]>([]);
   readonly flying  = signal(false);
@@ -82,7 +87,7 @@ export class AdminStationsComponent {
     const s = this.station();
     if (!s) return [];
     const frame = new LocalFrame(s.lat, s.lon);
-    return this.tracks().map(t => flownOf(t, frame, s.groundM ?? GROUND_M)).filter(f => f !== null).sort((a, b) => a.startUtc - b.startUtc);
+    return this.tracks().map(t => flownOf(t, frame, s.groundM ?? this.groundM())).filter(f => f !== null).sort((a, b) => a.startUtc - b.startUtc);
   });
   readonly crossing = computed(() => {
     const [now, tried, flights] = [this.present(), this.tried(), this.flown()];
@@ -161,7 +166,7 @@ export class AdminStationsComponent {
     this.api.getHistoryDays().subscribe({
       next: d => {
         const past = d.days.filter(x => x.tracks > 0).sort((a, b) => b.date.localeCompare(a.date));
-        this.http.get<{ runways?: RunwayStrip[] }>(`aero/${d.airport.toLowerCase()}.json`).subscribe({ next: a => this.runways.set(a.runways ?? []), error: () => {} });
+        this.http.get<{ runways?: RunwayStrip[] }>(`aero/${d.airport.toLowerCase()}.json`).subscribe({ next: a => this.runways.set(a.runways ?? []), error: () => this.runways.set(this.stripsOfSheet()) });
         this.timezone.set(d.timezone); this.days.set(past);
         if (past.length) this.setDate(past[0].date);
       },

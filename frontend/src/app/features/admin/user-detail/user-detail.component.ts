@@ -29,6 +29,7 @@ import { TextPipe, tr } from '../../../core/i18n/i18n';
           <a class="admin-topbar__nav-link admin-topbar__nav-link--active"
              routerLink="/admin">{{ 'Users' | t }}</a>
           <a class="admin-topbar__nav-link" routerLink="/admin/access-levels">{{ 'Roles' | t }}</a>
+          <a class="admin-topbar__nav-link" routerLink="/admin/airports">{{ 'Airports' | t }}</a>
           <a class="admin-topbar__nav-link" routerLink="/admin/nights">{{ 'Night runs' | t }}</a>
           <a class="admin-topbar__nav-link" routerLink="/admin/stations">{{ 'Stations' | t }}</a>
           <a class="admin-topbar__nav-link" routerLink="/admin/measures">{{ 'Measures' | t }}</a>
