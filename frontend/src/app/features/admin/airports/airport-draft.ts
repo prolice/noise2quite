@@ -46,7 +46,7 @@ export function shownOf(s: AirportState): Shown[] {
   const flights = s.lastDay !== null;
   const line = (what: string, shown: boolean, yes: string, no: string): Shown => ({ what, shown, why: shown ? yes : no });
   return [
-    line(tr('Flights of the past days: replay and tracks'), flights, tr('Saved until {0}.', s.lastDay ?? ''), tr('The night agent has not saved any flight here yet.')),
+    line(tr('Flights of the past days: replay and tracks'), flights, tr('Saved until {0}.', s.lastDay ?? ''), s.sheet.nightly ? tr('They come after the next night run.') : tr('The recording at night is off.')),
     line(tr('Noise at the stations'), s.stations > 0 && flights, tr('Stations: {0}.', s.stations), s.stations ? tr('It needs the flights.') : tr('Place a station.')),
     line(tr('Runways on the map'), s.knows.runways, tr('Runways: {0}.', s.sheet.runways.length), tr('Read or draw the runways.')),
     line(tr('Landings down to the stand, and departures from it'), s.knows.ground, tr('Stands: {0}.', s.stands ?? 0), tr('Read the ground in OpenStreetMap.')),

@@ -223,6 +223,21 @@ public class TrackRecorderTests
         day.Tracks.Where(t => t.Icao24 == "4cadc4").Select(t => t.Rebuilt).Should().Equal(false, true);
     }
 
+    /// <summary>The download is the long part: one is enough for every airport. One without weather does not stop the others.</summary>
+    [Fact]
+    public async Task SeveralAirports_AreReadInOnePass()
+    {
+        var (web, store) = (Web(Archive), new Store());
+        TrackedAirport here = new("EBCI", Lat, Lon, 187), dry = new("XXXX", Lat, Lon, 187);
+        var one  = (await Recorder(Web(Archive)).ReadAsync(Day, default))!;
+        var both = (await Recorder(web).ReadAsync(Day, [here, dry], default))!;
+        both[0].Day!.Tracks.Select(t => (t.Icao24, t.StartUtc, t.Points.Length)).Should().Equal(one.Tracks.Select(t => (t.Icao24, t.StartUtc, t.Points.Length)));
+        (both[1].Day, both[1].Error).Should().Match<(TrackDay?, Exception?)>(r => r.Item1 == null && r.Item2 is InvalidDataException);
+
+        await FluentActions.Awaiting(() => Recorder(web).SaveAsync(store, [here, dry], [Day], false, null, default)).Should().ThrowAsync<AggregateException>();
+        store.Saved.Should().ContainSingle().Which.Airport.Should().Be("EBCI");
+    }
+
     private sealed class Store : ITrackStore
     {
         public List<TrackDay> Saved { get; } = [];

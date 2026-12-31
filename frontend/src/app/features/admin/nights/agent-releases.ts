@@ -6,6 +6,13 @@ import { Release } from '../../../core/releases/release.model';
  */
 export const AGENT_RELEASES: Release[] = [
   {
+    version: '0.10.0-alpha', date: '2026-12-31', title: 'Several airports',
+    changes: [
+      { kind: 'new', text: 'Records every airport chosen in the page Airports, not only Charleroi. The archive of a day is downloaded once for all of them.' },
+      { kind: 'better', text: 'An airport that fails, for example without weather reports, does not stop the others. The journal says which airport each step is about.' },
+    ],
+  },
+  {
     version: '0.9.0-alpha', date: '2026-12-27', title: 'Thrust of an aircraft that gains speed',
     changes: [{ kind: 'fixed', text: 'The thrust of a climbing aircraft counts its acceleration. The past 30 days are computed again at every station, at the next run. Until this version runs, the site has no saved levels for the new model.' }],
   },

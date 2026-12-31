@@ -123,6 +123,7 @@ export class AdminAirportsComponent {
   text(field: TextField, value: string): void {
     this.draft.update(d => d && { ...d, [field]: field === 'iata' ? value.trim().toUpperCase() || null : value });
   }
+  nightly(on: boolean): void { this.draft.update(d => d && { ...d, nightly: on }); }
   number(field: NumberField, value: string): void {
     const n = value.trim() === '' ? NaN : Number(value);
     if (Number.isFinite(n)) this.draft.update(d => d && { ...d, [field]: n });

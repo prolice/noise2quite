@@ -3,6 +3,8 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Noise2Quite.Api.Data;
 using Noise2Quite.Api.Endpoints;
 using Noise2Quite.Api.Models;
@@ -103,6 +105,47 @@ public sealed class AirportWizardTests : IDisposable
         await admin.DeleteAsync("/api/points/admin/L1?airport=EBLG");
         (await admin.DeleteAsync("/api/admin/airports/EBLG")).StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await admin.GetFromJsonAsync<List<AirportState>>("/api/admin/airports"))!.Should().ContainSingle();
+    }
+
+    /// <summary>The choice of the night is in the sheet. The agent reads it on the site, with the ground and the stations.</summary>
+    [Fact]
+    public async Task TheAgent_RecordsTheAirportsChosen_AndNoOther()
+    {
+        var admin    = await _api.SignInAsync("admin", AdminSeeder.DevelopmentPassword);
+        var services = _api.Services;
+        var files    = services.GetRequiredService<ResourcePathResolver>();
+        async Task<(IReadOnlyList<ActiveAirport> Recorded, Airports Airports, PointsDataService Points)> Agent()
+        {
+            var airports = new Airports(NullLogger<Airports>.Instance, files);
+            var points   = new PointsDataService(NullLogger<PointsDataService>.Instance, services.GetRequiredService<IOptions<TrafficPollerOptions>>(), files, airports);
+            return (await RecordedAirports.ReadAsync(_api.CreateClient(), "http://localhost", airports, points, 40, default), airports, points);
+        }
+        (await Agent()).Recorded.Select(a => a.Icao).Should().Equal("EBCI");
+
+        var sheet = (await admin.GetFromJsonAsync<AirportProposal>("/api/admin/airports/EBLG/proposal"))!.Sheet;
+        sheet.Nightly.Should().BeFalse("it is asked, never assumed");
+        (await admin.PutAsJsonAsync("/api/admin/airports/EBLG", sheet)).EnsureSuccessStatusCode();
+        (await admin.PostAsync("/api/admin/airports/EBLG/ground", null)).EnsureSuccessStatusCode();
+        (await admin.PostAsJsonAsync("/api/points/admin/?airport=EBLG", new { id = "LGG1", name = "Grâce", lat = 50.65, lon = 5.47, enabled = true, isPublic = true })).EnsureSuccessStatusCode();
+        (await Agent()).Recorded.Should().ContainSingle();
+
+        (await admin.PutAsJsonAsync("/api/admin/airports/EBLG", sheet with { Nightly = true })).EnsureSuccessStatusCode();
+        var (recorded, known, stations) = await Agent();
+        recorded.Select(a => a.Icao).Should().Equal("EBCI", "EBLG");
+        known.GroundOf("EBLG").Should().NotBeNull();
+        var site = services.GetRequiredService<Airports>();
+        foreach (var airport in recorded)
+        {
+            IEnumerable<string> Series(Airports from, PointsDataService points)
+            {
+                using (from.Use(airport)) return points.VisibleTo(null).Where(p => p.Enabled).Select(p => points.SeriesOf(airport.Icao, p)).ToList();
+            }
+            Series(known, stations).Should().NotBeEmpty().And.BeEquivalentTo(Series(site, services.GetRequiredService<PointsDataService>()));
+        }
+
+        // Charleroi can be left out too.
+        (await admin.PutAsJsonAsync("/api/admin/airports/EBCI", site.Default.Sheet with { Nightly = false })).EnsureSuccessStatusCode();
+        (await Agent()).Recorded.Select(a => a.Icao).Should().Equal("EBLG");
     }
 
     [Fact]

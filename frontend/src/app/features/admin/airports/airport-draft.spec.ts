@@ -4,7 +4,7 @@ import { ActiveAirportDto } from '../../../core/models/airport.models';
 import { aeroOf, runwaySize } from '../../../core/airport/aero-of-sheet';
 import { measured, nameOf, newRunway, nextStation, shownOf } from './airport-draft';
 
-const sheet: AirportSheet = { icao: 'EBLG', iata: 'LGG', name: 'Liège', city: 'Liège', country: 'Belgium', lat: 50.6374, lon: 5.4432, timezone: 'Europe/Brussels', elevationM: 201, geoidUndulationM: null, radiusKm: 70, runways: [], open: false };
+const sheet: AirportSheet = { icao: 'EBLG', iata: 'LGG', name: 'Liège', city: 'Liège', country: 'Belgium', lat: 50.6374, lon: 5.4432, timezone: 'Europe/Brussels', elevationM: 201, geoidUndulationM: null, radiusKm: 70, runways: [], open: false, nightly: false };
 const state = (more: Partial<AirportState> = {}): AirportState => ({ sheet, shipped: false, default: false, stations: 0, stands: null, groundOnline: false, routes: false, charts: false, lastDay: null,
   knows: { stations: false, ground: false, runways: false, satelliteAltitude: false, forecast: false }, ...more });
 
@@ -34,6 +34,11 @@ describe('what visitors will find', () => {
     const all = shownOf(state());
     expect(all.some(x => x.shown)).toBe(false);
     expect(all.every(x => x.why)).toBe(true);
+  });
+  it('says whether the flights are awaited or turned off', () => {
+    const [off, on] = [shownOf(state())[0], shownOf(state({ sheet: { ...sheet, nightly: true } }))[0]];
+    expect([off.shown, on.shown]).toEqual([false, false]);
+    expect(on.why).not.toBe(off.why);
   });
   it('needs the flights for the noise and the forecast, not for the runways', () => {
     const ready = { stations: 2, stands: 40, knows: { stations: true, ground: true, runways: true, satelliteAltitude: false, forecast: true } };

@@ -58,14 +58,16 @@ builder.Services.AddSingleton<IRunStore>(sp =>
     return new CosmosRunStore(tracks, tracks.Database.GetContainer("requests"), options.Airport);
 });
 builder.Services.AddSingleton<ILoggerProvider, RunLogProvider>();
-builder.Services.AddSingleton<Func<CancellationToken, Task>>(sp => async ct =>
+builder.Services.AddSingleton<Func<CancellationToken, Task<IReadOnlyList<ActiveAirport>>>>(sp => async ct =>
 {
+    var airports = sp.GetRequiredService<Airports>();
     if (options.SiteApi.Length > 0)
     {
         using var http = sp.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(SitePoints));
-        sp.GetRequiredService<PointsDataService>().Use(await SitePoints.ReadAsync(http, options.SiteApi, options.Lat, options.Lon, options.TrackRadiusKm, ct));
+        return await RecordedAirports.ReadAsync(http, options.SiteApi, airports, sp.GetRequiredService<PointsDataService>(), options.TrackRadiusKm, ct);
     }
-    else sp.GetRequiredService<ILogger<NightRunner>>().LogWarning("[Noise] Tracks:SiteApi is empty: the stations changed online are not known.");
+    sp.GetRequiredService<ILogger<NightRunner>>().LogWarning("[Noise] Tracks:SiteApi is empty: the airports and stations changed online are not known.");
+    return [airports.Default];
 });
 builder.Services.AddSingleton<NightRunner>();
 
@@ -82,9 +84,12 @@ if (noiseFolder is not null && args[0] == "watch")
 }
 if (noiseFolder is not null)
 {
-    await app.Services.GetRequiredService<Func<CancellationToken, Task>>()(default);
+    var recorded = await app.Services.GetRequiredService<Func<CancellationToken, Task<IReadOnlyList<ActiveAirport>>>>()(default);
     var (watch, today) = (System.Diagnostics.Stopwatch.StartNew(), DateOnly.FromDateTime(DateTime.Now));
-    var saved = await app.Services.GetRequiredService<NoiseRecorder>().SaveAsync(today.AddDays(1 - options.KeepDays), today.AddDays(-1), false, null, null, default);
+    var saved = 0;
+    foreach (var airport in recorded)
+        using (app.Services.GetRequiredService<Airports>().Use(airport))
+            saved += await app.Services.GetRequiredService<NoiseRecorder>().SaveAsync(today.AddDays(1 - options.KeepDays), today.AddDays(-1), false, null, null, default);
     Console.WriteLine($"{saved} days of a station in {watch.Elapsed.TotalSeconds:0} s, {Environment.WorkingSet / 1_000_000} MB");
     return 0;
 }

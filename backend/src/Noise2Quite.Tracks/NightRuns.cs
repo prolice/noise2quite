@@ -10,13 +10,14 @@ namespace Noise2Quite.Tracks;
 /// <param name="Flights">Read the flights again from the archives (minutes per day) before the noise.</param>
 /// <param name="PointId">Only this station. Null: all the public ones.</param>
 /// <param name="OnlyMissing">Flights and noise that are already there stay as they are.</param>
-public sealed record RunRequest(string Id, DateTime AskedUtc, string? AskedBy, DateOnly From, DateOnly To, bool Flights, string? PointId = null, bool OnlyMissing = false);
+/// <param name="Airport">Null: the first airport of the site.</param>
+public sealed record RunRequest(string Id, DateTime AskedUtc, string? AskedBy, DateOnly From, DateOnly To, bool Flights, string? PointId = null, bool OnlyMissing = false, string? Airport = null);
 
 public enum RunKind  { Flights, Noise, Links }
 public enum RunState { Running, Done, Failed, Skipped }
 
 /// <param name="Count">Passages for the flights, stations for the noise.</param>
-public sealed record RunStep(RunKind Kind, DateOnly Date, RunState State, int Count, double Seconds, string? Message = null);
+public sealed record RunStep(RunKind Kind, DateOnly Date, RunState State, int Count, double Seconds, string? Message = null, string? Airport = null);
 
 public sealed record RunLine(DateTime Utc, string Level, string Text);
 
@@ -38,7 +39,7 @@ public sealed record NightRun(
 public interface IRunProgress
 {
     void Plan(int steps);
-    void Start(RunKind kind, DateOnly date);
+    void Start(RunKind kind, DateOnly date, string airport);
     void End(RunState state, int count, string? message = null);
 }
 

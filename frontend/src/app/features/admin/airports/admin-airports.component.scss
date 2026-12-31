@@ -9,6 +9,7 @@
 .map { height: calc(100dvh - 240px); min-height: 420px; border: 1px solid var(--line); border-radius: 14px; z-index: 0; &.is-aiming { cursor: crosshair; } }
 .fields { display: grid; grid-template-columns: 1fr 1fr; gap: .7rem; } .wide-field { grid-column: 1 / -1; }
 label { display: grid; gap: .2rem; color: var(--soft); font-size: .8rem; small { line-height: 1.4; } } input.pick { width: 100%; box-sizing: border-box; } .short { width: 5.5rem !important; }
+.night { display: grid; gap: .6rem; margin: 0; padding: .6rem .9rem .9rem; border: 1px solid var(--line); border-radius: 10px; legend { font-weight: 700; font-size: .88rem; } label { display: flex; gap: .6rem; align-items: start; cursor: pointer; } input { margin-top: .15rem; accent-color: var(--accent); } b { color: var(--ink); font-size: .86rem; } small { display: block; } }
 .runway { display: flex; flex-wrap: wrap; align-items: end; gap: .6rem; margin: 0; padding: .5rem .8rem .8rem; border: 1px solid var(--line); border-radius: 10px; legend { font-weight: 700; font-size: .88rem; } .say { padding-bottom: .6rem; } }
 .placing { display: flex; flex-wrap: wrap; align-items: end; gap: .6rem; padding: .8rem; border: 1px solid var(--accent); border-radius: 10px; }
 .list { display: grid; gap: .4rem; margin: 0; padding: 0; list-style: none; max-height: 46vh; overflow-y: auto;

@@ -32,7 +32,7 @@ public sealed record NightRunItem(NightRun Run, bool Cut);
 /// <param name="OnlyMissing">Nothing again: only the flights and the noise that are not there.</param>
 public sealed record NightAsk(DateOnly From, DateOnly To, bool Flights = false, string? PointId = null, bool OnlyMissing = false);
 
-public enum NightAnswer { Asked, Busy, WrongDays, NoStation }
+public enum NightAnswer { Asked, Busy, WrongDays, NoStation, NotRecorded }
 
 /// <summary>What the console of the administrators shows of Noise2Quite.TrackAgent, and what they ask it.</summary>
 public sealed class NightConsoleService(
@@ -109,6 +109,7 @@ public sealed class NightConsoleService(
     public async Task<NightAnswer> AskAsync(NightAsk ask, string? who, CancellationToken ct)
     {
         var airport = airports.Current;
+        if (!airport.Nightly) return NightAnswer.NotRecorded;
         var today   = TrackHistoryService.DateAt(airport, history.Now);
         var count   = ask.To.DayNumber - ask.From.DayNumber + 1;
         if (count < 1 || ask.To >= today || ask.From < today.AddDays(-history.MemberDays) || ask is { Flights: true, OnlyMissing: false } && count > MaxFlightDays) return NightAnswer.WrongDays;
@@ -121,7 +122,7 @@ public sealed class NightConsoleService(
             var now = history.Now.UtcDateTime;
             var all = await runs.ListAsync(now.AddDays(-2), ct);
             if (all.Any(r => r.State == RunState.Running && !r.IsCut(now)) || Waiting(await runs.RequestsAsync(ct), all, now).Count > 0) return NightAnswer.Busy;
-            await runs.AskAsync(new RunRequest($"{CosmosRunStore.IdOf(now)}-{Guid.NewGuid():N}"[..27], now, who, ask.From, ask.To, ask.Flights, point?.Id, ask.OnlyMissing), ct);
+            await runs.AskAsync(new RunRequest($"{CosmosRunStore.IdOf(now)}-{Guid.NewGuid():N}"[..27], now, who, ask.From, ask.To, ask.Flights, point?.Id, ask.OnlyMissing, airport.Icao), ct);
             return NightAnswer.Asked;
         }
         finally { _asking.Release(); }

@@ -398,7 +398,7 @@
               <div class="runs__more">
                 @if (full.steps.length) {
                   <table class="plain"><thead><tr><th>{{ 'Step' | t }}</th><th>{{ 'Day' | t }}</th><th>{{ 'Result' | t }}</th><th>{{ 'Time' | t }}</th></tr></thead><tbody>
-                    @for (s of full.steps; track $index) { <tr><td>{{ kinds[s.kind] ?? s.kind }}</td><td>{{ s.date }}</td>
+                    @for (s of full.steps; track $index) { <tr><td>{{ kinds[s.kind] ?? s.kind }}</td><td>{{ s.airport }} {{ s.date }}</td>
                       <td>{{ s.state === 'Done' ? '✓ ' + ((s.kind === 'Flights' ? '{0} flights' : '{0} stations') | t:s.count) + (s.message ? ' · ' + said(s.message) : '') : (s.state === 'Failed' ? '✕ ' : '– ') + (said(s.message ?? '')) }}</td><td>{{ lasting(s.seconds) }}</td></tr> }
                   </tbody></table>
                 }

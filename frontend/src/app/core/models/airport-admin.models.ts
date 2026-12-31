@@ -9,6 +9,8 @@ export interface AirportSheet {
   radiusKm: number; runways: AirportRunway[];
   /** Visitors may choose it. */
   open: boolean;
+  /** The night agent saves its flights and computes its noise. */
+  nightly: boolean;
 }
 export interface AirportState {
   sheet: AirportSheet; shipped: boolean; default: boolean; knows: ActiveAirportDto['knows']; stations: number;

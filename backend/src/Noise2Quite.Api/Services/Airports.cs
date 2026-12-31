@@ -67,6 +67,14 @@ public sealed class Airports
         _all = ByCode(_shipped.Concat(saved.Select(s => Read(s.Value, s.Key)).OfType<ActiveAirport>()));
     }
 
+    /// <summary>For Noise2Quite.TrackAgent, which has no database: the airports to record, as the site gives them.</summary>
+    public void Take(IReadOnlyList<(AirportSheet Sheet, string? Ground)> given)
+    {
+        if (_scopes is not null) throw new InvalidOperationException("The airports come from the database.");
+        _grounds = given.Where(g => g.Ground is not null).ToDictionary(g => g.Sheet.Icao, g => g.Ground!, StringComparer.OrdinalIgnoreCase);
+        _all     = ByCode(_shipped.Concat(given.Where(g => g.Sheet.Error() is null).Select(g => ActiveAirport.Of(g.Sheet))));
+    }
+
     /// <summary>The ground map read online for this airport; it comes before the shipped one.</summary>
     public string? GroundOf(string icao) => _grounds.GetValueOrDefault(icao);
 

@@ -10,6 +10,7 @@ export const SITE_RELEASES: Release[] = [
     changes: [
       { kind: 'new', text: 'Administrators: the new page Airports adds an airport in five steps, without changing the program: its sheet, its runways and stands read in OpenStreetMap, its stations placed on the map, what is optional, then a list of what visitors will find.' },
       { kind: 'new', text: 'Administrators: a new airport stays in preparation, seen by administrators only, until it is opened. It can be closed again.' },
+      { kind: 'new', text: 'Administrators: each airport has the choice of being recorded every night or not.' },
       { kind: 'better', text: 'The runways of an airport added this way are drawn on the map, flat and in 3D.' },
     ],
   },
