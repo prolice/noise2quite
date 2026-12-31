@@ -1,0 +1,134 @@
+<app-admin-page active="/admin/airports">
+  <h1>{{ 'Airports of the site' | t }}</h1>
+  <p class="intro">{{ 'Each airport is described here, never in the code. What is not known of an airport is simply not shown to visitors. A new airport is seen by administrators only until you open it.' | t }}</p>
+  @if (note(); as n) { <p class="tell" [class.tell--bad]="n.bad" role="status">{{ n.text }}</p> }
+
+  @if (draft(); as d) {
+    <div class="head">
+      <button type="button" class="b" (click)="leave()">← {{ sure() === 'leave' ? ('Leave without saving' | t) : ('All airports' | t) }}</button>
+      <h2>{{ d.icao }} · {{ d.name || ('New airport' | t) }}</h2>
+      <span class="badge" [class.badge--open]="state()?.sheet?.open">{{ !state() ? ('Not saved yet' | t) : state()!.sheet.open ? ('Open to visitors' | t) : ('In preparation' | t) }}</span>
+    </div>
+
+    <ol class="steps">
+      @for (s of steps; track s; let i = $index) {
+        <li><button type="button" [class.is-on]="i === step()" [attr.aria-current]="i === step() ? 'step' : null" [disabled]="busy() || (!state() && i > 0)" (click)="go(i)"><b>{{ i + 1 }}</b> {{ s }}</button></li>
+      }
+    </ol>
+
+    <div class="lab wizard">
+      <section class="card">
+        @switch (step()) {
+          @case (0) {
+            <h2>{{ 'Airport' | t }}</h2>
+            <p class="say">{{ 'Filled in from the world list. Correct it if needed; the position can also be moved on the map.' | t }}</p>
+            <div class="fields">
+              <label class="wide-field">{{ 'Name' | t }} <input class="pick" maxlength="120" [value]="d.name" (change)="text('name', $any($event.target).value)"></label>
+              <label>{{ 'City' | t }} <input class="pick" maxlength="80" [value]="d.city" (change)="text('city', $any($event.target).value)"></label>
+              <label>{{ 'Country' | t }} <input class="pick" maxlength="80" [value]="d.country" (change)="text('country', $any($event.target).value)"></label>
+              <label>{{ 'IATA code' | t }} <input class="pick" maxlength="3" [value]="d.iata ?? ''" (change)="text('iata', $any($event.target).value)"></label>
+              <label>{{ 'Time zone' | t }} <input class="pick" list="ap-zones" [value]="d.timezone" (change)="text('timezone', $any($event.target).value)"></label>
+              <datalist id="ap-zones">@for (z of zones; track z) { <option [value]="z"></option> }</datalist>
+              <label>{{ 'Latitude' | t }} <input class="pick" type="number" step="any" [value]="d.lat" (change)="number('lat', $any($event.target).value)"></label>
+              <label>{{ 'Longitude' | t }} <input class="pick" type="number" step="any" [value]="d.lon" (change)="number('lon', $any($event.target).value)"></label>
+              <label>{{ 'Elevation (m)' | t }} <input class="pick" type="number" step="any" [value]="d.elevationM" (change)="number('elevationM', $any($event.target).value)"></label>
+              <label>{{ 'Radius followed (km)' | t }} <input class="pick" type="number" step="1" min="10" max="300" [value]="d.radiusKm" (change)="number('radiusKm', $any($event.target).value)"></label>
+              <label class="wide-field">{{ 'Height of the geoid (m), optional' | t }} <input class="pick" type="number" step="any" [value]="d.geoidUndulationM ?? ''" (change)="number('geoidUndulationM', $any($event.target).value)">
+                <small>{{ 'About 45 m in Belgium. It turns the altitudes given by satellites into heights above the sea. Empty: they are not used.' | t }}</small></label>
+            </div>
+          }
+          @case (1) {
+            <h2>{{ 'Runways and ground' | t }}</h2>
+            <p class="say">{{ 'Runways, taxiways and stands are read in OpenStreetMap, within 4 km of the airport. They give the end of each landing and the start of each departure, that receivers do not hear.' | t }}</p>
+            <p><button type="button" class="b b--main" [disabled]="busy() || !canSave" (click)="readGround()">{{ busy() ? ('Reading…' | t) : ('Read in OpenStreetMap' | t) }}</button></p>
+            @if (survey(); as s) { <p class="say">{{ 'Found: {0} runways, {1} taxiways, {2} stands.' | t:s.runways.length:s.taxiways:s.stands }}</p> }
+            @else if (state()?.stands !== null) { <p class="say">{{ 'Ground map in use, with {0} stands.' | t:(state()?.stands ?? 0) }}</p> }
+            @for (r of d.runways; track $index; let i = $index) {
+              <fieldset class="runway"><legend>{{ 'Runway {0}' | t:r.id }}</legend>
+                <label>{{ 'First end' | t }} <input class="pick short" maxlength="4" [value]="r.ends[0].id" (change)="nameEnd(i, 0, $any($event.target).value)"></label>
+                <label>{{ 'Other end' | t }} <input class="pick short" maxlength="4" [value]="r.ends[1].id" (change)="nameEnd(i, 1, $any($event.target).value)"></label>
+                <label>{{ 'Width (m)' | t }} <input class="pick short" type="number" min="5" max="200" [value]="r.widthM ?? ''" (change)="width(i, $any($event.target).value)"></label>
+                <span class="say">{{ r.lengthM }} m</span>
+                <button type="button" class="b" (click)="dropRunway(i)">{{ 'Remove' | t }}</button>
+              </fieldset>
+            } @empty { <p class="empty">{{ 'No runway yet.' | t }}</p> }
+            <p class="say">{{ 'Move the ends on the map to correct them.' | t }}</p>
+            @if (drawing(); as ends) { <p class="say say--now" role="status">{{ ends.length ? ('Click the other end on the map.' | t) : ('Click the first end on the map.' | t) }} <button type="button" class="b" (click)="drawing.set(null)">{{ 'Cancel' | t }}</button></p> }
+            @else if (canSave && d.runways.length < 12) { <button type="button" class="b" (click)="drawing.set([])">{{ 'Draw a runway' | t }}</button> }
+            <p class="say"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">{{ credit }}</a></p>
+          }
+          @case (2) {
+            <h2>{{ 'Stations' | t }}</h2>
+            <p class="say">{{ 'Click the map where the noise must be computed: under the approach and departure paths, where people live. Each station gets the height of its own ground.' | t }}</p>
+            @if (placing(); as p) {
+              <form class="placing" (submit)="$event.preventDefault(); addStation()">
+                <label>{{ 'Identifier' | t }} <input class="pick short" maxlength="32" [value]="p.id" (input)="describe('id', $any($event.target).value)"></label>
+                <label>{{ 'Name' | t }} <input class="pick" maxlength="100" [value]="p.name" (input)="describe('name', $any($event.target).value)"></label>
+                <button type="submit" class="b b--main" [disabled]="busy() || !p.name.trim() || !p.id.trim()">{{ 'Add this station' | t }}</button>
+                <button type="button" class="b" (click)="placing.set(null)">{{ 'Cancel' | t }}</button>
+              </form>
+            }
+            <ul class="list">
+              @for (s of stations(); track s.id) {
+                <li><span><b>{{ s.id }}</b> {{ s.name }}</span>
+                  @if (canStations) { <button type="button" class="b" [class.b--danger]="sure() === 'station ' + s.id" [disabled]="busy()" (click)="dropStation(s.id)">{{ sure() === 'station ' + s.id ? ('Delete it for good' | t) : ('Delete' | t) }}</button> }</li>
+              } @empty { <li class="empty">{{ 'No station yet.' | t }}</li> }
+            </ul>
+            <p class="say">{{ 'Their cone and microphone are set afterwards, on real flights.' | t }} <a [href]="'#/admin/stations?airport=' + d.icao">{{ 'Settings of the stations' | t }}</a></p>
+          }
+          @case (3) {
+            <h2>{{ 'Optional' | t }}</h2>
+            <p class="say">{{ 'An airport works without any of this. These pages open on {0}.' | t:d.icao }}</p>
+            <ul class="list list--about">
+              <li><span><b>{{ 'Published routes' | t }}</b><small>{{ 'A file with the named points and routes of the official publication, loaded from the layers of the map. They are never shown to the public.' | t }}</small></span>
+                <em [class.yes]="state()?.routes">{{ state()?.routes ? ('Loaded' | t) : ('Missing' | t) }}</em><a class="b" [href]="'#/map?airport=' + d.icao">{{ 'Open the map' | t }}</a></li>
+              <li><span><b>{{ 'Official charts' | t }}</b><small>{{ 'The charts that an account hands in to see how the flights followed the routes.' | t }}</small></span>
+                <em [class.yes]="state()?.charts">{{ state()?.charts ? ('Loaded' | t) : ('Missing' | t) }}</em><a class="b" [href]="'#/admin/charts?airport=' + d.icao">{{ 'Route charts' | t }}</a></li>
+              <li><span><b>{{ 'Sound level meters' | t }}</b><small>{{ 'Real measures of the airport, to check the computed levels.' | t }}</small></span>
+                <a class="b" [href]="'#/admin/measures?airport=' + d.icao">{{ 'Measures' | t }}</a></li>
+            </ul>
+          }
+          @case (4) {
+            <h2>{{ 'What visitors will find' | t }}</h2>
+            <ul class="list list--about">
+              @for (x of shown(); track x.what) { <li [class.is-off]="!x.shown"><i aria-hidden="true">{{ x.shown ? '✓' : '–' }}</i><span><b>{{ x.what }}</b><small>{{ x.shown ? '' : ('Hidden.' | t) }} {{ x.why }}</small></span></li> }
+            </ul>
+            @if (!hasFlights()) { <p class="tell tell--warn">{{ 'The night agent does not record this airport yet. Visitors would find a map without any flight: keep it in preparation until the first days are saved.' | t }}</p> }
+            @if (state(); as s) {
+              <div class="open">
+                @if (s.default) { <p class="say">{{ 'The first airport of the site stays open.' | t }}</p> }
+                @else if (s.sheet.open) { <button type="button" class="b" [disabled]="busy() || !canSave" (click)="setOpen(false)">{{ 'Close to visitors' | t }}</button> }
+                @else { <button type="button" class="b b--main" [disabled]="busy() || !canSave" (click)="setOpen(true)">{{ sure() === 'open' ? ('Open it without flights' | t) : ('Open this airport to visitors' | t) }}</button> }
+                @if (!s.shipped && !s.sheet.open) { <button type="button" class="b" [class.b--danger]="sure() === 'delete'" [disabled]="busy() || !canSave" (click)="remove()">{{ sure() === 'delete' ? ('Delete it for good' | t) : ('Delete this airport' | t) }}</button> }
+              </div>
+            }
+          }
+        }
+        @if (!canSave) { <p class="say">{{ 'Your account can look at the airports, not change them.' | t }}</p> }
+        <div class="next">
+          @if (step() > 0) { <button type="button" class="b" [disabled]="busy()" (click)="go(step() - 1)">{{ 'Previous' | t }}</button> }
+          @if (changed() && state()) { <button type="button" class="b" [disabled]="busy() || !canSave" (click)="save()">{{ 'Save' | t }}</button> }
+          @if (step() < steps.length - 1) { <button type="button" class="b b--main" [disabled]="busy() || (changed() && !canSave)" (click)="go(step() + 1)">{{ changed() ? ('Save and continue' | t) : ('Continue' | t) }}</button> }
+        </div>
+      </section>
+      <div class="map" #map [attr.data-basemap]="dark() ? 'dark' : null" [class.is-aiming]="step() === 2 || drawing()" role="application" [attr.aria-label]="'Map of the airport' | t"></div>
+    </div>
+  } @else {
+    @if (canSave) {
+      <form class="card add" (submit)="$event.preventDefault(); start()">
+        <h2>{{ 'Add an airport' | t }}</h2>
+        <label>{{ 'ICAO code, four characters' | t }} <input class="pick short" maxlength="4" [placeholder]="example" autocomplete="off" [value]="code()" (input)="code.set($any($event.target).value)"></label>
+        <button type="submit" class="b b--main" [disabled]="busy()">{{ 'Start' | t }}</button>
+      </form>
+    }
+    <div class="cards">
+      @for (a of all(); track a.sheet.icao) {
+        <button type="button" class="card airport" (click)="edit(a.sheet.icao)">
+          <span class="airport__code">{{ a.sheet.icao }}</span><span class="badge" [class.badge--open]="a.sheet.open">{{ a.sheet.open ? ('Open to visitors' | t) : ('In preparation' | t) }}</span>
+          <b>{{ a.sheet.name }}</b><small>{{ a.sheet.city }}, {{ a.sheet.country }}</small>
+          <small>{{ 'Runways: {0}.' | t:a.sheet.runways.length }} {{ 'Stations: {0}.' | t:a.stations }} {{ a.lastDay ? ('Saved until {0}.' | t:a.lastDay) : ('No flight saved.' | t) }}</small>
+        </button>
+      }
+    </div>
+  }
+</app-admin-page>

@@ -12,7 +12,7 @@ export interface AirportDto {
   timezone:   string;
 }
 
-/** One direction of a runway, at its threshold. */
+/** One direction of a runway, where it begins. */
 export interface RunwayEnd { id: string; lat: number; lon: number; bearing: number; elevationFt?: number | null }
 export interface AirportRunway { id: string; lengthM: number; widthM?: number | null; ends: RunwayEnd[] }
 

@@ -16,7 +16,7 @@ namespace Noise2Quite.Api.Services;
 public sealed class Airports
 {
     public const string DefaultIcao = "EBCI";
-    private const string KeyPrefix = "airport:";
+    private const string KeyPrefix = "airport:", GroundPrefix = "airport-ground:";
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
 
     private readonly ILogger<Airports>     _log;
@@ -24,6 +24,7 @@ public sealed class Airports
     private readonly IReadOnlyList<ActiveAirport> _shipped;
     private readonly AsyncLocal<ActiveAirport?>   _here = new();
     private volatile IReadOnlyDictionary<string, ActiveAirport> _all;
+    private volatile IReadOnlyDictionary<string, string> _grounds = new Dictionary<string, string>();
 
     /// <param name="scopes">Without it, only the shipped sheets.</param>
     public Airports(ILogger<Airports> log, ResourcePathResolver files, IServiceScopeFactory? scopes = null)
@@ -60,20 +61,38 @@ public sealed class Airports
     {
         if (_scopes is null) return;
         using var scope = _scopes.CreateScope();
-        var saved = scope.ServiceProvider.GetRequiredService<AppDbContext>().AppSettings.AsNoTracking()
-            .Where(s => s.Key.StartsWith(KeyPrefix)).ToList();
+        var settings = scope.ServiceProvider.GetRequiredService<AppDbContext>().AppSettings.AsNoTracking();
+        var saved = settings.Where(s => s.Key.StartsWith(KeyPrefix)).ToList();
+        _grounds  = settings.Where(s => s.Key.StartsWith(GroundPrefix)).ToDictionary(s => s.Key[GroundPrefix.Length..], s => s.Value, StringComparer.OrdinalIgnoreCase);
         _all = ByCode(_shipped.Concat(saved.Select(s => Read(s.Value, s.Key)).OfType<ActiveAirport>()));
     }
 
-    public async Task SaveAsync(AirportSheet sheet, CancellationToken ct)
+    /// <summary>The ground map read online for this airport; it comes before the shipped one.</summary>
+    public string? GroundOf(string icao) => _grounds.GetValueOrDefault(icao);
+
+    public Task SaveAsync(AirportSheet sheet, CancellationToken ct)
+        => sheet.Error() is { } error ? throw new ArgumentException(error, nameof(sheet)) : KeepAsync(KeyPrefix + sheet.Icao, JsonSerializer.Serialize(sheet, Web), ct);
+
+    public Task SaveGroundAsync(string icao, string map, CancellationToken ct) => KeepAsync(GroundPrefix + icao, map, ct);
+
+    /// <summary>What was saved online for it. A shipped airport is then again as shipped.</summary>
+    public async Task ForgetAsync(string icao, CancellationToken ct)
     {
-        if (sheet.Error() is { } error) throw new ArgumentException(error, nameof(sheet));
+        await KeepAsync(KeyPrefix + icao, null, ct);
+        await KeepAsync(GroundPrefix + icao, null, ct);
+    }
+
+    private async Task KeepAsync(string key, string? value, CancellationToken ct)
+    {
         using var scope = (_scopes ?? throw new InvalidOperationException("The airports cannot be changed without a database.")).CreateScope();
         var db  = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var key = KeyPrefix + sheet.Icao;
         var row = await db.AppSettings.FindAsync([key], ct);
-        if (row is null) db.AppSettings.Add(row = new AppSetting { Key = key });
-        row.Value = JsonSerializer.Serialize(sheet, Web);
+        if (value is null) { if (row is not null) db.AppSettings.Remove(row); }
+        else
+        {
+            if (row is null) db.AppSettings.Add(row = new AppSetting { Key = key });
+            row.Value = value;
+        }
         await db.SaveChangesAsync(ct);
         Reload();
     }

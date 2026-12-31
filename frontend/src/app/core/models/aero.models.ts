@@ -7,7 +7,7 @@ export interface Fix { id: string; lat: number; lon: number; role?: FixRole; fly
 
 export interface RunwayEnd { id: string; lat: number; lon: number; bearing: number; elevationFt?: number; ils?: string }
 /** ends: the thresholds, where aircraft may touch down; pavement: the two ends of the hard surface, when they differ. */
-export interface Runway { id: string; lengthM: number; widthM: number; surface?: string; ends: [RunwayEnd, RunwayEnd]; pavement?: [[number, number], [number, number]] }
+export interface Runway { id: string; lengthM: number; widthM?: number; surface?: string; ends: [RunwayEnd, RunwayEnd]; pavement?: [[number, number], [number, number]] }
 
 export type ProcedureKind = 'SID' | 'STAR' | 'APP';
 /** runway '': serves every runway. approximate: its line was drawn from the text of the procedure (heading, turn height), not from published points. */

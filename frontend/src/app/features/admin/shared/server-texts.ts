@@ -22,13 +22,15 @@ export const SERVER_TEXTS: readonly string[] = [
   'An access level with this name already exists.', 'Access level not found.', 'Permission not found.', 'Unknown permission ID.', 'Invalid access level ID.',
   'This account or level is above yours.', 'You cannot give a permission that you do not have.', 'This is the last active super administrator.', 'The super administrator level keeps its permissions and its rank.',
   'The page of the publisher must be an https address.', 'A chart needs a short name: letters, digits, - and _.',
+  // Airports
+  'This airport is not on the site.', 'This airport is already on the site.', 'OpenStreetMap does not answer. Try again in a few minutes.', 'The answer of OpenStreetMap could not be read.', 'OpenStreetMap has no runway within 4 km of this position.', 'This airport comes with the application.', 'Close this airport first.', 'Delete its stations first.', 'Give the name of the airport, in 120 characters at most.', 'The city, the country or the IATA code is not valid.', 'The position of the airport is not valid.', 'The time zone is not known.', 'The elevation must be between -430 and 5000 m.', 'The height of the geoid must be between -110 and 90 m.', 'The radius must be between 10 and 300 km.', 'An airport has 12 runways at most.', 'A runway needs a name and a length between 200 and 7000 m.', 'A runway needs its two ends, near the airport.', 'The coordinates are not on the Earth.', 'The id of a public point has 1 to 32 letters, digits, - or _.', 'A point with id \'{0}\' already exists.', 'Give the four characters of the airport.', 'The first airport of the site stays open.',
   // Account statuses, access levels, permissions and their groups
   'Active', 'Disabled', 'Pending', 'Locked',
   'Unauthenticated / minimal access', 'Free registered user', 'Paid premium subscriber', 'Advanced user with extra features', 'Application administrator', 'Full system access',
   'Dashboard', 'VNP', 'Config', 'Data', 'Premium', 'Admin', 'Map', 'Developer',
   'View Dashboard', 'View VNPs', 'Create VNP', 'Edit VNP', 'Delete VNP', 'Manage Public VNPs', 'Keep VNPs After Session', 'Save Personal Config', 'Manage Shared Config', 'Export Data',
   'Access Premium Feature X', 'Check Routes Flown', 'Identify an Aircraft', 'View the Noise Forecast', 'View Admin Panel', 'Manage Users', 'Manage Roles', 'Manage Permissions',
-  'View Map', 'View Airport Routes', 'Upload Overlay', 'Use Address Search', 'Debug Console & Overlay', 'Switch Active Airport',
+  'View Map', 'View Airport Routes', 'Upload Overlay', 'Use Address Search', 'Debug Console & Overlay', 'Manage Airports',
   // Journal of the night agent
   'Every missing day.', 'Asked: {0} to {1}, what is missing.', 'Asked: {0} to {1}, flights and noise.', 'Asked: {0} to {1}, noise.',
   'Asked: {0} to {1}, what is missing of {2}.', 'Asked: {0} to {1}, flights and noise of {2}.', 'Asked: {0} to {1}, noise of {2}.', 'Ended with errors.', 'Everything is there.', 'The archive of {0} is not published.', '{0} failed; the next run tries again.',

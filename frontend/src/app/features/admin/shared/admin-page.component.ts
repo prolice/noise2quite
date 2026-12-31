@@ -3,7 +3,7 @@ import { RouterLink } from '@angular/router';
 import { ThemeService } from '../../../core/theme.service';
 import { TextPipe, tr } from '../../../core/i18n/i18n';
 
-const PAGES = [['/admin', tr('Users')], ['/admin/access-levels', tr('Roles')], ['/admin/nights', tr('Night runs')], ['/admin/stations', tr('Stations')], ['/admin/measures', tr('Measures')], ['/admin/analysis', tr('Noise analysis')],
+const PAGES = [['/admin', tr('Users')], ['/admin/access-levels', tr('Roles')], ['/admin/airports', tr('Airports')], ['/admin/nights', tr('Night runs')], ['/admin/stations', tr('Stations')], ['/admin/measures', tr('Measures')], ['/admin/analysis', tr('Noise analysis')],
   ['/admin/charts', tr('Route charts')], ['/admin/route-check', tr('Route check')], ['/admin/forecast', tr('Forecast')], ['/admin/which-aircraft', tr('Which aircraft')]];
 
 /** Frame of a page of the administration: its bar, then what is given inside. */

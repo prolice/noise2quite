@@ -1,6 +1,8 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import * as L from 'leaflet';
+import { aeroOf, runwaySize } from '../../../core/airport/aero-of-sheet';
+import { AirportService } from '../../../core/services/airport.service';
 import { AERO_LAYERS, AeroData, AeroLayer, AeroRoutes, Fix, Navaid, PublicAeroData, RESTRICTED_AERO_LAYERS } from '../../../core/models/aero.models';
 import { AuthService } from '../../../core/auth/auth.service';
 import { RouteCorridor, RouteCorridors } from '../../../core/models/route-check.models';
@@ -35,6 +37,7 @@ const layerOf = (p: AeroRoutes['procedures'][number]): AeroLayer => p.kind === '
 @Injectable({ providedIn: 'root' })
 export class AeroLayersService {
   private readonly http = inject(HttpClient);
+  private readonly airport = inject(AirportService);
   private map: L.Map | null = null;
   private readonly groups = new Map<AeroLayer, L.LayerGroup>();
   private readonly drawn = new Map<string, L.Layer[]>();
@@ -80,7 +83,7 @@ export class AeroLayersService {
     const d = this.data();
     if (!d) return [];
     return [
-      ...d.runways.map(r => ({ id: `rwy-${r.id}`, layer: 'runways' as const, title: tr('Runway {0}', r.id), about: `${r.lengthM} × ${r.widthM} m${r.surface ? ' · ' + r.surface : ''}`,
+      ...d.runways.map(r => ({ id: `rwy-${r.id}`, layer: 'runways' as const, title: tr('Runway {0}', r.id), about: `${runwaySize(r)}${r.surface ? ' · ' + r.surface : ''}`,
         at: [(r.ends[0].lat + r.ends[1].lat) / 2, (r.ends[0].lon + r.ends[1].lon) / 2] as [number, number], symbol: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="2" y="9" width="20" height="6" rx="1" fill="currentColor"/><path d="M5 12h14" stroke="#fff" stroke-width="1" stroke-dasharray="2 2"/></svg>' })),
       ...d.navaids.map(n => ({ id: `nav-${n.id}-${n.kind}`, layer: 'navaids' as const, title: `${n.id} · ${n.name}`, about: [NAVAID_NAMES[n.kind], n.frequency, n.channel, n.runway && tr('runway {0}', n.runway)].filter(Boolean).join(' · '),
         at: [n.lat, n.lon] as [number, number], symbol: navaidSymbol(n.kind, 18) })),
@@ -151,7 +154,12 @@ export class AeroLayersService {
     this.icao.set(wanted);
     this.http.get<PublicAeroData>(`aero/${wanted}.json`).subscribe({
       next:  d  => { if (this.asked === wanted) { this.published.set(d); this.state.set('ready'); } },
-      error: () => { if (this.asked === wanted) this.state.set('none'); },
+      error: () => {
+        if (this.asked !== wanted) return;
+        const known = this.airport.active(), sheet = known.icao.toLowerCase() === wanted ? aeroOf(known) : null;
+        this.published.set(sheet);
+        this.state.set(sheet ? 'ready' : 'none');
+      },
     });
   }
 
@@ -239,8 +247,8 @@ export class AeroLayersService {
           icon: L.divIcon({ className: 'aero-rwy-name', html: `<b>${esc(end.id)}</b>`, iconSize: [30, 16] }) }));
       }
       const [from, to] = r.pavement ?? [[a.lat, a.lon], [b.lat, b.lon]];
-      add('runways', L.polygon(runwayOutline(from, to, Math.max(r.widthM, 45)), { pane, className: `aero-runway${hot === `rwy-${r.id}` ? ' is-pointed' : ''}`, weight: 1, fillOpacity: 1 })
-        .bindTooltip(`<b>${esc(tr('Runway {0}', r.id))}</b><br>${r.lengthM} × ${r.widthM} m${r.surface ? ' · ' + esc(r.surface) : ''}`, { sticky: true, className: 'aero-tip' }));
+      add('runways', L.polygon(runwayOutline(from, to, Math.max(r.widthM ?? 0, 45)), { pane, className: `aero-runway${hot === `rwy-${r.id}` ? ' is-pointed' : ''}`, weight: 1, fillOpacity: 1 })
+        .bindTooltip(`<b>${esc(tr('Runway {0}', r.id))}</b><br>${runwaySize(r)}${r.surface ? ' · ' + esc(r.surface) : ''}`, { sticky: true, className: 'aero-tip' }));
     }
 
     const only = this.runway();

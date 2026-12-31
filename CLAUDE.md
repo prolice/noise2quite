@@ -68,6 +68,8 @@ A request says its airport with `?airport=EBLG` (`AirportOfRequest`; none: `Airp
 
 In the browser the airport of a page never changes (`core/airport/airport-choice.ts`): another one loads the page again, so that nothing of the first stays. The interceptor adds it to every request. Pages about an airport have `resolve: { airport: airportReady }`, so `AirportService.active()` is right from the start.
 
+**Adding an airport** (`/admin/airports`, `AirportSheetEndpoints`, `features/admin/airports/`): sheet filled in from the world list, runways and stands read in OpenStreetMap by the server (`AirportSurvey`, same rules as `scripts/update-airport-ground.py`; kept in `AppSettings`, `airport-ground:<ICAO>`, before the shipped file), stations placed on the map (`/api/points/admin?airport=`), optional elements, then what visitors will find and the opening. Every request of that page names the airport edited, not that of the page. An airport without a file in `public/aero` shows the runways of its sheet (`aero-of-sheet.ts`). A new thing that belongs to an airport gets a step or a line there (`shownOf` in `airport-draft.ts`).
+
 ### Track History
 `Noise2Quite.TrackAgent` (Azure Functions, 04:30 and 10:30 UTC) saves the past 31 days near EBCI in Cosmos DB. `TrackRecorder` streams the daily archive of adsb.lol (3.5 GB, never stored): the heatmap, at its end or some days at its start, tells which aircraft came near, then only their traces are opened. Downloads can be cut without any error: `ReadsbArchive` compares sizes and resumes. A day is refused when more than a quarter of its aircraft have no trace; below that, `SnapshotTraces` rebuilds them, and the flights that an existing trace lacks, from the positions of the heatmap (10 to 30 s apart; `rebuilt`, "Estimated track" in the popup), and only those with too few positions are kept as `missing` and shown (map, and the "Tracks" row of the night console). A day whose `rebuilt` is null was saved before this existed: "Read flights again" repairs it. A day is complete only when its `day` document exists with the current `CosmosTrackStore.Version`; raise it to have every day read again. Try one day without Azure: `dotnet run --project src/Noise2Quite.TrackAgent -- record 2026-12-22 <folder>`. Code shared with the API: `Noise2Quite.Tracks`. Infrastructure: `infra/tracks.bicep`.
 
@@ -200,7 +202,7 @@ Policies defined in `Program.cs` map to `Feature` enum values seeded in `AppDbCo
 | `AdminPanel` | `Feature.ViewAdminPanel` |
 | `ManageUsers` / `ManageRoles` / `ManagePermissions` | Corresponding manage features |
 | `UploadOverlay` | Feature-specific |
-| `SwitchAirport` | No route for now: kept for the management of the airports |
+| `SwitchAirport` | "Manage Airports": add, change, open and delete the airports of the site |
 | `CreateVnp`, `EditVnp`, `DeleteVnp` | Feature-specific, for the person's own points only |
 | `Feature.KeepVnp` (no policy) | Points stay after the session |
 | `ManagePublicVnp` | Points that everybody sees, and the number of private points per person |
@@ -217,6 +219,7 @@ Each file in `backend/src/Noise2Quite.Api/Endpoints/` registers routes as extens
 - `AuthEndpoints` — login, register, token refresh, social OAuth callbacks
 - `PointsEndpoints` — VNP GeoJSON, noise history, add/change/delete points
 - `AirportEndpoints` — airports of the site, the one of the request, search in the world list, loaded routes
+- `AirportSheetEndpoints` — the assistant that adds an airport (`/api/admin/airports`)
 - `TracksEndpoints` — live trajectory data for map display
 - `AcousticEndpoints` — noise computations on demand, `DebugMode` only
 - `OverlayEndpoints` — map image overlay upload (200 MB limit)

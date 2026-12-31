@@ -16,7 +16,7 @@ public sealed record AirportRecord(
     double? ElevationM = null
 );
 
-/// <summary>One direction of a runway, at its threshold.</summary>
+/// <summary>One direction of a runway, where it begins.</summary>
 /// <param name="Bearing">Degrees from true north, in the direction of use.</param>
 public sealed record RunwayEnd(string Id, double Lat, double Lon, double Bearing, double? ElevationFt = null);
 public sealed record AirportRunway(string Id, double LengthM, double? WidthM, IReadOnlyList<RunwayEnd> Ends);
@@ -92,6 +92,12 @@ public sealed record ActiveAirport
     public bool    Open       { get; init; } = true;
     public IReadOnlyList<AirportRunway> Runways { get; init; } = [];
     public string? Iata       { get; init; }
+
+    public AirportSheet Sheet => new()
+    {
+        Icao = Icao, Iata = Iata, Name = Name, City = City, Country = Country, Lat = Lat, Lon = Lon, RadiusKm = RadiusKm,
+        ElevationM = ElevationM, GeoidUndulationM = GeoidUndulationM, Timezone = Timezone, Open = Open, Runways = Runways,
+    };
 
     private const double KmPerDegLat = 111.32;
     public double Lamin => Math.Round(Lat - RadiusKm / KmPerDegLat, 6);

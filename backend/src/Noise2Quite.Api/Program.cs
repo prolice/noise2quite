@@ -442,6 +442,14 @@ Container HistoryContainer(TrackHistoryOptions o)
 }
 builder.Services.AddPastNoise();
 builder.Services.AddSingleton<AirportView>();
+
+// Runways and stands of an airport being added, read in OpenStreetMap
+builder.Services.AddHttpClient(nameof(AirportSurvey), c =>
+{
+    c.Timeout = TimeSpan.FromSeconds(28);   // the browser waits 30 s
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("airport-ground-map/1.0");
+});
+builder.Services.AddSingleton<AirportSurvey>();
 // A day of tracks is several MB of JSON. The answers hold no secret, so that compressing them is safe with HTTPS.
 builder.Services.AddResponseCompression(o => o.EnableForHttps = true);
 builder.Services.AddSingleton<TrafficSourceService>();
@@ -628,6 +636,7 @@ app.MapUserEndpoints();       // /api/user/...
 app.MapAdminEndpoints();
 app.MapMeasureEndpoints();    // /api/measures (collectors), /api/admin/measures
 app.MapStationEndpoints();    // /api/admin/stations
+app.MapAirportSheetEndpoints();   // /api/admin/airports
 app.MapRouteCheckEndpoints(); // /api/history/route-check
 app.MapRouteProofEndpoints(); // /api/user/route-proof, /api/admin/route-documents
 app.MapNightEndpoints();      // /api/admin/...
