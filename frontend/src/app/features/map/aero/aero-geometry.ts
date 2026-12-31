@@ -2,6 +2,14 @@
 const R = 6_371_008.8, RAD = Math.PI / 180;
 export const NM = 1852;
 
+/** The runways a route serves: "04L/R" is 04L and 04R, "" is every runway (none is named). */
+export function runwaysOf(runway: string): string[] {
+  const [first, ...others] = runway.split('/').filter(Boolean);
+  return first ? [first, ...others.map(o => /^\d/.test(o) ? o : first.replace(/\D+$/, '') + o)] : [];
+}
+/** Whether a route is shown when this runway is chosen; null: no choice. */
+export const serves = (runway: string, chosen: string | null): boolean => !chosen || !runway || runwaysOf(runway).includes(chosen);
+
 /** The point at this distance and true bearing. */
 export function ahead(lat: number, lon: number, bearingDeg: number, metres: number): [number, number] {
   const d = metres / R, b = bearingDeg * RAD, la = lat * RAD;

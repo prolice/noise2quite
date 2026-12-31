@@ -6,6 +6,20 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.42.0-alpha', date: '2026-12-31', title: 'Runways and airspace of Liège',
+    changes: [
+      { kind: 'new', text: 'Liège (EBLG): its two runways, its radio beacons and its airspace can be shown on the map, from the official publication of 24 December 2026.' },
+      { kind: 'better', text: 'A departure route published for two runways side by side is shown for each of them.' },
+    ],
+  },
+  {
+    version: '0.41.0-alpha', date: '2026-12-31', title: 'Always the right airport',
+    changes: [
+      { kind: 'new', text: 'Administrators: every page says at its top, in yellow, which airport it is about, and changes it there. The pages that are the same for all airports say so.' },
+      { kind: 'better', text: 'Administrators: the journal of the night runs names the airport of each request, and so do the questions asked before something is removed from the measures or the route charts.' },
+    ],
+  },
+  {
     version: '0.40.0-alpha', date: '2026-12-31', title: 'Stations of Liège',
     changes: [{ kind: 'new', text: 'Liège (EBLG) has 17 virtual stations, at the places of the sound level meters of its airport.' }],
   },
