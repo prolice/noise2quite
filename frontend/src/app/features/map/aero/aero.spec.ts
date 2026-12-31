@@ -7,7 +7,7 @@ import { DOCS_DE } from '../../docs/text-de';
 import { DOCS_EN } from '../../docs/text-en';
 import { DOCS_FR } from '../../docs/text-fr';
 import { DOCS_NL } from '../../docs/text-nl';
-import { NM, ahead, arrowsAlong, bearing, localizerBeam, metresBetween, rounded, runwayOutline } from './aero-geometry';
+import { NM, ahead, arrowsAlong, bearing, localizerBeam, metresBetween, rounded, runwayOutline, runwaysOf, serves } from './aero-geometry';
 import { shortList } from './aero-layers.service';
 import { NAVAID_NAMES, fixSymbol, navaidSymbol } from './aero-symbols';
 
@@ -70,16 +70,28 @@ describe('signs of the airport layers', () => {
     expect(shortList(['SOPOK 6U', 'SOPOK 2Y'])).toBe('SOPOK 6U · 2Y');
     expect(shortList(['GOS 2A'])).toBe('GOS 2A');
     expect(shortList(['RNP 06', 'GOS 2Z'])).toBe('RNP 06 · GOS 2Z');
+    expect(shortList(['GOS 2A', 'GOS 2Z', 'RNP 06'])).toBe('GOS 2A · 2Z · RNP 06');
   });
 });
 
-describe('data of Charleroi', () => {
-  const text = readFileSync('public/aero/ebci.json', 'utf8');
+describe('runways of a route', () => {
+  it('knows a route that serves two runways side by side', () => {
+    expect(runwaysOf('04L/R')).toEqual(['04L', '04R']);
+    expect(runwaysOf('22L/22R')).toEqual(['22L', '22R']);
+    expect(runwaysOf('')).toEqual([]);
+    expect(['04L', '04R', '22L', null].map(r => serves('04L/R', r))).toEqual([true, true, false, true]);
+    expect(serves('', '24')).toBe(true);
+  });
+});
+
+describe.each([['ebci', 'EBCI', 1], ['eblg', 'EBLG', 2]] as const)('data of %s', (file, icao, runways) => {
+  const text = readFileSync(`public/aero/${file}.json`, 'utf8');
   const d = JSON.parse(text) as PublicAeroData & Partial<AeroData>;
   const inBelgium = ([lat, lon]: readonly [number, number]) => lat > 49 && lat < 52 && lon > 2 && lon < 7;
 
   it('says where it comes from, and of which date', () => {
-    expect(d.icao).toBe('EBCI');
+    expect(d.icao).toBe(icao);
+    expect(d.runways.length).toBe(runways);
     expect(d.airac).toMatch(/AIRAC/);
     expect(d.credit).toBeTruthy();
     expect(d.sources.length).toBeGreaterThan(0);
@@ -89,7 +101,7 @@ describe('data of Charleroi', () => {
   it('publishes no named point and no route: the server sends them to the accounts allowed only', () => {
     expect(d.fixes).toBeUndefined();
     expect(d.procedures).toBeUndefined();
-    for (const name of ['SOPOK', 'NIVOR', 'BULUX', 'CI001', '"path"', '"via"']) expect(text).not.toContain(name);
+    for (const name of ['SOPOK', 'NIVOR', 'BULUX', 'CI001', 'ALHUV', 'LG011', '"path"', '"via"']) expect(text).not.toContain(name);
   });
 
   it('keeps every position around Belgium', () => {

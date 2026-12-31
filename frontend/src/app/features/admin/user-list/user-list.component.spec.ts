@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { ɵresolveComponentResources as resolveResources } from '@angular/core';
+import { beforeAll, describe, it, expect, vi, beforeEach } from 'vitest';
 import { TestBed, ComponentFixture } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { AdminUserListComponent } from './user-list.component';
@@ -6,6 +7,10 @@ import { AuthService } from '../../../core/auth/auth.service';
 import { AdminService } from '../../../core/services/admin.service';
 import { of } from 'rxjs';
 import { PaginatedResult, UserListItem, AccessLevelDto } from '../../../core/models/admin.models';
+import { AirportService } from '../../../core/services/airport.service';
+
+beforeAll(() => resolveResources(() => Promise.resolve('')));   // the bar has its styles in a file
+
 
 function createMockAdminService() {
   return {
@@ -62,6 +67,7 @@ describe('AdminUserListComponent — System Account Protection', () => {
       imports: [AdminUserListComponent],
       providers: [
         provideRouter([]),
+        { provide: AirportService, useValue: { active: () => ({ icao: 'EBCI', city: 'Charleroi' }) } },
         { provide: AdminService, useValue: adminService },
         { provide: AuthService, useValue: { hasPermission: () => true } },
       ],

@@ -11,6 +11,7 @@ import { ThemeService } from '../../../core/theme.service';
 import { localStamp } from '../measures/measure-figures';
 import { PassRow, Series, View, axisOf, columns, fit, flightOf, fromHours, fromRuns, lasting, pan, passRow, signed, summary, timeStep, zoom } from './analysis-figures';
 import { locale, TextPipe, tr } from '../../../core/i18n/i18n';
+import { AdminBarComponent } from '../shared/admin-bar.component';
 
 const STRIP = 46, PAD = { l: 46, r: 16, t: 30, b: 26 };
 /** A change of view glides for this long, unless the visitor asked for less motion. */
@@ -29,7 +30,7 @@ interface Period { date: string; station: number; start: number; length: number 
 @Component({
   selector: 'app-admin-analysis',
   standalone: true,
-  imports: [DecimalPipe, RouterLink, TextPipe],
+  imports: [AdminBarComponent, DecimalPipe, TextPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './analysis.component.html',
   styleUrls: ['../_admin-shared.scss', '../measures/measures.component.scss', './analysis.component.scss'],

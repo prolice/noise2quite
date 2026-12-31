@@ -30,6 +30,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("ConnectionStrings:DefaultConnection", $"Data Source={_db}");
         builder.UseSetting("MIGRATE_ON_STARTUP", "true");
         builder.UseSetting("Jwt:SecretKey", "OnlyForTheTests_LongEnoughToBeAccepted!!");
+        builder.UseSetting("TrackHistory:CosmosEndpoint", "");   // the settings of development name the database online: no test reads it
         foreach (var (key, value) in _settings) builder.UseSetting(key, value);
 
         builder.ConfigureServices(services =>

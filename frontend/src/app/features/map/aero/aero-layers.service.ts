@@ -10,7 +10,7 @@ import { RouteAccessService } from '../../../core/services/route-access.service'
 import { environment } from '../../../../environments/environment';
 import { tr } from '../../../core/i18n/i18n';
 import { storage } from '../../../core/utils/safe-storage';
-import { NM, ahead, arrowsAlong, localizerBeam, rounded, runwayOutline } from './aero-geometry';
+import { NM, ahead, arrowsAlong, localizerBeam, rounded, runwayOutline, runwaysOf, serves } from './aero-geometry';
 import { NAVAID_NAMES, fixSymbol, navaidSymbol } from './aero-symbols';
 
 const KEY = 'n2q.airport-layers';
@@ -73,12 +73,12 @@ export class AeroLayersService {
   readonly strength = computed(() => this.kept().strength);
   readonly runway   = computed(() => this.kept().runway);
   /** The corridors to draw, flat and in relief: those of the runway chosen, less the ones left out one by one. */
-  readonly keptCorridors = computed(() => { const k = this.kept(); return this.corridors().filter(c => !k.hidden.includes(c.id) && !(k.runway && c.runway && c.runway !== k.runway)); });
+  readonly keptCorridors = computed(() => { const k = this.kept(); return this.corridors().filter(c => !k.hidden.includes(c.id) && serves(c.runway, k.runway)); });
   /** The one pointed at in the window: drawn stronger. */
   readonly pointed  = signal<string | null>(null);
   private readonly zoom = signal(11);
 
-  readonly runways = computed(() => [...new Set((this.data()?.procedures ?? []).map(p => p.runway).filter(Boolean))].sort());
+  readonly runways = computed(() => [...new Set((this.data()?.procedures ?? []).flatMap(p => runwaysOf(p.runway)))].sort());
   readonly items = computed<AeroItem[]>(() => {
     const d = this.data();
     if (!d) return [];
@@ -264,7 +264,7 @@ export class AeroLayersService {
     }
     const labels = new Map<string, { layer: AeroLayer; kind: string; at: [number, number]; ids: string[] }>();
     for (const p of d.procedures) {
-      if (only && p.runway && p.runway !== only) continue;
+      if (!serves(p.runway, only)) continue;
       const layer = layerOf(p), pane = `aero-${layer}`, on = hot === `proc-${p.id}`, kind = p.kind.toLowerCase();
       // A departure is drawn as it is judged, turns included, when its corridor is known.
       const axis = p.kind === 'SID' ? this.corridors().find(c => c.id === p.id)?.axis : undefined, line = axis ? [p.path[0], ...axis] : rounded(p.path);
@@ -336,6 +336,6 @@ export const aeroCredit = (source: string): string => esc(tr('Airport layers: {0
 
 /** "SOPOK 1X · 2Y": the routes to one point differ by their last word only. */
 export function shortList(ids: string[]): string {
-  const [first, ...rest] = ids, stem = first.slice(0, first.lastIndexOf(' ') + 1);
-  return stem && rest.every(id => id.startsWith(stem)) ? [first, ...rest.map(id => id.slice(stem.length))].join(' · ') : ids.join(' · ');
+  const stem = (id: string) => id.slice(0, id.lastIndexOf(' ') + 1);
+  return ids.map((id, i) => i && stem(id) && stem(id) === stem(ids[i - 1]) ? id.slice(stem(id).length) : id).join(' · ');
 }

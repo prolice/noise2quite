@@ -1368,4 +1368,8 @@ export const NL_ADMIN: Texts = {
   'Several airports': 'Meerdere luchthavens',
   'Records every airport chosen in the page Airports, not only Charleroi. The archive of a day is downloaded once for all of them.': 'Registreert elke luchthaven die op de pagina Luchthavens is gekozen, niet alleen Charleroi. Het archief van een dag wordt één keer voor allemaal gedownload.',
   'An airport that fails, for example without weather reports, does not stop the others. The journal says which airport each step is about.': 'Een luchthaven die mislukt, bijvoorbeeld zonder weerberichten, houdt de andere niet tegen. Het logboek vermeldt bij elke stap de luchthaven.',
+  'This page is the same for all airports': 'Deze pagina is dezelfde voor alle luchthavens',
+  'Airport of this page: what you see and change here belongs to it': 'Luchthaven van deze pagina: wat u hier ziet en wijzigt, hoort erbij',
+  'Airport being changed': 'Luchthaven die wordt gewijzigd',
+  'Tried here with {0}. Once saved, these settings are used for all airports.': 'Hier geprobeerd met {0}. Eenmaal opgeslagen gelden deze instellingen voor alle luchthavens.',
 };
