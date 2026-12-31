@@ -2,7 +2,7 @@ import { fromServer, levelName } from '../shared/server-texts';
 import { Component, inject, OnInit, signal, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { Observable } from 'rxjs';
 import { AdminService } from '../../../core/services/admin.service';
 import {
@@ -12,36 +12,16 @@ import {
   PermissionOverride,
 } from '../../../core/models/admin.models';
 import { TextPipe, tr } from '../../../core/i18n/i18n';
+import { AdminBarComponent } from '../shared/admin-bar.component';
 
 @Component({
   selector: 'app-admin-user-detail',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, TextPipe],
+  imports: [AdminBarComponent, CommonModule, FormsModule, TextPipe],
   template: `
     <div class="admin-page">
 
-      <!-- ── Topbar ──────────────────────────────────────────────────── -->
-      <nav class="admin-topbar" role="navigation" [attr.aria-label]="'Admin navigation' | t">
-        <a class="admin-topbar__brand" routerLink="/map">🎧 Noise2Quite</a>
-        <span class="admin-topbar__sep"></span>
-        <span class="admin-topbar__section">{{ 'Admin' | t }}</span>
-        <div class="admin-topbar__nav">
-          <a class="admin-topbar__nav-link admin-topbar__nav-link--active"
-             routerLink="/admin">{{ 'Users' | t }}</a>
-          <a class="admin-topbar__nav-link" routerLink="/admin/access-levels">{{ 'Roles' | t }}</a>
-          <a class="admin-topbar__nav-link" routerLink="/admin/airports">{{ 'Airports' | t }}</a>
-          <a class="admin-topbar__nav-link" routerLink="/admin/nights">{{ 'Night runs' | t }}</a>
-          <a class="admin-topbar__nav-link" routerLink="/admin/stations">{{ 'Stations' | t }}</a>
-          <a class="admin-topbar__nav-link" routerLink="/admin/measures">{{ 'Measures' | t }}</a>
-          <a class="admin-topbar__nav-link" routerLink="/admin/analysis">{{ 'Noise analysis' | t }}</a>
-          <a class="admin-topbar__nav-link" routerLink="/admin/charts">{{ 'Route charts' | t }}</a>
-          <a class="admin-topbar__nav-link" routerLink="/admin/route-check">{{ 'Route check' | t }}</a>
-          <a class="admin-topbar__nav-link" routerLink="/admin/forecast">{{ 'Forecast' | t }}</a>
-          <a class="admin-topbar__nav-link" routerLink="/admin/which-aircraft">{{ 'Which aircraft' | t }}</a>
-        </div>
-        <span class="admin-topbar__spacer"></span>
-        <a class="admin-topbar__back" routerLink="/map">← {{ 'Map' | t }}</a>
-      </nav>
+      <app-admin-bar active="/admin" scope="site" [themed]="false" />
 
       <div class="admin-content">
         <div class="admin-panel">

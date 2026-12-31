@@ -7,6 +7,8 @@ import { AdminService } from '../../../core/services/admin.service';
 import { refusalMessage } from '../../../core/services/refusal-message';
 import { ThemeService } from '../../../core/theme.service';
 import { TextPipe, tr } from '../../../core/i18n/i18n';
+import { airportCode } from '../../../core/airport/airport-choice';
+import { AdminBarComponent } from '../shared/admin-bar.component';
 
 type Row = RouteDocument & { file: string };
 const same = (a: Row[], b: RouteDocument[]) => a.length === b.length && a.every((r, i) => (['id', 'title', 'url', 'sha256'] as const).every(k => r[k].trim() === b[i][k]));
@@ -18,7 +20,7 @@ const same = (a: Row[], b: RouteDocument[]) => a.length === b.length && a.every(
 @Component({
   selector: 'app-admin-charts',
   standalone: true,
-  imports: [DatePipe, RouterLink, TextPipe],
+  imports: [AdminBarComponent, DatePipe, TextPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './charts.component.html',
   styleUrls: ['../_admin-shared.scss', '../measures/measures.component.scss', './charts.component.scss'],
@@ -80,7 +82,7 @@ export class AdminChartsComponent {
   save(): void {
     if (this.busy() || this.problem()) return;
     const replaced = this.replaced();
-    if (replaced.length && !confirm(tr('The file of {0} changes. The accounts that handed in the former one lose their access until they send the new file. Go on?', replaced.join(', ')))) return;
+    if (replaced.length && !confirm(`${airportCode()} · ` + tr('The file of {0} changes. The accounts that handed in the former one lose their access until they send the new file. Go on?', replaced.join(', ')))) return;
     this.busy.set(true);
     this.answer.set(null);
     const documents = this.rows().map(r => ({ id: r.id.trim(), title: r.title.trim(), url: r.url.trim(), sha256: r.sha256.trim().toLowerCase() }));
@@ -91,7 +93,7 @@ export class AdminChartsComponent {
   }
 
   askNothing(): void {
-    if (this.busy() || !confirm(tr('Ask for no chart any more? The check of the routes closes for every account that needed them.'))) return;
+    if (this.busy() || !confirm(`${airportCode()} · ` + tr('Ask for no chart any more? The check of the routes closes for every account that needed them.'))) return;
     this.busy.set(true);
     this.api.removeRouteDocuments().subscribe({
       next: () => { this.busy.set(false); this.answer.set({ bad: false, text: tr('No chart is asked for any more.') }); this.load(); },

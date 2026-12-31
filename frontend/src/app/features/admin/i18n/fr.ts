@@ -1368,4 +1368,8 @@ export const FR_ADMIN: Texts = {
   'Several airports': 'Plusieurs aéroports',
   'Records every airport chosen in the page Airports, not only Charleroi. The archive of a day is downloaded once for all of them.': 'Enregistre chaque aéroport choisi dans la page Aéroports, plus seulement Charleroi. L’archive d’un jour est téléchargée une seule fois pour tous.',
   'An airport that fails, for example without weather reports, does not stop the others. The journal says which airport each step is about.': 'Un aéroport qui échoue, par exemple sans bulletins météo, n’arrête pas les autres. Le journal dit de quel aéroport parle chaque étape.',
+  'This page is the same for all airports': 'Cette page est la même pour tous les aéroports',
+  'Airport of this page: what you see and change here belongs to it': 'Aéroport de cette page : ce que vous y voyez et modifiez lui appartient',
+  'Airport being changed': 'Aéroport en cours de modification',
+  'Tried here with {0}. Once saved, these settings are used for all airports.': 'Essayé ici avec {0}. Une fois enregistrés, ces réglages servent à tous les aéroports.',
 };

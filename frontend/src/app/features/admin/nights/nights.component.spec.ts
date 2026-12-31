@@ -4,6 +4,7 @@ import { of, throwError } from 'rxjs';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthService } from '../../../core/auth/auth.service';
 import { NightOverview, NightRun, NightRuns, RunRequest } from '../../../core/models/night.models';
+import { AirportService } from '../../../core/services/airport.service';
 import { AdminService } from '../../../core/services/admin.service';
 import { ThemeService } from '../../../core/theme.service';
 import { signal, ɵresolveComponentResources as resolveResources } from '@angular/core';
@@ -79,8 +80,8 @@ describe('AdminNightsComponent', () => {
   beforeAll(() => resolveResources(url => url.endsWith('.html') ? readFile(`src/app/features/admin/nights/${url}`, 'utf8') : Promise.resolve('')));
   beforeEach(() => {
     vi.useFakeTimers(); allowed = true;
-    api = { getNights: vi.fn(() => of(overview())), getNightRuns: vi.fn(() => of(runs([{ run: run('1'), cut: false }]))), getNightRun: vi.fn(() => of(run('1', { lines: [{ utc: '2026-12-24T04:30:00Z', level: 'Information', text: 'hello' }] }))), askNightRun: vi.fn(() => of(undefined)) };
-    TestBed.configureTestingModule({ imports: [AdminNightsComponent], providers: [provideRouter([]), { provide: AdminService, useValue: api },
+    api = { getNights: vi.fn(() => of(overview())), getAirportStates: vi.fn(() => of([])), getNightRuns: vi.fn(() => of(runs([{ run: run('1'), cut: false }]))), getNightRun: vi.fn(() => of(run('1', { lines: [{ utc: '2026-12-24T04:30:00Z', level: 'Information', text: 'hello' }] }))), askNightRun: vi.fn(() => of(undefined)) };
+    TestBed.configureTestingModule({ imports: [AdminNightsComponent], providers: [provideRouter([]), { provide: AirportService, useValue: { active: () => ({ icao: 'EBCI', city: 'Charleroi' }) } }, { provide: AdminService, useValue: api },
       { provide: AuthService, useValue: { hasPermission: () => allowed } }, { provide: ThemeService, useValue: { theme: signal('light'), toggle: vi.fn() } }] });
   });
   afterEach(() => vi.useRealTimers());
