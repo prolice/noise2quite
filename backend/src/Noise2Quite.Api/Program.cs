@@ -441,6 +441,15 @@ Container HistoryContainer(TrackHistoryOptions o)
     return new CosmosClient(o.CosmosEndpoint, identity, client).GetContainer(o.Database, o.Container);
 }
 builder.Services.AddPastNoise();
+builder.Services.AddSingleton<AirportView>();
+
+// Runways and stands of an airport being added, read in OpenStreetMap
+builder.Services.AddHttpClient(nameof(AirportSurvey), c =>
+{
+    c.Timeout = TimeSpan.FromSeconds(28);   // the browser waits 30 s
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("airport-ground-map/1.0");
+});
+builder.Services.AddSingleton<AirportSurvey>();
 // A day of tracks is several MB of JSON. The answers hold no secret, so that compressing them is safe with HTTPS.
 builder.Services.AddResponseCompression(o => o.EnableForHttps = true);
 builder.Services.AddSingleton<TrafficSourceService>();
@@ -546,6 +555,7 @@ using (var scope = app.Services.CreateScope())
         app.Configuration[$"{TwoFactorSettings.Section}:{nameof(TwoFactorSettings.ResetFor)}"],
         scope.ServiceProvider.GetRequiredService<TokenService>(), app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(AdminGuard.AuditCategory));
 }
+app.Services.GetRequiredService<Airports>().Reload();
 app.Services.GetRequiredService<PointsDataService>().Reload();
 
 // What adsb.lol told about the aircraft missing from the registry, before the first poll.
@@ -611,6 +621,7 @@ app.UseWhen(c => c.Request.Path.StartsWithSegments("/api/history") || c.Request.
 // Authentication & Authorization must come AFTER CORS and BEFORE endpoint mapping
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseAirportOfRequest();
 
 // ─── Endpoints ────────────────────────────────────────────────────────────────
 
@@ -625,6 +636,7 @@ app.MapUserEndpoints();       // /api/user/...
 app.MapAdminEndpoints();
 app.MapMeasureEndpoints();    // /api/measures (collectors), /api/admin/measures
 app.MapStationEndpoints();    // /api/admin/stations
+app.MapAirportSheetEndpoints();   // /api/admin/airports
 app.MapRouteCheckEndpoints(); // /api/history/route-check
 app.MapRouteProofEndpoints(); // /api/user/route-proof, /api/admin/route-documents
 app.MapNightEndpoints();      // /api/admin/...

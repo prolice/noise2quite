@@ -94,6 +94,7 @@ import { ACCESS_LEVEL_WORDS, LANGUAGES, TextPipe, chooseLanguage, language, tr }
 import { StationTable, StationTableComponent } from '../station-table/station-table.component';
 import { AirportLayersComponent } from '../airport-layers/airport-layers.component';
 import { AeroLayersService } from '../../aero/aero-layers.service';
+import { airportQuery, chooseAirport } from '../../../../core/airport/airport-choice';
 import { AERO_LAYERS } from '../../../../core/models/aero.models';
 import { ModalFocusDirective } from '../../../../shared/directives/modal-focus.directive';
 import { weatherText } from './weather-text';
@@ -349,8 +350,6 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   private delaySub?:      Subscription;
   private debugSub?:      Subscription;
   private authSub?:       Subscription;
-  private airportSub?:    Subscription;
-  private airportSearchTimer: ReturnType<typeof setTimeout> | null = null;
 
   // ── Live, or whole flights of a past day ───────────────────────────────────
   readonly mode       = this.scene.mode;
@@ -358,7 +357,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   readonly history            = inject(TrackHistoryService);
   readonly trackSelection     = inject(TrackSelectionService);
   /** Off: past flights only. */
-  readonly liveEnabled: boolean = environment.live;
+  /** The server follows the live traffic of one airport only. */
+  readonly liveEnabled: boolean = environment.live && inject(AirportService).active().live;
   /** The map once it exists, for the components that draw on it. */
   readonly leafletMap = signal<L.Map | null>(null);
   /** Day asked by the address, then the one shown. */
@@ -468,7 +468,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
   /** Keeps the mode and the moment in the address, so that a link or a refresh finds them again. */
   private setAddress(queryParams: Params | null): void {
-    void this.router.navigate(['/map'], { queryParams: queryParams ?? {}, replaceUrl: true });
+    void this.router.navigate(['/map'], { queryParams: { ...airportQuery(), ...queryParams }, replaceUrl: true });
   }
 
   private hideSplash(): void {
@@ -583,8 +583,6 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   /** Reactive auth state — bound to the AuthService signals (automatically reactive). */
   readonly isLoggedIn     = computed(() => this.authSvc.isLoggedIn());
   readonly currentUser    = computed(() => this.authSvc.currentUser());
-  /** True only when the user holds Feature.SwitchAirport (Admin+). */
-  readonly canSwitchAirport = computed(() => this.authSvc.hasPermission('Feature.SwitchAirport'));
   /** True only when the user holds Feature.DebugMode (Admin+). */
   readonly canUseDebug    = computed(() => this.authSvc.hasPermission('Feature.DebugMode'));
 
@@ -596,7 +594,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   readonly canEditVnp     = computed(() => this.authSvc.hasPermission('Feature.EditVnp'));
   readonly canDeleteVnp   = computed(() => this.authSvc.hasPermission('Feature.DeleteVnp'));
   /** Without it, the points of this user disappear when they sign out. */
-  readonly canForecast    = computed(() => this.authSvc.hasPermission('Feature.ViewNoiseForecast'));
+  readonly canForecast    = computed(() => this.airportSvc.active().knows.forecast && this.authSvc.hasPermission('Feature.ViewNoiseForecast'));
   readonly canIdentify    = computed(() => this.authSvc.hasPermission('Feature.IdentifyAircraft'));
   readonly canKeepVnp     = computed(() => this.authSvc.hasPermission('Feature.KeepVnp'));
   /** The three above are for the user's own points; this one for those that everybody sees. */
@@ -723,10 +721,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   // ── Airport selector ──────────────────────────────────────────────────────
   /** Expose active airport to the template. */
   readonly activeAirport       = this.airportSvc.active;
-  readonly airportSearchQuery  = signal('');
-  readonly airportSearchResults= signal<AirportDto[]>([]);
-  readonly airportSearchOpen   = signal(false);
-  readonly airportSwitching    = signal(false);
+  readonly airports            = this.airportSvc.choice;
+  readonly chooseAirport       = chooseAirport;
 
   // ── VNP Configuration ─────────────────────────────────────────────────────
   readonly vnpConfigOpen = signal(false);
@@ -797,8 +793,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
       this.localClock.set(localNow(tz));
     }, 1000);
 
-    // Seed local clock immediately with the default airport timezone (EBCI = Europe/Brussels)
-    const initTz = this.airportSvc.active()?.timezone ?? 'Europe/Brussels';
+    const initTz = this.airportSvc.active().timezone;
     this.localClockLabel.set(utcOffsetLabel(initTz));
     this.localClock.set(localNow(initTz));
 
@@ -833,8 +828,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     if (asked.get('mode') === 'replay') {
       const [, date, time] = /^(\d{4}-\d\d-\d\d)T(\d\d:\d\d)$/.exec(asked.get('t') ?? '') ?? [];
       this.trackDate.set(date ?? null);
-      // The time zone of the airport is not known yet: this one is right for Charleroi.
-      this.replay.ask(date ? airportUtc(date, time, this.airportSvc.active()?.timezone || 'Europe/Brussels') : null);
+      this.replay.ask(date ? airportUtc(date, time, this.airportSvc.active().timezone) : null);
       this.replay.setSpeed(+(asked.get('speed') ?? 1));
       this.setMode('replay');
     }
@@ -843,11 +837,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     const wanted = asked.get('station');
     if (wanted) this.kept.add(this.mapData.points$.pipe(filter(all => all.features.some(f => f.properties.id === wanted)), first()).subscribe(() => setTimeout(() => this.locator.locate(wanted))));
 
-    // ── Airport: load active from backend, then react to changes ────────────
-    this.airportSvc.loadActive();
-    this.airportSub = this.airportSvc.airportChanged$.subscribe(dto => {
-      this.onAirportChanged(dto);
-    });
+    this.airportSvc.loadChoice();
 
     // ── Load uploaded overlays and render enabled ones ───────────────────
     this.loadUploadedLayers();
@@ -930,8 +920,6 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     this.delaySub?.unsubscribe();
     this.debugSub?.unsubscribe();
     this.authSub?.unsubscribe();
-    this.airportSub?.unsubscribe();
-    if (this.airportSearchTimer) clearTimeout(this.airportSearchTimer);
     this.pins?.closeAll();
     Object.keys(this.popupRefs).forEach(id => this.destroyPopupRef(id));
     Object.keys(this.noisePopupRefs).forEach(id => this.destroyNoisePopupRef(id));
@@ -1466,99 +1454,6 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
   // ── Airport selector ──────────────────────────────────────────────────────
 
-  onAirportSearchInput(query: string): void {
-    this.airportSearchQuery.set(query);
-    if (this.airportSearchTimer) clearTimeout(this.airportSearchTimer);
-    if (!query || query.trim().length < 2) {
-      this.airportSearchResults.set([]);
-      this.airportSearchOpen.set(false);
-      return;
-    }
-    // Debounce 300 ms
-    this.airportSearchTimer = setTimeout(() => {
-      this.airportSvc.search(query).subscribe(results => {
-        this.airportSearchResults.set(results);
-        this.airportSearchOpen.set(results.length > 0);
-      });
-    }, 300);
-  }
-
-  selectAirport(airport: AirportDto): void {
-    this.airportSearchOpen.set(false);
-    this.airportSearchQuery.set('');
-    this.airportSwitching.set(true);
-
-    this.airportSvc.switchAirport(airport.icao, 70).subscribe({
-      next: dto => {
-        this.airportSwitching.set(false);
-        this.airportSvc.applyActive(dto);   // triggers onAirportChanged via Subject
-      },
-      error: () => {
-        this.airportSwitching.set(false);
-        this.error.set(tr('Failed to switch to airport {0}', airport.icao));
-        setTimeout(() => this.error.set(null), 4000);
-      }
-    });
-  }
-
-  /**
-   * Called when the active airport changes.
-   * 1. Flies the map to the new airport centre.
-   * 2. Redraws the bbox overlay.
-   * 3. Unloads ALL existing VNP markers and state.
-   * 4. Forces a fresh GET /api/points — the backend now serves the new
-   *    airport's virtual_noise_points_{icao}.json.
-   * 5. Restarts traffic polling with the new bounding box.
-   */
-  private onAirportChanged(dto: ActiveAirportDto): void {
-    this.debugSvc.info(
-      `[Airport] Switching to ${dto.icao} – ${dto.name} ` +
-      `(${dto.hasVnpFile ? dto.vnpCount + ' VNPs' : 'no VNP file'}) ` +
-      `tz=${dto.timezone || 'unknown'}`
-    );
-
-    // 0. Update the local clock immediately for the new airport timezone
-    const tz = dto.timezone ?? '';
-    this.localClockLabel.set(utcOffsetLabel(tz));
-    this.localClock.set(localNow(tz));
-
-    // Refresh METAR immediately for the new airport
-    if (this.mode() === 'live') this.metar.refresh();
-
-    this.pins.closeAll();   // about the airport before
-
-    // Clear the position cache — old airport data is no longer relevant
-    this.posCache.clear();
-
-    // 1. Fly map to new centre
-    if (this.map) {
-      this.map.flyTo([dto.lat, dto.lon], 11, { duration: 1.2 });
-    }
-
-    // 2. Redraw bbox overlay with new bounds
-    this.rebuildBboxLayer(dto);
-
-    // 3. Stop noise services while reloading to avoid stale computations
-    this.noiseTick.stop();
-
-    // 4. Force fresh fetch from backend (/api/points now serves new airport's VNPs).
-    //    loadPoints() unsubscribes the old subscription, then subscribes to
-    //    mapData.points$ which will emit the new data when reload() fires.
-    this.loadPoints();          // re-subscribe first so the emission is caught
-    this.mapData.reload();      // trigger the actual HTTP GET
-
-    // 5. Restart noise services after a short delay (allow points to render)
-    setTimeout(() => {
-      if (this.noiseCalcEnabled() && this.mode() === 'live') this.noiseTick.start();
-    }, 500);
-
-    // 6. Restart traffic polling so it picks up the new bbox immediately
-    if (this.trafficEnabled()) {
-      this.trafficSvc.disable();
-      this.trafficSvc.enable();
-    }
-  }
-
   /** Rebuild the bounding-box Leaflet overlay for a given airport DTO. */
   private rebuildBboxLayer(dto: ActiveAirportDto): void {
     this.bboxLayer.clearLayers();
@@ -1850,7 +1745,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   private unshield?: () => void;
   private initMap(): void {
     this.map = L.map(this.mapContainer.nativeElement, {
-      center:      [50.455, 4.430],
+      center:      [this.airportSvc.active().lat, this.airportSvc.active().lon],
       zoom:        11,
       zoomControl: false,   // we add our own, offset below the topbar
     });

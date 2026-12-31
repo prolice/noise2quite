@@ -25,7 +25,7 @@ export function aeroPieces(d: AeroData, view: AeroView): Piece[] {
     const [a, b] = r.ends;
     if (view.shown('runways')) {
       const [from, to] = r.pavement ?? [[a.lat, a.lon], [b.lat, b.lon]];
-      pieces.push(area('runway', runwayOutline(from, to, Math.max(r.widthM, 45))));
+      pieces.push(area('runway', runwayOutline(from, to, Math.max(r.widthM ?? 0, 45))));
       for (const [end, other] of [[a, b], [b, a]] as const) pieces.push(line('axis', [[end.lat, end.lon], ahead(end.lat, end.lon, other.bearing, 10 * NM)], true));
     }
     if (view.shown('navaids')) for (const end of r.ends) if (end.ils) {

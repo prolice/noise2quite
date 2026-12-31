@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -14,11 +15,12 @@ namespace Noise2Quite.Api.Forecast;
 public sealed class ForecastState
 {
     public SemaphoreSlim One { get; } = new(1, 1);
-    public (string Icao, DateTimeOffset MadeAt, NoiseForecast? Value)? Latest { get; set; }
+    /// <summary>By airport, like the winds of tomorrow. Emptied when the settings change.</summary>
+    public ConcurrentDictionary<string, (DateTimeOffset MadeAt, NoiseForecast? Value)> Latest { get; } = new();
     /// <summary>One at a time: a trial makes the forecast of each past day again.</summary>
     public SemaphoreSlim Trials { get; } = new(1, 1);
     /// <summary>Wind expected for each hour of tomorrow, as last read.</summary>
-    public HourWind?[]? Tomorrow { get; set; }
+    public ConcurrentDictionary<string, HourWind?[]> Tomorrow { get; } = new();
     /// <summary>Last bulletins received: the one in force, and the one of the evening before a day.</summary>
     private readonly Dictionary<string, (Taf Taf, DateTimeOffset ReadAt)> _bulletins = [];
 
@@ -63,7 +65,7 @@ public sealed record RunwayPlace(string Name, string Other, double Bearing, doub
 
 /// <summary>Keeps what the forecast needs of each past day, and what was forecast for it.</summary>
 public sealed partial class ForecastArchive(AppDbContext db, TrackHistoryService history, PastNoiseService noise, PointsDataService points,
-    AirportSwitchService airports, AirportGround grounds, TafClient tafs, SettingStore settings, ForecastState state, ILogger<ForecastArchive> log)
+    Airports airports, AirportGround grounds, TafClient tafs, SettingStore settings, ForecastState state, ILogger<ForecastArchive> log)
 {
     /// <summary>The tracks and the noise of older days are no longer there.</summary>
     public const int ReadDays = 30, KeepDays = 400;
@@ -126,9 +128,9 @@ public sealed partial class ForecastArchive(AppDbContext db, TrackHistoryService
         try
         {
             var icao = airports.Current.Icao;
-            if (!again && state.Latest is { } l && l.Icao == icao && history.Now - l.MadeAt < Fresh) return l.Value;
+            if (!again && state.Latest.TryGetValue(icao, out var l) && history.Now - l.MadeAt < Fresh) return l.Value;
             var value = await MakeAsync(ct);
-            state.Latest = (icao, history.Now, value);
+            state.Latest[icao] = (history.Now, value);
             return value;
         }
         finally { state.One.Release(); }
@@ -187,8 +189,8 @@ public sealed partial class ForecastArchive(AppDbContext db, TrackHistoryService
         // The settings can be saved several times in a minute: the bulletin does not change so fast, and that of the evening before never.
         var latest  = await state.BulletinAsync(airport.Icao, TimeSpan.FromMinutes(10), history.Now, () => tafs.GetAsync(airport.Icao, null, ct));
         var evening = await state.BulletinAsync(airport.Icao + Id(today), TimeSpan.FromDays(1), history.Now, () => tafs.GetAsync(airport.Icao, EveningBefore(today), ct));
-        state.Tomorrow = WindsOf(today.AddDays(1), latest);
-        var (ahead, next) = (Make(today, false, WindsOf(today, latest, evening), Issued(latest, evening)), Make(today.AddDays(1), false, state.Tomorrow, Issued(latest)));
+        var tomorrow = state.Tomorrow[airport.Icao] = WindsOf(today.AddDays(1), latest);
+        var (ahead, next) = (Make(today, false, WindsOf(today, latest, evening), Issued(latest, evening)), Make(today.AddDays(1), false, tomorrow, Issued(latest)));
         // Kept only once a bulletin covers the whole day, and never touched again once the day has begun.
         if (next is not null && next.Blocks.All(b => b.Wind is not null))
         {
@@ -239,7 +241,7 @@ public sealed partial class ForecastArchive(AppDbContext db, TrackHistoryService
 }
 
 /// <summary>Every quarter of an hour: reads the past days that arrived, and makes the forecast with the last weather bulletin.</summary>
-public sealed class ForecastDailyService(IServiceScopeFactory scopes, IOptions<TrackHistoryOptions> options, ILogger<ForecastDailyService> log) : BackgroundService
+public sealed class ForecastDailyService(IServiceScopeFactory scopes, Airports airports, IOptions<TrackHistoryOptions> options, ILogger<ForecastDailyService> log) : BackgroundService
 {
     private static readonly TimeSpan Every = TimeSpan.FromMinutes(15);
 
@@ -250,14 +252,17 @@ public sealed class ForecastDailyService(IServiceScopeFactory scopes, IOptions<T
         using var timer = new PeriodicTimer(Every);
         do
         {
-            try
-            {
-                await using var scope = scopes.CreateAsyncScope();
-                var archive = scope.ServiceProvider.GetRequiredService<ForecastArchive>();
-                await archive.CatchUpAsync(stoppingToken);
-                await archive.LatestAsync(again: true, stoppingToken);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException) { log.LogWarning(ex, "[Forecast] Not made, next try in {Every}", Every); }
+            // One airport that fails must not stop the others.
+            foreach (var airport in airports.Open)
+                try
+                {
+                    using var here = airports.Use(airport);
+                    await using var scope = scopes.CreateAsyncScope();
+                    var archive = scope.ServiceProvider.GetRequiredService<ForecastArchive>();
+                    await archive.CatchUpAsync(stoppingToken);
+                    await archive.LatestAsync(again: true, stoppingToken);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException) { log.LogWarning(ex, "[Forecast] Not made for {Icao}, next try in {Every}", airport.Icao, Every); }
         }
         while (await timer.WaitForNextTickAsync(stoppingToken));
     }

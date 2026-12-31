@@ -74,4 +74,4 @@ export abstract class SettingLab<R> {
   }
 }
 
-export const reasonOf = (e: HttpErrorResponse): string => fromServer(e.error?.detail) ?? (e.status === 429 ? tr('Too many trials in a short time. Wait a minute.') : tr('The server does not answer.'));
+export const reasonOf = (e: HttpErrorResponse): string => fromServer(e.error?.detail ?? e.error?.error ?? (typeof e.error === 'string' ? e.error : undefined)) ?? (e.status === 429 ? tr('Too many trials in a short time. Wait a minute.') : tr('The server does not answer.'));

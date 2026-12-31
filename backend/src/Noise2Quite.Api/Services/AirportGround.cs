@@ -30,6 +30,7 @@ public sealed class GroundMap
     /// <summary>Nodes where a taxiway leaves a runway.</summary>
     public IReadOnlyList<int> Exits { get; }
     private readonly int[] _terminal, _others;
+    public int StandCount => _terminal.Length + _others.Length;
 
     public GroundMap(JsonElement file)
     {
@@ -108,17 +109,26 @@ public sealed class GroundMap
     }
 }
 
-/// <summary>Reads resources/ground/ICAO.json, made by scripts/update-airport-ground.py.</summary>
-public sealed class AirportGround(ResourcePathResolver paths)
+/// <summary>The map read online by an administrator (<see cref="AirportSurvey"/>), else resources/ground/ICAO.json, made by scripts/update-airport-ground.py.</summary>
+public sealed class AirportGround(ResourcePathResolver paths, Airports airports)
 {
-    private readonly ConcurrentDictionary<string, GroundMap?> _maps = new();
+    private readonly ConcurrentDictionary<string, (string? Saved, GroundMap? Map)> _maps = new();
 
-    /// <summary>Null for an airport without this file.</summary>
-    public GroundMap? Of(string icao) => _maps.GetOrAdd(icao, code =>
+    /// <summary>Null for an airport without a map.</summary>
+    public GroundMap? Of(string icao)
     {
-        var file = paths.GroundFile(code);
-        if (!File.Exists(file)) return null;
-        using var json = JsonDocument.Parse(File.ReadAllText(file));
+        var saved = airports.GroundOf(icao);
+        if (_maps.TryGetValue(icao, out var known) && ReferenceEquals(known.Saved, saved)) return known.Map;
+        var map = Read(icao, saved);
+        _maps[icao] = (saved, map);
+        return map;
+    }
+
+    private GroundMap? Read(string icao, string? saved)
+    {
+        var file = paths.GroundFile(icao);
+        if (saved is null && !File.Exists(file)) return null;
+        using var json = JsonDocument.Parse(saved ?? File.ReadAllText(file));
         return new GroundMap(json.RootElement);
-    });
+    }
 }

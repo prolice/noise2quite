@@ -6,6 +6,24 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.39.0-alpha', date: '2026-12-31', title: 'Adding an airport',
+    changes: [
+      { kind: 'new', text: 'Administrators: the new page Airports adds an airport in five steps, without changing the program: its sheet, its runways and stands read in OpenStreetMap, its stations placed on the map, what is optional, then a list of what visitors will find.' },
+      { kind: 'new', text: 'Administrators: a new airport stays in preparation, seen by administrators only, until it is opened. It can be closed again.' },
+      { kind: 'new', text: 'Administrators: each airport has the choice of being recorded every night or not.' },
+      { kind: 'better', text: 'The runways of an airport added this way are drawn on the map, flat and in 3D.' },
+    ],
+  },
+  {
+    version: '0.38.0-alpha', date: '2026-12-31', title: 'Ready for several airports',
+    changes: [
+      { kind: 'better', text: 'The site is no longer tied to one airport. Each visitor has their own choice, on the first page or in the first menu of the map, and nobody else is concerned. Charleroi is the only one for now.' },
+      { kind: 'better', text: 'The address of the map says which airport it shows: a link opens the same one for the person who receives it.' },
+      { kind: 'better', text: 'What is not known of an airport is not shown.' },
+      { kind: 'better', text: 'Administrators: changing the airport for everybody from the map is gone. It is replaced by the choice of each visitor.' },
+    ],
+  },
+  {
     version: '0.37.0-alpha', date: '2026-12-30', title: 'Forecast and aircraft on the map',
     changes: [
       { kind: 'new', text: 'Premium accounts: the new menu Explore of the map opens "Noise forecast" and "Which aircraft was that?" in their own windows, over the map. Their pages are still there.' },

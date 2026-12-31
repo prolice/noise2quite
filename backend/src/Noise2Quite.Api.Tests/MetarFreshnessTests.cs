@@ -17,17 +17,14 @@ public sealed class MetarFreshnessTests
     private readonly Clock _clock = new(Start);
     private Func<HttpResponseMessage> _answer = () => Report(Start);
     private readonly FakeWeb _web;
-    private readonly AirportSwitchService _airports;
+    private readonly Airports _airports;
     private readonly MetarService _metar;
 
     public MetarFreshnessTests()
     {
         _web = new FakeWeb(_ => _answer());
         var files = new ResourcePathResolver(new Env());
-        _airports = new AirportSwitchService(
-            new(NullLogger<AirportsDatService>.Instance, files),
-            new(NullLogger<PointsDataService>.Instance, Options.Create(new TrafficPollerOptions()), files),
-            new(NullLogger<NoiseHistoryService>.Instance), NullLogger<AirportSwitchService>.Instance, files);
+        _airports = new Airports(NullLogger<Airports>.Instance, files);
         _metar = new MetarService(_web, Options.Create(new MetarOptions()), _airports,
             NullLogger<MetarService>.Instance, _clock);
     }
@@ -81,15 +78,6 @@ public sealed class MetarFreshnessTests
 
         // 1, 2, 4, 8 and 15 minutes after each failure, then every 15 minutes.
         minutes.Should().Equal(0, 1, 3, 7, 15, 30, 45, 60);
-    }
-
-    [Fact]
-    public async Task ALateAnswerAboutThePreviousAirport_DoesNotReplaceTheNewOne()
-    {
-        await _metar.RefreshAsync();
-        _answer = () => { _airports.Switch("LFPG", 50); return Report(Start); };
-        await _metar.RefreshAsync();      // asked for Charleroi, answered after the switch
-        _metar.Current.Should().BeNull();
     }
 
     private static HttpResponseMessage Report(DateTimeOffset at) => FakeWeb.Json(

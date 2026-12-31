@@ -12,9 +12,14 @@ export interface AirportDto {
   timezone:   string;
 }
 
-/** Full active airport with computed bbox */
+/** One direction of a runway, where it begins. */
+export interface RunwayEnd { id: string; lat: number; lon: number; bearing: number; elevationFt?: number | null }
+export interface AirportRunway { id: string; lengthM: number; widthM?: number | null; ends: RunwayEnd[] }
+
+/** An airport of the site, as its sheet describes it. */
 export interface ActiveAirportDto {
   icao:       string;
+  iata:       string | null;
   name:       string;
   city:       string;
   country:    string;
@@ -27,12 +32,13 @@ export interface ActiveAirportDto {
   lomax:      number;
   hasVnpFile: boolean;
   vnpCount:   number;
-  /** IANA timezone identifier, e.g. "Europe/Brussels". Empty string if unknown. */
+  /** IANA timezone identifier, e.g. "Europe/Brussels". */
   timezone:   string;
+  /** The live traffic of the server is that of this airport. */
+  live:       boolean;
+  /** What is known of it. What depends on the rest is not shown. */
+  knows:      { stations: boolean; ground: boolean; runways: boolean; satelliteAltitude: boolean; forecast: boolean };
+  runways:    AirportRunway[];
+  /** Latitude and longitude of the public stations. */
+  stations:   [number, number][];
 }
-
-export interface SetActiveAirportRequest {
-  icao:     string;
-  radiusKm: number;
-}
-

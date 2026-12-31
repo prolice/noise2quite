@@ -5,7 +5,7 @@ namespace Noise2Quite.Api.Services;
 
 /// <summary>Computes the noise of each past day at every public station. Run each morning by Noise2Quite.TrackAgent.</summary>
 public sealed class NoiseRecorder(
-    TrackHistoryService history, PastNoiseService noise, PointsDataService points, AirportSwitchService airports,
+    TrackHistoryService history, PastNoiseService noise, PointsDataService points, Airports airports,
     INoiseDayStore store, ILogger<NoiseRecorder> log)
 {
     /// <summary>
@@ -18,6 +18,11 @@ public sealed class NoiseRecorder(
     {
         var airport  = airports.Current;
         var stations = points.GetAllRaw().Where(p => p is { Enabled: true, IsPublic: true }).ToList();
+        if (stations.Count == 0 && pointId is null)
+        {
+            log.LogInformation("[Noise] {Airport} has no station yet.", airport.Icao);
+            return 0;
+        }
         var asked    = stations.Where(p => pointId is null || p.Id.Equals(pointId, StringComparison.OrdinalIgnoreCase)).ToList();
         if (asked.Count == 0) throw new InvalidOperationException($"No public station {pointId}.");
         var known = new Dictionary<string, HashSet<DateOnly>>();
@@ -36,7 +41,7 @@ public sealed class NoiseRecorder(
         var (saved, errors) = (0, new List<Exception>());
         foreach (var (date, missing) in plan)
         {
-            progress?.Start(missing.Count > 0 ? RunKind.Noise : RunKind.Links, date);
+            progress?.Start(missing.Count > 0 ? RunKind.Noise : RunKind.Links, date, airport.Icao);
             try
             {
                 if (!await history.IsSavedAsync(airport, date, ct))

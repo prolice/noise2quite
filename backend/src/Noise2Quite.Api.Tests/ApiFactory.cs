@@ -37,6 +37,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
             services.AddSingleton<IStartupFilter, PeerFilter>();
             services.AddHttpClient(nameof(GroundElevationService))   // no test asks the real one
                 .ConfigurePrimaryHttpMessageHandler(() => new FakeWeb(_ => GroundTests.Tile(147.5)));
+            services.AddHttpClient(nameof(AirportSurvey))            // nor OpenStreetMap
+                .ConfigurePrimaryHttpMessageHandler(() => new FakeWeb(_ => FakeWeb.Json(AirportWizardTests.OpenStreetMap)));
             services.AddHttpClient(nameof(MetarService))             // nor the weather service: no bulletin
                 .ConfigurePrimaryHttpMessageHandler(() => new FakeWeb(_ => FakeWeb.Json("[]")));
             foreach (var d in services.Where(IsPoller).ToList()) services.Remove(d);

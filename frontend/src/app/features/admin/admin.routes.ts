@@ -64,6 +64,11 @@ export const ADMIN_ROUTES: Routes = [
     loadComponent: () => import('./forecast/admin-forecast.component').then(m => m.AdminForecastComponent),
   },
   {
+    // The assistant that adds an airport. Changes need Feature.SwitchAirport, checked by the API.
+    path: 'airports',
+    loadComponent: () => import('./airports/admin-airports.component').then(m => m.AdminAirportsComponent),
+  },
+  {
     path: 'which-aircraft',
     loadComponent: () => import('./which-aircraft/admin-which-aircraft.component').then(m => m.AdminWhichAircraftComponent),
   },

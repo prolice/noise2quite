@@ -35,7 +35,7 @@ public static class PlaceEndpoints
             .WithName("WhichAircraftOptions").WithSummary("What can be asked, and what overhead means here.");
 
         grp.MapPost("aircraft", async (
-            AircraftQuestion asked, PlaceService places, SettingStore settings, TrackHistoryService history, AirportSwitchService airports, CancellationToken ct) =>
+            AircraftQuestion asked, PlaceService places, SettingStore settings, TrackHistoryService history, Airports airports, CancellationToken ct) =>
         {
             var with    = await settings.GetAsync<PlaceSettings>(ct);
             var minutes = asked.Minutes ?? with.DefaultMinutes;
@@ -68,7 +68,7 @@ public static class PlaceEndpoints
         .WithSummary("The aircraft heard at a place around a past time, or that came near it: where and when each was the nearest, and its computed level there.");
 
         grp.MapPost("day", async (
-            DayQuestion asked, PlaceService places, SettingStore settings, TrackHistoryService history, AirportSwitchService airports, CancellationToken ct) =>
+            DayQuestion asked, PlaceService places, SettingStore settings, TrackHistoryService history, Airports airports, CancellationToken ct) =>
         {
             var airport = airports.Current;
             if (!DateOnly.TryParseExact(asked.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)

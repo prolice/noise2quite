@@ -13,7 +13,7 @@ namespace Noise2Quite.Api.Services;
 /// pressure altitude is used, corrected with the last known gap between both for that aircraft
 /// so that its altitude does not jump, or with the QNH when no gap is known.
 /// </summary>
-public sealed class AltitudeService(AirportSwitchService airports, MetarService metar)
+public sealed class AltitudeService(Airports airports, MetarService metar)
 {
     /// <summary>The gap changes with the weather and the altitude: an old one is not kept.</summary>
     private static readonly TimeSpan GapLifetime = TimeSpan.FromMinutes(5);

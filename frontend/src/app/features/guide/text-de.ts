@@ -7,7 +7,7 @@ export const GUIDE_DE: GuideText = {
     choose: 'Flughafen wählen', how: 'So funktioniert es', signIn: 'Anmelden', account: 'Mein Konto', pause: 'Pause', play: 'Abspielen',
     fly: 'Sie sind der Pilot: Bewegen Sie sich über die Landschaft. Jeder Punkt ist ein Ort am Boden; je weiter er entfernt ist, desto später kommt der Schall dort an.',
     facts: ['Orte, an denen der Lärm berechnet wird, dieselben wie die offiziellen Schallpegelmesser', 'Pegel pro Sekunde, für jeden Flug des Tages', 'Mikrofon: Alles kommt aus der Position der Flugzeuge', 'Tage Verlauf mit einem kostenlosen Konto'],
-    airportsTitle: 'Welchen Flughafen möchten Sie ansehen?', airportsLead: 'Heute ist ein Flughafen abgedeckt. Die anderen folgen einer nach dem anderen.',
+    airportsTitle: 'Welchen Flughafen möchten Sie ansehen?', airportsLead: 'Jeder Flughafen hat seine eigenen Stationen und seinen eigenen Verlauf an Flügen.',
     open: 'Karte öffnen', replay: 'Den letzten Tag abspielen', tracks: 'Alle seine Flüge ansehen', lastDay: 'Letzter verfügbarer Tag: {0}, {1} Flüge', stations: '{0} Stationen', runway: 'Piste {0}, {1} m',
     mapOf: 'Die Piste und die Stationen von {0}, Norden oben',
     soon: 'Ein anderer Flughafen?', soonText: 'Jeder Flughafen braucht seine eigenen Stationen und seinen eigenen Verlauf an Flügen. Sie kommen einer nach dem anderen hinzu: Die Liste wächst hier.',

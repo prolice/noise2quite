@@ -57,7 +57,7 @@ describe('guide', () => {
   });
 
   it('takes off into the wind, on the runway of Charleroi', () => {
-    const ends = EBCI.runway.ends;
+    const ends = EBCI.runways[0].ends;
     expect(runwayFor(ends, 250).id).toBe('24');
     expect(runwayFor(ends, 60).id).toBe('06');
     expect(runwayFor(ends, 0).id).toBe('06');

@@ -37,7 +37,7 @@ public sealed class RunLog : IRunProgress, IAsyncDisposable
     private readonly List<RunLine>           _lines = [];
     private readonly CancellationTokenSource _stop  = new();
     private readonly Task                    _saving;
-    private (RunKind Kind, DateOnly Date, DateTime Start)? _now;
+    private (RunKind Kind, DateOnly Date, string Airport, DateTime Start)? _now;
     private int  _planned;
     private bool _changed;
 
@@ -51,11 +51,11 @@ public sealed class RunLog : IRunProgress, IAsyncDisposable
     }
 
     public void Plan(int steps) => Change(() => _planned += steps);
-    public void Start(RunKind kind, DateOnly date) => Change(() => _now = (kind, date, DateTime.UtcNow));
+    public void Start(RunKind kind, DateOnly date, string airport) => Change(() => _now = (kind, date, airport, DateTime.UtcNow));
     public void End(RunState state, int count, string? message = null) => Change(() =>
     {
-        if (_now is not var (kind, date, start)) return;
-        _steps.Add(new RunStep(kind, date, state, count, Math.Round((DateTime.UtcNow - start).TotalSeconds, 1), message));
+        if (_now is not var (kind, date, airport, start)) return;
+        _steps.Add(new RunStep(kind, date, state, count, Math.Round((DateTime.UtcNow - start).TotalSeconds, 1), message, airport));
         _now = null;
     });
 
@@ -73,7 +73,7 @@ public sealed class RunLog : IRunProgress, IAsyncDisposable
         {
             _changed = false;
             return new NightRun(Id, _request, _start, state == RunState.Running ? null : DateTime.UtcNow, DateTime.UtcNow, state,
-                _now is var (kind, date, _) ? $"{kind} {date:yyyy-MM-dd}" : null, Math.Max(_planned, _steps.Count), [.. _steps], [.. _lines], Version);
+                _now is var (kind, date, _, _) ? $"{kind} {date:yyyy-MM-dd}" : null, Math.Max(_planned, _steps.Count), [.. _steps], [.. _lines], Version);
         }
     }
 

@@ -7,7 +7,7 @@ export const GUIDE_NL: GuideText = {
     choose: 'Kies uw luchthaven', how: 'Hoe het werkt', signIn: 'Aanmelden', account: 'Mijn account', pause: 'Pauze', play: 'Afspelen',
     fly: 'U bent de piloot: beweeg over het landschap. Elke stip is een plaats op de grond; hoe verder ze ligt, hoe later het geluid er aankomt.',
     facts: ['plaatsen waar het geluid wordt berekend, dezelfde als de officiële geluidsmeters', 'niveau per seconde, voor elke vlucht van de dag', 'microfoon: alles komt uit de positie van de vliegtuigen', 'dagen geschiedenis met een gratis account'],
-    airportsTitle: 'Welke luchthaven wilt u bekijken?', airportsLead: 'Vandaag is er één luchthaven. De andere volgen één voor één.',
+    airportsTitle: 'Welke luchthaven wilt u bekijken?', airportsLead: 'Elke luchthaven heeft haar eigen stations en haar eigen geschiedenis van vluchten.',
     open: 'De kaart openen', replay: 'De laatste dag afspelen', tracks: 'Al haar vluchten bekijken', lastDay: 'Laatste beschikbare dag: {0}, {1} vluchten', stations: '{0} stations', runway: 'Baan {0}, {1} m',
     mapOf: 'De baan en de stations van {0}, het noorden bovenaan',
     soon: 'Een andere luchthaven?', soonText: 'Elke luchthaven heeft haar eigen stations en haar eigen geschiedenis van vluchten nodig. Ze worden één voor één toegevoegd: de lijst groeit hier.',

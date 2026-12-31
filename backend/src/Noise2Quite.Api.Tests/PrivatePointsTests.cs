@@ -206,11 +206,23 @@ public sealed class PrivatePointsTests : IAsyncLifetime
     public async Task AnotherAirport_HasItsOwnPoints()
     {
         var id = await AddedAsync(_ann);
-        var switched = await _admin.PutAsJsonAsync("/api/airports/active", new { icao = "EBLG", radiusKm = 50 });
-        Assert.Equal(HttpStatusCode.OK, switched.StatusCode);
-        Assert.Null(Points.Find(id, _annId));
-        await _admin.PutAsJsonAsync("/api/airports/active", new { icao = "EBCI", radiusKm = 50 });
-        Assert.NotNull(Points.Find(id, _annId));
+        var liege = new AirportSheet { Icao = "EBLG", Name = "Liège Airport", Lat = 50.6374, Lon = 5.4432, Timezone = "Europe/Brussels", ElevationM = 201 };
+        await _api.Services.GetRequiredService<Airports>().SaveAsync(liege, default);
+
+        // Being prepared: an administrator sees it, nobody else.
+        Assert.Equal(HttpStatusCode.NotFound, (await _ann.GetAsync("/api/points?airport=EBLG")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await _admin.GetAsync("/api/points?airport=EBLG")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _admin.GetAsync("/api/points?airport=ZZZZ")).StatusCode);
+
+        await _api.Services.GetRequiredService<Airports>().SaveAsync(liege with { Open = true }, default);
+        Assert.DoesNotContain(id, await _ann.GetStringAsync("/api/points?airport=EBLG"));
+        Assert.Contains(id, await _ann.GetStringAsync("/api/points?airport=EBCI"));
+        Assert.Contains(id, await _ann.GetStringAsync("/api/points"));
+
+        var list = (await _visitor.GetFromJsonAsync<List<ActiveAirportDto>>("/api/airports"))!;
+        Assert.Equal(["EBCI", "EBLG"], list.Select(a => a.Icao));
+        Assert.Equal((true, true), (list[0].Knows!.Forecast, list[0].Knows!.Runways));
+        Assert.Equal((false, false), (list[1].Knows!.Stations, list[1].Knows!.Forecast));
     }
 
     [Fact]

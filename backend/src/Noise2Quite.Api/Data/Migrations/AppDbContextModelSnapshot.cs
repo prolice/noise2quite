@@ -1215,7 +1215,7 @@ namespace Noise2Quite.Api.Data.Migrations
                             Category = "Admin",
                             Code = "Feature.SwitchAirport",
                             CreatedAt = new DateTimeOffset(new DateTime(2026, 3, 14, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
-                            DisplayName = "Switch Active Airport"
+                            DisplayName = "Manage Airports"
                         });
                 });
 

@@ -105,7 +105,7 @@ interface Row { id: AeroLayer; name: string; about: string }
             </dl>
           } @else {
             <p class="al__warn"><b>{{ 'Not for navigation.' | t }}</b> {{ 'These layers are a simplified picture for the people who live around the airport. Pilots use the official publication only.' | t }}</p>
-            <p>{{ 'Edition read: {0}.' | t:d.airac }} {{ 'It may have changed since: only the current official publication is valid.' | t }}</p>
+            @if (d.airac) { <p>{{ 'Edition read: {0}.' | t:d.airac }} {{ 'It may have changed since: only the current official publication is valid.' | t }}</p> }
             <p>{{ 'This site is independent. The publisher of these data did not make, check or approve this picture, and is not responsible for it.' | t }}</p>
             @if (aero.allowed()) { <p class="al__warn">{{ 'The named points and the routes are sent to your account only. Do not copy them or pass them on.' | t }}</p> }
             <ul class="al__sources">

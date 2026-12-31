@@ -28,7 +28,7 @@ public class RouteAccessTests(ApiFactory api) : IClassFixture<ApiFactory>
         "GET /api/aircraft/{icao24}/photo", "GET /api/aircraft/noise/{aircraftType}",
         "GET /api/aircraft/{icao24}/enrich", "GET /api/aircraft/{icao24}/metadata",
         "GET /api/countries/{country}/flag", "GET /api/countries/{country}/flag-url",
-        "GET /api/airports/search", "GET /api/airports/active", "GET /api/airports/{icao}",
+        "GET /api/airports", "GET /api/airports/search", "GET /api/airports/active", "GET /api/airports/recorded", "GET /api/airports/{icao}",
         "GET /api/overlays/uploads", "GET /api/overlays/uploads/{id}/geojson", "GET /api/overlays/layer-types",
         "POST /api/auth/register", "POST /api/auth/login", "POST /api/auth/two-factor", "POST /api/auth/refresh", "POST /api/auth/revoke",
         "POST /api/auth/forgot-password", "POST /api/auth/reset-password", "POST /api/auth/exchange-code",
@@ -49,7 +49,6 @@ public class RouteAccessTests(ApiFactory api) : IClassFixture<ApiFactory>
     }
 
     [Theory]
-    [InlineData("PUT",  "/api/airports/active")]
     [InlineData("PUT",  "/api/traffic/level")]
     [InlineData("POST", "/api/points/noise/debug")]
     [InlineData("POST", "/api/noise/traffic")]
@@ -79,7 +78,6 @@ public class RouteAccessTests(ApiFactory api) : IClassFixture<ApiFactory>
     }
 
     [Theory]
-    [InlineData("PUT",  "/api/airports/active")]
     [InlineData("POST", "/api/points/noise/debug")]
     [InlineData("GET",  "/api/debug/tracks/stats")]
     [InlineData("DELETE", "/api/points/admin/F104")]

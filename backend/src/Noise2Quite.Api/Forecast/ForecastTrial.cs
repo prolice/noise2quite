@@ -41,7 +41,7 @@ public sealed partial class ForecastArchive
         return new Bench(past.Select(d => (d.Date, JsonSerializer.Deserialize<DayTraffic>(d.Row.Observed!)!)).ToList(),
             past.Where(d => d.Date >= today.AddDays(-ReadDays) && d.Row.Forecast is not null).Select(d => (d.Date, JsonSerializer.Deserialize<DayForecast>(d.Row.Forecast!)!.Winds))
                 .Where(d => d.Winds is not null).Select(d => (d.Date, d.Winds!)).ToList(),
-            today.AddDays(1), state.Tomorrow, stations.ToDictionary(p => p.Id, p => points.SeriesOf(icao, p)),
+            today.AddDays(1), state.Tomorrow.GetValueOrDefault(icao), stations.ToDictionary(p => p.Id, p => points.SeriesOf(icao, p)),
             stations.Select(p => new ForecastStation(p.Id, p.Name, p.Lat, p.Lon)).ToList(), runway);
     }
 

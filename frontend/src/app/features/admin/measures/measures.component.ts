@@ -6,6 +6,8 @@ import { RouterLink } from '@angular/router';
 import { AuthService } from '../../../core/auth/auth.service';
 import { MeasureDay, MeasureHour, MeasureOverview, MeasureStationDay } from '../../../core/models/measure.models';
 import { Station } from '../../../core/models/station.models';
+import { aeroOf } from '../../../core/airport/aero-of-sheet';
+import { AirportService } from '../../../core/services/airport.service';
 import { AdminService } from '../../../core/services/admin.service';
 import { ThemeService } from '../../../core/theme.service';
 import { FeedState, LIVE_S, STATE_TEXT, WIND_LIMIT, bandPath, inside, localStamp, veils, bytes, compass, feedState, fieldOf, lasting, latestOf, levelAxis, linePath, rampStep, shareStep, short, spark, ticks } from './measure-figures';
@@ -26,6 +28,7 @@ type Sort = 'station' | 'leq' | 'coverage';
 })
 export class AdminMeasuresComponent {
   private readonly api = inject(AdminService);
+  private readonly airport = inject(AirportService);
   private readonly http = inject(HttpClient);
   readonly theme = inject(ThemeService);
   readonly canManage = inject(AuthService).hasPermission('Feature.ManagePublicVnp');
@@ -76,7 +79,7 @@ export class AdminMeasuresComponent {
         this.offset = o.now - Date.now() / 1000;
         this.overview.set(o); this.error.set(''); this.seedStop(o);
         if (!this.runway()) this.http.get<{ runways?: { pavement?: [number, number][] }[] }>(`aero/${o.airport.toLowerCase()}.json`)
-          .subscribe({ next: a => this.runway.set(a.runways?.[0]?.pavement ?? null), error: () => {} });
+          .subscribe({ next: a => this.runway.set(a.runways?.[0]?.pavement ?? null), error: () => this.runway.set(aeroOf(this.airport.active())?.runways[0]?.pavement ?? null) });
         const days = o.store.days, last = days.at(-1)?.date ?? null;
         if (!this.date() || !days.some(d => d.date === this.date())) this.date.set(last);
         const date = this.date();
