@@ -1365,6 +1365,8 @@ export const DE_ADMIN: Texts = {
   'No airport to record: see the page Airports.': 'Kein Flughafen aufzuzeichnen: siehe Seite Flughäfen.',
   'Airports: {0}.': 'Flughäfen: {0}.',
   '{0} has no station yet.': '{0} hat noch keine Station.',
+  'Two runways side by side': 'Zwei Bahnen nebeneinander',
+  'The noise of a landing or a takeoff at an airport with two parallel runways is computed on the runway really used. The days of Liège saved before are to be computed again; those of Charleroi do not change.': 'Der Lärm einer Landung oder eines Starts an einem Flughafen mit zwei parallelen Bahnen wird auf der wirklich benutzten Bahn berechnet. Die bereits gespeicherten Tage von Lüttich sind neu zu berechnen; die von Charleroi ändern sich nicht.',
   'Several airports': 'Mehrere Flughäfen',
   'Records every airport chosen in the page Airports, not only Charleroi. The archive of a day is downloaded once for all of them.': 'Zeichnet jeden auf der Seite Flughäfen gewählten Flughafen auf, nicht nur Charleroi. Das Archiv eines Tages wird einmal für alle heruntergeladen.',
   'An airport that fails, for example without weather reports, does not stop the others. The journal says which airport each step is about.': 'Ein Flughafen, der fehlschlägt, zum Beispiel ohne Wettermeldungen, hält die anderen nicht auf. Das Protokoll nennt zu jedem Schritt den Flughafen.',
