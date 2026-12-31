@@ -441,6 +441,7 @@ Container HistoryContainer(TrackHistoryOptions o)
     return new CosmosClient(o.CosmosEndpoint, identity, client).GetContainer(o.Database, o.Container);
 }
 builder.Services.AddPastNoise();
+builder.Services.AddSingleton<AirportView>();
 // A day of tracks is several MB of JSON. The answers hold no secret, so that compressing them is safe with HTTPS.
 builder.Services.AddResponseCompression(o => o.EnableForHttps = true);
 builder.Services.AddSingleton<TrafficSourceService>();
@@ -546,6 +547,7 @@ using (var scope = app.Services.CreateScope())
         app.Configuration[$"{TwoFactorSettings.Section}:{nameof(TwoFactorSettings.ResetFor)}"],
         scope.ServiceProvider.GetRequiredService<TokenService>(), app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(AdminGuard.AuditCategory));
 }
+app.Services.GetRequiredService<Airports>().Reload();
 app.Services.GetRequiredService<PointsDataService>().Reload();
 
 // What adsb.lol told about the aircraft missing from the registry, before the first poll.
@@ -611,6 +613,7 @@ app.UseWhen(c => c.Request.Path.StartsWithSegments("/api/history") || c.Request.
 // Authentication & Authorization must come AFTER CORS and BEFORE endpoint mapping
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseAirportOfRequest();
 
 // ─── Endpoints ────────────────────────────────────────────────────────────────
 

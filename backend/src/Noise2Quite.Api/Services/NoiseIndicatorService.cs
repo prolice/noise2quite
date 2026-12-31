@@ -11,7 +11,7 @@ namespace Noise2Quite.Api.Services;
 /// Each level is a mean over the seconds that have data: time without data is unknown, not silent.
 /// </summary>
 public sealed class NoiseIndicatorService(
-    PointsDataService points, AirportSwitchService airports, NoiseHistoryService history,
+    PointsDataService points, Airports airports, NoiseHistoryService history,
     ILogger<NoiseIndicatorService> log, INoiseArchive? archive = null, TimeProvider? time = null)
 {
     private const int    PeriodDays     = 365;

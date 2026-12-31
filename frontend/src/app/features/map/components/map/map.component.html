@@ -21,7 +21,7 @@
 
       <nav class="topbar__nav" id="topbar-menus" [attr.aria-label]="'Map controls' | t">
 
-        <!-- ── Airport: only administrators change it ── -->
+        <!-- ── Airport ── -->
         <app-bar-menu name="airport" icon="✈" [hint]="'Airport' | t" [label]="activeAirport().icao + (activeAirport().city ? ' · ' + activeAirport().city : '')">
           <div class="bar-head"><b>{{ activeAirport().name || activeAirport().icao }}</b>
             <small>{{ activeAirport().hasVnpFile ? ('{0} noise stations' | t:activeAirport().vnpCount) : ('No noise station' | t) }}</small></div>
@@ -30,18 +30,11 @@
             @if (barClock().local) { <div><dt>{{ barClock().label }}</dt><dd>{{ barClock().local }}</dd></div> }
           </dl>
           @if (barClock().past) { <div class="bar-none">⏪ {{ 'Time of the replay, not the time now' | t }}</div> }
-          @if (canSwitchAirport()) {
-            <div class="bar-search">
-              <input type="search" [value]="airportSearchQuery()" (input)="onAirportSearchInput($any($event.target).value)" [placeholder]="'Search airport…' | t"
-                     autocomplete="off" spellcheck="false" [attr.aria-label]="'Search airport by ICAO, name or city' | t"/>
-              @if (airportSwitching()) { <span class="bar-search__wait" role="status" [attr.aria-label]="'Changing airport' | t"></span> }
-            </div>
-            @if (airportSearchOpen()) {
-              @for (apt of airportSearchResults(); track apt.icao) {
-                <button type="button" class="bar-item" data-closes (click)="selectAirport(apt)">
-                  <i>{{ apt.hasVnpFile ? '📡' : '✈' }}</i>
-                  <span>{{ apt.icao }}{{ apt.iata ? ' / ' + apt.iata : '' }} · {{ apt.name }}<small>{{ apt.city }}{{ apt.city && apt.country ? ', ' : '' }}{{ apt.country }}</small></span>
-                </button>
+          @if (airports().length > 1) {
+            <h3 class="bar-title">{{ 'Another airport' | t }}</h3>
+            @for (a of airports(); track a.icao) {
+              @if (a.icao !== activeAirport().icao) {
+                <button type="button" class="bar-item" (click)="chooseAirport(a.icao)"><i>✈</i><span>{{ a.city || a.name }}<small>{{ a.icao }} · {{ a.name }}</small></span></button>
               }
             }
           }
@@ -111,6 +104,7 @@
         }
 
         <!-- ── The airport behind the noise: runways, beacons, routes ── -->
+        @if (aero.state() !== 'none') {
           <app-bar-menu name="airport-layers" icon="🧭" [label]="'Airport' | t" [hint]="'Runways, beacons and routes of the airport' | t" [active]="aero.open()">
             <button type="button" class="bar-item" data-closes [attr.aria-pressed]="aero.open()" (click)="aero.open.set(!aero.open())">
               <i>🗂</i><span>{{ 'Manage the layers' | t }}<small>{{ 'Legend, list, strength and sources' | t }}</small></span></button>
@@ -140,6 +134,7 @@
             } @else if (aero.state() === 'none') { <p class="bar-none">{{ 'Nothing is published on this site for this airport yet.' | t }}</p> }
             <a class="bar-item" data-closes href="#/docs/airport" target="_blank" rel="noopener"><i>📖</i><span>{{ 'What these signs mean' | t }}</span></a>
           </app-bar-menu>
+        }
 
         <!-- ── Where is this station? ── -->
         <app-bar-menu name="stations" icon="📡" [label]="'Stations' | t" [hint]="'Find a noise station on the map' | t">

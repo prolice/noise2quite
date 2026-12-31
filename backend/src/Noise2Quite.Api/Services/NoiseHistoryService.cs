@@ -268,20 +268,6 @@ public sealed class NoiseHistoryService
         return (steps, total.Statistics(events));
     }
 
-    /// <summary>
-    /// Forgets everything. Called by <see cref="AirportSwitchService"/>: another airport has
-    /// other points.
-    /// </summary>
-    public void Reset()
-    {
-        lock (_lock)
-        {
-            foreach (var ring in _points.Values) SetAside(ring);
-            _points.Clear();
-        }
-        _log.LogInformation("[NoiseHistory] History reset (airport switch).");
-    }
-
     // ─── Private ──────────────────────────────────────────────────────────────
 
     private static long SecondOf(DateTime utc)

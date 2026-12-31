@@ -26,7 +26,7 @@ public static class MeasureEndpoints
             .WithSummary("A collector sends measured levels: lines 'station,unixSeconds,dB,code', key in the header X-Collector-Key.")
             .Produces(200).Produces(400).Produces(401).Produces(404).Produces(507);
 
-        app.MapGet("/api/measures/{icao}/campaign", async (string icao, HttpRequest request, MeasureStore store, AirportSwitchService airports, CancellationToken ct) =>
+        app.MapGet("/api/measures/{icao}/campaign", async (string icao, HttpRequest request, MeasureStore store, Airports airports, CancellationToken ct) =>
             {
                 icao = icao.ToUpperInvariant();
                 if (icao != airports.Current.Icao || !await store.KeyIsRightAsync(icao, request.Headers["X-Collector-Key"].FirstOrDefault(), ct)) return Results.Unauthorized();
@@ -41,7 +41,7 @@ public static class MeasureEndpoints
             .AddEndpointFilter(async (context, next) =>
                 await context.HttpContext.RequestServices.GetRequiredService<AdminGuard>().TokenIsCurrentAsync() ? await next(context) : Results.Unauthorized());
 
-        group.MapGet("", async (MeasureStore store, AirportSwitchService airports, CancellationToken ct) =>
+        group.MapGet("", async (MeasureStore store, Airports airports, CancellationToken ct) =>
             {
                 var airport = airports.Current;
                 var key = await store.KeyAsync(airport.Icao, ct);
@@ -58,23 +58,23 @@ public static class MeasureEndpoints
             })
             .WithName("AdminMeasures").WithSummary("State of the collection: collectors, days stored, latest level of each meter.");
 
-        group.MapGet("days/{date}", async (string date, MeasureStore store, AirportSwitchService airports, CancellationToken ct)
+        group.MapGet("days/{date}", async (string date, MeasureStore store, Airports airports, CancellationToken ct)
                 => DateOnly.TryParseExact(date, "yyyy-MM-dd", out var day) && await store.DayAsync(airports.Current.Icao, day, Zone(airports.Current), ct) is { } found
                     ? Results.Ok(found) : Results.NotFound())
             .WithName("AdminMeasureDay").RequireRateLimiting(RateLimits.Expensive)
             .WithSummary("A local day of every meter: five-minute steps, indicators and holes.");
 
-        group.MapGet("stations/{station:int}/hours/{hour:long}", async (int station, long hour, MeasureStore store, AirportSwitchService airports, CancellationToken ct)
+        group.MapGet("stations/{station:int}/hours/{hour:long}", async (int station, long hour, MeasureStore store, Airports airports, CancellationToken ct)
                 => await store.HourAsync(airports.Current.Icao, station, hour, ct) is { } levels ? Results.Ok(new { station, start = hour * 3600, levels }) : Results.NotFound())
             .WithName("AdminMeasureHour").WithSummary("One hour of one meter, second by second.");
 
-        group.MapGet("stations/{station:int}/days/{date}/csv", async (int station, string date, MeasureStore store, AirportSwitchService airports, CancellationToken ct)
+        group.MapGet("stations/{station:int}/days/{date}/csv", async (int station, string date, MeasureStore store, Airports airports, CancellationToken ct)
                 => DateOnly.TryParseExact(date, "yyyy-MM-dd", out var day) && await store.CsvAsync(airports.Current.Icao, station, day, Zone(airports.Current), ct) is { } csv
                     ? Results.File(Encoding.ASCII.GetBytes(csv), "text/csv", $"{airports.Current.Icao}-{station}-{date}.csv") : Results.NotFound())
             .WithName("AdminMeasureCsv").RequireRateLimiting(RateLimits.Expensive)
             .WithSummary("The seconds of a local day of one meter, as a file.");
 
-        group.MapPut("campaign", async (CampaignStop asked, MeasureStore store, AirportSwitchService airports, AdminGuard guard, CancellationToken ct) =>
+        group.MapPut("campaign", async (CampaignStop asked, MeasureStore store, Airports airports, AdminGuard guard, CancellationToken ct) =>
             {
                 var zone = Zone(airports.Current);
                 if (!DateTime.TryParseExact(asked.UntilLocal, "yyyy-MM-dd'T'HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var local))
@@ -89,7 +89,7 @@ public static class MeasureEndpoints
             .WithName("AdminSetMeasureCampaign").RequireAuthorization(Policies.ManagePublicVnp)
             .WithSummary("Give the campaign that runs another stop time, or start a new campaign that ends then.");
 
-        group.MapPost("campaign/stop", async (MeasureStore store, AirportSwitchService airports, AdminGuard guard, CancellationToken ct) =>
+        group.MapPost("campaign/stop", async (MeasureStore store, Airports airports, AdminGuard guard, CancellationToken ct) =>
             {
                 if (!await store.StopAsync(airports.Current.Icao, ct)) return Results.Problem("No campaign runs.", statusCode: 409);
                 guard.Done("StopMeasureCampaign", airports.Current.Icao);
@@ -98,7 +98,7 @@ public static class MeasureEndpoints
             .WithName("AdminStopMeasureCampaign").RequireAuthorization(Policies.ManagePublicVnp)
             .WithSummary("End the campaign now: nothing more is kept, and the collectors stop listening.");
 
-        group.MapPost("key", async (MeasureStore store, AirportSwitchService airports, AdminGuard guard, CancellationToken ct) =>
+        group.MapPost("key", async (MeasureStore store, Airports airports, AdminGuard guard, CancellationToken ct) =>
             {
                 var key = await store.NewKeyAsync(airports.Current.Icao, ct);
                 guard.Done("NewMeasureKey", airports.Current.Icao);
@@ -107,7 +107,7 @@ public static class MeasureEndpoints
             .WithName("AdminNewMeasureKey").RequireAuthorization(Policies.ManagePublicVnp)
             .WithSummary("Make the key of the collectors. It is shown once and replaces the former one.");
 
-        group.MapDelete("key", async (MeasureStore store, AirportSwitchService airports, AdminGuard guard, CancellationToken ct) =>
+        group.MapDelete("key", async (MeasureStore store, Airports airports, AdminGuard guard, CancellationToken ct) =>
             {
                 if (!await store.RemoveKeyAsync(airports.Current.Icao, ct)) return Results.NotFound();
                 guard.Done("RemoveMeasureKey", airports.Current.Icao);
@@ -116,7 +116,7 @@ public static class MeasureEndpoints
             .WithName("AdminRemoveMeasureKey").RequireAuthorization(Policies.ManagePublicVnp)
             .WithSummary("Remove the key: no collector can send any more.");
 
-        group.MapDelete("days/{date}", async (string date, MeasureStore store, AirportSwitchService airports, AdminGuard guard, CancellationToken ct) =>
+        group.MapDelete("days/{date}", async (string date, MeasureStore store, Airports airports, AdminGuard guard, CancellationToken ct) =>
             {
                 if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", out var day)) return Results.NotFound();
                 var removed = await store.RemoveDayAsync(airports.Current.Icao, day, Zone(airports.Current), ct);
@@ -131,7 +131,7 @@ public static class MeasureEndpoints
     private static TimeZoneInfo Zone(ActiveAirport airport)
         => airport.Timezone.Length > 0 && TimeZoneInfo.TryFindSystemTimeZoneById(airport.Timezone, out var zone) ? zone : TimeZoneInfo.Utc;
 
-    private static async Task<IResult> Push(string icao, HttpRequest request, MeasureStore store, AirportSwitchService airports, CancellationToken ct,
+    private static async Task<IResult> Push(string icao, HttpRequest request, MeasureStore store, Airports airports, CancellationToken ct,
         string collector = "main", string? note = null)
     {
         icao = icao.ToUpperInvariant();

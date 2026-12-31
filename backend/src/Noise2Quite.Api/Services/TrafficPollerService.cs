@@ -5,7 +5,7 @@ public sealed class TrafficPollerService : BackgroundService
 {
     private readonly TrafficSourceService             _source;
     private readonly TrafficBufferService             _buffer;
-    private readonly AirportSwitchService             _airportSwitch;
+    private readonly Airports             _airportSwitch;
     private readonly TrajectoryStoreService           _trajectoryStore;
     private readonly AltitudeService                  _altitudes;
     private readonly RawPresenceService               _rawPresence;
@@ -18,7 +18,7 @@ public sealed class TrafficPollerService : BackgroundService
     public TrafficPollerService(
         TrafficSourceService              source,
         TrafficBufferService              buffer,
-        AirportSwitchService              airportSwitch,
+        Airports              airportSwitch,
         TrajectoryStoreService            trajectoryStore,
         AltitudeService                   altitudes,
         RawPresenceService                rawPresence,

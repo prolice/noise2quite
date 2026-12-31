@@ -13,7 +13,7 @@ public static class PastNoiseServices
     {
         services.AddSingleton<ResourcePathResolver>();
         services.AddSingleton<AirportsDatService>();
-        services.AddSingleton<AirportSwitchService>();
+        services.AddSingleton<Airports>();
         services.AddSingleton<NoiseDataService>();
         services.AddSingleton<AircraftRegistryService>();
         services.AddSingleton<MetarService>();

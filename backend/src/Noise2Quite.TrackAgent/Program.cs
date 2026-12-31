@@ -44,7 +44,7 @@ builder.Services.AddSingleton<ITrackStore>(sp => noiseFolder is null ? sp.GetReq
 builder.Services.AddHttpClient(nameof(SitePoints), c => c.Timeout = TimeSpan.FromMinutes(2));
 builder.Services.AddPastNoise();
 builder.Services.AddSingleton(sp => new PointsDataService(sp.GetRequiredService<ILogger<PointsDataService>>(),
-    sp.GetRequiredService<IOptions<TrafficPollerOptions>>(), sp.GetRequiredService<ResourcePathResolver>()));
+    sp.GetRequiredService<IOptions<TrafficPollerOptions>>(), sp.GetRequiredService<ResourcePathResolver>(), sp.GetRequiredService<Airports>()));
 builder.Services.AddSingleton(sp => new NoiseHistoryService(sp.GetRequiredService<ILogger<NoiseHistoryService>>()));
 builder.Services.AddSingleton<ITrackReader>(sp => noiseFolder is null || options.CosmosEndpoint.Length > 0
     ? sp.GetRequiredService<CosmosTrackStore>() : new FolderTrackStore(noiseFolder));

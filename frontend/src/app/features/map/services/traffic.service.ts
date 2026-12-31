@@ -5,7 +5,6 @@ import { ApiService } from '../../../core/services/api.service';
 import { AircraftState, TrafficSmoothItem } from '../../../core/models/traffic.models';
 import { AircraftInterpolationService } from './aircraft-interpolation.service';
 import { DebugPanelService } from '../../../core/services/debug-panel.service';
-import { AirportService } from '../../../core/services/airport.service';
 import { TrackSyncService } from './track-sync.service';
 
 /**
@@ -51,7 +50,6 @@ export class TrafficService implements OnDestroy {
   private readonly api           = inject(ApiService);
   private readonly interpolation = inject(AircraftInterpolationService);
   private readonly debug         = inject(DebugPanelService);
-  private readonly airportSvc    = inject(AirportService);
   private readonly trackSync     = inject(TrackSyncService);
 
   /** Raw aircraft list from the last received snapshot (for count badge). */

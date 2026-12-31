@@ -72,7 +72,7 @@ public static class NightEndpoints
 
     private static void MapRouteCheck(RouteGroupBuilder group)
     {
-        group.MapGet("route-check", async (RouteCheckArchive archive, RouteCheckService checks, RouteCheckDailyState state, TrackHistoryService history, AirportSwitchService airports, CancellationToken ct) =>
+        group.MapGet("route-check", async (RouteCheckArchive archive, RouteCheckService checks, RouteCheckDailyState state, TrackHistoryService history, Airports airports, CancellationToken ct) =>
             {
                 var airport = airports.Current;
                 var routes  = await checks.RoutesAsync(airport, ct);
@@ -98,7 +98,7 @@ public static class NightEndpoints
             })
             .WithName("AdminRouteCheckDays").WithSummary("The daily route check: each past day, whether it is judged and kept, with which rules, and what the last pass did.");
 
-        group.MapPost("route-check", async (RouteCheckAsk ask, RouteCheckArchive archive, RouteCheckService checks, AirportSwitchService airports, AdminGuard guard, ClaimsPrincipal user, CancellationToken ct) =>
+        group.MapPost("route-check", async (RouteCheckAsk ask, RouteCheckArchive archive, RouteCheckService checks, Airports airports, AdminGuard guard, ClaimsPrincipal user, CancellationToken ct) =>
             {
                 if (ask.To < ask.From || ask.To.DayNumber - ask.From.DayNumber >= RouteCheckDailyState.Days) return Results.Problem($"Ask for {RouteCheckDailyState.Days} days at most.", statusCode: 400);
                 if (await checks.RoutesAsync(airports.Current, ct) is null) return Results.Problem("No route is loaded for this airport.", statusCode: 404);

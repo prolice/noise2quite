@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -14,7 +15,7 @@ namespace Noise2Quite.Api.Services;
 public enum PointChange { Done, NotFound, Exists, LimitReached }
 
 /// <summary>
-/// The virtual noise points of the active airport: those of the shipped file, with the changes and
+/// The virtual noise points of the airport of the request (<see cref="Airports.Current"/>): those of the shipped file, with the changes and
 /// the additions kept in the database (a new version of the application replaces the file).
 ///
 /// A point with an owner is private: whoever reads points for a person has to give that person,
@@ -40,60 +41,63 @@ public sealed class PointsDataService
     private readonly ILogger<PointsDataService> _log;
     private readonly IServiceScopeFactory?      _scopes;
 
-    /// <summary>One change at a time, database included. Reading needs no lock: the list is replaced, never changed.</summary>
-    private readonly object _gate = new();
-    private volatile AirportReferenceOptions _airport;
-    private volatile IReadOnlyList<VirtualNoisePoint> _raw = [];
-    private IReadOnlyList<VirtualNoisePoint> _shipped = [];
-    private string _icao = "EBCI";
+    private readonly ResourcePathResolver       _files;
+    private readonly Airports                   _airports;
+    private readonly AirportReferenceOptions    _radii;
 
-    /// <param name="scopes">Without it, only the points of the file.</param>
+    /// <summary>One change at a time, database included. Reading needs no lock: a list is replaced, never changed.</summary>
+    private readonly object _gate = new();
+    /// <summary>The points of each airport asked for, those of its file apart.</summary>
+    private readonly ConcurrentDictionary<string, (IReadOnlyList<VirtualNoisePoint> Shipped, IReadOnlyList<VirtualNoisePoint> All)> _byAirport = new(StringComparer.OrdinalIgnoreCase);
+    private volatile bool _databaseReady;
+
+    private string _icao => _airports.Current.Icao;
+    private IReadOnlyList<VirtualNoisePoint> _raw     => Here.All;
+    private IReadOnlyList<VirtualNoisePoint> _shipped => Here.Shipped;
+
+    /// <param name="scopes">Without it, only the points of the files.</param>
     public PointsDataService(
         ILogger<PointsDataService>     logger,
         IOptions<TrafficPollerOptions> opts,
         ResourcePathResolver           resolver,
+        Airports                       airports,
         IServiceScopeFactory?          scopes = null)
     {
-        _log     = logger;
-        _scopes  = scopes;
-        _airport = opts.Value.AirportReference;
-
-        var file = resolver.VirtualNoisePointsFile("ebci");
-        if (!File.Exists(file))
-        {
-            logger.LogError("[PointsData] Virtual noise points file not found at {Path}", file);
-            return;
-        }
-        // The database may not be ready yet: the application calls Reload() once it is.
-        _raw = _shipped = ReadFile(file);
-        logger.LogInformation("[PointsData] Loaded {Count} virtual noise points from {File}", _raw.Count, file);
+        (_log, _files, _airports, _scopes, _radii) = (logger, resolver, airports, scopes, opts.Value.AirportReference);
     }
 
     // ── Loading ───────────────────────────────────────────────────────────────
 
-    /// <summary>
-    /// Points of another airport, from its file (null: it has none) and the database. The default
-    /// radii depend on the position of the airport. Returns the number of public points.
-    /// </summary>
-    public int Load(string icao, string? filePath, double airportLat, double airportLon)
+    private (IReadOnlyList<VirtualNoisePoint> Shipped, IReadOnlyList<VirtualNoisePoint> All) Here
     {
-        lock (_gate)
+        get
         {
-            _airport = _airport with { Lat = airportLat, Lon = airportLon };
-            _icao    = icao.ToUpperInvariant();
-            _raw = _shipped = [];
-            if (filePath is not null) _raw = _shipped = ReadFile(filePath);
-            Reload();
+            var icao = _icao;
+            if (_byAirport.TryGetValue(icao, out var known)) return known;
+            lock (_gate) return _byAirport.TryGetValue(icao, out known) ? known : _byAirport[icao] = Read(icao);
         }
-        _log.LogInformation("[PointsData] {Count} points for {Icao}", _raw.Count, _icao);
-        return _raw.Count(p => p.IsPublic);
+    }
+
+    /// <summary>The file of the airport, which it may not have, with what the database changes.</summary>
+    private (IReadOnlyList<VirtualNoisePoint>, IReadOnlyList<VirtualNoisePoint>) Read(string icao)
+    {
+        var file = _files.VirtualNoisePointsFile(icao);
+        IReadOnlyList<VirtualNoisePoint> shipped = File.Exists(file) ? ReadFile(file) : [];
+        if (_scopes is null || !_databaseReady) return (shipped, shipped);
+        var saved   = InDb(db => db.NoisePoints.AsNoTracking().Where(p => p.Airport == icao).ToList());
+        var changed = saved.Where(p => p.OwnerId is null).ToDictionary(p => p.PointId, StringComparer.OrdinalIgnoreCase);
+        var kept    = shipped.Select(p => changed.Remove(p.Id, out var row) ? row.Deleted ? null : Model(row) : p).OfType<VirtualNoisePoint>().ToList();
+        return (shipped, kept
+            .Concat(changed.Values.Where(p => !p.Deleted).Select(Model))
+            .Concat(saved.Where(p => p.OwnerId is not null).Select(Model))
+            .ToList());
     }
 
     /// <summary>For Noise2Quite.TrackAgent, which has no database: the public points as the site gives them.</summary>
     public void Use(IReadOnlyList<VirtualNoisePoint> points)
     {
         if (_scopes is not null) throw new InvalidOperationException("The points come from the database.");
-        _raw = points;
+        _byAirport[_icao] = (points, points);
     }
 
     /// <summary>Name under which the noise of this point is saved.</summary>
@@ -105,18 +109,14 @@ public sealed class PointsDataService
         if (_scopes is null) return;
         lock (_gate)
         {
-            var saved = InDb(db =>
+            _databaseReady = true;
+            InDb(db =>
             {
                 var now = Now;
-                db.NoisePoints.Where(p => p.ExpiresUtc <= now).ExecuteDelete();
-                return db.NoisePoints.AsNoTracking().Where(p => p.Airport == _icao).ToList();
+                return db.NoisePoints.Where(p => p.ExpiresUtc <= now).ExecuteDelete();
             });
-            var changed = saved.Where(p => p.OwnerId is null).ToDictionary(p => p.PointId, StringComparer.OrdinalIgnoreCase);
-            var shipped = _shipped.Select(p => changed.Remove(p.Id, out var row) ? row.Deleted ? null : Model(row) : p);
-            _raw = shipped.OfType<VirtualNoisePoint>()
-                .Concat(changed.Values.Where(p => !p.Deleted).Select(Model))
-                .Concat(saved.Where(p => p.OwnerId is not null).Select(Model))
-                .ToList();
+            // Replaced, not emptied: somebody reads them meanwhile.
+            foreach (var icao in _byAirport.Keys) _byAirport[icao] = Read(icao);
         }
     }
 
@@ -234,10 +234,13 @@ public sealed class PointsDataService
         }
     }
 
+    /// <summary>At any airport.</summary>
+    private bool HasTemporary(string owner) => _scopes is not null && InDb(db => db.NoisePoints.Any(p => p.OwnerId == owner && p.ExpiresUtc != null));
+
     /// <summary>The session of this person goes on: so do their temporary points.</summary>
     public void KeepTemporary(string owner)
     {
-        if (!GetAllRaw().Any(p => p.IsTemporary && p.OwnerId == owner)) return;
+        if (!HasTemporary(owner)) return;
         lock (_gate)
         {
             var (now, end) = (Now, NextEnd);
@@ -250,7 +253,7 @@ public sealed class PointsDataService
     /// <summary>This person signs out.</summary>
     public void EndTemporary(string owner)
     {
-        if (!_raw.Any(p => p.IsTemporary && p.OwnerId == owner)) return;
+        if (!HasTemporary(owner)) return;
         lock (_gate)
         {
             InDb(db => db.NoisePoints.Where(p => p.OwnerId == owner && p.ExpiresUtc != null).ExecuteDelete());
@@ -366,20 +369,20 @@ public sealed class PointsDataService
 
     /// <summary>
     /// What a point listens to: its own angle and length when it has them, otherwise the
-    /// default angle and a length that depends on its distance to the active airport (5 km
+    /// default angle and a length that depends on its distance to the airport (5 km
     /// everywhere by default). Used by the map and by the noise model.
     /// </summary>
     public ListeningCone ConeOf(VirtualNoisePoint p) => new(
-        p.ConeHalfAngleDeg > 0 ? p.ConeHalfAngleDeg : _airport.ConeHalfAngleDeg, InfluenceRadiusKm(p));
+        p.ConeHalfAngleDeg > 0 ? p.ConeHalfAngleDeg : _radii.ConeHalfAngleDeg, InfluenceRadiusKm(p));
 
     private double InfluenceRadiusKm(VirtualNoisePoint p)
         => p.InfluenceRadiusKm > 0
             ? p.InfluenceRadiusKm
-            : ComputeRadius(HaversineKm(p.Lat, p.Lon, _airport.Lat, _airport.Lon));
+            : ComputeRadius(HaversineKm(p.Lat, p.Lon, _airports.Current.Lat, _airports.Current.Lon));
 
     private double ComputeRadius(double distKm)
     {
-        var a = _airport;
+        var a = _radii;
         if (distKm <= a.NearThresholdKm) return a.MaxRadiusKm;
         if (distKm >= a.FarThresholdKm)  return a.MinRadiusKm;
         var t = (distKm - a.NearThresholdKm) / (a.FarThresholdKm - a.NearThresholdKm);

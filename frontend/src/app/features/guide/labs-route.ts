@@ -215,10 +215,10 @@ const MAP = drawn(EBCI, 300, 10.5);
 })
 export class WindLabComponent {
   @Input({ required: true }) guide!: GuideText;
-  readonly ends = MAP.ends; readonly stations = MAP.stations;
+  readonly ends = MAP.runways[0]; readonly stations = MAP.stations;
   readonly from  = signal(250);
   readonly speed = signal(25);
-  readonly used  = computed(() => runwayFor(EBCI.runway.ends, this.from()));
+  readonly used  = computed(() => runwayFor(EBCI.runways[0].ends, this.from()));
   readonly said  = computed(() => {
     const w = this.guide.wind, end = this.used(), head = headwind(this.from(), this.speed(), end.bearing), west = end.bearing > 180;
     return { head: head < 5 ? w.calm : fill(w.head, Math.round(head)),

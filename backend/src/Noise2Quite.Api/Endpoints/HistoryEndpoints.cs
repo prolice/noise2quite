@@ -25,7 +25,7 @@ public static class HistoryEndpoints
                     : Results.Problem("The history is not configured on this server.", statusCode: 503));
 
         grp.MapGet("days", async (
-            TrackHistoryService history, AirportSwitchService airports, IOptions<TrackHistoryOptions> options,
+            TrackHistoryService history, Airports airports, IOptions<TrackHistoryOptions> options,
             ClaimsPrincipal user, CancellationToken ct) =>
         {
             var airport = airports.Current;
@@ -40,7 +40,7 @@ public static class HistoryEndpoints
 
         grp.MapGet("tracks", async (
             long from, long to,
-            TrackHistoryService history, AirportSwitchService airports, TrafficKindService kinds, PastTrafficService traffic,
+            TrackHistoryService history, Airports airports, TrafficKindService kinds, PastTrafficService traffic,
             ClaimsPrincipal user, CancellationToken ct) =>
         {
             if (from < 0 || to <= from || to - from > MaxHours * 3600L)
@@ -79,7 +79,7 @@ public static class HistoryEndpoints
 
         grp.MapGet("noise", async (
             long from,
-            PastNoiseService noise, TrackHistoryService history, AirportSwitchService airports, ClaimsPrincipal user, CancellationToken ct, int minutes = MaxNoiseMinutes) =>
+            PastNoiseService noise, TrackHistoryService history, Airports airports, ClaimsPrincipal user, CancellationToken ct, int minutes = MaxNoiseMinutes) =>
         {
             if (minutes is < 1 or > MaxNoiseMinutes || !Past(from, from + minutes * 60L))
                 return Results.Problem($"Ask for {MaxNoiseMinutes} minutes at most, in the past.", statusCode: 400);
@@ -92,7 +92,7 @@ public static class HistoryEndpoints
 
         grp.MapGet("noise/at", async (
             double lat, double lon, long from,
-            PastNoiseService noise, GroundElevationService ground, TrackHistoryService history, AirportSwitchService airports,
+            PastNoiseService noise, GroundElevationService ground, TrackHistoryService history, Airports airports,
             ClaimsPrincipal user, CancellationToken ct, int minutes = MaxNoiseMinutes) =>
         {
             if (minutes is < 1 or > MaxNoiseMinutes || !Past(from, from + minutes * 60L))
@@ -112,7 +112,7 @@ public static class HistoryEndpoints
 
         grp.MapGet("points/{id}/noise", async (
             string id, long from, long to,
-            PastNoiseService noise, PointsDataService points, TrackHistoryService history, AirportSwitchService airports,
+            PastNoiseService noise, PointsDataService points, TrackHistoryService history, Airports airports,
             ClaimsPrincipal user, CancellationToken ct) =>
         {
             // The day when the clocks go back has 25 hours.
@@ -127,7 +127,7 @@ public static class HistoryEndpoints
         .WithSummary("Noise of one station for each second of a past day, with its Lden and the aircraft heard.");
 
         grp.MapGet("points/{id}/levels", async (
-            string id, PastNoiseService noise, PointsDataService points, AirportSwitchService airports,
+            string id, PastNoiseService noise, PointsDataService points, Airports airports,
             ClaimsPrincipal user, CancellationToken ct, int days = 30) =>
         {
             if (days is < 1 or > 366) return Results.Problem("Ask for 1 to 366 days.", statusCode: 400);
@@ -139,7 +139,7 @@ public static class HistoryEndpoints
         grp.MapGet("footprint", async (
             string icao24, long at,
             PastNoiseService noise, VirtualNoiseComputerService computer, FootprintProfileService footprint,
-            TrackHistoryService history, AirportSwitchService airports, ClaimsPrincipal user, CancellationToken ct) =>
+            TrackHistoryService history, Airports airports, ClaimsPrincipal user, CancellationToken ct) =>
         {
             if (!Past(at, at + 1)) return Results.Problem("Ask for a moment in the past.", statusCode: 400);
             var airport = airports.Current;
@@ -156,7 +156,7 @@ public static class HistoryEndpoints
 
         grp.MapGet("flight/noise", async (
             string icao24, long start,
-            PastNoiseService noise, TrackHistoryService history, AirportSwitchService airports, ClaimsPrincipal user, CancellationToken ct) =>
+            PastNoiseService noise, TrackHistoryService history, Airports airports, ClaimsPrincipal user, CancellationToken ct) =>
         {
             var (flight, refused) = await FlightAsync(history, airports.Current, user, icao24, start, ct);
             return flight is null ? refused! : Results.Ok(await noise.FlightAsync(airports.Current, flight, user.Id(), ct));
@@ -166,7 +166,7 @@ public static class HistoryEndpoints
 
         grp.MapGet("route", async (
             string icao24, long start,
-            TrackHistoryService history, AirportSwitchService airports, FlightRouteService routes, ClaimsPrincipal user, CancellationToken ct) =>
+            TrackHistoryService history, Airports airports, FlightRouteService routes, ClaimsPrincipal user, CancellationToken ct) =>
         {
             var (flight, refused) = await FlightAsync(history, airports.Current, user, icao24, start, ct);
             return flight is null ? refused! : routes.OfPast(flight) is { } route ? Results.Ok(route) : Results.NoContent();

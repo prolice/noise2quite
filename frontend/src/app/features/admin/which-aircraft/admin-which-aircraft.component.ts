@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FeatureSettings, PlaceTrial, PlaceTrialAircraft } from '../../../core/models/setting.models';
 import { Station } from '../../../core/models/station.models';
+import { AirportService } from '../../../core/services/airport.service';
 import { ApiService } from '../../../core/services/api.service';
 import { airportClock, airportUtc, dayLabel } from '../../map/services/airport-time';
 import { AdminPageComponent } from '../shared/admin-page.component';
@@ -10,7 +11,6 @@ import { SettingLab } from '../shared/setting-lab';
 import { PLACE_KNOBS, TOP_M, VIEW, heightY, nearArc, overheadZone, ranks, sideX } from './place-lab-figures';
 import { TextPipe, tr, figure } from '../../../core/i18n/i18n';
 
-const ZONE = 'Europe/Brussels';
 const ROW = 34;
 /** More would not be read. */
 const LISTED = 12;
@@ -26,6 +26,7 @@ const LISTED = 12;
 })
 export class AdminWhichAircraftComponent extends SettingLab<PlaceTrial> {
   protected readonly path = 'which-aircraft';
+  private readonly airport = inject(AirportService);
   readonly texts    = PLACE_KNOBS;
   readonly view     = VIEW;
   readonly sideX    = sideX;
@@ -62,9 +63,9 @@ export class AdminWhichAircraftComponent extends SettingLab<PlaceTrial> {
   }
 
   protected question(draft: FeatureSettings): object | null {
-    return this.station() && this.date() && this.time() ? { settings: draft, station: this.station(), at: airportUtc(this.date(), this.time(), ZONE) } : null;
+    return this.station() && this.date() && this.time() ? { settings: draft, station: this.station(), at: airportUtc(this.date(), this.time(), this.airport.active().timezone) } : null;
   }
 
-  readonly clock = (utc: number) => airportClock(utc, this.result()?.timezone ?? ZONE);
+  readonly clock = (utc: number) => airportClock(utc, this.result()?.timezone ?? this.airport.active().timezone);
   readonly why   = (a: PlaceTrialAircraft) => a.lmax_dB === null ? tr('not heard, {0} km', figure(a.distance_m / 1000, 1)) : `${figure(a.lmax_dB, 1)} dB(A) → ${figure(a.weight!, 1)}`;
 }

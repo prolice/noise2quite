@@ -10,7 +10,8 @@ import { FlyOver } from '../docs/fly-over';
 import { fill } from '../docs/sum.component';
 import { GuideText, PAGES } from '../guide/guide-text';
 import { IconComponent, IconId } from '../guide/icon.component';
-import { AIRPORTS, WelcomeAirport, drawn } from './airports';
+import { ActiveAirportDto } from '../../core/models/airport.models';
+import { drawn, mainRunway } from './airports';
 
 /** The first page a visitor sees: what the site does, the airport to look at, and where to learn more. */
 @Component({
@@ -33,13 +34,16 @@ export class WelcomeComponent implements AfterViewInit {
   readonly languages = LANGUAGES;
   readonly language  = language();
   readonly chooseLanguage = chooseLanguage;
-  readonly airports = AIRPORTS.map(a => ({ ...a, map: drawn(a, 300, 11.5) }));
+  private readonly sheets = signal<ActiveAirportDto[] | null>(null);
+  readonly airports = computed(() => this.sheets()?.map(a => ({ ...a, map: drawn(a, 300, 11.5), runway: mainRunway(a) })) ?? null);
+  /** The server did not answer: it may be asleep. */
+  readonly failed   = signal(false);
   readonly ways: { icon: IconId; query: Record<string, string> }[] = [{ icon: 'play', query: { mode: 'replay' } }, { icon: 'route', query: { mode: 'tracks' } }, { icon: 'peaks', query: { mode: 'tracks' } }];
 
-  /** What the server has for the airport it follows; nothing while it sleeps. */
-  readonly history = signal<HistoryDays | null>(null);
-  readonly memberDays = computed(() => this.history()?.memberDays ?? 30);
-  readonly facts = computed(() => [AIRPORTS[0].stations.length, 1, 0, this.memberDays()]);
+  /** The past days of each airport; nothing while the server sleeps. */
+  readonly history = signal<Record<string, HistoryDays>>({});
+  readonly memberDays = computed(() => Object.values(this.history())[0]?.memberDays ?? 30);
+  readonly facts = computed(() => [this.sheets()?.reduce((n, a) => n + a.stations.length, 0) ?? '…', 1, 0, this.memberDays()]);
   readonly flying = signal(!matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 
   @ViewChild('land') private land!: ElementRef<HTMLCanvasElement>;
@@ -48,7 +52,15 @@ export class WelcomeComponent implements AfterViewInit {
   private seen = true;
 
   constructor() {
-    this.api.getHistoryDays().subscribe({ next: h => this.history.set(h), error: () => { /* the page says less */ } });
+    this.readAirports();
+  }
+
+  readAirports(): void {
+    this.failed.set(false);
+    this.api.getAirports().subscribe({ next: all => {
+      this.sheets.set(all);
+      for (const a of all) this.api.getHistoryDays(a.icao).subscribe({ next: h => this.history.update(known => ({ ...known, [a.icao]: h })), error: () => { /* the page says less */ } });
+    }, error: () => this.failed.set(true) });
   }
 
   ngAfterViewInit(): void {
@@ -70,9 +82,12 @@ export class WelcomeComponent implements AfterViewInit {
   }
   toAirports(): void { this.choice.nativeElement.scrollIntoView({ behavior: this.flying() ? 'smooth' : 'instant', block: 'start' }); this.choice.nativeElement.focus({ preventScroll: true }); }
 
-  /** The last day with flights, for the airport the server follows. */
-  lastDay(a: WelcomeAirport): { date: string; text: string } | null {
-    const h = this.history(), day = h?.airport === a.icao ? h.days.find(d => d.tracks > 0) : null;
+  /** Another airport than the last one loads the page again (watchAddress). */
+  mapOf(icao: string, mode?: string): string { return `#/map?airport=${icao}${mode ? `&mode=${mode}` : ''}`; }
+
+  /** The last day with flights. */
+  lastDay(a: ActiveAirportDto): { date: string; text: string } | null {
+    const day = this.history()[a.icao]?.days.find(d => d.tracks > 0);
     if (!day) return null;
     const date = new Date(`${day.date}T12:00:00Z`).toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
     return { date: day.date, text: this.home.lastDay.replace('{0}', date).replace('{1}', day.tracks.toLocaleString(locale())) };

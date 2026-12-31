@@ -5,7 +5,7 @@ namespace Noise2Quite.Api.Services;
 
 /// <summary>Computes the noise of each past day at every public station. Run each morning by Noise2Quite.TrackAgent.</summary>
 public sealed class NoiseRecorder(
-    TrackHistoryService history, PastNoiseService noise, PointsDataService points, AirportSwitchService airports,
+    TrackHistoryService history, PastNoiseService noise, PointsDataService points, Airports airports,
     INoiseDayStore store, ILogger<NoiseRecorder> log)
 {
     /// <summary>

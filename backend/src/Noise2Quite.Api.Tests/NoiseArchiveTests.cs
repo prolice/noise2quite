@@ -96,15 +96,6 @@ public class NoiseArchiveTests
     }
 
     [Fact]
-    public async Task AnAirportSwitch_SavesWhatWasRecorded()
-    {
-        var server = new Server(_storage).Record(0, 100, _ => 80);
-        server.History.Reset();
-        await server.Archive.SaveAsync(default);
-        _storage.Hours.Should().ContainSingle();
-    }
-
-    [Fact]
     public void WithoutStorage_NothingIsSetAside()
     {
         var history = new NoiseHistoryService(NullLogger<NoiseHistoryService>.Instance);

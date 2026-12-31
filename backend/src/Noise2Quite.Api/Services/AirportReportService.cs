@@ -30,7 +30,7 @@ public sealed record FlightEvent(
 /// without a sign. It only reads what was computed in the night: nothing is computed again.
 /// </summary>
 public sealed class AirportReportService(
-    TrackHistoryService history, INoiseDayStore noise, PointsDataService points, AirportSwitchService airports, AirportGround ground)
+    TrackHistoryService history, INoiseDayStore noise, PointsDataService points, Airports airports, AirportGround ground)
 {
     public static readonly int[] Thresholds = [60, 65, 70, 75, 80];
     private const int Quarter = 900;

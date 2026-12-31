@@ -553,7 +553,7 @@ public class TrackHistoryTests
 
         // Twelve days: one takeoff heard each hour from 6 to 22, always towards 24, with the wind of the west.
         using var scope = history.Api.Services.CreateScope();
-        var (db, points, airports) = (scope.ServiceProvider.GetRequiredService<Data.AppDbContext>(), scope.ServiceProvider.GetRequiredService<PointsDataService>(), scope.ServiceProvider.GetRequiredService<AirportSwitchService>());
+        var (db, points, airports) = (scope.ServiceProvider.GetRequiredService<Data.AppDbContext>(), scope.ServiceProvider.GetRequiredService<PointsDataService>(), scope.ServiceProvider.GetRequiredService<Airports>());
         var series = points.SeriesOf(airports.Current.Icao, points.VisibleTo(null).Single(p => p.Id == "F900"));
         var winds  = Enumerable.Repeat(Forecast.HourWind.Of(240, 10, false), 24).ToArray();
         var moves  = Enumerable.Range(0, 24).Select(h => h is < 6 or > 22 ? new int[4] : [0, 0, 1, 2]).ToArray();
@@ -564,7 +564,7 @@ public class TrackHistoryTests
         for (var ago = 12; ago >= 1; ago--)
             db.ForecastDays.Add(new() { Airport = airports.Current.Icao, Date = $"{Today.AddDays(-ago):yyyy-MM-dd}", Stations = "x", Observed = JsonSerializer.Serialize(day), Forecast = JsonSerializer.Serialize(Told(rebuilt: ago != 1)) });
         await db.SaveChangesAsync();
-        scope.ServiceProvider.GetRequiredService<Forecast.ForecastState>().Latest = null;
+        scope.ServiceProvider.GetRequiredService<Forecast.ForecastState>().Latest.Clear();
 
         // The one told before its day stays as it was; those made afterwards follow the settings.
         var forecast = await admin.GetFromJsonAsync<JsonElement>("/api/forecast");
@@ -700,7 +700,7 @@ public class TrackHistoryTests
         var tracks   = (FolderTrackStore)services.GetRequiredService<ITrackReader>();
         var recorder = new TrackRecorder(new HttpClient(new NoWeb()), logs.CreateLogger<TrackRecorder>(), new TrackedAirport("EBCI", Lat, Lon, ElevationM), new TrackArea()) { RetryDelay = TimeSpan.Zero };
         var noise    = ActivatorUtilities.CreateInstance<NoiseRecorder>(services, logs.CreateLogger<NoiseRecorder>());
-        return new NightRunner(recorder, tracks, services.GetRequiredService<TrackHistoryService>(), noise, services.GetRequiredService<AirportSwitchService>(),
+        return new NightRunner(recorder, tracks, services.GetRequiredService<TrackHistoryService>(), noise, services.GetRequiredService<Airports>(),
             services.GetRequiredService<IRunStore>(), logs.CreateLogger<NightRunner>(), stations ?? (_ => Task.CompletedTask)).RunAsync(request, 3, default);
     }
 
@@ -964,7 +964,7 @@ public class TrackHistoryTests
         before[0][0].GetDouble().Should().BeLessThan(takeoff - 100, "it taxies first");
 
         var services = history.Api.Services;
-        var airport  = services.GetRequiredService<AirportSwitchService>().Current;
+        var airport  = services.GetRequiredService<Airports>().Current;
         var period   = await services.GetRequiredService<TrackHistoryService>().ReadAsync(airport, noon - 60, noon + 600, default);
         var traffic  = services.GetRequiredService<PastTrafficService>();
         var flight   = traffic.Of(period.Tracks[0], period.Weather);

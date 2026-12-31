@@ -17,8 +17,9 @@ public static class LiveEndpoints
         return app;
     }
 
-    private static IResult GetLive(LiveSnapshotService live, PointsDataService points, ClaimsPrincipal user, long since = 0)
-        => live.Current is { } view && view.Version != since
+    private static IResult GetLive(LiveSnapshotService live, PointsDataService points, Airports airports, ClaimsPrincipal user, long since = 0)
+        // Live traffic is followed around one airport only.
+        => airports.Current.Icao == airports.Default.Icao && live.Current is { } view && view.Version != since
             ? Results.Ok(view with { ServerNowUtc = DateTimeOffset.UtcNow, Noise = Seen(view.Noise, points.VisibleTo(user.Id())) })
             : Results.NoContent();
 

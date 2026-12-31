@@ -121,6 +121,6 @@ export class MapSceneService implements OnDestroy {
     if (this.mode() === 'tracks') return { utc: this.history.weatherAt(), timezone: this.history.timezone() };
     return this.mode() === 'replay'
       ? { utc: this.replay.now(), timezone: this.history.timezone() }
-      : { utc: this.orchestration.displayTimeMs() / 1000, timezone: this.airport.active()?.timezone || 'Europe/Brussels' };
+      : { utc: this.orchestration.displayTimeMs() / 1000, timezone: this.airport.active().timezone };
   }
 }
