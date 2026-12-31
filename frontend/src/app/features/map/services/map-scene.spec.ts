@@ -30,7 +30,7 @@ describe('what the map shows', () => {
       { provide: AircraftInterpolationService, useValue: inter }, { provide: ReplayService, useValue: replay },
       { provide: TrackHistoryService, useValue: { timezone: () => 'Europe/Paris', weatherAt: () => 777 } },
       { provide: TrafficOrchestrationService, useValue: { kindOf: () => 'Jet', displayTimeMs: () => 5_000_000 } },
-      { provide: AirportService, useValue: { active: () => null } }] });
+      { provide: AirportService, useValue: { active: () => ({ timezone: 'Europe/Brussels' }) } }] });
     scene  = TestBed.inject(MapSceneService);
     frames = [];
     scene.onFrame(f => frames.push(f));

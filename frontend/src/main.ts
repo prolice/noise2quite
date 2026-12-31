@@ -1,6 +1,7 @@
 import { bootstrapApplication } from '@angular/platform-browser';
 import { registerLocaleData } from '@angular/common';
 import { LOCALE_ID, mergeApplicationConfig } from '@angular/core';
+import { watchAddress } from './app/core/airport/airport-choice';
 import { Language, Texts, locale, preferredLanguage, tr, useLanguage } from './app/core/i18n/i18n';
 
 const LOADERS: Record<Exclude<Language, 'en'>, () => Promise<[Texts, unknown]>> = {
@@ -24,6 +25,7 @@ async function start(): Promise<void> {
 
   // Only now: many texts of the site are read once, when its code is loaded.
   const [{ App }, { appConfig }] = await Promise.all([import('./app/app'), import('./app/app.config')]);
+  watchAddress();
   await bootstrapApplication(App, mergeApplicationConfig(appConfig, { providers: [{ provide: LOCALE_ID, useFactory: () => locale() }] }));
 }
 

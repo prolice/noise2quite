@@ -7,7 +7,7 @@ export const GUIDE_FR: GuideText = {
     choose: 'Choisir votre aéroport', how: 'Comment ça marche', signIn: 'Se connecter', account: 'Mon compte', pause: 'Pause', play: 'Lecture',
     fly: 'C’est vous qui pilotez : promenez-vous sur le paysage. Chaque point est un endroit au sol ; plus il est loin, plus le son y arrive tard.',
     facts: ['endroits où le bruit est calculé, les mêmes que les sonomètres officiels', 'niveau par seconde, pour chaque vol de la journée', 'microphone : tout vient de la position des avions', 'jours d’historique avec un compte gratuit'],
-    airportsTitle: 'Quel aéroport voulez-vous consulter ?', airportsLead: 'Un aéroport est couvert aujourd’hui. Les autres viendront un par un.',
+    airportsTitle: 'Quel aéroport voulez-vous consulter ?', airportsLead: 'Chaque aéroport a ses propres stations et son propre historique de vols.',
     open: 'Ouvrir la carte', replay: 'Rejouer la dernière journée', tracks: 'Voir tous ses vols', lastDay: 'Dernière journée disponible : {0}, {1} vols', stations: '{0} stations', runway: 'Piste {0}, {1} m',
     mapOf: 'La piste et les stations de {0}, le nord en haut',
     soon: 'Un autre aéroport ?', soonText: 'Chaque aéroport a besoin de ses stations et de son historique de vols. Ils sont ajoutés un par un : la liste grandira ici.',

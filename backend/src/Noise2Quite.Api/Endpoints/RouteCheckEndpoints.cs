@@ -23,14 +23,14 @@ public static class RouteCheckEndpoints
             .AddEndpointFilter(async (context, next) =>
             {
                 var services = context.HttpContext.RequestServices;
-                var airport  = services.GetRequiredService<AirportSwitchService>().Current;
+                var airport  = services.GetRequiredService<Airports>().Current;
                 if (!await services.GetRequiredService<RouteProofService>().GrantedAsync(context.HttpContext.User.Id()!, airport.Icao, context.HttpContext.RequestAborted))
                     return Results.Forbid();
                 return services.GetRequiredService<IOptions<TrackHistoryOptions>>().Value.Enabled
                     ? await next(context) : Results.Problem("The history is not configured on this server.", statusCode: 503);
             });
 
-        group.MapGet("", async (long from, long to, bool? paths, bool? fresh, RouteCheckService checks, RouteCheckArchive archive, TrackHistoryService history, AirportSwitchService airports, HttpContext http, CancellationToken ct) =>
+        group.MapGet("", async (long from, long to, bool? paths, bool? fresh, RouteCheckService checks, RouteCheckArchive archive, TrackHistoryService history, Airports airports, HttpContext http, CancellationToken ct) =>
         {
             if (from < 0 || to <= from || to - from > MaxHours * 3600L)
                 return Results.Problem($"Ask for a period of {MaxHours} hours at most, in Unix seconds.", statusCode: 400);
@@ -60,7 +60,7 @@ public static class RouteCheckEndpoints
         .WithName("GetRouteChecks")
         .WithSummary("Every departure and arrival of a period against the published routes: route taken as the nearest, verdict, and each stay outside its corridor. A period made of whole past days is read as the daily check judged it (stored: when, and whether today's rules are the same); fresh=true computes it again. With paths=true, each flight also has its line along the route: distance, offset to the side, limit.");
 
-        group.MapGet("corridors", async (RouteCheckService checks, AirportSwitchService airports, HttpContext http, CancellationToken ct) =>
+        group.MapGet("corridors", async (RouteCheckService checks, Airports airports, HttpContext http, CancellationToken ct) =>
         {
             var airport = airports.Current;
             if (await checks.RoutesAsync(airport, ct) is not { } routes) return Results.Problem("No route is loaded for this airport.", statusCode: 404);
@@ -76,7 +76,7 @@ public static class RouteCheckEndpoints
         .WithName("GetRouteCorridors")
         .WithSummary("The corridor of each departure route and approach as it is judged: axis and outline. An account that handed in the charts has them already.");
 
-        group.MapGet("flight", async (string icao24, long start, bool? positions, RouteCheckService checks, RouteCheckArchive archive, TrackHistoryService history, AirportSwitchService airports, HttpContext http, CancellationToken ct) =>
+        group.MapGet("flight", async (string icao24, long start, bool? positions, RouteCheckService checks, RouteCheckArchive archive, TrackHistoryService history, Airports airports, HttpContext http, CancellationToken ct) =>
         {
             var airport = airports.Current;
             if (start < await history.EarliestUtcAsync(airport, signedIn: true, ct) - 6 * 3600) return Results.Problem("This flight is older than what your account can see.", statusCode: 403);

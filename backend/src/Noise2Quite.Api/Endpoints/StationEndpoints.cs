@@ -64,7 +64,7 @@ public static class StationEndpoints
             .WithSummary("Make a private station public, for good: its owner no longer has it.");
 
         group.MapPost("trial", async (
-                StationTrialAsk ask, PointsDataService points, PastNoiseService noise, TrackHistoryService history, AirportSwitchService airports,
+                StationTrialAsk ask, PointsDataService points, PastNoiseService noise, TrackHistoryService history, Airports airports,
                 IOptions<TrackHistoryOptions> options, ClaimsPrincipal user, CancellationToken ct) =>
             {
                 if (!options.Value.Enabled) return Results.Problem("The history is not configured on this server.", statusCode: 503);

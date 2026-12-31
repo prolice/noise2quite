@@ -5,7 +5,7 @@ namespace Noise2Quite.Api.Services;
 /// <summary>One run of the agent: the flights, then their noise, then what links the two. Everything goes to the journal of the runs.</summary>
 /// <param name="stations">Asks the site for its stations, before their noise.</param>
 public sealed class NightRunner(
-    TrackRecorder recorder, ITrackStore store, TrackHistoryService history, NoiseRecorder noise, AirportSwitchService airports,
+    TrackRecorder recorder, ITrackStore store, TrackHistoryService history, NoiseRecorder noise, Airports airports,
     IRunStore runs, ILogger<NightRunner> log, Func<CancellationToken, Task> stations)
 {
     /// <summary>Every missing day of the last <paramref name="keepDays"/>, or what an administrator asked.</summary>

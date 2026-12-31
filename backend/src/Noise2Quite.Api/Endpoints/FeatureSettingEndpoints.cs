@@ -29,7 +29,7 @@ public static class FeatureSettingEndpoints
                     ? await next(context) : Results.Problem("The history is not configured on this server.", statusCode: 503));
 
         // ── Forecast ──────────────────────────────────────────────────────────
-        MapSettings<ForecastSettings>(admin, "forecast", "SetForecastSettings", services => services.GetRequiredService<ForecastState>().Latest = null);
+        MapSettings<ForecastSettings>(admin, "forecast", "SetForecastSettings", services => services.GetRequiredService<ForecastState>().Latest.Clear());
 
         admin.MapPost("forecast/trial", async (ForecastSettings tried, ForecastArchive archive, CancellationToken ct) =>
                 SettingStore.Error(tried) is { } error ? Results.Problem(error, statusCode: 400)
@@ -46,7 +46,7 @@ public static class FeatureSettingEndpoints
         MapSettings<PlaceSettings>(admin, "which-aircraft", "SetWhichAircraftSettings", _ => { });
 
         admin.MapPost("which-aircraft/trial", async (
-                PlaceTrialAsk ask, PlaceService places, SettingStore settings, PointsDataService points, TrackHistoryService history, AirportSwitchService airports, CancellationToken ct) =>
+                PlaceTrialAsk ask, PlaceService places, SettingStore settings, PointsDataService points, TrackHistoryService history, Airports airports, CancellationToken ct) =>
             {
                 if (SettingStore.Error(ask.Settings) is { } error) return Results.Problem(error, statusCode: 400);
                 if (points.VisibleTo(null).FirstOrDefault(p => p.Id == ask.Station) is not { } station) return Results.NotFound();

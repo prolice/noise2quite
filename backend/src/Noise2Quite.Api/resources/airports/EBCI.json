@@ -1,0 +1,23 @@
+{
+  "icao": "EBCI",
+  "iata": "CRL",
+  "name": "Brussels South Charleroi Airport",
+  "city": "Charleroi",
+  "country": "Belgium",
+  "lat": 50.4592,
+  "lon": 4.4525,
+  "timezone": "Europe/Brussels",
+  "elevationM": 187.1472,
+  "geoidUndulationM": 46.0248,
+  "radiusKm": 70,
+  "runways": [
+    {
+      "id": "06/24", "lengthM": 3055, "widthM": 45,
+      "ends": [
+        { "id": "06", "lat": 50.45685, "lon": 4.442492, "bearing": 65.47, "elevationFt": 604.0 },
+        { "id": "24", "lat": 50.464675, "lon": 4.469431, "bearing": 245.47, "elevationFt": 576.1 }
+      ]
+    }
+  ],
+  "open": true
+}

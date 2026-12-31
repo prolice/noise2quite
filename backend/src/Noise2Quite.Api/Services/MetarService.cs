@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
@@ -7,7 +8,7 @@ using Noise2Quite.Api.Models;
 namespace Noise2Quite.Api.Services;
 
 /// <summary>
-/// Fetches the METAR observation for the active airport every
+/// Fetches the METAR observation of the default airport every
 /// <see cref="MetarOptions.RefreshIntervalMinutes"/> minutes from
 /// aviationweather.gov and makes it available to the rest of the application.
 ///
@@ -24,7 +25,7 @@ public sealed class MetarService : BackgroundService
 {
     private readonly IHttpClientFactory         _clients;
     private readonly MetarOptions               _opts;
-    private readonly AirportSwitchService       _airports;
+    private readonly Airports       _airports;
     private readonly ILogger<MetarService>      _log;
 
     private readonly TimeProvider               _clock;
@@ -33,8 +34,10 @@ public sealed class MetarService : BackgroundService
     private long               _dueTicks;   // UTC
     private int                _failures;
     private static readonly Meteo NoWeather = new();
-    private sealed record Report(string Icao, MetarObservation Observation, Meteo Meteo);
-    private volatile Report?   _latest;
+    private sealed record Report(MetarObservation Observation, Meteo Meteo);
+    private readonly ConcurrentDictionary<string, Report> _reports = new();
+    /// <summary>When an airport that is not the default one was last asked: a visitor must not wait each time for a service that is down.</summary>
+    private readonly ConcurrentDictionary<string, long> _askedTicks = new();
 
     private static readonly JsonSerializerOptions _json = new()
     {
@@ -44,7 +47,7 @@ public sealed class MetarService : BackgroundService
     public MetarService(
         IHttpClientFactory      clients,
         IOptions<MetarOptions>  opts,
-        AirportSwitchService    airports,
+        Airports    airports,
         ILogger<MetarService>   log,
         TimeProvider?           clock = null)
     {
@@ -58,7 +61,7 @@ public sealed class MetarService : BackgroundService
     // ─── Public API ───────────────────────────────────────────────────────────
 
     /// <summary>The latest report, only if it is about the active airport and still recent.</summary>
-    private Report? Latest => _latest is { } r && r.Icao == _airports.Current.Icao
+    private Report? Latest => _reports.TryGetValue(_airports.Current.Icao, out var r)
         && _clock.GetUtcNow() - r.Observation.ObservedAtUtc <= TimeSpan.FromMinutes(_opts.MaxAgeMinutes) ? r : null;
 
     /// <summary>Latest parsed METAR of the active airport, or null while there is no recent one.</summary>
@@ -98,13 +101,28 @@ public sealed class MetarService : BackgroundService
     // ─── Manual refresh ───────────────────────────────────────────────────────
 
     /// <summary>
-    /// Forces an immediate refresh (e.g. after an airport switch).
+    /// Asks now for the airport of the request.
     /// Returns the new observation, or null on failure.
     /// </summary>
     public async Task<MetarObservation?> RefreshAsync(CancellationToken ct = default)
     {
         await FetchAsync(ct);
         return Current;
+    }
+
+    /// <summary>
+    /// The weather of the airport of the request. That of the default airport is always ready; another one is asked
+    /// when somebody looks at it, at most every quarter of an hour, or every two minutes while there is no answer.
+    /// </summary>
+    public async Task<MetarObservation?> ReadAsync(CancellationToken ct)
+    {
+        var icao = _airports.Current.Icao;
+        if (icao == _airports.Default.Icao) return Current;
+        var now  = _clock.GetUtcNow().UtcTicks;
+        var wait = TimeSpan.FromMinutes(Latest is null ? 2 : _opts.RefreshIntervalMinutes);
+        var last = _askedTicks.GetValueOrDefault(icao);
+        if (now - last < wait.Ticks || !(last == 0 ? _askedTicks.TryAdd(icao, now) : _askedTicks.TryUpdate(icao, now, last))) return Current;
+        return await RefreshAsync(ct);
     }
 
     // ─── Internal fetch ───────────────────────────────────────────────────────
@@ -124,18 +142,15 @@ public sealed class MetarService : BackgroundService
             if (rows is null || rows.Count == 0)
             {
                 _log.LogWarning("[METAR] No data returned for {Icao}.", icao);
-                ScheduleNext(succeeded: false);
+                if (icao == _airports.Default.Icao) ScheduleNext(succeeded: false);
                 return;
             }
-
-            // The airport changed while waiting: its own request decides what comes next.
-            if (icao != _airports.Current.Icao) return;
 
             // Most recent first (aviationweather returns newest at index 0)
             var obs = MetarObservation.FromApiRow(rows[0], _clock.GetUtcNow());
 
-            _latest = new Report(icao, obs, obs.ToMeteo());
-            ScheduleNext(succeeded: true);
+            _reports[icao] = new Report(obs, obs.ToMeteo());
+            if (icao == _airports.Default.Icao) ScheduleNext(succeeded: true);
 
             _log.LogInformation(
                 "[METAR] {Icao}: {Temp}°C, wind {Wdir}° at {Wspd} kt, {Label}",
@@ -145,7 +160,7 @@ public sealed class MetarService : BackgroundService
         catch (Exception ex)
         {
             _log.LogWarning(ex, "[METAR] Fetch failed for {Icao}.", icao);
-            ScheduleNext(succeeded: false);
+            if (icao == _airports.Default.Icao) ScheduleNext(succeeded: false);
         }
     }
 }

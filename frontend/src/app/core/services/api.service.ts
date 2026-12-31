@@ -9,7 +9,7 @@ import { NoiseForecast } from '../models/forecast.models';
 import { FlightNoise, HistoryDays, HistoryTracks, PlaceAnswer, PlaceDay, PlaceOptions } from '../models/history.models';
 import { NoiseDataResponse } from '../models/noise.models';
 import { AircraftTypeResponse, FlightRouteInfo } from '../models/aircraft.models';
-import { AirportDto, ActiveAirportDto, SetActiveAirportRequest } from '../models/airport.models';
+import { AirportDto, ActiveAirportDto } from '../models/airport.models';
 import { RawTrackResponse, InterpolatedTrackResponse } from '../models/trajectory.models';
 import { FootprintProfileDto } from '../models/footprint.models';
 
@@ -126,8 +126,8 @@ export class ApiService {
   }
 
   /** GET /api/history/days – the past days this person can see. */
-  getHistoryDays(): Observable<HistoryDays> {
-    return this.http.get<HistoryDays>(`${this.base}/api/history/days`);
+  getHistoryDays(airport?: string): Observable<HistoryDays> {
+    return this.http.get<HistoryDays>(`${this.base}/api/history/days`, { params: airport ? { airport } : {} });
   }
 
   /** GET /api/history/tracks – every passage of a period, in Unix seconds, 48 h at most. */
@@ -388,14 +388,14 @@ export class ApiService {
     return this.http.get<AirportDto[]>(`${this.base}/api/airports/search`, { params });
   }
 
-  /** GET /api/airports/active */
-  getActiveAirport(): Observable<ActiveAirportDto> {
-    return this.http.get<ActiveAirportDto>(`${this.base}/api/airports/active`);
+  /** GET /api/airports – those a visitor may choose. */
+  getAirports(): Observable<ActiveAirportDto[]> {
+    return this.http.get<ActiveAirportDto[]>(`${this.base}/api/airports`);
   }
 
-  /** PUT /api/airports/active */
-  setActiveAirport(req: SetActiveAirportRequest): Observable<ActiveAirportDto> {
-    return this.http.put<ActiveAirportDto>(`${this.base}/api/airports/active`, req);
+  /** GET /api/airports/active – the airport of this page. */
+  getActiveAirport(): Observable<ActiveAirportDto> {
+    return this.http.get<ActiveAirportDto>(`${this.base}/api/airports/active`);
   }
 
   // ── Window pipeline (deterministic traffic pipeline) ─────────────────────

@@ -38,7 +38,7 @@ public sealed record StoredRouteChecks(RouteCheckDay Day, IReadOnlyList<JsonElem
 /// Keeps the route check of each past day. The site reads what is kept instead of computing again, so that a day,
 /// once judged, stays as it was judged.
 /// </summary>
-public sealed class RouteCheckArchive(AppDbContext db, RouteCheckService checks, TrackHistoryService history, AirportSwitchService airports,
+public sealed class RouteCheckArchive(AppDbContext db, RouteCheckService checks, TrackHistoryService history, Airports airports,
     RouteCheckDailyState state, IOptions<JsonOptions> json)
 {
     private static string Id(DateOnly date) => $"{date:yyyy-MM-dd}";
@@ -176,7 +176,7 @@ public sealed class RouteCheckArchive(AppDbContext db, RouteCheckService checks,
 /// The agent saves the flights of a day early in the morning; the day is judged at the next look. It runs on the site,
 /// not in the agent: the published routes are loaded here only.
 /// </summary>
-public sealed class RouteCheckDailyService(IServiceScopeFactory scopes, RouteCheckDailyState state, IOptions<TrackHistoryOptions> options, ILogger<RouteCheckDailyService> log) : BackgroundService
+public sealed class RouteCheckDailyService(IServiceScopeFactory scopes, Airports airports, RouteCheckDailyState state, IOptions<TrackHistoryOptions> options, ILogger<RouteCheckDailyService> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -185,18 +185,23 @@ public sealed class RouteCheckDailyService(IServiceScopeFactory scopes, RouteChe
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(RouteCheckDailyState.EveryMinutes));
         do
         {
-            try
-            {
-                await using var scope = scopes.CreateAsyncScope();
-                state.LastStored  = await scope.ServiceProvider.GetRequiredService<RouteCheckArchive>().CatchUpAsync(stoppingToken);
-                state.LastError   = null;
-                if (state.LastStored > 0) log.LogInformation("[RouteCheck] {Count} days judged and kept", state.LastStored);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                state.LastError = ex.Message;
-                log.LogWarning(ex, "[RouteCheck] Daily check failed, next try in {Minutes} minutes", RouteCheckDailyState.EveryMinutes);
-            }
+            var (stored, error) = (0, (string?)null);
+            // One airport that fails must not stop the others.
+            foreach (var airport in airports.Open)
+                try
+                {
+                    using var here = airports.Use(airport);
+                    await using var scope = scopes.CreateAsyncScope();
+                    var days = await scope.ServiceProvider.GetRequiredService<RouteCheckArchive>().CatchUpAsync(stoppingToken);
+                    stored += days;
+                    if (days > 0) log.LogInformation("[RouteCheck] {Icao}: {Count} days judged and kept", airport.Icao, days);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    error = ex.Message;
+                    log.LogWarning(ex, "[RouteCheck] Daily check of {Icao} failed, next try in {Minutes} minutes", airport.Icao, RouteCheckDailyState.EveryMinutes);
+                }
+            (state.LastStored, state.LastError) = (stored, error);
             state.LastPassUtc = DateTimeOffset.UtcNow;
         }
         while (await timer.WaitForNextTickAsync(stoppingToken));

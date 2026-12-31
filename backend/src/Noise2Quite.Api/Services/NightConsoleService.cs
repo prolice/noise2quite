@@ -37,7 +37,7 @@ public enum NightAnswer { Asked, Busy, WrongDays, NoStation }
 /// <summary>What the console of the administrators shows of Noise2Quite.TrackAgent, and what they ask it.</summary>
 public sealed class NightConsoleService(
     IRunStore runs, INoiseDayStore noise, TrackHistoryService history, PastNoiseService past, PointsDataService points,
-    AirportSwitchService airports) : IDisposable
+    Airports airports) : IDisposable
 {
     /// <summary>Reading the flights of a day again takes minutes and 3.5 GB of download.</summary>
     public const int MaxFlightDays = 3;

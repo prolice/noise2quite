@@ -4,7 +4,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { EMPTY, Subscription, catchError, from, mergeMap } from 'rxjs';
 import { TextPipe, tenth, tr } from '../../core/i18n/i18n';
-import { ActiveAirportDto } from '../../core/models/airport.models';
+import { AirportService } from '../../core/services/airport.service';
 import { HistoryDay, PassageKind, PlaceAircraft, PlaceAnswer, PlaceDay, PlaceOptions } from '../../core/models/history.models';
 import { ApiService } from '../../core/services/api.service';
 import { airportClock, airportTime, airportUtc, dayLabel, fullTime } from '../map/services/airport-time';
@@ -44,9 +44,9 @@ export class WhichAircraftComponent {
   readonly usualSky = computed(() => this.options().overheadDeg === USUAL.overheadDeg && Math.abs(this.options().overheadMaxHeightM - USUAL.overheadMaxHeightM) < 1);
   readonly periods   = [7, 30];
 
-  private readonly airport = signal<ActiveAirportDto | null>(null);
+  private readonly airport = inject(AirportService).active;
   private readonly days    = signal<HistoryDay[]>([]);
-  private readonly zone    = computed(() => this.airport()?.timezone || 'Europe/Brussels');
+  private readonly zone    = computed(() => this.airport().timezone);
   readonly dates   = computed(() => this.days().filter(d => d.recorded > 0).map(d => d.date).sort());
   readonly problem = signal<string | null>(null);
 
@@ -91,7 +91,6 @@ export class WhichAircraftComponent {
 
   constructor() {
     const failed = () => this.problem.set(tr('The server does not answer'));
-    this.api.getActiveAirport().pipe(takeUntilDestroyed()).subscribe({ next: a => this.airport.set(a), error: failed });
     this.api.getPlaceOptions().pipe(takeUntilDestroyed()).subscribe({ next: o => { this.options.set(o); this.minutes.set(o.defaultMinutes); }, error: () => { /* the usual ones */ } });
     this.leaving.onDestroy(() => this.pause());
     this.api.getHistoryDays().pipe(takeUntilDestroyed()).subscribe({

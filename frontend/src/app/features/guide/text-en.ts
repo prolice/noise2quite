@@ -7,7 +7,7 @@ export const GUIDE_EN: GuideText = {
     choose: 'Choose your airport', how: 'How it works', signIn: 'Sign in', account: 'My account', pause: 'Pause', play: 'Play',
     fly: 'You are the pilot: move over the landscape. Each dot is a place on the ground; the further it is, the later the sound gets there.',
     facts: ['places where the noise is calculated, the same as the official sound level meters', 'level per second, for every flight of the day', 'microphone: everything comes from the position of the aircraft', 'days of history with a free account'],
-    airportsTitle: 'Which airport do you want to look at?', airportsLead: 'One airport is covered today. The others will come one at a time.',
+    airportsTitle: 'Which airport do you want to look at?', airportsLead: 'Each airport has its own stations and its own history of flights.',
     open: 'Open the map', replay: 'Play back the last day', tracks: 'See all its flights', lastDay: 'Last day available: {0}, {1} flights', stations: '{0} stations', runway: 'Runway {0}, {1} m',
     mapOf: 'The runway and the stations of {0}, north at the top',
     soon: 'Another airport?', soonText: 'Each airport needs its own stations and its own history of flights. They are added one by one: the list will grow here.',

@@ -24,20 +24,14 @@ public sealed class StationNearAnotherAirportTests
 
     public StationNearAnotherAirportTests()
     {
-        var points   = new PointsDataService(NullLogger<PointsDataService>.Instance, Options.Create(new TrafficPollerOptions()), Files);
-        var airports = new AirportSwitchService(_allAirports, points,
-            new(NullLogger<NoiseHistoryService>.Instance), NullLogger<AirportSwitchService>.Instance, Files);
+        var airports = new Airports(NullLogger<Airports>.Instance, Files);
+        var points   = new PointsDataService(NullLogger<PointsDataService>.Instance, Options.Create(new TrafficPollerOptions()), Files, airports);
         airports.Current.Icao.Should().Be("EBCI");
-
-        // Read, never written: the file of the application is shared by all the tests.
-        var file = Path.GetTempFileName();
-        File.WriteAllText(file, JsonSerializer.Serialize(new VirtualNoisePoint[]
-        {
+        points.Use(
+        [
             new("RWY25", "RWY25", 50.899677, 4.527912, true, InfluenceRadiusKm: 6, ConeHalfAngleDeg: 80),
             new("Jumet", "Jumet", 50.447881, 4.415839, true, InfluenceRadiusKm: 6, ConeHalfAngleDeg: 80),
-        }));
-        points.Load("EBCI", file, airports.Current.Lat, airports.Current.Lon).Should().Be(2);
-        File.Delete(file);
+        ]);
 
         _computer = new(points, new(NullLogger<NoiseDataService>.Instance, Files),
             new(Files, NullLogger<AircraftRegistryService>.Instance),

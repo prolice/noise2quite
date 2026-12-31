@@ -1,5 +1,6 @@
 import { Routes } from '@angular/router';
 import { authGuard } from './core/auth/auth.guard';
+import { airportReady } from './core/airport/airport-ready';
 import { permissionGuard } from './core/auth/permission.guard';
 
 export const routes: Routes = [
@@ -20,6 +21,7 @@ export const routes: Routes = [
   {
     // Public: lazy-load the map feature (no authentication required)
     path: 'map',
+    resolve: { airport: airportReady },
     loadChildren: () =>
       import('./features/map/map.routes').then((m) => m.MAP_ROUTES),
   },
@@ -84,6 +86,7 @@ export const routes: Routes = [
     path: 'which-aircraft',
     canMatch: [permissionGuard],
     data: { permission: 'Feature.IdentifyAircraft' },
+    resolve: { airport: airportReady },
     loadComponent: () =>
       import('./features/which-aircraft/which-aircraft-page.component').then((m) => m.WhichAircraftPageComponent),
   },
@@ -92,6 +95,7 @@ export const routes: Routes = [
     path: 'forecast',
     canMatch: [permissionGuard],
     data: { permission: 'Feature.ViewNoiseForecast' },
+    resolve: { airport: airportReady },
     loadComponent: () =>
       import('./features/forecast/forecast-page.component').then((m) => m.ForecastPageComponent),
   },
@@ -100,6 +104,7 @@ export const routes: Routes = [
     path: 'admin',
     canMatch: [permissionGuard],
     data: { permission: 'Feature.ViewAdminPanel' },
+    resolve: { airport: airportReady },
     // Its texts first: some are looked up as soon as its code is loaded.
     loadChildren: async () => {
       await (await import('./features/admin/i18n/load-admin-texts')).loadAdminTexts();
