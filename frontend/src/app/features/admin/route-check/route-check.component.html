@@ -1,26 +1,5 @@
 <div class="admin-page measures">
-  <nav class="admin-topbar" role="navigation" [attr.aria-label]="'Admin navigation' | t">
-    <a class="admin-topbar__brand" routerLink="/map" [title]="'Noise2Quite — back to map' | t">🎧 Noise2Quite</a>
-    <span class="admin-topbar__sep"></span>
-    <span class="admin-topbar__section">{{ 'Admin' | t }}</span>
-    <div class="admin-topbar__nav">
-      <a class="admin-topbar__nav-link" routerLink="/admin">{{ 'Users' | t }}</a>
-      <a class="admin-topbar__nav-link" routerLink="/admin/access-levels">{{ 'Roles' | t }}</a>
-      <a class="admin-topbar__nav-link" routerLink="/admin/airports">{{ 'Airports' | t }}</a>
-      <a class="admin-topbar__nav-link" routerLink="/admin/nights">{{ 'Night runs' | t }}</a>
-      <a class="admin-topbar__nav-link" routerLink="/admin/stations">{{ 'Stations' | t }}</a>
-      <a class="admin-topbar__nav-link" routerLink="/admin/measures">{{ 'Measures' | t }}</a>
-      <a class="admin-topbar__nav-link" routerLink="/admin/analysis">{{ 'Noise analysis' | t }}</a>
-      <a class="admin-topbar__nav-link" routerLink="/admin/charts">{{ 'Route charts' | t }}</a>
-      <a class="admin-topbar__nav-link admin-topbar__nav-link--active" routerLink="/admin/route-check" aria-current="page">{{ 'Route check' | t }}</a>
-      <a class="admin-topbar__nav-link" routerLink="/admin/forecast">{{ 'Forecast' | t }}</a>
-      <a class="admin-topbar__nav-link" routerLink="/admin/which-aircraft">{{ 'Which aircraft' | t }}</a>
-    </div>
-    <span class="admin-topbar__spacer"></span>
-    <button type="button" class="admin-topbar__back look" (click)="theme.toggle()"
-            [attr.aria-label]="theme.theme() === 'dark' ? ('Light theme' | t) : ('Dark theme' | t)">{{ theme.theme() === 'dark' ? '☀' : '☾' }}</button>
-    <a class="admin-topbar__back" routerLink="/map">← {{ 'Map' | t }}</a>
-  </nav>
+  <app-admin-bar active="/admin/route-check" />
 
   <main class="admin-content rc">
     @if (error()) { <div class="note note--bad" role="alert">⚠ {{ error() }}</div> }

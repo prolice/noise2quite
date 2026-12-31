@@ -1,7 +1,7 @@
 import { fromServer } from '../shared/server-texts';
 import { DecimalPipe } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterNextRender, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../../../core/auth/auth.service';
 import { MeasureDay, MeasureHour, MeasureOverview, MeasureStationDay } from '../../../core/models/measure.models';
@@ -12,6 +12,8 @@ import { AdminService } from '../../../core/services/admin.service';
 import { ThemeService } from '../../../core/theme.service';
 import { FeedState, LIVE_S, STATE_TEXT, WIND_LIMIT, bandPath, inside, localStamp, veils, bytes, compass, feedState, fieldOf, lasting, latestOf, levelAxis, linePath, rampStep, shareStep, short, spark, ticks } from './measure-figures';
 import { locale, TextPipe, tr } from '../../../core/i18n/i18n';
+import { airportCode } from '../../../core/airport/airport-choice';
+import { AdminBarComponent } from '../shared/admin-bar.component';
 
 const POLL_MS = 15_000, DAY_EVERY_S = 60;
 type Sort = 'station' | 'leq' | 'coverage';
@@ -20,7 +22,7 @@ type Sort = 'station' | 'leq' | 'coverage';
 @Component({
   selector: 'app-admin-measures',
   standalone: true,
-  imports: [DecimalPipe, RouterLink, TextPipe],
+  imports: [AdminBarComponent, DecimalPipe, TextPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './measures.component.html',
   styleUrls: ['../_admin-shared.scss', './measures.component.scss'],
@@ -66,9 +68,6 @@ export class AdminMeasuresComponent {
     const tick = setInterval(() => this.now.set(Date.now() / 1000 + this.offset), 1000);
     const poll = setInterval(() => { if (!document.hidden) this.load(); }, POLL_MS);
     inject(DestroyRef).onDestroy(() => { clearInterval(tick); clearInterval(poll); });
-    // On a phone the menu scrolls sideways: this page is its last entry.
-    const host = inject<ElementRef<HTMLElement>>(ElementRef);
-    afterNextRender(() => host.nativeElement.querySelector('.admin-topbar__nav-link--active')?.scrollIntoView({ inline: 'end', block: 'nearest' }));
   }
 
   // ── Loading ───────────────────────────────────────────────────────────────
@@ -176,7 +175,7 @@ export class AdminMeasuresComponent {
     });
   }
   stopNow(): void {
-    if (!confirm(tr('Nothing more will be kept and the collectors will stop listening within a minute. Stop the campaign now?'))) return;
+    if (!confirm(`${airportCode()} · ` + tr('Nothing more will be kept and the collectors will stop listening within a minute. Stop the campaign now?'))) return;
     this.api.stopMeasureCampaign().subscribe({ next: () => { this.answer.set({ bad: false, text: tr('Campaign stopped.') }); this.load(); }, error: e => this.say(e, tr('The campaign could not be stopped')) });
   }
   readonly stateText = computed(() => STATE_TEXT[this.state()]);
@@ -386,7 +385,7 @@ export class AdminMeasuresComponent {
   // ── Key of the collectors, files ──────────────────────────────────────────
 
   newKey(): void {
-    if (this.overview()?.keyCreatedUtc && !confirm(tr('The present key will stop working at once: every collector must be given the new one. Make a new key?'))) return;
+    if (this.overview()?.keyCreatedUtc && !confirm(`${airportCode()} · ` + tr('The present key will stop working at once: every collector must be given the new one. Make a new key?'))) return;
     this.busy.set(true);
     this.api.newMeasureKey().subscribe({
       next: k => { this.key.set(k.key); this.copied.set(false); this.busy.set(false); this.answer.set(null); this.load(); },
@@ -394,7 +393,7 @@ export class AdminMeasuresComponent {
     });
   }
   removeKey(): void {
-    if (!confirm(tr('No collector will be able to send any more. Remove the key?'))) return;
+    if (!confirm(`${airportCode()} · ` + tr('No collector will be able to send any more. Remove the key?'))) return;
     this.api.removeMeasureKey().subscribe({ next: () => { this.key.set(null); this.answer.set({ bad: false, text: tr('Key removed.') }); this.load(); }, error: e => this.say(e, tr('The key could not be removed')) });
   }
   copyKey(): void { const k = this.key(); if (k) navigator.clipboard?.writeText(k).then(() => this.copied.set(true), () => {}); }
@@ -413,7 +412,7 @@ export class AdminMeasuresComponent {
   }
   removeDay(): void {
     const date = this.date();
-    if (!date || !confirm(tr('Remove every measure of {0}? This cannot be undone.', this.dayName(date)))) return;
+    if (!date || !confirm(`${airportCode()} · ` + tr('Remove every measure of {0}? This cannot be undone.', this.dayName(date)))) return;
     this.api.removeMeasureDay(date).subscribe({
       next: () => { this.answer.set({ bad: false, text: `${this.dayName(date)} removed.` }); this.date.set(null); this.day.set(null); this.hour.set(null); this.dayOf = ''; this.load(); },
       error: e => this.say(e, tr('The day could not be removed')),

@@ -16,7 +16,8 @@ public sealed class RouteProofTests : IAsyncLifetime
     private const int Member = 2, Premium = 3, PowerUser = 4;
     private const string Password = "only-for-the-tests", Mine = "/api/user/route-proof", Asked = "/api/admin/route-documents";
 
-    private readonly ApiFactory _api = new("Development", ("RateLimiting:Login", "1000"));
+    private readonly ApiFactory _api = new("Development", ("RateLimiting:Login", "1000"),
+        ("TrackHistory:Folder", Path.Combine(Path.GetTempPath(), "n2q-no-day")));   // a history without any day
     private HttpClient _admin = null!, _member = null!, _premium = null!, _other = null!, _power = null!;
 
     private static readonly byte[] Sid1 = Pdf("departures 06"), Sid2 = Pdf("departures 24"), Iac1 = Pdf("approach 24"), Sid1Next = Pdf("departures 06, next version");
@@ -160,12 +161,13 @@ public sealed class RouteProofTests : IAsyncLifetime
     [Fact]
     public async Task TheCheckOfTheRoutesFlown_OpensWithTheProofOnly()
     {
-        const string check = "/api/history/route-check?from=1798239600&to=1798326000";
+        var from  = DateTimeOffset.UtcNow.AddDays(-3).ToUnixTimeSeconds();   // recent enough for every account
+        var check = $"/api/history/route-check?from={from}&to={from + 86400}";
         await AskAsync(Sid1);
         Assert.Equal(HttpStatusCode.Unauthorized, (await _api.CreateClient().GetAsync(check)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await _member.GetAsync(check)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await _premium.GetAsync(check)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await _premium.GetAsync("/api/history/route-check/flight?icao24=abc123&start=1798239600")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await _premium.GetAsync($"/api/history/route-check/flight?icao24=abc123&start={from}")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await _premium.GetAsync("/api/history/route-check/corridors")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await _member.GetAsync("/api/history/route-check/corridors")).StatusCode);
 

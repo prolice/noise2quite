@@ -1,4 +1,4 @@
-<app-admin-page active="/admin/airports">
+<app-admin-page active="/admin/airports" [scope]="draft()?.icao ?? 'site'">
   <h1>{{ 'Airports of the site' | t }}</h1>
   <p class="intro">{{ 'Each airport is described here, never in the code. What is not known of an airport is simply not shown to visitors. A new airport is seen by administrators only until you open it.' | t }}</p>
   @if (note(); as n) { <p class="tell" [class.tell--bad]="n.bad" role="status">{{ n.text }}</p> }

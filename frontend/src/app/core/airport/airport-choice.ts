@@ -29,11 +29,11 @@ export const airportCode = (): string => current;
 /** What to add to an address so that somebody else opens it on this airport. */
 export const airportQuery = (): Record<string, string> => ({ airport: current });
 
-/** The map of another airport. */
-export function chooseAirport(code: string): void {
+/** The map of another airport, or the same page for it. */
+export function chooseAirport(code: string, page = '/map'): void {
   if (code === current) return;
   keep(code);
-  location.hash = `/map?airport=${code}`;
+  location.hash = `${page}?airport=${code}`;
   location.reload();
 }
 

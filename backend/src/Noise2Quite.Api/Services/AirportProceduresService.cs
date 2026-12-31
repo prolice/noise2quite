@@ -68,11 +68,13 @@ public sealed class AirportProceduresService(AppDbContext db)
                 { error = $"Procedure {id}: a point of its path is not [lat, lon]."; return null; }
                 outPath.Add(new JsonArray(lat, lon));
             }
+            // "04L/R": both runways. A name that is too long must not become "every runway".
+            if (p.TryGetProperty("runway", out var rw) && rw.ValueKind == JsonValueKind.String && rw.GetString()!.Length > 8) { error = $"Procedure {id}: its runway is too long."; return null; }
             var via = new JsonArray();
             if (p.TryGetProperty("via", out var names) && names.ValueKind == JsonValueKind.Array)
                 foreach (var n in names.EnumerateArray().Take(MaxPathPoints))
                     if (n.ValueKind == JsonValueKind.String && n.GetString() is { Length: > 0 and <= 12 } name) via.Add(name);
-            var procedure = new JsonObject { ["id"] = id, ["kind"] = kind, ["runway"] = Name(p, "runway", 4) ?? "", ["via"] = via, ["path"] = outPath };
+            var procedure = new JsonObject { ["id"] = id, ["kind"] = kind, ["runway"] = Name(p, "runway", 8) ?? "", ["via"] = via, ["path"] = outPath };
             if (p.TryGetProperty("approximate", out var rough) && rough.ValueKind == JsonValueKind.True) procedure["approximate"] = true;
             outProcedures.Add(procedure);
         }

@@ -11,6 +11,7 @@
           <button type="button" class="b" [disabled]="!changed()" (click)="back(used())">{{ 'Undo my changes' | t }}</button>
           <button type="button" class="b" [disabled]="usual()" (click)="back(defaults())">{{ 'Original values' | t }}</button>
           <button type="button" class="b b--main" [disabled]="!changed() || saving() || !canSave" (click)="save()">{{ saving() ? ('Saving…' | t) : ('Use these settings' | t) }}</button>
+          <p class="say">{{ 'Tried here with {0}. Once saved, these settings are used for all airports.' | t:icao }}</p>
           @if (!canSave) { <p class="say">{{ 'Your account can try the settings, not save them.' | t }}</p> }
         </div>
       </section>

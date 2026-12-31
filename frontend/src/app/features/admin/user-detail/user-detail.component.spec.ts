@@ -10,7 +10,8 @@
  * - Status actions: Activate / Disable / Lock buttons
  * - Password reset token display
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { ɵresolveComponentResources as resolveResources } from '@angular/core';
+import { beforeAll, describe, it, expect, vi, beforeEach } from 'vitest';
 import { TestBed, ComponentFixture } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { ActivatedRoute } from '@angular/router';
@@ -22,6 +23,10 @@ import {
   AccessLevelDto,
   PermissionDto,
 } from '../../../core/models/admin.models';
+import { AirportService } from '../../../core/services/airport.service';
+
+beforeAll(() => resolveResources(() => Promise.resolve('')));   // the bar has its styles in a file
+
 
 // ── Test fixtures ─────────────────────────────────────────────────────────────
 
@@ -104,6 +109,7 @@ async function createComponent(
     imports: [AdminUserDetailComponent],
     providers: [
       provideRouter([]),
+        { provide: AirportService, useValue: { active: () => ({ icao: 'EBCI', city: 'Charleroi' }) } },
       { provide: AdminService, useValue: svc },
       {
         provide: ActivatedRoute,

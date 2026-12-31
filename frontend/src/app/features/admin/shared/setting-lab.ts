@@ -3,6 +3,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subject, catchError, debounceTime, of, switchMap, tap } from 'rxjs';
+import { airportCode } from '../../../core/airport/airport-choice';
 import { AuthService } from '../../../core/auth/auth.service';
 import { AdminService } from '../../../core/services/admin.service';
 import { FeatureSettings, SettingKnob } from '../../../core/models/setting.models';
@@ -23,6 +24,8 @@ export abstract class SettingLab<R> {
   protected readonly http    = inject(HttpClient);
   protected readonly leaving = inject(DestroyRef);
   readonly canSave  = inject(AuthService).hasPermission('Feature.ManagePublicVnp');
+  /** The airport of the page: that of the trials. The settings themselves are those of the site. */
+  readonly icao     = airportCode();
 
   readonly knobs    = signal<SettingKnob[]>([]);
   readonly used     = signal<FeatureSettings | null>(null);

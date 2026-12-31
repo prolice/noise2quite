@@ -16,6 +16,7 @@ import { AirportReportComponent } from '../report/airport-report.component';
 import { AGENT_RELEASES } from './agent-releases';
 import { Choice, DayState, Dot, agentOf, LDEN_STEPS, PASS_STEPS, Source, barsOf, dayStateOf, dotsOf, extend, fitOf, lasting, metarOf, progressOf, sector, stepOf, strength } from './night-figures';
 import { locale, TextPipe, tr, figure, colon } from '../../../core/i18n/i18n';
+import { AdminBarComponent } from '../shared/admin-bar.component';
 
 const FAST = 2_000, SLOW = 30_000;
 /** Measured on Azure: 510 days of a station in 11 minutes. */
@@ -32,7 +33,7 @@ const PLOT = { w: 520, h: 350, left: 42, right: 14, top: 14, bottom: 34 };
 @Component({
   selector: 'app-admin-nights',
   standalone: true,
-  imports: [RouteCheckDaysComponent, AirportReportComponent, DatePipe, DecimalPipe, ReleaseListComponent, RouterLink, TextPipe],
+  imports: [AdminBarComponent, RouteCheckDaysComponent, AirportReportComponent, DatePipe, DecimalPipe, ReleaseListComponent, RouterLink, TextPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './nights.component.html',
   styleUrls: ['../_admin-shared.scss', './nights.component.scss'],
@@ -408,7 +409,7 @@ export class AdminNightsComponent {
   stepName(step: string): string { const [kind, ...day] = step.split(' '); return [this.kinds[kind] ?? kind, ...day].join(' '); }
   titleOf(r: RunRequest | null): string {
     if (!r) return tr('Nightly run');
-    return `${r.onlyMissing ? tr('Catch-up') : r.flights ? tr('Flights read again') : tr('Noise recomputed')}${r.pointId ? ` · ${r.pointId}` : ''}`;
+    return `${r.airport ? `${r.airport} · ` : ''}${r.onlyMissing ? tr('Catch-up') : r.flights ? tr('Flights read again') : tr('Noise recomputed')}${r.pointId ? ` · ${r.pointId}` : ''}`;
   }
   daysOf(r: RunRequest | null): string { return !r ? tr('every missing day') : r.from === r.to ? r.from : `${r.from} → ${r.to}`; }
   lengthOf(run: NightRun): string { return lasting((Date.parse(run.endUtc ?? run.seenUtc) - Date.parse(run.startUtc)) / 1000); }

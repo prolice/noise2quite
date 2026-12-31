@@ -109,4 +109,15 @@ public sealed class AirportProceduresTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadRequest, (await _admin.PutAsJsonAsync("/api/airports/EB/procedures", File())).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await _admin.GetAsync(Path)).StatusCode);   // nothing was stored
     }
+
+    [Theory]
+    [InlineData("04L/R", "04L/R")]
+    [InlineData("24", "24")]
+    [InlineData("04L/04R/22L", null)]
+    public void Runway_IsKeptOrRefused_NeverDropped(string runway, string? kept)
+    {
+        var file = JsonSerializer.SerializeToElement(new { fixes = Array.Empty<object>(), procedures = new[] { new { id = "LNO 3R", kind = "SID", runway, path = new[] { new[] { 50.6, 5.4 }, new[] { 50.7, 5.5 } } } } });
+        var json = Noise2Quite.Api.Services.AirportProceduresService.Clean(file, out _, out _, out _);
+        Assert.Equal(kept, json is null ? null : JsonDocument.Parse(json).RootElement.GetProperty("procedures")[0].GetProperty("runway").GetString());
+    }
 }
