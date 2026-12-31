@@ -6,6 +6,10 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.43.0-alpha', date: '2026-12-31', title: 'Routes loaded from the page Airports',
+    changes: [{ kind: 'new', text: 'Administrators: the published routes of an airport are loaded with a button of the page Airports, step Optional. A file whose departures start at another airport is refused.' }],
+  },
+  {
     version: '0.42.1-alpha', date: '2026-12-31', title: 'Two runways side by side',
     changes: [{ kind: 'fixed', text: 'At an airport with two parallel runways, such as Liège, the estimated end of a landing and start of a takeoff are on the runway really used. About half of them were on the other one.' }],
   },

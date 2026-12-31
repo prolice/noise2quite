@@ -198,6 +198,20 @@ export class AdminAirportsComponent {
   /** What is known of the airport changes with its stations. */
   private refresh(): void { this.admin.getAirportStates().pipe(takeUntilDestroyed(this.leaving)).subscribe({ next: all => this.all.set(all), error: () => { /* said at the next save */ } }); }
 
+  // ── Published routes ──────────────────────────────────────────────────────
+
+  async loadRoutes(event: Event): Promise<void> {
+    const box = event.target as HTMLInputElement, file = box.files?.[0], icao = this.draft()?.icao;
+    box.value = '';      // the same file may be chosen again
+    if (!file || !icao) return;
+    let routes: unknown;
+    try { routes = JSON.parse(await file.text()); } catch { this.note.set({ bad: true, text: tr('This file is not JSON.') }); return; }
+    this.ask(this.admin.loadRoutes(icao, routes), r => {
+      this.note.set({ bad: false, text: `${icao} · ${tr('{0} points and {1} routes loaded.', r.fixes, r.procedures)}` });
+      this.refresh();
+    });
+  }
+
   // ── Opening ───────────────────────────────────────────────────────────────
 
   setOpen(open: boolean): void {

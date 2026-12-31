@@ -84,8 +84,8 @@
             <h2>{{ 'Optional' | t }}</h2>
             <p class="say">{{ 'An airport works without any of this. These pages open on {0}.' | t:d.icao }}</p>
             <ul class="list list--about">
-              <li><span><b>{{ 'Published routes' | t }}</b><small>{{ 'A file with the named points and routes of the official publication, loaded from the layers of the map. They are never shown to the public.' | t }}</small></span>
-                <em [class.yes]="state()?.routes">{{ state()?.routes ? ('Loaded' | t) : ('Missing' | t) }}</em><a class="b" [href]="'#/map?airport=' + d.icao">{{ 'Open the map' | t }}</a></li>
+              <li><span><b>{{ 'Published routes' | t }}</b><small>{{ 'A file with the named points and routes of the official publication. They are never shown to the public.' | t }}</small></span>
+                <em [class.yes]="state()?.routes">{{ state()?.routes ? ('Loaded' | t) : ('Missing' | t) }}</em><label class="b pick" [class.is-off]="busy()"><input type="file" accept=".json,application/json" [disabled]="busy()" (change)="loadRoutes($event)" />{{ state()?.routes ? ('Replace the routes' | t) : ('Load the routes' | t) }}</label></li>
               <li><span><b>{{ 'Official charts' | t }}</b><small>{{ 'The charts that an account hands in to see how the flights followed the routes.' | t }}</small></span>
                 <em [class.yes]="state()?.charts">{{ state()?.charts ? ('Loaded' | t) : ('Missing' | t) }}</em><a class="b" [href]="'#/admin/charts?airport=' + d.icao">{{ 'Route charts' | t }}</a></li>
               <li><span><b>{{ 'Sound level meters' | t }}</b><small>{{ 'Real measures of the airport, to check the computed levels.' | t }}</small></span>
