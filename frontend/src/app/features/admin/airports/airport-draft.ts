@@ -52,7 +52,7 @@ export function shownOf(s: AirportState): Shown[] {
     line(tr('Landings down to the stand, and departures from it'), s.knows.ground, tr('Stands: {0}.', s.stands ?? 0), tr('Read the ground in OpenStreetMap.')),
     line(tr('Noise forecast'), s.knows.forecast && flights, tr('It starts after some weeks of saved days.'), tr('It needs the ground, a station and the flights.')),
     line(tr('Altitudes given by satellites'), s.knows.satelliteAltitude, tr('The height of the geoid is known.'), tr('Give the height of the geoid.')),
-    line(tr('Published routes'), s.routes, tr('For the accounts allowed to see them.'), tr('Load them from the map.')),
+    line(tr('Published routes'), s.routes, tr('For the accounts allowed to see them.'), tr('Load them in the step Optional.')),
     line(tr('Check of the routes flown'), s.routes && s.charts, tr('For the accounts that handed in the charts.'), tr('It needs the routes and the list of the official charts.')),
   ];
 }
