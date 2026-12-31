@@ -6,6 +6,10 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.40.0-alpha', date: '2026-12-31', title: 'Stations of Liège',
+    changes: [{ kind: 'new', text: 'Liège (EBLG) has 17 virtual stations, at the places of the sound level meters of its airport.' }],
+  },
+  {
     version: '0.39.0-alpha', date: '2026-12-31', title: 'Adding an airport',
     changes: [
       { kind: 'new', text: 'Administrators: the new page Airports adds an airport in five steps, without changing the program: its sheet, its runways and stands read in OpenStreetMap, its stations placed on the map, what is optional, then a list of what visitors will find.' },
