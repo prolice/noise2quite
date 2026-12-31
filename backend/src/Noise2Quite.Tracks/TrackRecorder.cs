@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO.Compression;
+using System.Net;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
@@ -113,9 +114,10 @@ public sealed partial class TrackRecorder(HttpClient http, ILogger log, TrackedA
 
         // The weather first: it fails sooner than 3 GB, and an airport without any must not have them read every night.
         var (places, refused) = (new List<Place>(), new Dictionary<string, Exception>());
+        var weather = await ReadWeatherAsync(airports, day, ct);
         foreach (var a in airports)
-            try { places.Add(new Place(a, await ReadWeatherAsync(a, day, ct))); }
-            catch (Exception ex) when (!ct.IsCancellationRequested) { refused[a.Icao] = ex; }
+            if (weather[a.Icao].ToList() is { Count: > 0 } reports) places.Add(new Place(a, reports));
+            else refused[a.Icao] = new InvalidDataException($"No weather report on {day:yyyy-MM-dd}.");
         if (places.Count == 0) return airports.Select(a => new Read(null, refused[a.Icao])).ToList();
         if (await FindAircraftAsync(archive, places, ct) is not { } snapshots) return null;
 
@@ -220,16 +222,25 @@ public sealed partial class TrackRecorder(HttpClient http, ILogger log, TrackedA
         return null;
     }
 
-    /// <summary>METAR of the day, from the public archive of Iowa State University.</summary>
-    private async Task<List<WeatherReport>> ReadWeatherAsync(TrackedAirport airport, DateOnly day, CancellationToken ct)
+    /// <summary>
+    /// METAR of the day, from the public archive of Iowa State University. One request for all the airports: a second
+    /// one just after the first is refused.
+    /// </summary>
+    private async Task<ILookup<string, WeatherReport>> ReadWeatherAsync(IReadOnlyList<TrackedAirport> airports, DateOnly day, CancellationToken ct)
     {
         var next = day.AddDays(1);
-        var csv  = await http.GetStringAsync("https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py?data=metar&tz=Etc/UTC"
-            + $"&format=onlycomma&latlon=no&report_type=3&report_type=4&station={airport.Icao}"
-            + $"&year1={day.Year}&month1={day.Month}&day1={day.Day}&year2={next.Year}&month2={next.Month}&day2={next.Day}", ct);
-        var reports = csv.Split('\n').Select(l => l.Trim().Split(',', 3)).Where(c => c.Length == 3 && c[0] == airport.Icao)
-            .Select(c => new WeatherReport(DateTime.ParseExact(c[1], "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture,
-                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal), c[2])).ToList();
-        return reports.Count > 0 ? reports : throw new InvalidDataException($"No weather report on {day:yyyy-MM-dd}.");
+        var address = "https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py?data=metar&tz=Etc/UTC"
+            + $"&format=onlycomma&latlon=no&report_type=3&report_type=4{string.Concat(airports.Select(a => $"&station={a.Icao}"))}"
+            + $"&year1={day.Year}&month1={day.Month}&day1={day.Day}&year2={next.Year}&month2={next.Month}&day2={next.Day}";
+        string csv;
+        for (var attempt = 1; ; attempt++)
+            try { csv = await http.GetStringAsync(address, ct); break; }
+            catch (HttpRequestException ex) when (attempt < 4 && ex.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable)
+            {
+                await Task.Delay((RetryDelay ?? TimeSpan.FromSeconds(10)) * attempt, ct);
+            }
+        return csv.Split('\n').Select(l => l.Trim().Split(',', 3)).Where(c => c.Length == 3 && airports.Any(a => a.Icao == c[0]))
+            .ToLookup(c => c[0], c => new WeatherReport(DateTime.ParseExact(c[1], "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal), c[2]));
     }
 }

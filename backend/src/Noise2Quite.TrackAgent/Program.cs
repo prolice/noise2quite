@@ -43,6 +43,8 @@ builder.Services.AddSingleton<ITrackStore>(sp => noiseFolder is null ? sp.GetReq
 // The noise: the same computation as the site
 builder.Services.AddHttpClient(nameof(SitePoints), c => c.Timeout = TimeSpan.FromMinutes(2));
 builder.Services.AddPastNoise();
+// Without the services of the database, which the agent does not have: the site tells it the airports.
+builder.Services.AddSingleton(sp => new Airports(sp.GetRequiredService<ILogger<Airports>>(), sp.GetRequiredService<ResourcePathResolver>()));
 builder.Services.AddSingleton(sp => new PointsDataService(sp.GetRequiredService<ILogger<PointsDataService>>(),
     sp.GetRequiredService<IOptions<TrafficPollerOptions>>(), sp.GetRequiredService<ResourcePathResolver>(), sp.GetRequiredService<Airports>()));
 builder.Services.AddSingleton(sp => new NoiseHistoryService(sp.GetRequiredService<ILogger<NoiseHistoryService>>()));
