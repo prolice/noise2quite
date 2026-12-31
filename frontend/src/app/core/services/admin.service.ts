@@ -31,6 +31,11 @@ export class AdminService {
 
   // ── Airports ────────────────────────────────────────────────────────────────
 
+  /** The named points and published routes of an airport, from the file kept by the administrator. */
+  loadRoutes(icao: string, file: unknown): Observable<{ fixes: number; procedures: number }> {
+    return this.http.put<{ fixes: number; procedures: number }>(`${environment.apiBaseUrl}/api/airports/${icao}/procedures`, file);
+  }
+
   getAirportStates(): Observable<AirportState[]> {
     return this.http.get<AirportState[]>(`${this.base}/airports`);
   }

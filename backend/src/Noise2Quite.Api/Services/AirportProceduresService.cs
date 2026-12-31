@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Noise2Quite.Api.Data;
 using Noise2Quite.Api.Data.Entities;
+using Noise2Quite.Api.Common;
 
 namespace Noise2Quite.Api.Services;
 
@@ -84,6 +85,18 @@ public sealed class AirportProceduresService(AppDbContext db)
         var cleaned = new JsonObject { ["fixes"] = outFixes, ["procedures"] = outProcedures };
         if (Name(file, "airac", 120) is { } airac) cleaned["airac"] = airac;
         return cleaned.ToJsonString();
+    }
+
+    private const double AtTheAirport_km = 10;
+
+    /// <summary>
+    /// False when the departures begin elsewhere: the file of another airport. Arrivals say nothing, they begin far away.
+    /// </summary>
+    public static bool StartsAt(string cleaned, double lat, double lon)
+    {
+        using var file = JsonDocument.Parse(cleaned);
+        return file.RootElement.GetProperty("procedures").EnumerateArray().Where(p => p.GetProperty("kind").GetString() == "SID")
+            .Select(p => p.GetProperty("path")[0]).All(p => Geo.HaversineKm(p[0].GetDouble(), p[1].GetDouble(), lat, lon) <= AtTheAirport_km);
     }
 
     private static bool List(JsonElement o, string name, int max, out List<JsonElement> items)

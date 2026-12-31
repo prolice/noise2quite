@@ -28,3 +28,5 @@ a { color: var(--accent); } a.b { display: inline-flex; align-items: center; tex
   [data-basemap='dark'] { .ap-runway { stroke: #f8fafc; } .ap-radius { stroke: #7fb0ff; } }
 }
 @media (max-width: 900px) { .wizard { grid-template-columns: 1fr; } .map { height: 60vh; min-height: 320px; } }
+/* The button is the label of the file box, which keeps the keyboard. */
+.pick { position: relative; display: inline-flex; align-items: center; input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; } &:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; } &.is-off { opacity: .5; } }
