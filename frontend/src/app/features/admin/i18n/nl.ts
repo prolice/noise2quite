@@ -1365,6 +1365,8 @@ export const NL_ADMIN: Texts = {
   'No airport to record: see the page Airports.': 'Geen luchthaven om te registreren: zie de pagina Luchthavens.',
   'Airports: {0}.': 'Luchthavens: {0}.',
   '{0} has no station yet.': '{0} heeft nog geen station.',
+  'Two runways side by side': 'Twee banen naast elkaar',
+  'The noise of a landing or a takeoff at an airport with two parallel runways is computed on the runway really used. The days of Liège saved before are to be computed again; those of Charleroi do not change.': 'Het geluid van een landing of een start op een luchthaven met twee parallelle banen wordt berekend op de baan die echt gebruikt werd. De al opgeslagen dagen van Luik moeten opnieuw worden berekend; die van Charleroi veranderen niet.',
   'Several airports': 'Meerdere luchthavens',
   'Records every airport chosen in the page Airports, not only Charleroi. The archive of a day is downloaded once for all of them.': 'Registreert elke luchthaven die op de pagina Luchthavens is gekozen, niet alleen Charleroi. Het archief van een dag wordt één keer voor allemaal gedownload.',
   'An airport that fails, for example without weather reports, does not stop the others. The journal says which airport each step is about.': 'Een luchthaven die mislukt, bijvoorbeeld zonder weerberichten, houdt de andere niet tegen. Het logboek vermeldt bij elke stap de luchthaven.',

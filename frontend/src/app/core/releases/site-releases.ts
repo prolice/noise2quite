@@ -6,6 +6,10 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.42.1-alpha', date: '2026-12-31', title: 'Two runways side by side',
+    changes: [{ kind: 'fixed', text: 'At an airport with two parallel runways, such as Liège, the estimated end of a landing and start of a takeoff are on the runway really used. About half of them were on the other one.' }],
+  },
+  {
     version: '0.42.0-alpha', date: '2026-12-31', title: 'Runways and airspace of Liège',
     changes: [
       { kind: 'new', text: 'Liège (EBLG): its two runways, its radio beacons and its airspace can be shown on the map, from the official publication of 24 December 2026.' },

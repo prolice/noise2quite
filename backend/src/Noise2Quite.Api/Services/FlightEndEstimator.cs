@@ -12,11 +12,13 @@ namespace Noise2Quite.Api.Services;
 /// </summary>
 public static class FlightEndEstimator
 {
-    private const double MaxHeight_m = 700, MaxDistance_m = 12_000, MaxAngle_deg = 45;
+    private const double MaxHeight_m = 700, MaxDistance_m = 12_000, MaxAngle_deg = 45, SameDirection_deg = 10;
     /// <summary>Slopes for an aircraft that does not send its vertical rate, or an impossible one.</summary>
     private const double UsualDescent = 0.052, UsualClimb = 0.12, MinSlope = 0.025, MaxSlope = 0.3;
     private const double Braking = 1.7, Acceleration = 1.5;     // m/s²
     private const double Taxi_mps = 10, MinFlight_mps = 20;
+    /// <summary>An exit this far from the axis is that of another runway.</summary>
+    private const double OnRunway_m = 60;
     private const double AirStep_s = 5, RollStep_s = 4, TaxiStep_m = 80;
 
     /// <summary>
@@ -32,8 +34,12 @@ public static class FlightEndEstimator
         var heading = (X: Math.Sin(track * Math.PI / 180), Y: Math.Cos(track * Math.PI / 180));
         var here    = map.ToMetres(p.Lat, p.Lon);
         double Cos(Runway r) => r.Along.X * heading.X + r.Along.Y * heading.Y;
-        var runway = map.Runways.SelectMany(r => new[] { r, r.Reversed }).MaxBy(Cos)!;
-        if (Cos(runway) < Math.Cos(MaxAngle_deg * Math.PI / 180)) return [];
+        var ways = map.Runways.SelectMany(r => new[] { r, r.Reversed }).ToList();
+        var best = ways.Max(Cos);
+        if (best < Math.Cos(MaxAngle_deg * Math.PI / 180)) return [];
+        // Runways side by side have the same direction: the one whose axis is the nearest.
+        var turned = Math.Acos(Math.Min(best, 1)) + SameDirection_deg * Math.PI / 180;
+        var runway = ways.Where(r => Cos(r) >= Math.Cos(turned)).MinBy(r => r.AsideOf(here))!;
 
         // Where the wheels touch or leave the ground
         var slope = p.VerticalRateMs is { } rate ? -rate * direction / speed : 0;
@@ -73,7 +79,7 @@ public static class FlightEndEstimator
         }
 
         // On the runway, up to the taxi speed
-        var exits = map.Exits.Select(n => (Node: n, At: runway.DistanceOf(map[n]))).Where(e => e.At >= -50 && e.At <= runway.Length + 50).ToList();
+        var exits = map.Exits.Where(n => runway.AsideOf(map[n]) <= OnRunway_m).Select(n => (Node: n, At: runway.DistanceOf(map[n]))).Where(e => e.At >= -50 && e.At <= runway.Length + 50).ToList();
         var needed = (speed * speed - Taxi_mps * Taxi_mps) / 2 / (direction > 0 ? Braking : Acceleration);
         var end = direction > 0 ? Math.Min(wheel + needed, runway.Length) : Math.Max(wheel - needed, 0);
         // The first exit past that place; when there is none, the last one of the runway.
