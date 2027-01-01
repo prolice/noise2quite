@@ -162,7 +162,7 @@ export class AdminRouteCheckComponent {
   readonly pickedAssigned = computed(() => { const f = this.picked(), s = this.settings(); return f?.assignment && s ? whyAssigned(f.assignment, s) : ''; });
   readonly candidates = computed(() => {
     const list = this.picked()?.candidates ?? [], top = Math.max(.2, ...list.map(c => c.trackOffsetNm));
-    return list.slice(0, 8).map((c, i) => ({ ...c, share: Math.max(2, c.trackOffsetNm / top * 100), first: i === 0, same: this.picked()!.assignment?.same.includes(c.id) ?? false }));
+    return list.slice(0, 8).map((c, i) => ({ ...c, bar: Math.max(2, c.share != null ? c.share * 100 : c.trackOffsetNm / top * 100), first: i === 0, same: this.picked()!.assignment?.same.includes(c.id) ?? false }));
   });
 
   /** The flight picked, position by position: to the side, in height, and seen from above. */

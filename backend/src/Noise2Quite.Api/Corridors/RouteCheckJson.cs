@@ -10,7 +10,7 @@ public static class RouteCheckJson
         Assignment = f.Check.Assignment is { } a ? new
         {
             Route = a.RouteId, a.Runway, OffsetNm = Math.Round(a.OffsetNm, 2), Confidence = Math.Round(a.Confidence, 2), a.Same,
-            Next = a.NextId, NextOffsetNm = a.NextOffsetNm is { } n ? Math.Round(n, 2) : (double?)null, TrackNm = Math.Round(a.TrackNm, 1), a.Positions,
+            Next = a.NextId, NextOffsetNm = a.NextOffsetNm is { } n ? Math.Round(n, 2) : (double?)null, TrackNm = Math.Round(a.TrackNm, 1), a.Positions, Share = Math.Round(a.Share, 3),
         } : null,
         f.SampleCount, FirstHeightFt = Round(f.FirstHeightFt), LastHeightFt = Round(f.LastHeightFt),
         Judged = f.Check.Verdict == RouteVerdict.NoRoute ? 0 : f.Check.Candidates.FirstOrDefault(c => c.Id == f.Check.RouteId)?.Positions ?? 0,
@@ -19,7 +19,7 @@ public static class RouteCheckJson
         Candidates = f.Check.Candidates.Select(c => new
         {
             c.Id, c.Runway, MeanOffsetNm = Math.Round(c.MeanOffsetNm, 3), c.Positions,
-            TrackOffsetNm = Math.Round(c.TrackOffsetNm, 3), c.TrackPositions, TrackNm = Math.Round(c.TrackNm, 1),
+            TrackOffsetNm = Math.Round(c.TrackOffsetNm, 3), c.TrackPositions, TrackNm = Math.Round(c.TrackNm, 1), Share = Math.Round(c.Share, 3),
         }),
         Excursions = f.Check.Excursions.Select(e => new
         {

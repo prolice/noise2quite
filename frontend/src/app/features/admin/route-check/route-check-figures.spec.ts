@@ -23,6 +23,12 @@ describe('route check figures', () => {
     expect([.9, .6, .59, .3, .1].map(confidenceOf)).toEqual(['high', 'high', 'medium', 'medium', 'low']);
   });
 
+  it('gives the share of the flight inside the corridor, when the day has it', () => {
+    expect(whyAssigned({ ...flight().assignment!, share: .874 }, settings)).toContain('87 % of the miles compared are inside its corridor');
+    const none = flight({ verdict: 'NoRoute', reason: 'off-routes', assignment: null, candidates: [{ id: 'A', runway: '27', meanOffsetNm: 1, positions: 9, trackOffsetNm: 2, trackPositions: 9, trackNm: 3, share: .12 }] });
+    expect(explain(none, settings)[0]).toContain('no corridor holds more than 12 %');
+  });
+
   it('says what the assignment rests on', () => {
     const text = whyAssigned({ ...flight().assignment!, same: ['CHARLIE 3C'] }, settings);
     expect(text).toContain('24.0 NM recorded');
@@ -95,7 +101,7 @@ describe('route check figures', () => {
 
   it('writes one line per flight', () => {
     const csv = toCsv([flight({ verdict: 'Deviated', excursions: [stay()], assignment: { ...flight().assignment!, same: ['CHARLIE 3C'] } })], 'UTC', utc => `t${utc}`).split('\n');
-    expect(csv[0].split(';')).toHaveLength(19);
-    expect(csv[1]).toBe('t1798182000;TST12A;abc;B738;Departure;Deviated;;ALFA 1A;CHARLIE 3C;27;0.9;0.04;66;0.02;1;40;2.1;;0');
+    expect(csv[0].split(';')).toHaveLength(20);
+    expect(csv[1]).toBe('t1798182000;TST12A;abc;B738;Departure;Deviated;;ALFA 1A;CHARLIE 3C;27;;0.9;0.04;66;0.02;1;40;2.1;;0');
   });
 });
