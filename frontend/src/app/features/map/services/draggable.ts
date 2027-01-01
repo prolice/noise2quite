@@ -1,7 +1,7 @@
 import { DestroyRef, Directive, ElementRef, effect, inject, input } from '@angular/core';
 import { MapWindowsService } from './map-windows';
 
-/** The window moved last is above the others, and below the top bar. */
+/** The window opened or touched last is above the others, and below the top bar (`--z-front`). */
 let front: HTMLElement | null = null;
 
 /**
@@ -45,15 +45,14 @@ export function makeDraggable(target: HTMLElement, handle: string, attached = fa
     return !!found && target.contains(found) && !at.closest('button, a, input, select, label, summary');
   };
   const raise = () => {
-    if (front) front.style.zIndex = '';
+    front?.classList.remove('is-front');
     front = target;
-    target.style.zIndex = '1001';
+    target.classList.add('is-front');
   };
   const onDown = (e: PointerEvent) => {
-    if (held) raise();
+    if (!attached) raise();
     if (e.button !== 0 || !onHandle(e)) return;
     grabbed = { pointer: e.pointerId, x: e.clientX - offset.x, y: e.clientY - offset.y };
-    if (!attached) raise();
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
@@ -85,8 +84,11 @@ export function makeDraggable(target: HTMLElement, handle: string, attached = fa
   };
 
   // Folded, or with other content: its top stays where the user left it, even when it hangs from the bottom.
+  let shown = false;
   const resized = new ResizeObserver(() => {
     const rect = target.getBoundingClientRect();
+    if (!shown && rect.width) raise();   // opened, or called back from the menu
+    shown = rect.width > 0;
     if (place && rect.width) moveTo(offset.x + place.left - rect.left, offset.y + place.top - rect.top);
   });
   const onWindow = () => { if (place && target.offsetWidth) moveTo(offset.x, offset.y); };
@@ -105,7 +107,7 @@ export function makeDraggable(target: HTMLElement, handle: string, attached = fa
     window.removeEventListener('resize', onWindow);
     target.removeEventListener('pointerdown', onDown);
     for (const type of ['mousedown', 'touchstart', 'click', 'dblclick']) target.removeEventListener(type, keep);
-    if (front === target) front = null;
+    if (front === target) { front = null; target.classList.remove('is-front'); }
   };
 }
 

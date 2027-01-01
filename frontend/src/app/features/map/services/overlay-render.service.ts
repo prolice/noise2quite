@@ -2,10 +2,11 @@ import { tr } from '../../../core/i18n/i18n';
 import { Injectable } from '@angular/core';
 import * as L from 'leaflet';
 import type { GeoJsonObject } from 'geojson';
+import { PaneName, paneOf } from './map-panes';
 import { OverlayLayerType, OverlayUploadDto } from '../../../core/models/overlay-upload.models';
 
-// ── Z-order pane names (defined once, created lazily by the service) ──────────
-const PANE_ORDER: Record<OverlayLayerType, string> = {
+// ── Pane of each type of layer; their order is in map-panes.ts ────────────────
+const PANE_ORDER: Record<OverlayLayerType, PaneName> = {
   AirspaceCTR:    'overlayAirspaceCTR',
   AirspaceOther:  'overlayAirspaceOther',
   ProceduresSID:  'overlayProcSID',
@@ -14,18 +15,6 @@ const PANE_ORDER: Record<OverlayLayerType, string> = {
   NavaidsOverlay: 'overlayNavaids',
   FixesOverlay:   'overlayFixes',
   GenericOverlay: 'overlayGeneric',
-};
-
-// z-indices between overlayPane (400) and markerPane (600)
-const PANE_Z: Record<string, number> = {
-  overlayAirspaceCTR:    420,
-  overlayAirspaceOther:  430,
-  overlayProcSID:        450,
-  overlayProcSTAR:       455,
-  overlayRunways:        470,
-  overlayNavaids:        490,
-  overlayFixes:          495,
-  overlayGeneric:        460,
 };
 
 // ── Per-layer-type Leaflet style ──────────────────────────────────────────────
@@ -69,13 +58,7 @@ export class OverlayRenderService {
     this.map = map;
     this.layers.clear();   // those of the map of before went with it
     // Create all panes upfront
-    for (const [paneName, zIndex] of Object.entries(PANE_Z)) {
-      if (!map.getPane(paneName)) {
-        const pane = map.createPane(paneName);
-        pane.style.zIndex = String(zIndex);
-        pane.style.pointerEvents = 'none';
-      }
-    }
+    for (const pane of Object.values(PANE_ORDER)) paneOf(map, pane);
   }
 
   /** Renders a GeoJSON overlay on the map for the given upload. */

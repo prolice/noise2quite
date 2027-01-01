@@ -1,5 +1,5 @@
 /* A floating window of the map: blue head that moves it, body that scrolls. */
-:host { position: absolute; z-index: 1001; top: 58px; left: 10px; display: flex; width: min(460px, calc(100% - 20px)); max-height: calc(100% - 74px - var(--replay-h, 0px)); cursor: default;
+:host { position: absolute; z-index: var(--z-window); top: 58px; left: 10px; display: flex; width: min(460px, calc(100% - 20px)); max-height: calc(100% - 74px - var(--replay-h, 0px)); cursor: default;
   font: .86rem/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
 section { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: 14px; background: #f6f8fc; box-shadow: 0 16px 44px rgba(2, 8, 23, .38); }
 :host-context([data-theme='dark']) section { background: #0b1424; }

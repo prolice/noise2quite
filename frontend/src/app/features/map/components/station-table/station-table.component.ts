@@ -43,7 +43,7 @@ export const LEVEL_WORDS: Record<NoiseCategory, string> = { quiet: 'Quiet', mode
       </div>
     </section>`,
   styles: `
-    :host { position: absolute; z-index: 1001; top: 58px; left: 50%; width: min(440px, calc(100% - 20px)); max-height: calc(100% - 100px - var(--replay-h, 0px)); margin-left: max(-220px, -50% + 10px); display: flex;
+    :host { position: absolute; z-index: var(--z-window); top: 58px; left: 50%; width: min(440px, calc(100% - 20px)); max-height: calc(100% - 100px - var(--replay-h, 0px)); margin-left: max(-220px, -50% + 10px); display: flex;
       font: .8rem/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #1f2937; cursor: default; }
     section { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; background: #fff; border-radius: 12px; box-shadow: 0 10px 28px rgba(0, 0, 0, .22); }
     header { display: flex; align-items: center; min-height: 44px; padding: 0 .7rem; color: #fff; background: linear-gradient(135deg, #1e3a8a, #1d4ed8); }

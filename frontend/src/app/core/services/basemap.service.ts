@@ -1,4 +1,4 @@
-import { Injectable, signal } from '@angular/core';
+import { Injectable, computed, signal } from '@angular/core';
 import * as L from 'leaflet';
 import {
   BasemapDef,
@@ -51,6 +51,11 @@ export class BasemapService {
 
   /** Normal, light, gray, dark… */
   readonly basemapLook = signal<BasemapLook>(this._settings().basemapLook);
+
+  /** Look asked by a layer that needs another background, for as long as it is shown. Never saved. */
+  private readonly lent = signal<BasemapLook | null>(null);
+  readonly shownLook = computed(() => this.lent() ?? this.basemapLook());
+  lend(look: BasemapLook | null): void { this.lent.set(look); this._applyLook(); }
 
   // ── Private Leaflet state ──────────────────────────────────────────────────
   private _map:       L.Map | null        = null;
@@ -116,6 +121,7 @@ export class BasemapService {
   /** Change how the map pictures look, for every basemap; persists the choice. */
   setBasemapLook(look: BasemapLook): void {
     this.basemapLook.set(look);
+    this.lent.set(null);   // the last choice wins
     this._persist({ basemapLook: look });
     this._applyLook();
   }
@@ -139,7 +145,7 @@ export class BasemapService {
 
   /** The filters are in styles.scss: they change the pictures only, not what is drawn over them. */
   private _applyLook(): void {
-    if (this._map) this._map.getContainer().dataset['basemap'] = this.basemapLook();
+    if (this._map) this._map.getContainer().dataset['basemap'] = this.shownLook();
   }
 
   // ── Private helpers ────────────────────────────────────────────────────────
