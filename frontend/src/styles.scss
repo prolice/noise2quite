@@ -166,6 +166,11 @@ app-root {
 }
 
 // Zones that select past flights
+// The noise runs from the aircraft to the address.
+.sound-line { animation: sound-line .5s linear infinite; }
+@keyframes sound-line { to { stroke-dashoffset: 12; } }
+@media (prefers-reduced-motion: reduce) { .sound-line { animation: none; } }
+.measure-label.zone-label.leaflet-tooltip { background: #be185d; }
 .zone-label.leaflet-tooltip {
   padding: 1px 6px; font: 700 11px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   color: #fff; background: #7c3aed; border: 0; border-radius: 5px; box-shadow: none;
@@ -317,6 +322,9 @@ app-root {
   .adr__at   { margin-top: 0.3rem; font: 0.7rem 'Cascadia Code', 'Fira Code', monospace; color: var(--adr-soft); }
 }
 [data-theme='dark'] .address-popup .adr__head { background: linear-gradient(135deg, #0f172a 0%, #1e3a5f 100%); }
+
+// Held on the screen beside the window of an aircraft.
+.pinned-popup.address-popup { width: min(330px, calc(100vw - 20px)); .leaflet-popup-content { width: auto !important; max-height: calc(100dvh - 80px - var(--replay-h, 0px)); overflow: hidden auto; } .adr__head { position: sticky; top: 0; z-index: 1; } }
 
 // ── "Where is this station?" on the flat map (built outside Angular, see station-beacon.ts) ──
 .stn-beacon {

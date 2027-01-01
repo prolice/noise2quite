@@ -36,6 +36,8 @@ export const PANES = {
   'aero-navaids':        436,
   'aero-names':          440,
   trackDeviationPane:    450,
+  // What somebody measures: the ruler, and the line from an address to an aircraft
+  measurePane:           460,
   // Leaflet: markerPane 600, the stations and above them the aircraft
   footprintLabels:       620,
   whichPane:             630,

@@ -572,6 +572,28 @@ public class TrackHistoryTests
         (await Ask(500)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
+    /// <summary>An address hears one flight as the noise of a place gives it when this flight is alone, and without the others when it is not.</summary>
+    [Fact]
+    public async Task FlightAtAnAddress_IsItsOwnLevel_SecondBySecond()
+    {
+        var noon = Midnight(1) + 43200;
+        using var history = new History([Fly(noon, -20, 20, 2500, 2500), Fly(noon + 3600, -20, 20, 1500, 1500)]);
+        var visitor = history.Api.CreateClient();
+        async Task<HttpResponseMessage> Ask(double lat, long start) => await visitor.PostAsJsonAsync("/api/history/place/flight", new { lat, lon = Lon, icao24 = "4ca24e", start });
+
+        var answer = await (await Ask(Lat, noon)).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
+        answer.GetProperty("startUtc").GetInt64().Should().Be(noon);
+        answer.GetProperty("groundM").GetDouble().Should().BeInRange(0, 400);
+        var heard  = answer.GetProperty("runs").EnumerateArray().SelectMany(r => r.GetProperty("lp_dB").EnumerateArray().Select((l, i) => (At: r.GetProperty("first").GetInt32() + i, Level: l.GetDouble()))).ToList();
+        var levels = Total(await visitor.GetFromJsonAsync<JsonElement>(FormattableString.Invariant($"/api/history/noise/at?lat={Lat}&lon={Lon}&from={noon}&minutes=10")), "place");
+        heard.Should().NotBeEmpty().And.OnlyContain(h => h.At < 3000, "the other flight an hour later is not this one");
+        foreach (var (at, level) in heard.Where(h => h.At is >= 0 and < 600)) level.Should().BeApproximately(levels[at]!.Value, 0.06);
+
+        (await Ask(Lat, noon + 1)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await Ask(Lat + 0.3, noon)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await Ask(Lat, Midnight(20))).StatusCode.Should().Be(HttpStatusCode.Unauthorized, "a visitor sees yesterday only");
+    }
+
     [Fact]
     public async Task ReportOfAnAddress_StopsWhenTheTimeOfTheDayIsSpent_AndWhenOneClientAsksTooMuch()
     {

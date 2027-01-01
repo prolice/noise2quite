@@ -1108,7 +1108,6 @@ export const NL_ADMIN: Texts = {
   'Drawing': 'Tekening',
   'Flight drawn': 'Getekende vlucht',
   'Before and after its nearest point, on the map and in the sky.': 'Voor en na het dichtstbijzijnde punt, op de kaart en in de lucht.',
-  'Angle above the horizon': 'Hoek boven de horizon',
   'Seen at this angle or more, an aircraft is overhead. CAP 1498 of the British authority: 48.5° or 60°.': 'Onder deze hoek of meer gezien, is een vliegtuig recht erboven. CAP 1498 van de Britse overheid: 48,5° of 60°.',
   'Height at most': 'Hoogte hoogstens',
   'Higher, it is not counted. CAP 1498: 7,000 ft, which is 2,134 m.': 'Hoger telt het niet mee. CAP 1498: 7 000 ft, dat is 2 134 m.',

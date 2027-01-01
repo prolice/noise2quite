@@ -1108,7 +1108,6 @@ export const DE_ADMIN: Texts = {
   'Drawing': 'Zeichnung',
   'Flight drawn': 'Gezeichneter Flug',
   'Before and after its nearest point, on the map and in the sky.': 'Vor und nach seinem nächsten Punkt, auf der Karte und am Himmel.',
-  'Angle above the horizon': 'Winkel über dem Horizont',
   'Seen at this angle or more, an aircraft is overhead. CAP 1498 of the British authority: 48.5° or 60°.': 'Unter diesem Winkel oder mehr gesehen, ist ein Flugzeug direkt darüber. CAP 1498 der britischen Behörde: 48,5° oder 60°.',
   'Height at most': 'Höhe höchstens',
   'Higher, it is not counted. CAP 1498: 7,000 ft, which is 2,134 m.': 'Höher zählt es nicht. CAP 1498: 7 000 ft, also 2 134 m.',

@@ -1,5 +1,6 @@
 import { tr } from '../../../core/i18n/i18n';
 import * as L from 'leaflet';
+import { PinnedPopups } from './pinned-popups';
 
 /** What Nominatim says of a place. Everything here comes from outside: it is written as text, never as HTML. */
 export interface FoundPlace { display_name: string; name?: string; address?: Record<string, string | undefined> }
@@ -44,8 +45,20 @@ export function placeHtml(place: FoundPlace): string {
 }
 
 export interface PlaceFound { lat: number; lon: number; title: string; town: string }
-/** What is said of an address below its name. `resized`: to call when its height changes. */
-export type AddressExtra = (place: PlaceFound, resized: () => void) => { element: HTMLElement; destroy(): void };
+/** What is said of an address below its name. `resized`: to call when its height changes. `hold`: the window leaves the map for the screen, where it stays when the map moves. */
+export type AddressExtra = (place: PlaceFound, resized: () => void, hold: () => void) => { element: HTMLElement; destroy(): void };
+
+/** The address shown on a map: one at a time. */
+const shownOn = new WeakMap<L.Map, { close: () => void }>();
+
+/** On a large screen, across from the window of the aircraft, clear of those along the edges. On a small one, where it was. */
+function besideAircraft(map: L.Map, own: Element, box: DOMRect): DOMRect {
+  const room = map.getContainer().getBoundingClientRect();
+  if (room.width < 900) return box;
+  const other = [...map.getContainer().querySelectorAll('.leaflet-popup')].find(p => p !== own)?.getBoundingClientRect();
+  const edge  = room.width > 1250 ? 300 : 10, toRight = !other || other.left + other.width / 2 <= room.left + room.width / 2;
+  return new DOMRect(toRight ? room.right - edge - 330 : room.left + edge + (edge > 10 ? 60 : 0), room.top + 64, box.width, box.height);
+}
 
 /** Goes to an address found by the search. */
 export function showAddress(map: L.Map, result: GeocodeResult, extra?: AddressExtra): void {
@@ -72,14 +85,30 @@ export function showAddress(map: L.Map, result: GeocodeResult, extra?: AddressEx
   card.append(head, body);
 
   const popup = L.popup({ className: 'address-popup', closeButton: false, minWidth: extra ? 290 : 220, maxWidth: 300,
+    // It stays while an aircraft is chosen on the map, and the window of an aircraft stays when an address is found.
+    autoClose: false, closeOnClick: false,
     // Below the top bar; on a phone, below the windows and the search field too.
     autoPanPaddingTopLeft: [10, map.getSize().x < 700 ? 190 : 58] }).setLatLng(at).setContent(card);
-  close.addEventListener('click', () => popup.remove());
   map.fitBounds(result.bbox, { maxZoom: 17 });
-  map.closePopup();   // the one before ends first
-  const more = extra?.({ lat: at.lat, lon: at.lng, title, town }, () => { if (popup.isOpen()) popup.update(); });
-  if (more) { card.append(more.element); popup.on('remove', () => more.destroy()); }
-  popup.openOn(map);
+  shownOn.get(map)?.close();   // the one before ends first
+  const held = new PinnedPopups(map.getContainer(), '.adr__head');
+  let moving = false;
+  const hold = () => {
+    const box = popup.getElement()?.querySelector('.leaflet-popup-content-wrapper');
+    if (!box) return;
+    moving = true;
+    held.pin('address', { className: 'address-popup', content: card, at: besideAircraft(map, popup.getElement()!, box.getBoundingClientRect()), onClose: ended });
+    popup.remove();
+    moving = false;
+  };
+  const more  = extra?.({ lat: at.lat, lon: at.lng, title, town }, () => { if (popup.isOpen()) popup.update(); }, hold);
+  const ended = () => { if (moving) return; shownOn.delete(map); more?.destroy(); };
+  const shown = { close: () => { if (held.has('address')) held.close('address'); else popup.remove(); } };
+  shownOn.set(map, shown);
+  close.addEventListener('click', shown.close);
+  if (more) card.append(more.element);
+  popup.on('remove', ended);
+  popup.addTo(map);
 }
 
 /** The magnifying glass under the zoom, and its list of results. Gives what opens its field. */
