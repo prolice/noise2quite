@@ -3,7 +3,7 @@ import { PrivacyText } from './privacy-text';
 export const PRIVACY_NL: PrivacyText = {
   title: 'Privacy',
   lead: 'Wat deze site over u weet, waarom, hoelang, en hoe u het laat wissen.',
-  updated: 'Laatste wijziging: 30 december 2026.',
+  updated: 'Laatste wijziging: 1 januari 2027.',
   ownerIs: 'Verantwoordelijk voor deze site:',
   home: 'Startpagina',
   account: 'Mijn account verwijderen',
@@ -37,6 +37,7 @@ export const PRIVACY_NL: PrivacyText = {
       'De site en haar gegevens staan bij Microsoft Azure, in de regio West-Europa.',
       'De achtergronden van de kaart en de foto’s van vliegtuigen komen rechtstreeks van andere diensten, zoals OpenStreetMap, CARTO, VersaTiles, NASA of Planespotters. Zoals bij elke webpagina krijgen zij uw IP-adres. Sommige zijn buiten de Europese Unie.',
       'De tekst van een adres dat u zoekt, wordt naar Nominatim gestuurd, de dienst van OpenStreetMap.',
+      'Een adres dat u met de zoekfunctie vindt, wordt ook afgerond op ongeveer 10 m en naar onze server gestuurd, die er het vliegtuiggeluid van de laatste opgenomen dag berekent. Het dient alleen voor het antwoord, blijft hoogstens enkele uren in het geheugen van de server, zonder uw naam of uw IP-adres, en wordt noch in onze database noch in de logboeken geschreven. Het PDF-rapport wordt in uw browser gemaakt.',
       'De plaats die u opgeeft in “Welk vliegtuig was dat?” wordt afgerond op ongeveer 10 m, dient alleen voor het antwoord, en wordt noch in onze database noch in de logboeken geschreven. De positie van uw toestel wordt alleen gebruikt als u op de knop drukt en uw browser het toestaat.',
     ]],
     ['Vliegtuigen', [
