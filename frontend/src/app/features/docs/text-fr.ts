@@ -141,7 +141,7 @@ export const DOCS_FR: DocsText = {
     loi1973: 'Fixe les zones A à D du plan à long terme et A′ à D′ du plan d’exposition au bruit, selon leur Lden. Fixe le niveau maximal admis aux sonomètres officiels : 87, 82 ou 77 dB(A) la nuit et 93, 88 ou 83 dB(A) le jour, en zones B, C et D.',
     decret1994: 'Charleroi est ouvert de 6 h 30 à 23 h, avec un quota de bruit par mouvement aux extrémités de la journée. Le non-respect des procédures de bruit est puni d’une amende de 800 à 10 000 euros.',
     acnaw: 'L’autorité indépendante pour le bruit des aéroports en Wallonie : elle rend des avis, répond aux riverains et fait de la médiation.',
-    sonometres: 'Donne l’emplacement de chaque sonomètre officiel, F101 à F119 à Charleroi. Les stations virtuelles de ce site sont aux mêmes endroits.',
+    sonometres: 'Donne l’emplacement de chaque sonomètre officiel, F101 à F119 à Charleroi. Les stations virtuelles VNT101 à VNT119 de ce site en sont à moins de 100 m.',
     agw2004: 'Comment la Wallonie applique la directive européenne sur le bruit dans l’environnement.',
     diapason: 'Le réseau officiel : 33 sonomètres fixes autour de Liège et de Charleroi, avec les trajectoires radar. Ses mesures font référence ; ce site ne fait que calculer.',
     doc29: 'La méthode technique dont vient la directive européenne : segments de trajectoire, tables de bruit selon la poussée et la distance.',

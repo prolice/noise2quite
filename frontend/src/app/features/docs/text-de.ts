@@ -141,7 +141,7 @@ export const DOCS_DE: DocsText = {
     loi1973: 'Legt die Zonen A bis D des Langfristplans und A′ bis D′ des Lärmbelastungsplans nach ihrem Lden fest. Legt den höchsten zulässigen Pegel an den amtlichen Schallpegelmessern fest: 87, 82 oder 77 dB(A) nachts und 93, 88 oder 83 dB(A) tagsüber, in den Zonen B, C und D.',
     decret1994: 'Charleroi ist von 6.30 bis 23 Uhr geöffnet, mit einer Lärmquote je Bewegung an den Rändern des Tages. Verstöße gegen die Lärmverfahren können mit 800 bis 10.000 Euro geahndet werden.',
     acnaw: 'Die unabhängige Behörde für Flughafenlärm in Wallonien: Sie gibt Stellungnahmen ab, antwortet Anwohnern und vermittelt.',
-    sonometres: 'Nennt den Standort jedes amtlichen Schallpegelmessers, F101 bis F119 in Charleroi. Die virtuellen Stationen dieser Website stehen an denselben Orten.',
+    sonometres: 'Nennt den Standort jedes amtlichen Schallpegelmessers, F101 bis F119 in Charleroi. Die virtuellen Stationen VNT101 bis VNT119 dieser Website stehen weniger als 100 m davon entfernt.',
     agw2004: 'Wie Wallonien die europäische Richtlinie über Umgebungslärm anwendet.',
     diapason: 'Das amtliche Netz: 33 feste Schallpegelmesser um Lüttich und Charleroi, mit den Radarspuren. Seine Messungen sind maßgeblich; diese Website rechnet nur.',
     doc29: 'Die technische Methode, aus der die europäische Richtlinie stammt: Abschnitte der Flugbahn, Lärmtabellen nach Schub und Entfernung.',

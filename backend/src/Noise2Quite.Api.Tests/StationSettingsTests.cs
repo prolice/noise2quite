@@ -70,15 +70,15 @@ public sealed class StationSettingsTests : IDisposable
         var points = _api.Services.GetRequiredService<PointsDataService>();
         async Task Save(string[] ids, string? zoneOf, string? zone) => Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync("/api/admin/stations",
             new { pointIds = ids, coneHalfAngleDeg = 80, influenceRadiusKm = 5, zoneOf, settings = new { softGroundLandingPercent = 75, zone } })).StatusCode);
-        await Save(["F119"], "F119", "BesideRunway");
-        await Save(["F118", "F119"], "F118", "Far");
-        Assert.Equal((75, "Far"), (points.Find("F118", null)!.Settings.SoftGroundLandingPercent, points.Find("F118", null)!.Settings.Zone));
-        Assert.Equal("BesideRunway", points.Find("F119", null)!.Settings.Zone);
+        await Save(["VNT119"], "VNT119", "BesideRunway");
+        await Save(["VNT118", "VNT119"], "VNT118", "Far");
+        Assert.Equal((75, "Far"), (points.Find("VNT118", null)!.Settings.SoftGroundLandingPercent, points.Find("VNT118", null)!.Settings.Zone));
+        Assert.Equal("BesideRunway", points.Find("VNT119", null)!.Settings.Zone);
 
-        var read = SitePoints.Read(await _api.CreateClient().GetStringAsync("/api/points"), 50.46, 4.45, 100).Single(p => p.Id == "F119");
-        Assert.Equal(points.SeriesOf("EBCI", points.Find("F119", null)!), points.SeriesOf("EBCI", read));   // the night agent
-        await Save(["F119"], "F119", null);
-        Assert.Null(points.Find("F119", null)!.Settings.Zone);
+        var read = SitePoints.Read(await _api.CreateClient().GetStringAsync("/api/points"), 50.46, 4.45, 100).Single(p => p.Id == "VNT119");
+        Assert.Equal(points.SeriesOf("EBCI", points.Find("VNT119", null)!), points.SeriesOf("EBCI", read));   // the night agent
+        await Save(["VNT119"], "VNT119", null);
+        Assert.Null(points.Find("VNT119", null)!.Settings.Zone);
     }
 
     [Fact]
@@ -115,8 +115,8 @@ public sealed class StationSettingsTests : IDisposable
     public async Task Stations_AreChangedTogether_AndTheAgentReadsTheSame()
     {
         var admin = await _api.SignInAsync("admin", AdminSeeder.DevelopmentPassword);
-        var asked = new { pointIds = new[] { "F101", "F102" }, coneHalfAngleDeg = 85, influenceRadiusKm = 4, settings = new { micHeightM = 6, softGroundPercent = 80, correctionDb = 1.5, passLevelDb = 50, passSeconds = 3 } };
-        var other = _api.Services.GetRequiredService<PointsDataService>().Find("F103", null);
+        var asked = new { pointIds = new[] { "VNT101", "VNT102" }, coneHalfAngleDeg = 85, influenceRadiusKm = 4, settings = new { micHeightM = 6, softGroundPercent = 80, correctionDb = 1.5, passLevelDb = 50, passSeconds = 3 } };
+        var other = _api.Services.GetRequiredService<PointsDataService>().Find("VNT103", null);
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync("/api/admin/stations", asked)).StatusCode);
 
         var read = SitePoints.Read(await _api.CreateClient().GetStringAsync("/api/points"), 50.46, 4.45, 100).ToDictionary(p => p.Id);
@@ -127,15 +127,15 @@ public sealed class StationSettingsTests : IDisposable
             Assert.Equal((85, 4), (read[id].ConeHalfAngleDeg, read[id].InfluenceRadiusKm));
             Assert.Equal(points.SeriesOf("EBCI", points.Find(id, null)!), points.SeriesOf("EBCI", read[id]));
         }
-        Assert.Equal(other, points.Find("F103", null));
-        Assert.Equal(StationSettings.Default, read["F103"].Settings);
+        Assert.Equal(other, points.Find("VNT103", null));
+        Assert.Equal(StationSettings.Default, read["VNT103"].Settings);
 
         // The form of the map does not know them: it must not lose them.
-        var f101 = points.Find("F101", null)!;
-        (await admin.PutAsJsonAsync("/api/points/admin/F101", new { name = "New name", f101.Lat, f101.Lon, enabled = true, isPublic = true, coneHalfAngleDeg = 85, influenceRadiusKm = 4 })).EnsureSuccessStatusCode();
-        Assert.Equal(("New name", f101.Settings), (points.Find("F101", null)!.Name, points.Find("F101", null)!.Settings));
+        var f101 = points.Find("VNT101", null)!;
+        (await admin.PutAsJsonAsync("/api/points/admin/VNT101", new { name = "New name", f101.Lat, f101.Lon, enabled = true, isPublic = true, coneHalfAngleDeg = 85, influenceRadiusKm = 4 })).EnsureSuccessStatusCode();
+        Assert.Equal(("New name", f101.Settings), (points.Find("VNT101", null)!.Name, points.Find("VNT101", null)!.Settings));
 
-        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync("/api/admin/stations", asked with { pointIds = ["F104", "nothing"] })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync("/api/admin/stations", asked with { pointIds = ["VNT104", "nothing"] })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync("/api/admin/stations", asked with { coneHalfAngleDeg = 95 })).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await _api.CreateClient().PutAsJsonAsync("/api/admin/stations", asked)).StatusCode);
     }
@@ -161,14 +161,14 @@ public sealed class StationSettingsTests : IDisposable
         Assert.Equal((60, 3, new StationSettings(MicHeightM: 10), false), (kept.ConeHalfAngleDeg, kept.InfluenceRadiusKm, kept.Settings, kept.IsPublic));
 
         var publish = $"/api/admin/stations/private/{id}/publish";
-        Assert.Equal(HttpStatusCode.Forbidden,  (await ann.PostAsJsonAsync(publish, new { id = "F120", name = "Garden" })).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict,   (await admin.PostAsJsonAsync(publish, new { id = "f101", name = "Garden" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,  (await ann.PostAsJsonAsync(publish, new { id = "VNT120", name = "Garden" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,   (await admin.PostAsJsonAsync(publish, new { id = "vnt101", name = "Garden" })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(publish, new { id = "a b", name = "Garden" })).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound,   (await admin.PostAsJsonAsync("/api/admin/stations/private/F101/publish", new { id = "F120", name = "Garden" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,   (await admin.PostAsJsonAsync("/api/admin/stations/private/VNT101/publish", new { id = "VNT120", name = "Garden" })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,   (await visitor.GetAsync($"/api/points/{id}")).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent,  (await admin.PostAsJsonAsync(publish, new { id = "F120", name = "Rue du Jardin" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,  (await admin.PostAsJsonAsync(publish, new { id = "VNT120", name = "Rue du Jardin" })).StatusCode);
 
-        var seen = await visitor.GetFromJsonAsync<JsonElement>("/api/points/F120");
+        var seen = await visitor.GetFromJsonAsync<JsonElement>("/api/points/VNT120");
         Assert.Equal("Rue du Jardin", seen.GetProperty("properties").GetProperty("name").GetString());
         Assert.False(seen.GetProperty("properties").GetProperty("isTemporary").GetBoolean());
         Assert.Equal(0, (await admin.GetFromJsonAsync<JsonElement>("/api/admin/stations/private")).GetArrayLength());

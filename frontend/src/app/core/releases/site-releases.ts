@@ -6,6 +6,14 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.51.0-alpha', date: '2027-01-01', title: 'Virtual noise terminals',
+    changes: [
+      { kind: 'new', text: 'Brussels has 32 virtual stations, VNT001 to VNT032, under the landing and departure routes, and on both sides of the two busiest departures.' },
+      { kind: 'better', text: 'The stations of Charleroi are now VNT101 to VNT119 and those of Liège VNT201 to VNT217, each at a new address less than 100 m from the former one. The last two digits are the same as before. Their levels of the past days are calculated again at the new place.' },
+      { kind: 'better', text: 'Administrators: the settings of a station follow it under its new number, and the comparison with the sound level meters still works: the meter 104 is compared with VNT104.' },
+    ],
+  },
+  {
     version: '0.50.0-alpha', date: '2027-01-01', title: 'The report of the returns over land',
     changes: [{ kind: 'new', text: 'Administrators: at an airport by the sea with a least altitude for the return over land, the page Route check makes a PDF report of these returns for the days chosen: how many were too low, where on the coast, when, by route, airline and aircraft, and the list of the low ones.' }],
   },

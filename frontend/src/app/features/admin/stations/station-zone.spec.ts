@@ -9,7 +9,7 @@ const at = (lat: number, lon: number) => placeOf(lat, lon, runways)!;
 
 describe('zone of a station', () => {
   it('measures along the axis and beside it', () => {
-    const jumet = at(50.444072, 4.411161), ransart = at(50.463214, 4.479092);      // F107, F119
+    const jumet = at(50.444072, 4.411161), ransart = at(50.463214, 4.479092);      // VNT107, VNT119
     expect([jumet.runway, Math.round(jumet.along / 50) * 50, Math.round(jumet.aside / 10) * 10]).toEqual(['06/24', 2300, 370]);
     expect([ransart.along, Math.round(ransart.aside / 10) * 10]).toEqual([0, 430]);
   });
@@ -17,7 +17,7 @@ describe('zone of a station', () => {
   it('tells beside, near and far apart', () => {
     expect(zoneOf(at(50.463214, 4.479092))).toBe('BesideRunway');
     expect(zoneOf(at(50.444072, 4.411161))).toBe('NearAxis');
-    expect(zoneOf(at(50.42357, 4.327381))).toBe('Far');                             // F110, 8.6 km
+    expect(zoneOf(at(50.42357, 4.327381))).toBe('Far');                             // VNT110, 8.6 km
     expect(zoneOf({ runway: '', along: 0, aside: 50 })).toBe('NearAxis');
     expect(zoneOf({ runway: '', along: 3000, aside: 1200 })).toBe('Far');
     expect(placeOf(50, 4, [])).toBeNull();

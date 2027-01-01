@@ -85,15 +85,17 @@ export function spark(values: (number | null)[], [lo, hi]: [number, number]): st
   return d;
 }
 
+/** The virtual station near a meter has its number: VNT104 for the meter 104. */
+export const stationAt = (meter: number | null): string => `VNT${meter}`;
 /** `x, y`: where the mark is drawn; `ax, ay`: where the meter really stands, when marks had to move apart. */
 export interface Place { id: number; name: string; x: number; y: number; ax: number; ay: number }
 export interface Field { w: number; h: number; places: Place[]; runway: [number, number, number, number] | null; north: number }
 /**
  * Where the meters stand, in a box of the given width, turned so that the runway lies flat: they line up under its axis.
- * `points` are the virtual stations: meter 104 stands where the station F104 is. `north` is how far the map is turned, in degrees.
+ * `points` are the virtual stations: meter 104 is drawn where the station VNT104 is, less than 100 m away. `north` is how far the map is turned, in degrees.
  */
 export function fieldOf(meters: number[], points: { id: string; name: string; lat: number; lon: number }[], runway: [number, number][] | null, w = 1000, pad = 44, apart = 38): Field {
-  const found = meters.flatMap(id => { const p = points.find(x => x.id === `F${id}`); return p ? [{ id, name: p.name, lat: p.lat, lon: p.lon }] : []; });
+  const found = meters.flatMap(id => { const p = points.find(x => x.id === stationAt(id)); return p ? [{ id, name: p.name, lat: p.lat, lon: p.lon }] : []; });
   const all = [...found.map(p => [p.lat, p.lon]), ...(runway ?? [])];
   if (all.length === 0) return { w, h: 200, places: [], runway: null, north: 0 };
   const lat0 = all[0][0], lon0 = all[0][1], k = Math.cos(lat0 * Math.PI / 180);   // a degree of longitude is shorter than one of latitude

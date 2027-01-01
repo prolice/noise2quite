@@ -33,7 +33,7 @@ describe('stations that a flight made react', () => {
   it('gives the name of a private station, not its code', () => {
     expect(stationSign({ id: 'P-5ECE153EF5', name: 'Garden' })).toEqual({ id: '', name: 'Garden' });
     expect(stationSign({ id: 'P-5ECE153EF5', name: '' }).name).toBe('Private station');
-    expect(stationSign({ id: 'F101', name: 'Jumet' }).id).toBe('F101');
+    expect(stationSign({ id: 'VNT101', name: 'Jumet' }).id).toBe('VNT101');
   });
 
   it('keeps only this aircraft on the live map, the loudest station first', () => {

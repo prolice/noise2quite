@@ -112,7 +112,7 @@ public sealed class SessionTests : IAsyncLifetime
         var session = await SignInAsync();
         var client  = With(session);
         await client.PutAsJsonAsync("/api/user/preferences", new { preferences = new[] { new { Key = "a", JsonValue = "1" } } });
-        await client.PostAsJsonAsync("/api/user/vnps", new { VnpId = "F101" });
+        await client.PostAsJsonAsync("/api/user/vnps", new { VnpId = "VNT101" });
         (await client.PostAsJsonAsync("/api/points/admin", new { Name = "Home", Lat = 50.47, Lon = 4.46 })).EnsureSuccessStatusCode();
         await DbAsync(async db =>
         {
