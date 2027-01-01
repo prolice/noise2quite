@@ -29,11 +29,20 @@ public sealed class ReadsbArchive
     public static async Task<ReadsbArchive?> FindAsync(
         HttpClient http, ILogger log, DateOnly day, CancellationToken ct, TimeSpan? retryDelay = null)
     {
+        // One repository per year. The last day of 2024 and that of 2025 were published in that of the next year, days later.
+        foreach (var year in new[] { day.Year, day.AddDays(7).Year }.Distinct())
+            if (await FindAsync(http, log, day, year, ct, retryDelay) is { } archive) return archive;
+        return null;
+    }
+
+    private static async Task<ReadsbArchive?> FindAsync(
+        HttpClient http, ILogger log, DateOnly day, int year, CancellationToken ct, TimeSpan? retryDelay)
+    {
         var name    = $"v{day:yyyy.MM.dd}-planes-readsb-prod-0";
         var archive = new ReadsbArchive(http, log, name) { RetryDelay = retryDelay ?? TimeSpan.FromSeconds(2) };
         for (var part = 'a'; part <= 'z'; part++)
         {
-            var url = $"https://github.com/adsblol/globe_history_{day:yyyy}/releases/download/{name}/{name}.tar.a{part}";
+            var url = $"https://github.com/adsblol/globe_history_{year}/releases/download/{name}/{name}.tar.a{part}";
             using var response = await archive.GetAsync(url, 0, 0, ct);
             if (response.StatusCode == HttpStatusCode.NotFound) break;
             archive._parts.Add((url, response.EnsureSuccessStatusCode().Content.Headers.ContentRange?.Length
