@@ -6,6 +6,10 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.45.1-alpha', date: '2027-01-01', title: 'The runway of a landing',
+    changes: [{ kind: 'fixed', text: 'Route check: a landing is compared with the approach of the runway it came down on. At Brussels, about one in a hundred was compared with the one of the runway beside it, or with none.' }],
+  },
+  {
     version: '0.45.0-alpha', date: '2027-01-01', title: 'Runways and airspace of Brussels',
     changes: [
       { kind: 'new', text: 'Brussels (EBBR): its three runways, its radio beacons and its airspace can be shown on the map, from the official publication of 24 December 2026.' },
