@@ -3,11 +3,11 @@ import { ActiveAirportDto } from '../../core/models/airport.models';
 /** What the drawing of an airport needs: its sheet gives it, for any airport. */
 export type DrawnAirport = Pick<ActiveAirportDto, 'icao' | 'lat' | 'lon' | 'runways' | 'stations'>;
 
-/** For the drawings of the guide, which explain with a real airport. Runway: AIP Belgium and Luxembourg. Stations: the places of the official sound level meters. */
+/** For the drawings of the guide, which explain with a real airport. Runway: AIP Belgium and Luxembourg. Stations: those of the site. */
 export const EBCI: DrawnAirport = {
   icao: 'EBCI', lat: 50.4592, lon: 4.4525,
   runways: [{ id: '06/24', lengthM: 3055, ends: [{ id: '06', lat: 50.45685, lon: 4.442492, bearing: 65.47 }, { id: '24', lat: 50.464675, lon: 4.469431, bearing: 245.47 }] }],
-  stations: [[50.4479, 4.4158], [50.4460, 4.4229], [50.4524, 4.4157], [50.4423, 4.3926], [50.4470, 4.4005], [50.4799, 4.5196], [50.4441, 4.4112], [50.4867, 4.5463], [50.4904, 4.5624], [50.4236, 4.3274], [50.4385, 4.3521], [50.4247, 4.3577], [50.4098, 4.2772], [50.4106, 4.3151], [50.4315, 4.3149], [50.5053, 4.6112], [50.4632, 4.4791]],
+  stations: [[50.4475, 4.4147], [50.4463, 4.4239], [50.4521, 4.4147], [50.4421, 4.3916], [50.4472, 4.4013], [50.4801, 4.5208], [50.4438, 4.4103], [50.4874, 4.5468], [50.4903, 4.5637], [50.4244, 4.3273], [50.4381, 4.3518], [50.4246, 4.3571], [50.4096, 4.2765], [50.4109, 4.3160], [50.4311, 4.3142], [50.5045, 4.6115], [50.4632, 4.4804]],
 };
 
 const KM_LAT = 111.2;

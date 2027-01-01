@@ -26,7 +26,7 @@ export const NL_ADMIN: Texts = {
   // analysis
   'Light theme': 'Licht thema',
   'Dark theme': 'Donker thema',
-  'A real sound level meter against the level computed at the same place, second by second. Pick an aircraft to follow it from its entry in the listening zone of the station to its exit.': 'Een echte geluidsmeter tegenover het niveau dat op dezelfde plaats is berekend, seconde per seconde. Kies een vliegtuig om het te volgen van zijn komst in de luisterzone van het station tot zijn vertrek eruit.',
+  'A real sound level meter against the level computed less than 100 m away, second by second. Pick an aircraft to follow it from its entry in the listening zone of the station to its exit.': 'Een echte geluidsmeter tegenover het niveau dat op minder dan 100 m is berekend, seconde per seconde. Kies een vliegtuig om het te volgen van zijn komst in de luisterzone van het station tot zijn vertrek eruit.',
   'partly measured': 'deels gemeten',
   'no virtual station': 'geen virtueel station',
   'No measure is stored yet. The collectors send them: see the Measures tab.': 'Er is nog geen meting opgeslagen. De collectoren sturen ze: zie het tabblad Metingen.',

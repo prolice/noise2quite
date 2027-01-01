@@ -124,7 +124,7 @@ public sealed class GroundTests
 
         var points = SitePoints.Read(await api.CreateClient().GetStringAsync("/api/points"), 50.46, 4.45, 40);
         points.Single(p => p.Id == "G1").GroundM.Should().Be(147.5);
-        points.Single(p => p.Id == "F104").GroundM.Should().Be(115.7);
+        points.Single(p => p.Id == "VNT104").GroundM.Should().Be(120.7);
     }
 
     [Fact]

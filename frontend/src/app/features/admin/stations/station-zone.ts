@@ -40,7 +40,7 @@ export function zoneOf(p: Place): Exclude<StationZone, 'Custom'> {
 export interface Suggestion { settings: Partial<StationSettings>; text: string; why: string }
 
 /**
- * Only what the measures support. Beside the runway: 42 landings at F119 (Ransart) on 26 December 2026 were
+ * Only what the measures support. Beside the runway: 42 landings at VNT119, then F119 (Ransart) on 26 December 2026 were
  * 1.2 dB lower there than at the stations under the approach, a quarter of the ground attenuation. Elsewhere, the
  * differences found may have a general cause, such as the weather: nothing is suggested.
  */

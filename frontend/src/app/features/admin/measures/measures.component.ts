@@ -10,7 +10,7 @@ import { aeroOf } from '../../../core/airport/aero-of-sheet';
 import { AirportService } from '../../../core/services/airport.service';
 import { AdminService } from '../../../core/services/admin.service';
 import { ThemeService } from '../../../core/theme.service';
-import { FeedState, LIVE_S, STATE_TEXT, WIND_LIMIT, bandPath, inside, localStamp, veils, bytes, compass, feedState, fieldOf, lasting, latestOf, levelAxis, linePath, rampStep, shareStep, short, spark, ticks } from './measure-figures';
+import { FeedState, LIVE_S, STATE_TEXT, WIND_LIMIT, bandPath, inside, localStamp, veils, bytes, compass, feedState, fieldOf, lasting, latestOf, levelAxis, linePath, rampStep, shareStep, short, spark, stationAt, ticks } from './measure-figures';
 import { locale, TextPipe, tr } from '../../../core/i18n/i18n';
 import { airportCode } from '../../../core/airport/airport-choice';
 import { AdminBarComponent } from '../shared/admin-bar.component';
@@ -190,8 +190,8 @@ export class AdminMeasuresComponent {
   }));
   readonly alive = computed(() => this.collectors().filter(c => c.state === 'live').length);
 
-  nameOf(station: number): string { return this.points().find(p => p.id === `F${station}`)?.name ?? tr('No virtual station at this meter'); }
-  hasTwin(station: number): boolean { return this.points().some(p => p.id === `F${station}`); }
+  nameOf(station: number): string { return this.points().find(p => p.id === stationAt(station))?.name ?? tr('No virtual station at this meter'); }
+  hasTwin(station: number): boolean { return this.points().some(p => p.id === stationAt(station)); }
 
   // ── Where the meters stand ────────────────────────────────────────────────
 

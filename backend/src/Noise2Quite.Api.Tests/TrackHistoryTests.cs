@@ -824,7 +824,7 @@ public class TrackHistoryTests
         (await Ask(new { from = Day(1), to = Day(0) })).Should().Be(HttpStatusCode.BadRequest);
         (await Ask(new { from = Day(5), to = Day(1), flights = true })).Should().Be(HttpStatusCode.BadRequest);
         (await Ask(new { from = Day(1), to = Day(1), pointId = "none" })).Should().Be(HttpStatusCode.NotFound);
-        (await Ask(new { from = Day(1), to = Day(1), pointId = "F104" })).Should().Be(HttpStatusCode.Accepted);
+        (await Ask(new { from = Day(1), to = Day(1), pointId = "VNT104" })).Should().Be(HttpStatusCode.Accepted);
         (await Ask(new { from = Day(1), to = Day(1) })).Should().Be(HttpStatusCode.Conflict);
         var waiting = (await Get("/runs")).GetProperty("waiting").EnumerateArray().Should().ContainSingle().Subject;
         waiting.GetProperty("askedBy").GetString().Should().Be("admin");
@@ -838,7 +838,7 @@ public class TrackHistoryTests
         last.GetProperty("agent").GetString().Should().Be(RunLog.Version).And.NotBeNullOrEmpty();
         last.GetProperty("steps").EnumerateArray().Should().ContainSingle().Which.GetProperty("count").GetInt32().Should().Be(1, "one station was asked");
         (await Get("/runs/" + last.GetProperty("id").GetString())).GetProperty("lines").EnumerateArray().Select(l => l.GetProperty("text").GetString())
-            .Should().Contain(l => l!.Contains("of F104")).And.Contain(l => l!.Contains("1 station(s) computed"));
+            .Should().Contain(l => l!.Contains("of VNT104")).And.Contain(l => l!.Contains("1 station(s) computed"));
         (await admin.GetAsync("/api/admin/nights/runs/none")).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
@@ -958,7 +958,7 @@ public class TrackHistoryTests
     [Fact]
     public void ARequest_IsReadByTheTrigger()
     {
-        var asked = new CosmosRunStore.RequestDocument("r1", "EBCI", new RunRequest("r1", DateTime.UtcNow, "admin", Today.AddDays(-2), Today, true, "F104", true), 86400);
+        var asked = new CosmosRunStore.RequestDocument("r1", "EBCI", new RunRequest("r1", DateTime.UtcNow, "admin", Today.AddDays(-2), Today, true, "VNT104", true), 86400);
         var text  = JsonSerializer.Serialize(asked, CosmosTrackStore.ClientOptions.UseSystemTextJsonSerializerWithOptions);
         text.Should().Contain("\"airport\":\"EBCI\"").And.Contain("\"ttl\":86400");
         JsonSerializer.Deserialize<CosmosRunStore.RequestDocument>(text, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }).Should().Be(asked);
@@ -1020,8 +1020,8 @@ public class TrackHistoryTests
     [Fact]
     public void LiveNoise_OfAPrivatePoint_IsRemovedForTheOthers()
     {
-        var all = new NoiseTimeline(DateTime.UtcNow, [true], [new("F101", [50], []), new("P-1", [60], [])]);
-        LiveEndpoints.Seen(all, [new("F101", "", 50, 4, true)])!.Points.Select(p => p.PointId).Should().Equal("F101");
+        var all = new NoiseTimeline(DateTime.UtcNow, [true], [new("VNT101", [50], []), new("P-1", [60], [])]);
+        LiveEndpoints.Seen(all, [new("VNT101", "", 50, 4, true)])!.Points.Select(p => p.PointId).Should().Equal("VNT101");
         LiveEndpoints.Seen(null, []).Should().BeNull();
     }
 
@@ -1034,10 +1034,10 @@ public class TrackHistoryTests
         (await client.GetAsync(Noise(gap))).StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await client.GetFromJsonAsync<JsonElement>(Noise(gap - 300))).GetProperty("known").GetArrayLength().Should().Be(300);
         (await client.GetAsync(Noise(Midnight(1) - 1))).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-        (await client.GetAsync($"/api/history/points/F101/noise?from={Midnight(1) - 1}&to={Midnight(1) + 60}")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await client.GetAsync($"/api/history/points/VNT101/noise?from={Midnight(1) - 1}&to={Midnight(1) + 60}")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         (await client.GetAsync($"/api/history/footprint?icao24=4ca24e&at={Midnight(1) - 1}")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         foreach (var wrong in new[] { Noise(gap, 0), Noise(gap, 11), Noise(DateTimeOffset.UtcNow.ToUnixTimeSeconds()), Noise(-5),
-                     $"/api/history/points/F101/noise?from={Midnight(1)}&to={Midnight(1) + 25 * 3600 + 1}" })
+                     $"/api/history/points/VNT101/noise?from={Midnight(1)}&to={Midnight(1) + 25 * 3600 + 1}" })
             (await client.GetAsync(wrong)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await client.GetAsync($"/api/history/points/none/noise?from={Midnight(1)}&to={Midnight(1) + 60}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }

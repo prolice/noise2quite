@@ -141,7 +141,7 @@ export const DOCS_EN: DocsText = {
     loi1973: 'Sets the zones A to D of the long-term plan and A′ to D′ of the noise exposure plan, by their Lden. Sets the highest level allowed at the official sound level meters: 87, 82 or 77 dB(A) at night and 93, 88 or 83 dB(A) by day, in zones B, C and D.',
     decret1994: 'Charleroi is open from 06:30 to 23:00, with a noise quota per movement at the edges of the day. Breaking the noise procedures can be fined from 800 to 10,000 euros.',
     acnaw: 'The independent authority for airport noise in Wallonia: it gives opinions, answers residents and mediates.',
-    sonometres: 'Gives the place of each official sound level meter, F101 to F119 at Charleroi. The virtual stations of this site stand at the same places.',
+    sonometres: 'Gives the place of each official sound level meter, F101 to F119 at Charleroi. The virtual stations VNT101 to VNT119 of this site stand less than 100 m from them.',
     agw2004: 'How Wallonia applies the European directive on environmental noise.',
     diapason: 'The official network: 33 fixed sound level meters around Liège and Charleroi, with the radar tracks. Its measurements are the reference; this site only calculates.',
     doc29: 'The technical method the European directive comes from: segments of the flight path, tables of noise against power and distance.',

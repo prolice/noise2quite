@@ -141,7 +141,7 @@ export const DOCS_NL: DocsText = {
     loi1973: 'Legt de zones A tot D van het langetermijnplan en A′ tot D′ van het geluidsbelastingsplan vast, volgens hun Lden. Legt het hoogste toegelaten niveau aan de officiële geluidsmeters vast: 87, 82 of 77 dB(A) ’s nachts en 93, 88 of 83 dB(A) overdag, in de zones B, C en D.',
     decret1994: 'Charleroi is open van 6.30 tot 23 uur, met een geluidsquotum per beweging aan de randen van de dag. Het niet naleven van de geluidsprocedures kan worden beboet met 800 tot 10.000 euro.',
     acnaw: 'De onafhankelijke autoriteit voor luchthavengeluid in Wallonië: ze geeft adviezen, antwoordt omwonenden en bemiddelt.',
-    sonometres: 'Geeft de plaats van elke officiële geluidsmeter, F101 tot F119 in Charleroi. De virtuele stations van deze site staan op dezelfde plaatsen.',
+    sonometres: 'Geeft de plaats van elke officiële geluidsmeter, F101 tot F119 in Charleroi. De virtuele stations VNT101 tot VNT119 van deze site staan er minder dan 100 m vandaan.',
     agw2004: 'Hoe Wallonië de Europese richtlijn over omgevingslawaai toepast.',
     diapason: 'Het officiële netwerk: 33 vaste geluidsmeters rond Luik en Charleroi, met de radartrajecten. Zijn metingen zijn de referentie; deze site rekent alleen.',
     doc29: 'De technische methode waaruit de Europese richtlijn voortkomt: segmenten van de vliegbaan, geluidstabellen volgens stuwkracht en afstand.',
