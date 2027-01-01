@@ -94,7 +94,7 @@ jobs:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
       - name: Restore (solution)
-        run: dotnet restore noise2quite.sln
+        run: dotnet restore noise2quite.sln --locked-mode
 
       - name: Build (Release)
         run: dotnet build noise2quite.sln --no-restore --configuration Release -p:SourceRevisionId=${{ github.sha }}

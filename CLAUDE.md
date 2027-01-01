@@ -18,6 +18,8 @@ dotnet ef migrations add <MigrationName> --project src/Noise2Quite.Api
 dotnet ef database update --project src/Noise2Quite.Api
 ```
 
+Versions of the NuGet packages: `backend/Directory.Packages.props`, never in a `.csproj`. After a change, run `dotnet restore noise2quite.sln` from the root and commit the `packages.lock.json` files with it: GitHub restores with `--locked-mode` and fails when they differ.
+
 HTTP scratch-file for manual endpoint testing: `backend/src/Noise2Quite.Api/Noise2Quite.Api.http`.
 
 ### Frontend (Angular 21)
