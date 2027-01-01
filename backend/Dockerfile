@@ -2,9 +2,10 @@
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
-COPY ["src/Noise2Quite.Api/Noise2Quite.Api.csproj", "src/Noise2Quite.Api/"]
-COPY ["src/Noise2Quite.Tracks/Noise2Quite.Tracks.csproj", "src/Noise2Quite.Tracks/"]
-RUN dotnet restore "src/Noise2Quite.Api/Noise2Quite.Api.csproj"
+COPY ["Directory.Build.props", "Directory.Packages.props", "./"]
+COPY ["src/Noise2Quite.Api/Noise2Quite.Api.csproj", "src/Noise2Quite.Api/packages.lock.json", "src/Noise2Quite.Api/"]
+COPY ["src/Noise2Quite.Tracks/Noise2Quite.Tracks.csproj", "src/Noise2Quite.Tracks/packages.lock.json", "src/Noise2Quite.Tracks/"]
+RUN dotnet restore "src/Noise2Quite.Api/Noise2Quite.Api.csproj" --locked-mode
 
 COPY . .
 RUN dotnet publish "src/Noise2Quite.Api/Noise2Quite.Api.csproj" \

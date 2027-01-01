@@ -1,0 +1,9 @@
+<Project>
+
+  <!-- packages.lock.json: the exact version and the digest of every package, indirect ones included.
+       GitHub restores with locked-mode and fails when it no longer matches the projects. -->
+  <PropertyGroup>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+
+</Project>
