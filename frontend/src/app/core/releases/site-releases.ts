@@ -6,6 +6,10 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.50.0-alpha', date: '2027-01-01', title: 'The report of the returns over land',
+    changes: [{ kind: 'new', text: 'Administrators: at an airport by the sea with a least altitude for the return over land, the page Route check makes a PDF report of these returns for the days chosen: how many were too low, where on the coast, when, by route, airline and aircraft, and the list of the low ones.' }],
+  },
+  {
     version: '0.49.0-alpha', date: '2027-01-01', title: 'Where they fly low',
     changes: [
       { kind: 'new', text: 'Flight density, in View > On the map, for everybody: where aircraft fly under 10,000 ft over the last 1, 7 or 30 days, in colours from few to many, for the whole day or the night only. The number of flights a day is read under the mouse.' },
