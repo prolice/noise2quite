@@ -49,8 +49,8 @@ public sealed class RouteCheckArchive(AppDbContext db, RouteCheckService checks,
     public string Fingerprint(IReadOnlyList<PublishedRoute> routes)
     {
         // "engine": the way flights are judged, with the same routes and settings. 2 measures the distance to the nearest point of the route in turns, 3 leaves out the aircraft under 10 t,
-        // 4 compares a departure with the routes of its own runway: where it changes nothing, the days kept stay good.
-        var text = new StringBuilder(JsonSerializer.Serialize(checks.Settings)).Append(RunwayLeft.Matters(routes) ? "|engine 4" : "|engine 3");
+        // 5 compares a flight with the routes of its own runway (4: departures only): where it changes nothing, the days kept stay good.
+        var text = new StringBuilder(JsonSerializer.Serialize(checks.Settings)).Append(RunwayUsed.Matters(routes) ? "|engine 5" : "|engine 3");
         foreach (var r in routes.OrderBy(r => r.Id, StringComparer.Ordinal))
             text.Append('|').Append(r.Id).Append(r.Kind).Append(r.Runway).AppendJoin(';', r.Path.Select(p => $"{p.Lat:0.#####},{p.Lon:0.#####}"));
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())))[..12].ToLowerInvariant();
