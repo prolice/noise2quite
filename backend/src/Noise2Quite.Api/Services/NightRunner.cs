@@ -39,6 +39,9 @@ public sealed class NightRunner(
                 : request.OnlyMissing ? recorder.SaveAsync(store, places, WithDayBefore(request.AllDays()), again: false, journal, ct)
                 : request.Flights ? recorder.SaveAsync(store, places, request.AllDays(), again: true, journal, ct)
                 : Task.CompletedTask, ct);
+            // The days asked are read again, whatever is saved; the one before only when it is missing: without it their noise cannot be computed.
+            if (request is { Flights: true, OnlyMissing: false })
+                failed |= !await TryAsync(() => recorder.SaveAsync(store, places, WithDayBefore(request.AllDays()).Except(request.AllDays()), again: false, journal, ct), ct);
             history.Forget();
 
             if (known is null) failed |= !await TryAsync(async () => here = Asked(known = await recorded(ct)), ct);

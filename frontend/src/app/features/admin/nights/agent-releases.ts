@@ -13,6 +13,10 @@ export const AGENT_RELEASES: Release[] = [
     ],
   },
   {
+    version: '0.11.1-alpha', date: '2027-01-01', title: 'The day before too',
+    changes: [{ kind: 'fixed', text: '"Read flights again" also reads the day before when it is not saved. A day in Belgium starts in the UTC day before: without it, the noise of the chosen day was not computed.' }],
+  },
+  {
     version: '0.11.0-alpha', date: '2027-01-01', title: 'This month and the last',
     changes: [
       { kind: 'better', text: 'Keeps the present month and the whole month before, instead of the last 31 days. The days already saved are given this longer time in the nights before they would be erased.' },

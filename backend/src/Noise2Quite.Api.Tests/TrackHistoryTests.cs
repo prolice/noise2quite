@@ -878,6 +878,20 @@ public class TrackHistoryTests
         (await Get("?days=0")).GetProperty("days").GetArrayLength().Should().Be(KeptDays.Back(Today));
     }
 
+    /// <summary>A day in Belgium starts in the UTC day before: reading its flights again without that one left it without noise.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FlightsReadAgain_AlsoLookForTheDayBefore_OnlyWhenItIsMissing(bool savedBefore)
+    {
+        var (day, before) = (Today.AddDays(-3), Today.AddDays(-4));
+        using var history = new History([], saved: d => savedBefore || d != before);
+        await Run(history, new RunRequest("r1", DateTime.UtcNow, "admin", day, day, Flights: true));
+
+        var steps = (await history.Api.Services.GetRequiredService<IRunStore>().ListAsync(DateTime.UtcNow.AddHours(-1), default))[0].Steps;
+        steps.Where(s => s.Kind == RunKind.Flights).Select(s => s.Date).Should().Equal(savedBefore ? [day] : [day, before]);
+    }
+
     [Fact]
     public void HalfHours_KeepTheBestReport_AndForgetWhatIsOutside()
     {

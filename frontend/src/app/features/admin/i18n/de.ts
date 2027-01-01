@@ -1217,6 +1217,8 @@ export const DE_ADMIN: Texts = {
   'Ended with errors.': 'Mit Fehlern beendet.',
   'Everything is there.': 'Es fehlt nichts.',
   'Some days are still missing: the next run looks for them again.': 'Es fehlen noch Tage: Der nächste Lauf sucht sie erneut.',
+  'The day before too': 'Auch der Tag davor',
+  '"Read flights again" also reads the day before when it is not saved. A day in Belgium starts in the UTC day before: without it, the noise of the chosen day was not computed.': '„Flüge neu lesen“ liest auch den Tag davor, wenn er nicht gespeichert ist. Ein Tag in Belgien beginnt im vorherigen UTC-Tag: Ohne ihn wurde der Lärm des gewählten Tages nicht berechnet.',
   'The last day of the year': 'Der letzte Tag des Jahres',
   'Finds the last day of a year when its archive is published with those of the next year, as in the last two years.': 'Findet den letzten Tag eines Jahres, wenn sein Archiv mit denen des nächsten Jahres veröffentlicht wird, wie in den letzten zwei Jahren.',
   'The journal no longer ends with "Everything is there" when a day is still missing.': 'Das Protokoll endet nicht mehr mit „Es fehlt nichts“, wenn noch ein Tag fehlt.',
