@@ -69,6 +69,8 @@
           </div>
           @if (!in3d()) {
             <h3 class="bar-title">{{ 'On the map' | t }}</h3>
+            <button type="button" class="bar-item" data-closes [attr.aria-pressed]="densityWindow.open()" (click)="densityWindow.open.set(!densityWindow.open())">
+                <i>🔥</i><span>{{ 'Flight density' | t }}<small>{{ 'Where aircraft fly low, over the last days' | t }}</small></span></button>
             @if (mode() === 'live') {
               <button type="button" class="bar-item" [attr.aria-pressed]="trafficEnabled()" (click)="toggleTraffic(!trafficEnabled())">
                 <i>✈</i><span>{{ 'Traffic' | t }}</span></button>
@@ -2223,6 +2225,7 @@
 
     @if (canForecast() && forecastStore.open()) { @defer (on immediate) { <app-forecast-window appDraggable=".mw__head" [map]="in3d() ? null : leafletMap()"/> } }
     @if (canIdentify() && whichWindow.open()) { @defer (on immediate) { <app-which-aircraft-window appDraggable=".mw__head" [map]="in3d() ? null : leafletMap()" (watch)="watchAircraft($event)"/> } }
+    @if (densityWindow.open() && !in3d()) { @defer (on immediate) { <app-density-window appDraggable=".mw__head" [map]="leafletMap()" [canSearch]="!!openAddressSearch()" (search)="openAddressSearch()?.()"/> } }
     @if (stationTable.open()) { <app-station-table appDraggable=".st__head" /> }
     @if (aero.open()) { <app-airport-layers appDraggable=".al__head" /> }
     @if (news.open()) { <app-whats-new /> }

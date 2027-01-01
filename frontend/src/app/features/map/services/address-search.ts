@@ -82,8 +82,8 @@ export function showAddress(map: L.Map, result: GeocodeResult, extra?: AddressEx
   popup.openOn(map);
 }
 
-/** The magnifying glass under the zoom, and its list of results. */
-export async function addAddressSearch(map: L.Map, extra?: AddressExtra): Promise<void> {
+/** The magnifying glass under the zoom, and its list of results. Gives what opens its field. */
+export async function addAddressSearch(map: L.Map, extra?: AddressExtra): Promise<() => void> {
   const { Geocoder, geocoders } = await import('leaflet-control-geocoder');
   const search = new Geocoder({
     defaultMarkGeocode: false,   // it writes a name without address details as HTML
@@ -95,4 +95,5 @@ export async function addAddressSearch(map: L.Map, extra?: AddressExtra): Promis
   });
   search.addTo(map);
   search.on('markgeocode', ({ geocode }) => showAddress(map, geocode, extra));
+  return () => (search as unknown as { _expand(): void })._expand();
 }

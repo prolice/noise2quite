@@ -39,7 +39,7 @@ const ITEMS = '.bm__panel :is(button, input, a):not(:disabled)';
     .bm__label { overflow: hidden; max-width: 15em; line-height: 1.4; text-overflow: ellipsis; }
     .bm__caret { font-size: .85em; opacity: .7; transition: transform .2s; }
     [aria-expanded='true'] > .bm__caret { transform: rotate(180deg); }
-    .bm__panel { position: absolute; top: calc(100% + 9px); left: 0; z-index: 1200; width: max-content; min-width: 250px; max-width: min(380px, calc(100vw - 16px)); max-height: calc(100vh - 70px); padding: 6px;
+    .bm__panel { position: absolute; top: calc(100% + 9px); left: 0; z-index: var(--z-bar); width: max-content; min-width: 250px; max-width: min(380px, calc(100vw - 16px)); max-height: calc(100vh - 70px); padding: 6px;
       overflow-y: auto; scrollbar-width: thin; scrollbar-color: #475569 transparent; color: #e2e8f0; background: #14213d; border: 1px solid rgba(255, 255, 255, .14); border-radius: 12px;
       box-shadow: 0 16px 40px rgba(2, 8, 23, .45); transform-origin: top left; animation: bm-in .16s cubic-bezier(.2, .9, .3, 1.2); }
     .bm__panel--end { left: auto; right: 0; transform-origin: top right; }

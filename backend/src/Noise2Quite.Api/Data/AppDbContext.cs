@@ -28,6 +28,7 @@ public sealed class AppDbContext : IdentityDbContext<AppUser>
     public DbSet<RouteCheckDay>         RouteCheckDays         => Set<RouteCheckDay>();
     public DbSet<LearnedAircraft>       LearnedAircraft        => Set<LearnedAircraft>();
     public DbSet<ForecastDay>           ForecastDays           => Set<ForecastDay>();
+    public DbSet<DensityDay>            DensityDays            => Set<DensityDay>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -125,6 +126,16 @@ public sealed class AppDbContext : IdentityDbContext<AppUser>
             e.HasOne(v => v.User)
              .WithMany(u => u.SavedVnps)
              .HasForeignKey(v => v.UserId);
+        });
+
+        // ── DensityDay ───────────────────────────────────────────────
+        b.Entity<DensityDay>(e =>
+        {
+            e.HasKey(d => d.Id);
+            e.HasIndex(d => new { d.Airport, d.Date }).IsUnique();
+            e.Property(d => d.Airport).HasMaxLength(4);
+            e.Property(d => d.Date).HasMaxLength(10);
+            e.Property(d => d.Grid).HasMaxLength(40);
         });
 
         // ── ForecastDay ──────────────────────────────────────────────

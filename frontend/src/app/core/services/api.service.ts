@@ -1,3 +1,4 @@
+import { FlightDensity } from '../models/density.models';
 import { RouteCheckDays, RouteCheckFlight, RouteChecks, RouteCorridors } from '../models/route-check.models';
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
@@ -133,6 +134,11 @@ export class ApiService {
   /** GET /api/history/tracks – every passage of a period, in Unix seconds, 48 h at most. */
   getHistoryTracks(from: number, to: number, airport?: string): Observable<HistoryTracks> {
     return this.http.get<HistoryTracks>(`${this.base}/api/history/tracks`, { params: { from, to, ...(airport ? { airport } : {}) } });
+  }
+
+  /** GET /api/history/density – the last 1, 7 or 30 days added up. 404 until a day is counted. */
+  getFlightDensity(days: number): Observable<FlightDensity> {
+    return this.http.get<FlightDensity>(`${this.base}/api/history/density`, { params: { days } });
   }
 
   /** GET /api/history/noise – every station, second by second. Null without traffic data. */

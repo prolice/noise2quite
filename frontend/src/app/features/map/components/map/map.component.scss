@@ -338,7 +338,7 @@ $attrib-h:    26px;   // Leaflet attribution bar
   top:       calc(50% + #{$topbar-h} / 2);
   left:      50%;
   transform: translate(-50%, -50%);
-  z-index:   1000;
+  z-index:   var(--z-window);
   padding:   1rem 1.5rem;
   border-radius: 8px;
   display:   flex;
@@ -369,7 +369,7 @@ $attrib-h:    26px;   // Leaflet attribution bar
   position:        absolute;
   left:          calc(50px + 5px);    // right of the zoom column
   top:           calc(#{$topbar-h} + 10px);
-  z-index:         1000;
+  z-index:         var(--z-window);
   display:         flex;
   align-items:     center;
   gap:             0.45rem;
@@ -473,7 +473,7 @@ $attrib-h:    26px;   // Leaflet attribution bar
 
 .metar-hud {
   position:        absolute;
-  z-index:         1000;
+  z-index:         var(--z-window);
   // Sit just below the coord-hud (zoom-col 50px + topbar 48px + coord-hud ~40px + 8px gap)
   top:             calc(#{$topbar-h} + 40px + 8px + 40px);
   left:            calc(50px + 5px);   // 50px zoom column + 5px margin
@@ -708,7 +708,7 @@ $attrib-h:    26px;   // Leaflet attribution bar
   // Sits above: Leaflet attribution (~26px) + debug panel (var) + 8px gap
   bottom:     calc(#{$attrib-h} + var(--panel-h) + 8px);
   transition: bottom 0.2s ease;
-  z-index:    1000;
+  z-index:    var(--z-window);
   width:      270px;
   border-radius: 12px;
   overflow:   hidden;
@@ -957,7 +957,7 @@ $attrib-h:    26px;   // Leaflet attribution bar
   left:          12px;
   bottom:        calc(#{$attrib-h} + var(--panel-h) + 8px);
   transition:    bottom 0.2s ease;
-  z-index:       1000;
+  z-index:       var(--z-window);
   width:         260px;
   border-radius: 12px;
   overflow:      hidden;
@@ -1093,7 +1093,7 @@ $attrib-h:    26px;   // Leaflet attribution bar
   bottom:   0;
   left:     0;
   right:    0;
-  z-index:  1050;
+  z-index:  var(--z-console);
   height:   var(--panel-h, #{$debug-h});
   max-height: 540px;
   transition: height 0.2s ease;
@@ -1406,7 +1406,7 @@ $attrib-h:    26px;   // Leaflet attribution bar
   top: 56px;   // just below the topbar
   left: 50%;
   transform: translateX(-50%);
-  z-index: 4000;
+  z-index: var(--z-placing);
   display: flex; align-items: center; gap: 0.75rem;
   padding: 0.6rem 1.1rem;
   background: #0f172a;
@@ -1445,13 +1445,13 @@ $attrib-h:    26px;   // Leaflet attribution bar
 // ── VNP Configuration Modal ──────────────────────────────────────────────────
 .vnp-modal-backdrop {
   position: fixed; inset: 0; background: rgba(0,0,0,.45);
-  z-index: 3000; backdrop-filter: blur(2px);
+  z-index: var(--z-veil); backdrop-filter: blur(2px);
 }
 .vnp-modal {
   position:    fixed;
   top:         50%; left: 50%;
   transform:   translate(-50%, -50%);
-  z-index:     3001;
+  z-index:     var(--z-dialog);
   width:       min(480px, calc(100vw - 24px));
   max-height:  calc(100vh - 80px);
   display:     flex; flex-direction: column;
@@ -1594,13 +1594,13 @@ $attrib-h:    26px;   // Leaflet attribution bar
 // ── Display Settings (cfg-modal) ──────────────────────────────────────────────
 .cfg-modal-backdrop {
   position: fixed; inset: 0; background: rgba(0,0,0,.45);
-  z-index: 3000; backdrop-filter: blur(2px);
+  z-index: var(--z-veil); backdrop-filter: blur(2px);
 }
 .cfg-modal {
   position:    fixed;
   top:         50%; left: 50%;
   transform:   translate(-50%, -50%);
-  z-index:     3001;
+  z-index:     var(--z-dialog);
   width:       min(520px, calc(100vw - 24px));
   max-height:  calc(100vh - 80px);
   display:     flex; flex-direction: column;
@@ -1808,7 +1808,7 @@ $cfg-cyan:   #06b6d4;
   color:          #fef2f2;
   font-size:      0.82rem;
   font-weight:    500;
-  z-index:        1100;
+  z-index:        var(--z-alert);
   backdrop-filter: blur(6px);
   animation:      rate-limit-pulse 1.5s ease-in-out infinite;
   box-shadow:     0 4px 20px rgba(239,68,68,0.5);
@@ -2877,7 +2877,7 @@ $cfg-cyan:   #06b6d4;
 .map-container--3d {   // what belongs to the flat map
   .coord-hud, .map-legend, .disclaimer, ::ng-deep > .leaflet-control-container { display: none; }
 }
-.map-3d-wait { position: absolute; inset: 0; z-index: 900; display: grid; place-content: center; justify-items: center; gap: 12px; color: #eaf1ff; background: #0b1530; font-size: 17px; }
+.map-3d-wait { position: absolute; inset: 0; z-index: var(--z-view3d); display: grid; place-content: center; justify-items: center; gap: 12px; color: #eaf1ff; background: #0b1530; font-size: 17px; }
 
 // Above the bar of the replay
 .above-replay { bottom: calc(var(--replay-h, 116px) + 36px) !important; }

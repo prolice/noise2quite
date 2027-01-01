@@ -1,0 +1,22 @@
+:host { top: auto; bottom: calc(34px + var(--replay-h, 0px)); width: min(340px, calc(100% - 20px)); color: #1f2937; }
+:host-context([data-theme='dark']) { color: #e2e8f0; }
+p { margin: 0; }
+button, input { font: inherit; color: inherit; }
+.mw__body { display: grid; gap: .6rem; }
+.dw__row { display: flex; flex-wrap: wrap; gap: .5rem; }
+.dw__choice { display: flex; flex: 1 1 auto; padding: 2px; border-radius: 9px; background: color-mix(in srgb, currentColor 11%, transparent);
+  button { flex: 1; min-height: 32px; padding: 0 .6rem; border: 0; border-radius: 7px; background: none; white-space: nowrap; cursor: pointer;
+    &[aria-pressed='true'] { background: #1d4ed8; color: #fff; font-weight: 600; } } }
+:is(.dw__choice button, .dw__home):focus-visible { outline: 2px solid #3b82f6; outline-offset: 2px; }
+.dw__scale { position: relative; display: flex; justify-content: space-between; padding-top: 32px; font-size: .78rem;
+  i { position: absolute; inset: 0 0 auto; height: 12px; border-radius: 6px; }
+  b { position: absolute; top: 14px; font-weight: 600; font-size: .74rem; transform: translateX(-50%); font-variant-numeric: tabular-nums; } }
+.dw__unit, .dw__note { font-size: .76rem; opacity: .8; }
+.dw__here { min-height: 1.5em; font-variant-numeric: tabular-nums; strong { font-size: 1.15rem; } }
+.dw__home { min-height: 38px; border: 0; border-radius: 9px; background: #1d4ed8; color: #fff; font-weight: 600; cursor: pointer; &:hover { background: #1e40af; } }
+.dw__dark { display: flex; align-items: center; gap: .45rem; min-height: 28px; cursor: pointer; }
+@media (max-width: 640px) {
+  :host { bottom: calc(44px + var(--replay-h, 0px)); }
+  .mw__body { gap: .4rem; padding-bottom: .7rem; }
+  :is(.dw__note, .dw__dark) { display: none; }   /* the map needs the room */
+}

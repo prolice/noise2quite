@@ -511,6 +511,41 @@ public class TrackHistoryTests
     }
 
     [Fact]
+    public async Task Density_CountsEachFlightOnce_NearItsTrack_ByDayAndByNight()
+    {
+        // Two days ago: at noon and at 02:00 over the airport, and one too high. Yesterday: one at noon.
+        var (noon, night, yesterday) = (Midnight(2) + 43200, Midnight(2) + 7200, Midnight(1) + 43200);
+        using var history = new History([Fly(noon, -27, 26.1, 2500, 2500), Fly(night, -27, 26.1, 2500, 2500), Fly(noon + 7200, -27, 26.1, 10900, 10900), Fly(yesterday, -27, 26.1, 2500, 2500)],
+            saved: day => day < Today && day >= Today.AddDays(-3), callsign: "TST1");
+        var visitor = history.Api.CreateClient();
+        (await visitor.GetAsync("/api/history/density")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        using (var scope = history.Api.Services.CreateScope())
+        {
+            var density = scope.ServiceProvider.GetRequiredService<FlightDensityService>();
+            (await density.CatchUpAsync(default)).Should().Be(2, "the third day lacks its first hour");
+            (await density.CatchUpAsync(default)).Should().Be(0);
+        }
+
+        var week = await visitor.GetFromJsonAsync<JsonElement>("/api/history/density?days=7");
+        int N(string name) => week.GetProperty(name).GetInt32();
+        (N("days"), week.GetProperty("to").GetString()).Should().Be((2, $"{Today.AddDays(-1):yyyy-MM-dd}"));
+        var size  = N("width") * N("height");
+        var cells = DensityGrid.Unpack(week.GetProperty("cells").GetBytesFromBase64(), 2 * size);
+        int At(double lat, double lon, bool atNight = false)
+        {
+            var (x, y) = DensityGrid.Project(lat, lon);
+            return cells[(atNight ? size : 0) + ((int)Math.Floor(y / DensityGrid.CellM) - N("y")) * N("width") + (int)Math.Floor(x / DensityGrid.CellM) - N("x")];
+        }
+        (At(Lat, Lon), At(Lat, Lon, atNight: true)).Should().Be((3, 1), "the one at 10,900 ft is above the limit");
+        (At(Lat, Lon + 0.2), At(Lat + 0.002, Lon)).Should().Be((3, 3), "along the track, and 220 m beside it");
+        At(Lat + 0.01, Lon).Should().Be(0, "1.1 km beside it");
+
+        var day = await visitor.GetFromJsonAsync<JsonElement>("/api/history/density?days=1");
+        DensityGrid.Unpack(day.GetProperty("cells").GetBytesFromBase64(), 2 * size).Max().Should().Be(1);
+        (await visitor.GetAsync("/api/history/density?days=12")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task ReportOfAnAddress_IsFreeForEverybody_ForTheLastSavedDay()
     {
         // Low over the airport at noon and at 02:00; another one that never comes near.
