@@ -64,20 +64,36 @@ public sealed class MetarFreshnessTests
     public async Task AFailure_IsRetriedSoon_ThenLessOften_AndASuccessGoesBackToNormal()
     {
         _answer = () => new(HttpStatusCode.BadGateway);
-        await _metar.StartAsync(default);
-        await _clock.Started;
-        await Task.Delay(50);      // the first request follows the creation of the timer
         var minutes = new List<int>();
         for (var minute = 0; minute <= 60; minute++)
         {
             if (minute == 20) _answer = () => Report(_clock.GetUtcNow());
-            if (minute > 0) await _clock.TickAsync();
+            if (minute > 0) _clock.Advance(TimeSpan.FromMinutes(1));
+            await _metar.CheckAsync();
             while (minutes.Count < _web.Calls.Count) minutes.Add(minute);
         }
-        await _metar.StopAsync(default);
 
         // 1, 2, 4, 8 and 15 minutes after each failure, then every 15 minutes.
         minutes.Should().Equal(0, 1, 3, 7, 15, 30, 45, 60);
+    }
+
+    [Fact]
+    public async Task TheService_AsksAtTheStart_ThenAsTheMinutesPass()
+    {
+        using var asked = new SemaphoreSlim(0);
+        _answer = () => { asked.Release(); return new(HttpStatusCode.BadGateway); };
+        await _metar.StartAsync(default);
+        (await asked.WaitAsync(TimeSpan.FromSeconds(30))).Should().BeTrue("it asks at once");
+
+        // However slow the machine is: minutes pass until it asks again.
+        var again = false;
+        for (var i = 0; i < 600 && !again; i++)
+        {
+            _clock.Tick();
+            again = await asked.WaitAsync(TimeSpan.FromMilliseconds(50));
+        }
+        again.Should().BeTrue();
+        await _metar.StopAsync(default);
     }
 
     private static HttpResponseMessage Report(DateTimeOffset at) => FakeWeb.Json(
@@ -86,28 +102,23 @@ public sealed class MetarFreshnessTests
     /// <summary>A clock moved by hand; its only timer is the one of the background loop.</summary>
     private sealed class Clock(DateTimeOffset now) : TimeProvider
     {
-        private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public Task Started => _started.Task.WaitAsync(TimeSpan.FromSeconds(10));
-
         private TimerCallback? _tick;
         private object? _state;
 
         public override DateTimeOffset GetUtcNow() => now;
         public void Advance(TimeSpan by) => now += by;
 
-        /// <summary>One minute later. The fake web answers at once, so the loop only needs a moment.</summary>
-        public async Task TickAsync()
+        /// <summary>One minute later, and the timer says so.</summary>
+        public void Tick()
         {
             Advance(TimeSpan.FromMinutes(1));
             _tick!(_state);
-            await Task.Delay(20);
         }
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
             period.Should().Be(TimeSpan.FromMinutes(1));
             (_tick, _state) = (callback, state);
-            _started.TrySetResult();
             return new Handle();
         }
 
