@@ -1217,6 +1217,8 @@ export const NL_ADMIN: Texts = {
   'Ended with errors.': 'Geëindigd met fouten.',
   'Everything is there.': 'Er ontbreekt niets.',
   'Some days are still missing: the next run looks for them again.': 'Er ontbreken nog dagen: de volgende uitvoering zoekt ze opnieuw.',
+  'The day before too': 'Ook de dag ervoor',
+  '"Read flights again" also reads the day before when it is not saved. A day in Belgium starts in the UTC day before: without it, the noise of the chosen day was not computed.': '“Vluchten opnieuw lezen” leest ook de dag ervoor wanneer die niet is opgeslagen. Een dag in België begint in de vorige UTC-dag: zonder die dag werd het geluid van de gekozen dag niet berekend.',
   'The last day of the year': 'De laatste dag van het jaar',
   'Finds the last day of a year when its archive is published with those of the next year, as in the last two years.': 'Vindt de laatste dag van een jaar wanneer het archief bij dat van het volgende jaar is gepubliceerd, zoals de afgelopen twee jaar.',
   'The journal no longer ends with "Everything is there" when a day is still missing.': 'Het logboek eindigt niet meer met “Er ontbreekt niets” wanneer er nog een dag ontbreekt.',
