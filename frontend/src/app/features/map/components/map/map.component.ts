@@ -75,6 +75,7 @@ import { WhatsNew, WhatsNewComponent } from '../../../../core/releases/whats-new
 import { environment } from '../../../../../environments/environment';
 import { OverlayUploadApiService } from '../../../../core/services/overlay-upload.service';
 import { DensityWindow, DensityWindowComponent } from '../density-window/density-window.component';
+import { RulerWindow, RulerWindowComponent } from '../ruler-window/ruler-window.component';
 import { STATION_BEHIND, paneOf } from '../../services/map-panes';
 import { addAddressSearch } from '../../services/address-search';
 import { AddressReportComponent } from '../address-report/address-report.component';
@@ -216,7 +217,7 @@ const POPUP_HANDLES = '.acp__header, .acp__compact, .npp__header, .npp__compact,
   selector: 'app-map',
   standalone: true,
   providers: [MapSceneService],
-  imports: [CommonModule, FormsModule, DatePipe, ListeningConeComponent, TrackBundleComponent, TrackFilterComponent, ReplayBarComponent, DraggableDirective, Map3dComponent, BarMenuComponent, WhatsNewComponent, ReliabilityComponent, ForecastWindowComponent, WhichAircraftWindowComponent, StationTableComponent, DensityWindowComponent, AirportLayersComponent, ModalFocusDirective, HelpComponent, FlagComponent, TextPipe],
+  imports: [CommonModule, FormsModule, DatePipe, ListeningConeComponent, TrackBundleComponent, TrackFilterComponent, ReplayBarComponent, DraggableDirective, Map3dComponent, BarMenuComponent, WhatsNewComponent, ReliabilityComponent, ForecastWindowComponent, WhichAircraftWindowComponent, StationTableComponent, DensityWindowComponent, RulerWindowComponent, AirportLayersComponent, ModalFocusDirective, HelpComponent, FlagComponent, TextPipe],
   templateUrl: './map.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./map.component.scss', './top-bar.scss'],
@@ -367,6 +368,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   /** Opens the field of the address search, once it is loaded. */
   readonly openAddressSearch = signal<(() => void) | null>(null);
   readonly densityWindow = inject(DensityWindow);
+  readonly rulerWindow   = inject(RulerWindow);
   /** Day asked by the address, then the one shown. */
   readonly trackDate  = signal<string | null>(null);
   readonly dayLabel   = dayLabel;
@@ -1297,14 +1299,16 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   private async initGeocoder(): Promise<void> {
     if (!environment.enableAddressSearch) return;
     try {
-      const open = await addAddressSearch(this.map, (place, resized) => {
+      const open = await addAddressSearch(this.map, (place, resized, hold) => {
         const element = document.createElement('div');
         const ref = createComponent(AddressReportComponent, { environmentInjector: this.envInjector, hostElement: element });
         ref.instance.place   = place;
         ref.instance.resized = resized;
+        ref.instance.hold    = hold;
+        ref.instance.scene   = this.scene;
+        ref.instance.map     = this.map;
         this.appRef.attachView(ref.hostView);
-        this.addressShown = true;
-        return { element, destroy: () => { this.addressShown = false; ref.destroy(); } };
+        return { element, destroy: () => ref.destroy() };
       });
       this.openAddressSearch.set(open);
       this.debugSvc.info('[Geocoder] Address search enabled (Nominatim).');
@@ -1580,6 +1584,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
 
   /** Shared place-mode logic. Fully hides modal until a click is received. */
   private _beginPlaceMode(_unused: (lat: number) => void): void {
+    this.rulerWindow.measuring.set(false);
     this.vnpPlacing.set(true);   // hides modal via @if(!vnpPlacing())
 
     if (this._vnpPlaceHandler) this.map.off('click', this._vnpPlaceHandler);
@@ -1719,13 +1724,12 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   private readonly pinnedAircraft: Record<string, { ref: ComponentRef<AircraftPopupComponent>; flight: number | null }> = {};
   private readonly aircraftLabels: Record<string, AircraftLabel> = {};
   private _labelsPlacedMs = 0;
-  private addressShown = false;
   /** They are about the day shown: another one closes them. */
   private readonly _dayPinned = effect(() => {
     this.history.range();
     // The open window of a station too: it holds the day it was opened on.
-    // That of an address stays: it says its own day.
-    untracked(() => { this.pins?.closeAll(); if (!this.addressShown) this.map?.closePopup(); });
+    // That of an address stays, as it says its own day: it is not the popup that the map closes.
+    untracked(() => { this.pins?.closeAll(); this.map?.closePopup(); });
   });
 
   /** A click on what is already pinned shows its window, instead of a second one. */
@@ -2025,8 +2029,10 @@ export class MapComponent implements AfterViewInit, OnDestroy {
             ref.instance.pinned.set(true);
             delete this.popupRefs[a.icao24];   // closing the popup must not end it
             this.pinnedAircraft[a.icao24] = { ref, flight: this.scene.flightStart(a.icao24) };
+            this.scene.pinned.set(a.icao24);
             this.pinPopup(pinKey, popup, host, () => {
               delete this.pinnedAircraft[a.icao24];
+              if (this.scene.pinned() === a.icao24) this.scene.pinned.set(Object.keys(this.pinnedAircraft).at(-1) ?? null);
               closeSub.unsubscribe();
               this.appRef.detachView(ref.hostView);
               ref.destroy();

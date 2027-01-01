@@ -21,6 +21,11 @@ public sealed record StationNoise(
 public sealed record FlightNoise(
     string PointId, string PointName, long StartUtc, long LoudestUtc, long EndUtc, double Lmax_dB, double Sel_dB, double Distance_m);
 
+/// <summary>What one flight alone makes heard at an address.</summary>
+/// <param name="StartUtc">Start of the flight (Unix seconds). The first second of a run is counted from it, and may be before it: the estimated way out of the stand.</param>
+/// <param name="GroundM">Height of the ground there, above sea level.</param>
+public sealed record FlightAtPlace(long StartUtc, double GroundM, IReadOnlyList<NoiseRun> Runs);
+
 /// <param name="Recorded">Share of the day with traffic data, 0 to 1.</param>
 public sealed record DayLevel(DateOnly Date, double? Lden_dB, int PassCount, double Recorded);
 
@@ -232,28 +237,61 @@ public sealed class PastNoiseService(
         var seen   = points.VisibleTo(viewer).Where(p => p.Enabled).ToDictionary(p => p.Id);
         var passes = await CachedAsync((airport.Icao, "flight", track.Icao24, track.StartUtc, computer.PointsKey(seen.Keys.ToList())), async () =>
         {
-            var (flights, period) = await ReadAsync(airport, track.StartUtc, track.EndUtc, ct);
-            var flight = flights.First(f => f.Track.Icao24 == track.Icao24 && f.Track.StartUtc <= track.StartUtc && f.Track.EndUtc >= track.EndUtc);
-            var heard  = new NoisePassTracker();
-            var ended  = new List<(string Point, NoisePass Pass)>();
-            if (flight.Points.Count > 0)
+            var (frames, complete) = await FramesOfAsync(airport, track, seen.Keys, null, ct);
+            var heard = new NoisePassTracker();
+            var ended = new List<(string Point, NoisePass Pass)>();
+            foreach (var frame in frames)
             {
-                var (first, last) = (Unix(flight.Points[0].TimestampUtc), Unix(flight.Points[^1].TimestampUtc) + 1);
-                for (var from = first; from < last; from += Slice)
-                {
-                    ct.ThrowIfCancellationRequested();
-                    foreach (var frame in Frames([flight], period, from, (int)Math.Min(Slice, last - from), seen.Keys))
-                    {
-                        ended.AddRange(heard.Ended(frame.CapturedAtUtc));
-                        foreach (var item in frame.Items.Where(i => i.HasData)) heard.Add(item.PointId, item.PointId, frame.CapturedAtUtc, item.Contributions ?? [], item.Settings);
-                    }
-                }
-                ended.AddRange(heard.Ended(DateTime.MaxValue));
+                ended.AddRange(heard.Ended(frame.CapturedAtUtc));
+                foreach (var item in frame.Items.Where(i => i.HasData)) heard.Add(item.PointId, item.PointId, frame.CapturedAtUtc, item.Contributions ?? [], item.Settings);
             }
-            return (ended.OrderBy(e => e.Pass.StartUtc).ThenBy(e => e.Pass.LoudestUtc).ToList(), period.Gaps.Count == 0);
+            ended.AddRange(heard.Ended(DateTime.MaxValue));
+            return (ended.OrderBy(e => e.Pass.StartUtc).ThenBy(e => e.Pass.LoudestUtc).ToList(), complete);
         });
         return passes.Select(e => new FlightNoise(e.Point, seen[e.Point].Name, Unix(e.Pass.StartUtc), Unix(e.Pass.LoudestUtc),
             Unix(e.Pass.StartUtc) + e.Pass.DurationSeconds, e.Pass.Lmax_dB, e.Pass.Sel_dB, e.Pass.Distance_m)).ToList();
+    }
+
+    /// <summary>
+    /// The level that one flight alone makes at a place that is not a station, such as an address, for each second it is heard there.
+    /// Kept a few hours in memory, never saved.
+    /// </summary>
+    public Task<FlightAtPlace> FlightAtAsync(ActiveAirport airport, VirtualNoisePoint place, FlightTrack track, CancellationToken ct)
+        => CachedAsync((airport.Icao, "flight-at", place.Lat, place.Lon, place.GroundM, track.Icao24, track.StartUtc), async () =>
+        {
+            var (frames, complete) = await FramesOfAsync(airport, track, [], place, ct);
+            return await InTurnAsync(() =>
+            {
+                var runs = new List<NoiseRun>();
+                foreach (var frame in frames)
+                {
+                    if (frame.Items.FirstOrDefault(i => i.HasData) is not { } item) continue;
+                    var second = (int)(Unix(frame.CapturedAtUtc) - track.StartUtc);
+                    if (runs.Count == 0 || runs[^1].First + runs[^1].Lp_dB.Count != second) runs.Add(new NoiseRun(second, []));
+                    runs[^1].Lp_dB.Add(Math.Round(item.LpTotal_dB, 1));
+                }
+                return Task.FromResult((new FlightAtPlace(track.StartUtc, Math.Round(place.GroundM ?? computer.GroundElevation_m(place.Lat, place.Lon), 1), runs), complete));
+            }, ct);
+        });
+
+    /// <summary>Every second of one flight alone, its estimated ends included. Computed as they are read.</summary>
+    private async Task<(IEnumerable<NoiseFrame> Frames, bool Complete)> FramesOfAsync(
+        ActiveAirport airport, FlightTrack track, IReadOnlyCollection<string> pointIds, VirtualNoisePoint? place, CancellationToken ct)
+    {
+        var (flights, period) = await ReadAsync(airport, track.StartUtc, track.EndUtc, ct);
+        var flight = flights.First(f => f.Track.Icao24 == track.Icao24 && f.Track.StartUtc <= track.StartUtc && f.Track.EndUtc >= track.EndUtc);
+        return (Each(), period.Gaps.Count == 0);
+
+        IEnumerable<NoiseFrame> Each()
+        {
+            if (flight.Points.Count == 0) yield break;
+            var (first, last) = (Unix(flight.Points[0].TimestampUtc), Unix(flight.Points[^1].TimestampUtc) + 1);
+            for (var from = first; from < last; from += Slice)
+            {
+                ct.ThrowIfCancellationRequested();
+                foreach (var frame in Frames([flight], period, from, (int)Math.Min(Slice, last - from), pointIds, place)) yield return frame;
+            }
+        }
     }
 
     /// <summary>One aircraft at one instant, with the weather of that time. Null when it is not there.</summary>

@@ -14,6 +14,7 @@ import { keepPopupFitted } from '../../services/popup-fit';
 import { ALTITUDE_BANDS, TrackBundleLayer } from '../../services/track-bundle-layer';
 import { PASSAGES, ROUTE_VERDICTS, ROUTE_VERDICT_KINDS, PASSAGE_KINDS, TrackHistoryService } from '../../services/track-history.service';
 import { TrackSelectionService } from '../../services/track-selection.service';
+import { RulerWindow } from '../ruler-window/ruler-window.component';
 import { TrackTip } from '../../services/track-tip';
 import { closestTime, stateAt } from '../../services/replay.service';
 import { AircraftPopupComponent } from '../aircraft-popup/aircraft-popup.component';
@@ -46,6 +47,7 @@ export class TrackBundleComponent implements OnInit, OnDestroy {
   readonly history  = inject(TrackHistoryService);
   private readonly aero = inject(AeroLayersService);
   readonly selection = inject(TrackSelectionService);
+  private readonly ruler = inject(RulerWindow);
   private readonly appRef   = inject(ApplicationRef);
   private readonly injector = inject(EnvironmentInjector);
   private readonly host     = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -155,8 +157,11 @@ export class TrackBundleComponent implements OnInit, OnDestroy {
     else this.select(id);
   }
 
+  /** The clicks are for a zone or for the ruler. */
+  private busy(): boolean { return !!this.selection.drawing() || this.ruler.measuring(); }
+
   private readonly onMapClick = (e: L.LeafletMouseEvent) => {
-    if (this.selection.drawing()) return;
+    if (this.busy()) return;
     const ids = this.layer!.at(e.latlng), lit = this.hovered();
     // What is highlighted is what opens. Under a finger nothing is: the user chooses.
     const finger = (e.originalEvent as PointerEvent).pointerType === 'touch';
@@ -169,7 +174,7 @@ export class TrackBundleComponent implements OnInit, OnDestroy {
 
   /** Right click: every flight at this place. */
   private readonly onMenu = (e: L.LeafletMouseEvent) => {
-    if (this.selection.drawing()) return;
+    if (this.busy()) return;
     const ids = this.layer!.at(e.latlng);
     if (ids.length) this.choose(ids, e.latlng);
   };
@@ -177,7 +182,7 @@ export class TrackBundleComponent implements OnInit, OnDestroy {
   private readonly onMouseMove = (e: L.LeafletMouseEvent) => {
     cancelAnimationFrame(this.frame);
     this.frame = requestAnimationFrame(() => {
-      if (this.selection.drawing()) { this.leave(); this.map().getContainer().style.cursor = ''; return; }
+      if (this.busy()) { this.leave(); this.map().getContainer().style.cursor = ''; return; }
       // Over a crossing point or its window, they speak: not the flights under them.
       if ((e.originalEvent.target as Element | null)?.closest?.('.leaflet-popup, .dev-point')) { this.leave(); return; }
       const ids = this.layer!.at(e.latlng), id = ids[0] ?? null, track = this.history.shown().find(t => t.id === id);
