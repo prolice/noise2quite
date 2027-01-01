@@ -164,12 +164,9 @@ public sealed class NightConsoleService(
     private static List<RunRequest> Waiting(IEnumerable<RunRequest> asked, IReadOnlyList<NightRun> all, DateTime now)
         => asked.Where(r => now - r.AskedUtc < Patience && all.All(run => run.Request?.Id != r.Id)).OrderBy(r => r.AskedUtc).ToList();
 
-    /// <summary>The timer of the agent: 04:30 and 10:30 UTC.</summary>
+    /// <summary>The timer of the agent: 00:15, 04:30 and 10:30 UTC.</summary>
     public static DateTime Next(DateTime now)
-    {
-        var first = now.Date.AddHours(4.5);
-        return now < first ? first : now < first.AddHours(6) ? first.AddHours(6) : first.AddDays(1);
-    }
+        => new[] { 0.25, 4.5, 10.5, 24.25 }.Select(hour => now.Date.AddHours(hour)).First(t => t > now);
 
     public void Dispose() { _known.Dispose(); _asking.Dispose(); }
 }

@@ -5,9 +5,11 @@ namespace Noise2Quite.Api.Services;
 
 /// <summary>One run of the agent: the flights, then their noise, then what links the two. Everything goes to the journal of the runs.</summary>
 /// <param name="recorded">Asks the site which airports are recorded at night, with their stations.</param>
+/// <param name="looks">Told which airports to look at during the day.</param>
 public sealed class NightRunner(
     TrackRecorder recorder, ITrackStore store, TrackHistoryService history, NoiseRecorder noise, Airports airports,
-    IRunStore runs, ILogger<NightRunner> log, Func<CancellationToken, Task<IReadOnlyList<ActiveAirport>>> recorded)
+    IRunStore runs, ILogger<NightRunner> log, Func<CancellationToken, Task<IReadOnlyList<ActiveAirport>>> recorded,
+    ILookStore? looks = null)
 {
     /// <summary>Every missing day of those kept (<see cref="KeptDays"/>) at each airport recorded, or what an administrator asked.</summary>
     /// <returns>False when something failed: the journal says what.</returns>
@@ -28,6 +30,7 @@ public sealed class NightRunner(
             if (known is not null && here.Count == 0) log.LogWarning("[Run] No airport to record: see the page Airports.");
             else log.LogInformation("[Run] Airports: {Airports}.", string.Join(", ", here.Select(a => a.Icao)));
             var places = here.Select(a => new TrackedAirport(a.Icao, a.Lat, a.Lon, a.ElevationM)).ToList();
+            if (request is null && known is not null && looks is not null) await TryAsync(() => looks.SaveAirportsAsync(places, ct), ct);
             var today = DateOnly.FromDateTime(DateTime.UtcNow);
             if (request is null) failed |= !await TryAsync(() => KeepFlightsAsync(places, today, ct), ct);
             failed |= !await TryAsync(() => request is null

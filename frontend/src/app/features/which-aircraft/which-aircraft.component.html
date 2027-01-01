@@ -28,7 +28,7 @@
         </select></label>
       <button type="submit" class="go" [disabled]="!ready()">{{ (asking() ? 'Searching…' : 'Find the aircraft') | t }}</button>
     </form>
-    <p class="note">{{ 'Time at the airport. The flights of a day arrive the next morning, at about 05:30.' | t }}</p>
+    <p class="note">{{ 'Time at the airport. The flights of a day arrive during the next night, usually before 06:00.' | t }}</p>
   </section>
 
   @if (problem(); as p) { <p class="warn" role="alert">{{ p }}</p> }
