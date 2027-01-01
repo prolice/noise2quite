@@ -6,6 +6,13 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.46.0-alpha', date: '2027-01-01', title: 'The route that holds the flight',
+    changes: [
+      { kind: 'better', text: 'Route check: a flight is given the route whose corridor holds the largest share of the miles it flew, and none when that is under 30 %. The share is shown in the aircraft window and in the administration.' },
+      { kind: 'fixed', text: 'Route check: an aircraft that turned back soon after takeoff could be listed under a route in the opposite direction.' },
+    ],
+  },
+  {
     version: '0.45.1-alpha', date: '2027-01-01', title: 'The runway of a landing',
     changes: [{ kind: 'fixed', text: 'Route check: a landing is compared with the approach of the runway it came down on. At Brussels, about one in a hundred was compared with the one of the runway beside it, or with none.' }],
   },

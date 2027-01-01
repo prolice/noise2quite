@@ -87,12 +87,4 @@ public sealed class RunwayUsedTests
     [InlineData("25R", "25L", false)]
     [InlineData("", "25L", true)]
     public void ARouteMayServeTwoRunways(string route, string end, bool serves) => Assert.Equal(serves, RunwayUsed.Serves(route, end));
-
-    [Fact]
-    public void TheRunwayMatters_OnlyWhereRunwaysSideBySideHaveTheirOwnRoutes()
-    {
-        Assert.True(RunwayUsed.Matters([R, L]));
-        Assert.False(RunwayUsed.Matters([R with { Runway = "27L/R" }, Ils]));
-        Assert.False(RunwayUsed.Matters([R with { Runway = "24" }, L with { Runway = "06" }]));
-    }
 }

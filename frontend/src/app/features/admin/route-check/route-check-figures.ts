@@ -19,7 +19,8 @@ export function routeName(a: Pick<RouteAssignment, 'route' | 'same'> | null, mos
 
 /** Why the assignment has this confidence, in one sentence. */
 export function whyAssigned(a: RouteAssignment, s: CorridorSettings): string {
-  const base = tr('Nearest route over the {0} NM recorded along it ({1} positions): {2} NM from its axis on average.', figure(a.trackNm, 1), a.positions, figure(a.offsetNm, 2));
+  const base = a.share != null ? tr('{0} % of the miles compared are inside its corridor, {1} NM from its axis on average ({2} positions).', Math.round(a.share * 100), figure(a.offsetNm, 2), a.positions)
+    : tr('Nearest route over the {0} NM recorded along it ({1} positions): {2} NM from its axis on average.', figure(a.trackNm, 1), a.positions, figure(a.offsetNm, 2));
   const same = a.same.length ? ` ${a.same.length === 1 ? tr('One other route follows the same line that far (within {0} NM): {1}.', s.sameRouteNm, a.same[0]) : tr('{0} other routes follow the same line that far (within {1} NM): {2}.', a.same.length, s.sameRouteNm, a.same.join(', '))}` : '';
   const next = a.next ? ` ${tr('The next different route, {0}, is {1} NM away on average.', a.next, figure(a.nextOffsetNm!, 2))}` : ` ${tr('No other route of this kind is within reach.')}`;
   return base + same + next;
@@ -50,7 +51,7 @@ export function explain(f: RouteCheckFlight, s: CorridorSettings): string[] {
     case 'no-route': return [f.kind === 'Departure' ? tr('No departure route is loaded for this airport.') : tr('No approach is loaded for this airport.')];
     case 'off-routes': {
       const c = f.candidates[0];
-      return [tr(f.kind === 'Departure' ? 'Flew none of the published departure routes: {0}. Circuits, visual approaches and training flights are in this case.' : 'Flew none of the published approaches: {0}. Circuits, visual approaches and training flights are in this case.', c ? tr('{0} NM from the nearest one on average, over {1} positions', figure(c.trackOffsetNm, 1), c.trackPositions) : tr('far from all of them'))];
+      return [tr(f.kind === 'Departure' ? 'Flew none of the published departure routes: {0}. Circuits, visual approaches and training flights are in this case.' : 'Flew none of the published approaches: {0}. Circuits, visual approaches and training flights are in this case.', c?.share != null ? tr('no corridor holds more than {0} % of the miles compared', Math.round(Math.max(...f.candidates.map(x => x.share ?? 0)) * 100)) : c ? tr('{0} NM from the nearest one on average, over {1} positions', figure(c.trackOffsetNm, 1), c.trackPositions) : tr('far from all of them'))];
     }
     case 'not-in-reach': return [f.kind === 'Departure'
       ? tr('Fewer than {0} positions were recorded {1}: the track starts at {2} above the runway.', s.minPositions, stretch, f.firstHeightFt == null ? tr('an unknown height') : feet(f.firstHeightFt))
@@ -124,12 +125,12 @@ export function ticks(from: number, to: number, about = 6): number[] {
 
 export function toCsv(flights: RouteCheckFlight[], timezone: string, time: (utc: number, zone: string) => string): string {
   const cell = (v: unknown) => { const t = v == null ? '' : String(v); return /[",;\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
-  const head = ['start_local', 'callsign', 'icao24', 'type', 'kind', 'verdict', 'reason', 'detected_route', 'same_line_as', 'runway', 'confidence', 'route_offset_nm',
+  const head = ['start_local', 'callsign', 'icao24', 'type', 'kind', 'verdict', 'reason', 'detected_route', 'same_line_as', 'runway', 'corridor_share', 'confidence', 'route_offset_nm',
     'judged_positions', 'corridor_mean_offset_nm', 'stays_outside', 'longest_s', 'worst_lateral_nm', 'worst_vertical_ft', 'holes_share'];
   const rows = flights.map(f => {
     const kept = f.excursions.filter(e => e.kept);
     return [time(f.startUtc, timezone), f.callsign?.trim(), f.icao24, f.aircraftType, f.kind, f.verdict, f.reason, f.assignment?.route, f.assignment?.same.join(' | '), f.assignment?.runway,
-      f.assignment?.confidence, f.assignment?.offsetNm, f.judged, f.meanOffsetNm, kept.length, kept.length ? Math.max(...kept.map(e => e.seconds)) : '',
+      f.assignment?.share, f.assignment?.confidence, f.assignment?.offsetNm, f.judged, f.meanOffsetNm, kept.length, kept.length ? Math.max(...kept.map(e => e.seconds)) : '',
       Math.max(0, ...kept.filter(e => !e.vertical).map(e => e.max)) || '', Math.max(0, ...kept.filter(e => e.vertical).map(e => e.max)) || '', f.gapShare].map(cell).join(';');
   });
   return [head.join(';'), ...rows].join('\n');
