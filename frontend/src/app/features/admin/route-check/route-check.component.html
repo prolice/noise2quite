@@ -1,26 +1,5 @@
 <div class="admin-page measures">
-  <nav class="admin-topbar" role="navigation" [attr.aria-label]="'Admin navigation' | t">
-    <a class="admin-topbar__brand" routerLink="/map" [title]="'Noise2Quite — back to map' | t">🎧 Noise2Quite</a>
-    <span class="admin-topbar__sep"></span>
-    <span class="admin-topbar__section">{{ 'Admin' | t }}</span>
-    <div class="admin-topbar__nav">
-      <a class="admin-topbar__nav-link" routerLink="/admin">{{ 'Users' | t }}</a>
-      <a class="admin-topbar__nav-link" routerLink="/admin/access-levels">{{ 'Roles' | t }}</a>
-      <a class="admin-topbar__nav-link" routerLink="/admin/airports">{{ 'Airports' | t }}</a>
-      <a class="admin-topbar__nav-link" routerLink="/admin/nights">{{ 'Night runs' | t }}</a>
-      <a class="admin-topbar__nav-link" routerLink="/admin/stations">{{ 'Stations' | t }}</a>
-      <a class="admin-topbar__nav-link" routerLink="/admin/measures">{{ 'Measures' | t }}</a>
-      <a class="admin-topbar__nav-link" routerLink="/admin/analysis">{{ 'Noise analysis' | t }}</a>
-      <a class="admin-topbar__nav-link" routerLink="/admin/charts">{{ 'Route charts' | t }}</a>
-      <a class="admin-topbar__nav-link admin-topbar__nav-link--active" routerLink="/admin/route-check" aria-current="page">{{ 'Route check' | t }}</a>
-      <a class="admin-topbar__nav-link" routerLink="/admin/forecast">{{ 'Forecast' | t }}</a>
-      <a class="admin-topbar__nav-link" routerLink="/admin/which-aircraft">{{ 'Which aircraft' | t }}</a>
-    </div>
-    <span class="admin-topbar__spacer"></span>
-    <button type="button" class="admin-topbar__back look" (click)="theme.toggle()"
-            [attr.aria-label]="theme.theme() === 'dark' ? ('Light theme' | t) : ('Dark theme' | t)">{{ theme.theme() === 'dark' ? '☀' : '☾' }}</button>
-    <a class="admin-topbar__back" routerLink="/map">← {{ 'Map' | t }}</a>
-  </nav>
+  <app-admin-bar active="/admin/route-check" />
 
   <main class="admin-content rc">
     @if (error()) { <div class="note note--bad" role="alert">⚠ {{ error() }}</div> }
@@ -29,7 +8,7 @@
     <header class="head rc__head">
       <div>
         <h1>{{ 'Route check' | t }}</h1>
-        <p>{{ 'Every departure and arrival of a day against the published routes{0}. Each flight is given the route it is nearest to, then followed position by position inside the corridor of that route. A deviation is a fact, not a fault: air traffic control often gives another heading.' | t:(data() ? (' ' + ('of {0}' | t:(data()!.airport))) : '') }}</p>
+        <p>{{ 'Every departure and arrival of a day against the published routes{0}. Each flight is given the route whose corridor holds the most of its miles, then followed position by position inside the corridor of that route. A deviation is a fact, not a fault: air traffic control often gives another heading.' | t:(data() ? (' ' + ('of {0}' | t:(data()!.airport))) : '') }}</p>
       </div>
       <div class="rc__pick">
         <label>{{ 'Day' | t }}
@@ -200,12 +179,13 @@
                   <p class="hint">{{ pickedAssigned() }}</p>
                   @if (candidates().length > 1) {
                     <table class="rc__cand">
-                      <caption>{{ 'Mean distance to each route (NM), over what was recorded' | t }}</caption>
+                      <caption>{{ (candidates()[0].share != null ? 'Share of the miles compared inside the corridor of each route, and mean distance to its axis (NM)' : 'Mean distance to each route (NM), over what was recorded') | t }}</caption>
                       <tbody>
                         @for (c of candidates(); track c.id) {
                           <tr [class.is-first]="c.first" [class.is-same]="c.same">
                             <th scope="row">{{ c.first ? '●' : c.same ? '≈' : '' }} {{ c.id }}</th>
-                            <td><div class="rc__bar"><i [style.width.%]="c.share"></i></div></td>
+                            <td><div class="rc__bar"><i [style.width.%]="c.bar"></i></div></td>
+                            @if (c.share != null) { <td class="num">{{ c.share * 100 | number: '1.0-0' }} %</td> }
                             <td class="num">{{ c.trackOffsetNm | number: '1.2-2' }}</td>
                           </tr>
                         }

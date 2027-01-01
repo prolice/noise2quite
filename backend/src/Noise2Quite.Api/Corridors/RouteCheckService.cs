@@ -7,7 +7,7 @@ using Noise2Quite.Tracks;
 namespace Noise2Quite.Api.Corridors;
 
 /// <summary>One archived flight against the published routes. <see cref="Reason"/>: why nothing could be said, when so.</summary>
-/// <param name="Reason">rebuilt, no-height, no-route (none of this kind is loaded), off-routes (far from all of them), not-in-reach (nothing recorded where routes are judged), holes.</param>
+/// <param name="Reason">rebuilt, no-height, no-route (none of this kind is loaded), off-routes (no corridor holds enough of it), not-in-reach (nothing recorded where routes are judged), holes.</param>
 /// <param name="Samples">Airborne positions with a height, all of them only when asked for.</param>
 public sealed record FlightRouteCheck(FlightTrack Track, RouteCheck Check, string? Reason, int SampleCount, double? FirstHeightFt, double? LastHeightFt, IReadOnlyList<FlightSample> Samples)
 {
@@ -101,7 +101,8 @@ public sealed class RouteCheckService(TrackHistoryService history, PastTrafficSe
             .Where(p => p is { AltM: not null, OnGround: false, IsOutlier: false })
             .Select(p => new FlightSample(new DateTimeOffset(p.TimestampUtc, TimeSpan.Zero).ToUnixTimeMilliseconds() / 1000.0, p.Lat, p.Lon, (p.AltM!.Value - airport.ElevationM) / 0.3048))
             .ToList();
-        var check  = RouteConformance.Check(samples, departure, routes, (airport.Lat, airport.Lon), settings.Value);
+        var own    = RunwayUsed.Routes(routes, departure, RunwayUsed.Of(samples, departure, airport.Runways, (airport.Lat, airport.Lon)));
+        var check  = RouteConformance.Check(samples, departure, own, (airport.Lat, airport.Lon), settings.Value);
         var reason = check.Verdict switch
         {
             RouteVerdict.NoRoute when samples.Count == 0 => "no-height",

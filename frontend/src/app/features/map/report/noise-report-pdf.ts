@@ -165,13 +165,13 @@ export const loudestPasses = (passes: readonly NoisePass[], most = 10): NoisePas
 /** @param map The picture of the loudest passes around the station, when the browser could draw it. */
 export async function writeReport(pdf: jsPDF, r: NoiseReport, parts: readonly StationNoise[], generatedUtc: number, map: ReportMap | null = null): Promise<void> {
   const p = new StationSheet(pdf), tz = r.timezone, local = (utc: number) => fullTime(utc, tz).slice(0, 16), length = r.toUtc - r.fromUtc;
-  const single = r.days.length === 1, period = `${local(r.fromUtc)} → ${local(r.toUtc)}`, warning = tr('Virtual noise station: computed, not measured'), title = tr('Aircraft noise report');
+  const single = r.days.length === 1, period = `${local(r.fromUtc)} → ${local(r.toUtc)}`, address = r.station.overhead, warning = address ? tr('Aircraft noise at an address: computed, not measured') : tr('Virtual noise station: computed, not measured'), title = tr('Aircraft noise report');
   let section = 0, figure = 0;
   const caption = (text: string) => p.small(tr('Figure {0}. {1}', ++figure, text));
   pdf.setProperties({ title: `${title}, ${r.station.id}`, subject: warning, creator: 'Noise2Quite' });
 
   // ── First page ────────────────────────────────────────────────────────────
-  p.cover('Noise2Quite', title, `${r.station.name} (${r.station.id}) · ${r.airport}`, [period, tr('Local time ({0})', offsetLabel(r.fromUtc, tz)), tr('Virtual station')]);
+  p.cover('Noise2Quite', title, `${address ? [r.station.id, r.station.name].filter(Boolean).join(', ') : `${r.station.name} (${r.station.id})`} · ${r.airport}`, [period, tr('Local time ({0})', offsetLabel(r.fromUtc, tz)), address ? tr('Address') : tr('Virtual station')]);
   p.notice(warning.toUpperCase(), tr('There is no microphone at this place. Every level in this report is computed from the recorded tracks of the aircraft and an acoustic model. It is not a measurement, it leaves out every other sound, and it cannot prove that a legal limit is met or exceeded.'));
 
   // ── Results ───────────────────────────────────────────────────────────────
@@ -190,6 +190,10 @@ export async function writeReport(pdf: jsPDF, r: NoiseReport, parts: readonly St
   p.text(tr('An aircraft is heard during {0} of the {1} with traffic data. Silence is included in every mean level.', hms(r.heardS), hms(r.knownS))
     + (r.levels.lden === null ? ' ' + tr('Lden is not given: it needs some day, some evening and some night with data, and aircraft heard.') : '')
     + (r.gaps.length ? ' ' + tr('The time without traffic data is unknown, not silent: it is left out of the means.') : ''));
+
+  if (address) p.text(tr('Aircraft overhead: {0}, of which {1} between 23:00 and 07:00.', whole(address.total), whole(address.night))
+    + (address.lowestM !== null ? ' ' + tr('The lowest one was {0} m above the ground.', whole(address.lowestM)) : '')
+    + ' ' + tr('Overhead: seen at more than {0}° above the horizon and lower than {1} m.', tenth(address.minDeg), whole(address.maxHeightM)) + ' ' + tr('Only the flights recorded around {0} are counted.', r.airport));
 
   // ── Graphs ────────────────────────────────────────────────────────────────
   p.sub(tr('Level against time'), 64);
@@ -242,17 +246,17 @@ export async function writeReport(pdf: jsPDF, r: NoiseReport, parts: readonly St
     if (map) {
       p.picture(map.image, map.width, map.height);
       p.legend([
-        { label: tr('This station'), colour: SITE.navy, mark: 'dot' }, { label: tr('Where it listens'), colour: SITE.navy, mark: 'dash' },
+        { label: address ? tr('This address') : tr('This station'), colour: SITE.navy, mark: 'dot' }, { label: tr('Where it listens'), colour: SITE.navy, mark: 'dash' },
         { label: tr('Track of a pass'), colour: SITE.blue, mark: 'line' }, { label: tr('Where the aircraft was at its loudest, with its number in the table'), colour: SITE.teal, mark: 'dot' },
         { label: tr('Other station'), colour: SITE.ink, mark: 'dot' },
       ]);
-      caption(tr('The loudest passes around the station. A pass without a recorded track is not drawn. Map: {0}.', MAP_CREDIT));
+      caption(address ? tr('The loudest passes around the address. A pass without a recorded track is not drawn. Map: {0}.', MAP_CREDIT) : tr('The loudest passes around the station. A pass without a recorded track is not drawn. Map: {0}.', MAP_CREDIT));
     } else p.small(tr('The map could not be drawn in this browser: the table below lists the passes.'));
     p.table(['#', ...passHead()], top.map((q, i) => [String(i + 1), ...passRow(q, tz)]), [9, ...PASS_WIDTHS], ['left', ...PASS_ALIGN], { badge: { column: 0, colour: SITE.teal }, cut: [2] });
   }
 
   // ── Station ───────────────────────────────────────────────────────────────
-  p.section(++section, tr('Station and data'));
+  p.section(++section, address ? tr('Address and data') : tr('Station and data'));
   const settings = r.station.settings ?? DEFAULT_SETTINGS, own = ownText(settings);
   p.facts([
     [tr('Position (WGS 84)'), `${r.station.lat.toFixed(5)}° N, ${r.station.lon.toFixed(5)}° E`],

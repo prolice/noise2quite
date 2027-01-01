@@ -5,16 +5,18 @@ export type RouteReason = 'rebuilt' | 'no-height' | 'no-route' | 'off-routes' | 
 /** The settings of the corridors that matter to a reader. */
 export interface CorridorSettings {
   halfWidthNm: number; marginNm: number; minSeconds: number; ceilingFt: number; approachNm: number; gapSeconds: number; gapShare: number;
-  floorFtPerNm: number; slopeDeg: number; assignNm: number; sameRouteNm: number; skipNm: number; minPositions: number;
+  floorFtPerNm: number; slopeDeg: number; assignNm: number; assignMinShare?: number; sameRouteNm: number; skipNm: number; minPositions: number;
   startHalfWidthNm: number; splay: number; coneDeg: number; coneBaseNm: number;
 }
 
-/** The route a flight is taken to have flown: the nearest over everything recorded. A deduction, not the clearance. */
+/** The route a flight is taken to have flown: the one whose corridor holds the most of its miles. A deduction, not the clearance. */
 export interface RouteAssignment {
   route: string; runway: string;
   /** Mean distance to its axis (NM). */
   offsetNm: number;
-  /** 0 to 1: near the route, and far from the next one. */
+  /** 0 to 1: share of the miles flown that are inside its corridor. Missing in a day kept before it was computed. */
+  share?: number;
+  /** 0 to 1: inside its corridor, and much less inside the next one or much farther from it. */
   confidence: number;
   /** Routes that cannot be told from it on what was recorded. */
   same: string[];
@@ -22,7 +24,7 @@ export interface RouteAssignment {
   trackNm: number; positions: number;
 }
 
-export interface RouteCandidate { id: string; runway: string; meanOffsetNm: number; positions: number; trackOffsetNm: number; trackPositions: number; trackNm: number; }
+export interface RouteCandidate { id: string; runway: string; meanOffsetNm: number; positions: number; trackOffsetNm: number; trackPositions: number; trackNm: number; share?: number; }
 
 /** One stay outside the corridor. Side: +1 right or above, −1 left or below. Max and over: NM to the side, ft when vertical. */
 /** Where a flight goes through a limit of its corridor. limit: half-width there (NM), or allowed gap to the floor or the slope (ft). exact: false when no position was recorded on the other side. */

@@ -21,8 +21,9 @@ import { landReturnText } from '../../services/land-return';
         <div class="dr" [attr.data-verdict]="c.verdict">
           <div class="dr__head">{{ 'Detected route' | t }}</div>
           <div class="dr__route"><b>{{ a.route }}</b>@if (a.same.length) { <span>{{ 'or {0}' | t:a.same.join(', ') }}</span> }<em>{{ 'Runway' | t }} {{ a.runway }}</em></div>
+          @if (a.share != null) { <div class="dr__value"><b>{{ 'Inside its corridor for {0} % of the miles compared' | t:percent(a.share) }}</b></div> }
+          <div class="dr__bar" aria-hidden="true"><i [style.width.%]="(a.share ?? a.confidence) * 100"></i></div>
           <div class="dr__value">{{ '{0} NM from its axis on average' | t:figure(a.offsetNm) }}</div>
-          <div class="dr__bar" aria-hidden="true"><i [style.width.%]="a.confidence * 100"></i></div>
           <div class="dr__value">{{ 'Confidence {0} %' | t:percent(a.confidence) }} · {{ level() }}</div>
           <div class="dr__verdict">{{ verdict() }}</div>
           <div class="dr__note">{{ 'Deduced from the track: the clearance given to the crew is not public.' | t }}</div>

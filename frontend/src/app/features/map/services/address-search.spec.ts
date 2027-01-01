@@ -33,4 +33,19 @@ describe('address search', () => {
     map.remove();
     host.remove();
   });
+
+  it('puts under the address what is said of it, and stops it with the popup', () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const map = L.map(host, { zoomAnimation: false, fadeAnimation: false }).setView([50, 4], 10), element = document.createElement('p'), destroy = vi.fn();
+    const extra = vi.fn(() => ({ element, destroy }));
+    showAddress(map, { name: 'x', center: [50.4, 4.4], bbox: [[50.3, 4.3], [50.5, 4.5]], properties: { display_name: 'x', address } }, extra);
+    expect(extra).toHaveBeenCalledWith({ lat: 50.4, lon: 4.4, title: 'Rue du Try 12', town: '1490 Court-Saint-Etienne' }, expect.any(Function));
+    expect(host.querySelector('.adr')!.lastElementChild).toBe(element);
+    expect(destroy).not.toHaveBeenCalled();
+    host.querySelector<HTMLButtonElement>('.adr button')!.click();
+    expect(destroy).toHaveBeenCalledOnce();
+    map.remove();
+    host.remove();
+  });
 });

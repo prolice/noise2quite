@@ -95,7 +95,7 @@ public class TrackHistoryTests
         private readonly string _folder = Path.Combine(Path.GetTempPath(), $"n2q-history-{Guid.NewGuid():N}");
         public ApiFactory Api { get; }
 
-        public History(IEnumerable<TracePoint>[] flights, Func<DateOnly, bool>? saved = null, int emptyHour = -1, string? callsign = null, string? type = null)
+        public History(IEnumerable<TracePoint>[] flights, Func<DateOnly, bool>? saved = null, int emptyHour = -1, string? callsign = null, string? type = null, params (string Key, string Value)[] settings)
         {
             var points = flights.SelectMany(f => f).OrderBy(p => p.Utc).ToList();
             for (var back = 0; back <= 32; back++)
@@ -108,7 +108,7 @@ public class TrackHistoryTests
                     Enumerable.Range(0, 24).Select(h => h == emptyHour ? 0 : 360).ToList(),
                     [new WeatherReport(day.ToDateTime(new TimeOnly(12, 20), DateTimeKind.Utc), "EBCI Q1018")], tracks, Missing: 21), default).Wait();
             }
-            Api = new ApiFactory("Development", ("TrackHistory:Folder", _folder), ("TrackHistory:CosmosEndpoint", ""));
+            Api = new ApiFactory("Development", [("TrackHistory:Folder", _folder), ("TrackHistory:CosmosEndpoint", ""), .. settings]);
         }
 
         public void Dispose() { Api.Dispose(); Directory.Delete(_folder, recursive: true); }
@@ -511,6 +511,45 @@ public class TrackHistoryTests
     }
 
     [Fact]
+    public async Task ReportOfAnAddress_IsFreeForEverybody_ForTheLastSavedDay()
+    {
+        // Low over the airport at noon and at 02:00; another one that never comes near.
+        // At the time of the only weather report of the day: a short period does not read those further away.
+        var (noon, night) = (Utc(Today.AddDays(-1)) + 12 * 3600 + 900, Midnight(1) + 7200);
+        using var history = new History([Fly(noon, -27, 26.1, 2500, 2500), Fly(night, -27, 26.1, 2500, 2500), Fly(noon + 7200, -39, -28, 9000, 9000)], saved: day => day < Today, callsign: "TST1");
+        var visitor = history.Api.CreateClient();
+        async Task<HttpResponseMessage> Ask(double lat) => await visitor.PostAsJsonAsync("/api/history/place/report", new { lat, lon = Lon });
+
+        var answer = await (await Ask(Lat)).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
+        answer.GetProperty("date").GetString().Should().Be($"{Today.AddDays(-1):yyyy-MM-dd}");
+        (answer.GetProperty("overhead").GetProperty("total").GetInt32(), answer.GetProperty("overhead").GetProperty("night").GetInt32()).Should().Be((2, 1));
+        answer.GetProperty("overhead").GetProperty("lowestM").GetDouble().Should().BeInRange(500, 700);
+
+        // The levels are those that the noise of a place gives, second by second.
+        var noise  = answer.GetProperty("noise");
+        var levels = Total(await visitor.GetFromJsonAsync<JsonElement>(FormattableString.Invariant($"/api/history/noise/at?lat={Lat}&lon={Lon}&from={noon}&minutes=10")), "place");
+        var passes = noise.GetProperty("levels").GetProperty("passes").EnumerateArray().ToList();
+        passes.Should().HaveCount(2);
+        passes[1].GetProperty("lmax_dB").GetDouble().Should().BeApproximately(levels.Max()!.Value, 0.06);
+        noise.GetProperty("levels").GetProperty("night").GetProperty("leq_dB").GetDouble().Should().BeGreaterThan(20);
+
+        (await Ask(Lat + 0.3)).StatusCode.Should().Be(HttpStatusCode.BadRequest, "low aircraft are not recorded 33 km from the airport");
+        (await Ask(500)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task ReportOfAnAddress_StopsWhenTheTimeOfTheDayIsSpent_AndWhenOneClientAsksTooMuch()
+    {
+        using var spent = new History([], saved: day => day < Today, settings: ("AddressReport:MinutesPerDay", "0"));
+        using var few   = new History([], saved: day => day < Today, settings: ("RateLimiting:AddressReport", "1"));
+        var asked = new { lat = Lat, lon = Lon };
+        (await spent.Api.CreateClient().PostAsJsonAsync("/api/history/place/report", asked)).StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        var client = few.Api.CreateClient();
+        (await client.PostAsJsonAsync("/api/history/place/report", asked)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await client.PostAsJsonAsync("/api/history/place/report", asked)).StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+    }
+
+    [Fact]
     public async Task Settings_OfWhichAircraft_AreTriedThenUsed()
     {
         var noon = Midnight(1) + 43200;
@@ -827,6 +866,57 @@ public class TrackHistoryTests
 
         (await Run(history, null, _ => throw new HttpRequestException("the site sleeps"))).Should().BeFalse();
         (await store.ReadAsync((await store.ListAsync(DateTime.UtcNow.AddHours(-1), default))[0].Id, default))!.Lines.Should().Contain(l => l.Text.Contains("the site sleeps"));
+    }
+
+    [Fact]
+    public async Task ARunThatLacksADay_DoesNotSayThatEverythingIsThere()
+    {
+        using var history = new History([Fly(Midnight(1) + 43200, -27, 26.1, 2500, 2500)], saved: day => day >= Today.AddDays(-2));
+        async Task<string> End(int from)
+        {
+            (await Run(history, new RunRequest("r1", DateTime.UtcNow, "admin", Today.AddDays(-from), Today.AddDays(-1), Flights: false))).Should().BeTrue();
+            var store = history.Api.Services.GetRequiredService<IRunStore>();
+            return (await store.ReadAsync((await store.ListAsync(DateTime.UtcNow.AddHours(-1), default))[0].Id, default))!.Lines![^1].Text;
+        }
+        (await End(2)).Should().Be("[Run] Some days are still missing: the next run looks for them again.");
+        (await End(1)).Should().Be("[Run] Everything is there.");
+    }
+
+    [Fact]
+    public async Task ADayWithoutFlights_SaysWhetherTheSourceOrTheAgentLacksIt()
+    {
+        using var history = new History([Fly(Midnight(1) + 43200, -27, 26.1, 2500, 2500)], saved: day => day < Today.AddDays(-1));
+        var admin = await history.Api.SignInAsync("admin", "Admin123!");
+        var store = history.Api.Services.GetRequiredService<IRunStore>();
+        async Task<JsonElement> Yesterday()
+        {
+            await admin.GetAsync("/api/admin/nights/runs");          // the console notices that a run has ended
+            return (await admin.GetFromJsonAsync<JsonElement>("/api/admin/nights?days=7")).GetProperty("days")[6].GetProperty("lack");
+        }
+        (await Yesterday()).GetProperty("kind").GetString().Should().Be("NotRead");
+
+        var now = DateTime.UtcNow;
+        await store.SaveAsync(new NightRun(CosmosRunStore.IdOf(now), null, now, now, now, RunState.Done, null, 1,
+            [new RunStep(RunKind.Flights, Today.AddDays(-1), RunState.Skipped, 0, 1, "The archive is not published.", "EBLG")], []), default);
+        var lack = await Yesterday();
+        lack.GetProperty("kind").GetString().Should().Be("NotPublished", "the archive of a day is the same for every airport");
+        lack.GetProperty("lookedUtc").GetDateTime().Should().BeCloseTo(now, TimeSpan.FromSeconds(1));
+    }
+
+    [Theory]
+    [InlineData("31:Skipped", LackKind.NotPublished)]
+    [InlineData("", LackKind.NotRead)]
+    [InlineData("31:Failed", LackKind.Failed)]
+    [InlineData("31:Skipped 31:Failed", LackKind.NotPublished)]      // the latest first
+    [InlineData("31:Failed@EBLG", LackKind.NotRead)]                 // that of another airport
+    [InlineData("30:Skipped", LackKind.NotRead)]
+    public void TheLastLook_SaysWhyADayLacks(string steps, LackKind kind)
+    {
+        var at   = new DateTime(2027, 1, 1, 10, 30, 0, DateTimeKind.Utc);
+        var runs = steps.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(s => s.Split(':', '@')).Select((s, i) => new NightRun($"{i}", null, at, at.AddDays(-i), at, RunState.Done, null, 1,
+            [new RunStep(RunKind.Flights, new DateOnly(2026, 12, int.Parse(s[0])), Enum.Parse<RunState>(s[1]), 0, 1, null, s.Length > 2 ? s[2] : "EBCI")], null)).ToList();
+        NightConsoleService.LackOf([new DateOnly(2026, 12, 31)], runs, "EBCI")!.Kind.Should().Be(kind);
+        NightConsoleService.LackOf([], runs, "EBCI").Should().BeNull();
     }
 
     /// <summary>The site writes the request with the options of the database, Azure Functions reads it with its own.</summary>

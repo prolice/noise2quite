@@ -6,7 +6,7 @@ import { environment } from '../../../environments/environment';
 import { NoiseMeasurementCollection, NoiseMeasurementFeature, PointNoiseResponse, NoiseIndicators, PointNoiseHistoryResponse, StationNoise, NoiseDebugRequest, NoiseDebugResult, PeriodNoise } from '../models/geo-json.models';
 import { TrackLevel, DelayedTrafficResponse, SmoothedTrafficResponse, LiveView, NoiseTimeline } from '../models/traffic.models';
 import { NoiseForecast } from '../models/forecast.models';
-import { FlightNoise, HistoryDays, HistoryTracks, PlaceAnswer, PlaceDay, PlaceOptions } from '../models/history.models';
+import { FlightNoise, HistoryDays, HistoryTracks, AddressReport, PlaceAnswer, PlaceDay, PlaceOptions } from '../models/history.models';
 import { NoiseDataResponse } from '../models/noise.models';
 import { AircraftTypeResponse, FlightRouteInfo } from '../models/aircraft.models';
 import { AirportDto, ActiveAirportDto } from '../models/airport.models';
@@ -41,8 +41,8 @@ export class ApiService {
   private readonly http = inject(HttpClient);
   private readonly base = environment.apiBaseUrl;
 
-  getPoints(): Observable<NoiseMeasurementCollection> {
-    return this.http.get<NoiseMeasurementCollection>(`${this.base}/api/points`);
+  getPoints(airport?: string): Observable<NoiseMeasurementCollection> {
+    return this.http.get<NoiseMeasurementCollection>(`${this.base}/api/points`, { params: airport ? { airport } : {} });
   }
 
   getPointById(id: string): Observable<NoiseMeasurementFeature> {
@@ -131,8 +131,8 @@ export class ApiService {
   }
 
   /** GET /api/history/tracks – every passage of a period, in Unix seconds, 48 h at most. */
-  getHistoryTracks(from: number, to: number): Observable<HistoryTracks> {
-    return this.http.get<HistoryTracks>(`${this.base}/api/history/tracks`, { params: { from, to } });
+  getHistoryTracks(from: number, to: number, airport?: string): Observable<HistoryTracks> {
+    return this.http.get<HistoryTracks>(`${this.base}/api/history/tracks`, { params: { from, to, ...(airport ? { airport } : {}) } });
   }
 
   /** GET /api/history/noise – every station, second by second. Null without traffic data. */
@@ -179,6 +179,11 @@ export class ApiService {
   /** POST /api/history/place/day – the flights that went over a place during one day. Premium. */
   askPlaceDay(lat: number, lon: number, date: string): Observable<PlaceDay> {
     return this.http.post<PlaceDay>(`${this.base}/api/history/place/day`, { lat, lon, date });
+  }
+
+  /** POST /api/history/place/report – the last recorded day at an address, for everybody. The place is in the body, as above. */
+  getAddressReport(lat: number, lon: number, airport: string): Observable<AddressReport> {
+    return this.http.post<AddressReport>(`${this.base}/api/history/place/report`, { lat, lon }, { params: { airport } });
   }
 
   /** GET /api/forecast – how busy each station should be today and tomorrow, and the last forecasts beside what was heard. Premium. */

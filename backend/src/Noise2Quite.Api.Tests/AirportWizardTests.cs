@@ -83,7 +83,7 @@ public sealed class AirportWizardTests : IDisposable
             return (await answer.Content.ReadFromJsonAsync<AirportState>())!;
         }
         var draft = await Save(proposal.Sheet);
-        (draft.Shipped, draft.Default, draft.Stations, draft.Stands, draft.LastDay).Should().Be((false, false, 0, null, null));
+        (draft.Shipped, draft.Default, draft.Stations, draft.Stands, draft.LastDay).Should().Be((false, false, 17, null, null), "the stations of Liège come with the site");
         (await visitor.GetFromJsonAsync<List<ActiveAirportDto>>("/api/airports"))!.Should().ContainSingle();
         (await admin.GetAsync("/api/admin/airports/EBLG/proposal")).StatusCode.Should().Be(HttpStatusCode.Conflict);
 
@@ -96,13 +96,14 @@ public sealed class AirportWizardTests : IDisposable
         (await admin.PostAsJsonAsync("/api/points/admin/?airport=EBLG", station)).StatusCode.Should().Be(HttpStatusCode.Created);
         (await Save(proposal.Sheet with { Runways = runways, Open = true })).Knows.Forecast.Should().BeTrue();
         var open = (await visitor.GetFromJsonAsync<List<ActiveAirportDto>>("/api/airports"))!.Single(a => a.Icao == "EBLG");
-        (open.Stations!.Count, open.Runways!.Count).Should().Be((1, 1));
+        (open.Stations!.Count, open.Runways!.Count).Should().Be((18, 1));
         (await visitor.GetStringAsync("/api/points")).Should().NotContain("Grâce-Hollogne");
 
         (await admin.DeleteAsync("/api/admin/airports/EBLG")).StatusCode.Should().Be(HttpStatusCode.BadRequest);   // open
         await Save(proposal.Sheet);
-        (await admin.DeleteAsync("/api/admin/airports/EBLG")).StatusCode.Should().Be(HttpStatusCode.BadRequest);   // has a station
-        await admin.DeleteAsync("/api/points/admin/L1?airport=EBLG");
+        (await admin.DeleteAsync("/api/admin/airports/EBLG")).StatusCode.Should().Be(HttpStatusCode.BadRequest);   // has stations
+        foreach (var id in Enumerable.Range(1, 17).Select(n => $"F{n:000}").Append("L1"))
+            (await admin.DeleteAsync($"/api/points/admin/{id}?airport=EBLG")).IsSuccessStatusCode.Should().BeTrue(id);
         (await admin.DeleteAsync("/api/admin/airports/EBLG")).StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await admin.GetFromJsonAsync<List<AirportState>>("/api/admin/airports"))!.Select(a => a.Sheet.Icao).Should().BeEquivalentTo("EBCI", "LFMN");   // those shipped
     }

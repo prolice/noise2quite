@@ -6,16 +6,72 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
-    version: '0.40.0-alpha', date: '2027-01-01', title: 'Nice in preparation',
+    version: '0.48.0-alpha', date: '2027-01-01', title: 'Nice in preparation',
     changes: [
       { kind: 'new', text: 'Administrators: Nice Côte d’Azur (LFMN) is in preparation, with its runways, stands, radio beacons and airspace from the French aeronautical publication (SIA, 24 December 2026).' },
       { kind: 'new', text: 'Route check, at Nice: departures that go out to sea must be at 6,000 ft or higher when they come back over land. Those that are lower are listed, with their altitude at the coast, in the page, the table to download and the report.' },
       { kind: 'new', text: 'The same is said in the window of a past flight, for the accounts that see the detected route.' },
       { kind: 'new', text: 'Administrators: any airport by the sea can have this check, in the step Optional of the page Airports. It is off until it is chosen; the coast is read in OpenStreetMap and shown on the map, and the least altitude can be changed there.' },
       { kind: 'new', text: 'Tracks of a past day, at an airport with this check: a point on the coast for each return over land, in orange when it was too low, with its altitude under the mouse. A button keeps the low ones only.' },
-      { kind: 'fixed', text: 'A route used from two parallel runways, such as 22L/R, lost the name of its runway when it was loaded. Load the routes again to see it.' },
       { kind: 'fixed', text: 'Report of the route check: in French, Dutch and German, departures were called approaches and their runway was missing in the table of the routes.' },
     ],
+  },
+  {
+    version: '0.47.0-alpha', date: '2027-01-01', title: 'The noise at your address',
+    changes: [
+      { kind: 'new', text: 'Map: the address search is open to everybody, without an account. The window of an address gives the last recorded day there: aircraft overhead, aircraft heard, the loudest one, and the levels Lden and Lnight in dB(A).' },
+      { kind: 'new', text: 'From the same window, a free PDF report of that day at the address, with the same graphs, formulas and limits as the report of a station. The address is not saved.' },
+    ],
+  },
+  {
+    version: '0.46.0-alpha', date: '2027-01-01', title: 'The route that holds the flight',
+    changes: [
+      { kind: 'better', text: 'Route check: a flight is given the route whose corridor holds the largest share of the miles it flew, and none when that is under 30 %. The share is shown in the aircraft window and in the administration.' },
+      { kind: 'fixed', text: 'Route check: an aircraft that turned back soon after takeoff could be listed under a route in the opposite direction.' },
+    ],
+  },
+  {
+    version: '0.45.1-alpha', date: '2027-01-01', title: 'The runway of a landing',
+    changes: [{ kind: 'fixed', text: 'Route check: a landing is compared with the approach of the runway it came down on. At Brussels, about one in a hundred was compared with the one of the runway beside it, or with none.' }],
+  },
+  {
+    version: '0.45.0-alpha', date: '2027-01-01', title: 'Runways and airspace of Brussels',
+    changes: [
+      { kind: 'new', text: 'Brussels (EBBR): its three runways, its radio beacons and its airspace can be shown on the map, from the official publication of 24 December 2026.' },
+      { kind: 'better', text: 'Welcome page: every airport has a card of the same size, with all its runways.' },
+      { kind: 'fixed', text: 'Welcome page: the last day available is a whole day. It could be a day of which only the first hour was saved.' },
+      { kind: 'fixed', text: 'Route check: a departure is compared only with the routes of the runway it left. At an airport with runways side by side, it could be compared with those of the other one and be marked outside its corridor by mistake.' },
+    ],
+  },
+  {
+    version: '0.44.0-alpha', date: '2027-01-01', title: 'Late at the source, or here?',
+    changes: [{ kind: 'new', text: 'Administrators: in Night runs, a day that adsb.lol has not published yet has its own sign (⏳, violet), with the time of the last look. The amber sign stays for what is not processed on our side.' }],
+  },
+  {
+    version: '0.43.0-alpha', date: '2026-12-31', title: 'Routes loaded from the page Airports',
+    changes: [{ kind: 'new', text: 'Administrators: the published routes of an airport are loaded with a button of the page Airports, step Optional. A file whose departures start at another airport is refused.' }],
+  },
+  {
+    version: '0.42.1-alpha', date: '2026-12-31', title: 'Two runways side by side',
+    changes: [{ kind: 'fixed', text: 'At an airport with two parallel runways, such as Liège, the estimated end of a landing and start of a takeoff are on the runway really used. About half of them were on the other one.' }],
+  },
+  {
+    version: '0.42.0-alpha', date: '2026-12-31', title: 'Runways and airspace of Liège',
+    changes: [
+      { kind: 'new', text: 'Liège (EBLG): its two runways, its radio beacons and its airspace can be shown on the map, from the official publication of 24 December 2026.' },
+      { kind: 'better', text: 'A departure route published for two runways side by side is shown for each of them.' },
+    ],
+  },
+  {
+    version: '0.41.0-alpha', date: '2026-12-31', title: 'Always the right airport',
+    changes: [
+      { kind: 'new', text: 'Administrators: every page says at its top, in yellow, which airport it is about, and changes it there. The pages that are the same for all airports say so.' },
+      { kind: 'better', text: 'Administrators: the journal of the night runs names the airport of each request, and so do the questions asked before something is removed from the measures or the route charts.' },
+    ],
+  },
+  {
+    version: '0.40.0-alpha', date: '2026-12-31', title: 'Stations of Liège',
+    changes: [{ kind: 'new', text: 'Liège (EBLG) has 17 virtual stations, at the places of the sound level meters of its airport.' }],
   },
   {
     version: '0.39.0-alpha', date: '2026-12-31', title: 'Adding an airport',

@@ -48,8 +48,9 @@ public sealed class RouteCheckArchive(AppDbContext db, RouteCheckService checks,
     /// <summary>Of the routes and of the corridor: stored days computed with another one followed other rules.</summary>
     public string Fingerprint(IReadOnlyList<PublishedRoute> routes)
     {
-        // "engine": the way flights are judged, with the same routes and settings. 2 measures the distance to the nearest point of the route in turns, 3 leaves out the aircraft under 10 t.
-        var text = new StringBuilder(JsonSerializer.Serialize(checks.Settings)).Append("|engine 3");
+        // "engine": the way flights are judged, with the same routes and settings. 6 gives a flight the route whose corridor holds the most of its miles:
+        // to raise whenever a verdict or a route may change, so that the days kept before say so.
+        var text = new StringBuilder(JsonSerializer.Serialize(checks.Settings)).Append("|engine 6");
         foreach (var r in routes.OrderBy(r => r.Id, StringComparer.Ordinal))
             text.Append('|').Append(r.Id).Append(r.Kind).Append(r.Runway).AppendJoin(';', r.Path.Select(p => $"{p.Lat:0.#####},{p.Lon:0.#####}"));
         // Only where there is such a rule: the days kept for the other airports stay those of today's rules.

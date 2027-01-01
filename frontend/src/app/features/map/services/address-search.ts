@@ -43,8 +43,12 @@ export function placeHtml(place: FoundPlace): string {
   return box.innerHTML;
 }
 
+export interface PlaceFound { lat: number; lon: number; title: string; town: string }
+/** What is said of an address below its name. `resized`: to call when its height changes. */
+export type AddressExtra = (place: PlaceFound, resized: () => void) => { element: HTMLElement; destroy(): void };
+
 /** Goes to an address found by the search. */
-export function showAddress(map: L.Map, result: GeocodeResult): void {
+export function showAddress(map: L.Map, result: GeocodeResult, extra?: AddressExtra): void {
   const place = (result.properties as FoundPlace | undefined)?.display_name ? result.properties as FoundPlace : { display_name: result.name };
   const [title, town, area] = placeLines(place);
   const at   = L.latLng(result.center);
@@ -67,14 +71,19 @@ export function showAddress(map: L.Map, result: GeocodeResult): void {
   body.append(line('adr__at', `${at.lat.toFixed(5)}, ${at.lng.toFixed(5)}`));
   card.append(head, body);
 
-  const popup = L.popup({ className: 'address-popup', closeButton: false, minWidth: 220, maxWidth: 300 }).setLatLng(at).setContent(card);
+  const popup = L.popup({ className: 'address-popup', closeButton: false, minWidth: extra ? 290 : 220, maxWidth: 300,
+    // Below the top bar; on a phone, below the windows and the search field too.
+    autoPanPaddingTopLeft: [10, map.getSize().x < 700 ? 190 : 58] }).setLatLng(at).setContent(card);
   close.addEventListener('click', () => popup.remove());
   map.fitBounds(result.bbox, { maxZoom: 17 });
+  map.closePopup();   // the one before ends first
+  const more = extra?.({ lat: at.lat, lon: at.lng, title, town }, () => { if (popup.isOpen()) popup.update(); });
+  if (more) { card.append(more.element); popup.on('remove', () => more.destroy()); }
   popup.openOn(map);
 }
 
 /** The magnifying glass under the zoom, and its list of results. */
-export async function addAddressSearch(map: L.Map): Promise<void> {
+export async function addAddressSearch(map: L.Map, extra?: AddressExtra): Promise<void> {
   const { Geocoder, geocoders } = await import('leaflet-control-geocoder');
   const search = new Geocoder({
     defaultMarkGeocode: false,   // it writes a name without address details as HTML
@@ -85,5 +94,5 @@ export async function addAddressSearch(map: L.Map): Promise<void> {
     position:     'topleft',
   });
   search.addTo(map);
-  search.on('markgeocode', ({ geocode }) => showAddress(map, geocode));
+  search.on('markgeocode', ({ geocode }) => showAddress(map, geocode, extra));
 }

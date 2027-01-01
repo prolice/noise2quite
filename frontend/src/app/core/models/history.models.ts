@@ -1,4 +1,5 @@
 import { MetarObservation } from './metar.models';
+import { StationNoise } from './geo-json.models';
 import { TrafficKind } from './traffic.models';
 
 /** Mirrors HistoryEndpoints.cs. Times are Unix seconds. */
@@ -114,4 +115,15 @@ export interface PlaceAnswer {
 export interface PlaceDay {
   date: string; fromUtc: number; toUtc: number; gaps: HistoryGap[];
   overhead: { utc: number; kind: PassageKind; height_m: number }[];
+}
+
+/** Aircraft seen from `minDeg` above the horizon and no higher than `maxHeightM`. */
+export interface OverheadCount { total: number; night: number; lowestM: number | null; minDeg: number; maxHeightM: number }
+
+/** The last recorded day at an address: aircraft seen overhead, and the noise of a station placed there. */
+export interface AddressReport {
+  airport: string; timezone: string; date: string;
+  coneHalfAngleDeg: number; coneLengthKm: number;
+  overhead: OverheadCount;
+  noise: StationNoise;
 }

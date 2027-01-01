@@ -86,12 +86,12 @@ public class TrackRecorderTests
     ];
 
     /// <summary>GitHub, with the archive in two parts. A connection gives this many bytes, then ends without an error.</summary>
-    private static FakeWeb Web(byte[] archive, int bytesPerConnection = int.MaxValue, string weather = Weather)
+    private static FakeWeb Web(byte[] archive, int bytesPerConnection = int.MaxValue, string weather = Weather, int busy = 0)
     {
         var cut = archive.Length / 2;
         return new FakeWeb(r =>
         {
-            if (r.RequestUri!.Host.Contains("mesonet")) return FakeWeb.Json(weather);
+            if (r.RequestUri!.Host.Contains("mesonet")) return busy-- > 0 ? new HttpResponseMessage(HttpStatusCode.TooManyRequests) : FakeWeb.Json(weather);
             var part = r.RequestUri.AbsolutePath[^1] switch { 'a' => archive[..cut], 'b' => archive[cut..], _ => [] };
             if (part.Length == 0 || !r.RequestUri.AbsolutePath.Contains("/v2026.12.22-")) return new HttpResponseMessage(HttpStatusCode.NotFound);
             var range = r.Headers.Range!.Ranges.Single();
@@ -227,10 +227,12 @@ public class TrackRecorderTests
     [Fact]
     public async Task SeveralAirports_AreReadInOnePass()
     {
-        var (web, store) = (Web(Archive), new Store());
+        var (web, store) = (Web(Archive, busy: 2), new Store());
         TrackedAirport here = new("EBCI", Lat, Lon, 187), dry = new("XXXX", Lat, Lon, 187);
         var one  = (await Recorder(Web(Archive)).ReadAsync(Day, default))!;
         var both = (await Recorder(web).ReadAsync(Day, [here, dry], default))!;
+        web.Calls.Where(u => u.Host.Contains("mesonet")).Should().HaveCount(3, "it was busy twice")
+            .And.OnlyContain(u => u.Query.Contains("station=EBCI&station=XXXX"), "a second request at once is refused");
         both[0].Day!.Tracks.Select(t => (t.Icao24, t.StartUtc, t.Points.Length)).Should().Equal(one.Tracks.Select(t => (t.Icao24, t.StartUtc, t.Points.Length)));
         (both[1].Day, both[1].Error).Should().Match<(TrackDay?, Exception?)>(r => r.Item1 == null && r.Item2 is InvalidDataException);
 
@@ -252,6 +254,27 @@ public class TrackRecorderTests
         for (var i = 0; i < 2; i++) await Recorder(web).SaveAsync(store, Enumerable.Range(-2, 5).Select(Day.AddDays), false, null, default);
         store.Saved.Should().ContainSingle().Which.Day.Should().Be(Day);
         web.Calls.Count(u => u.Host.Contains("mesonet")).Should().Be(1);
+    }
+
+    /// <summary>The archives of 31 December 2024 and 2025 were published in the repository of the next year.</summary>
+    [Theory]
+    [InlineData("2026-12-31", "globe_history_2026", true)]
+    [InlineData("2026-12-31", "globe_history_2027", true)]
+    [InlineData("2027-01-01", "globe_history_2027", true)]
+    [InlineData("2026-12-31", "globe_history_2025", false)]
+    [InlineData("2026-12-22", "globe_history_2027", false)]
+    public async Task Archive_IsFound_InTheRepositoryOfItsYear_OrOfTheNextOne(string day, string repository, bool found)
+    {
+        var web = new FakeWeb(r =>
+        {
+            if (!r.RequestUri!.AbsolutePath.Contains($"/{repository}/") || r.RequestUri.AbsolutePath[^1] != 'a') return new HttpResponseMessage(HttpStatusCode.NotFound);
+            var answer = new HttpResponseMessage(HttpStatusCode.PartialContent) { Content = new ByteArrayContent([0]) };
+            answer.Content.Headers.ContentRange = new(0, 0, 512);
+            return answer;
+        });
+        var archive = await ReadsbArchive.FindAsync(web.CreateClient(""), NullLogger.Instance, DateOnly.Parse(day), default);
+        (archive is not null).Should().Be(found);
+        if (found) archive!.Name.Should().Be($"v{day.Replace('-', '.')}-planes-readsb-prod-0");
     }
 
     [Fact]

@@ -58,7 +58,7 @@ function reasonWhy(reason: string, s: CorridorSettings): string {
 /** How flights are judged, in sentences: the report is read without the site. */
 export function methodOf(s: CorridorSettings): string[] {
   return [
-    tr('Each departure or arrival is given the published route it is nearest to over what was recorded: a deduction, not the clearance it received. Routes that follow the same line within {0} NM cannot be told apart, and the flight is judged against each of them.', num(s.sameRouteNm, 2)),
+    tr('Each departure or arrival is given the published route whose corridor holds the most of its miles (the first {1} NM of a departure, the last {2} NM of a landing), the nearest axis deciding between equals: a deduction, not the clearance it received. Under {3} %, it is given none. Routes that follow the same line within {0} NM cannot be told apart, and the flight is judged against each of them.', num(s.sameRouteNm, 2), num(s.assignNm), num(s.approachNm), num((s.assignMinShare ?? 0.3) * 100)),
     tr('A departure is judged from {0} NM after the runway up to {1} ft above it, or to the end of its route. Its corridor is {2} NM wide on each side at the start and widens to {3} NM. It must also climb above a floor of {4} ft per NM.',
       num(s.skipNm, 2), num(s.ceilingFt), num(s.startHalfWidthNm, 2), num(s.halfWidthNm, 2), num(s.floorFtPerNm)),
     tr('An arrival is judged on the last {0} NM before the threshold, in a cone of {1}° around the axis, and against the {2}° slope.', num(s.approachNm), num(s.coneDeg), num(s.slopeDeg)),

@@ -17,6 +17,7 @@ import { Flown, KNOBS, KnobKey, PRESETS, PassDot, comparePasses, flownOf, heardB
 import { RunwayStrip, Suggestion, ZONES, follows, placeOf, suggestionFor, zoneName, zoneOf } from './station-zone';
 import type { StationScene } from './station-scene';
 import { locale, TextPipe, tr, colon } from '../../../core/i18n/i18n';
+import { AdminBarComponent } from '../shared/admin-bar.component';
 
 const PLOT = { w: 700, h: 210, left: 38, right: 12, top: 12, bottom: 26 };
 /** A station that loses this share of its passes is probably not meant to have these settings. */
@@ -26,7 +27,7 @@ const TOO_MANY_LOST = 0.3;
 @Component({
   selector: 'app-admin-stations',
   standalone: true,
-  imports: [DatePipe, DecimalPipe, RouterLink, TextPipe],
+  imports: [AdminBarComponent, DatePipe, DecimalPipe, RouterLink, TextPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './stations.component.html',
   styleUrls: ['../_admin-shared.scss', '../nights/nights.component.scss', './stations.component.scss'],

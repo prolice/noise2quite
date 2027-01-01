@@ -14,6 +14,7 @@ import { landReturnText } from '../../map/services/land-return';
 import {
   VERDICTS, VERDICT_NAME, VERDICT_SIGN, bins, byHour, byRoute, confidenceOf, explain, followedShare, groups, median, operatorOf, routeName, severity, tally, ticks, toCsv, whyAssigned,
 } from './route-check-figures';
+import { AdminBarComponent } from '../shared/admin-bar.component';
 
 type Filter = 'all' | 'low-return' | RouteVerdict;
 type Kind = 'all' | 'Departure' | 'Arrival';
@@ -52,7 +53,7 @@ function stretches<T>(rows: T[], inside: (row: T) => boolean, at: (row: T) => [n
 @Component({
   selector: 'app-admin-route-check',
   standalone: true,
-  imports: [DecimalPipe, RouterLink, TextPipe],
+  imports: [AdminBarComponent, DecimalPipe, TextPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './route-check.component.html',
   styleUrls: ['../_admin-shared.scss', '../measures/measures.component.scss', './route-check.component.scss'],
@@ -172,7 +173,7 @@ export class AdminRouteCheckComponent {
   readonly pickedAssigned = computed(() => { const f = this.picked(), s = this.settings(); return f?.assignment && s ? whyAssigned(f.assignment, s) : ''; });
   readonly candidates = computed(() => {
     const list = this.picked()?.candidates ?? [], top = Math.max(.2, ...list.map(c => c.trackOffsetNm));
-    return list.slice(0, 8).map((c, i) => ({ ...c, share: Math.max(2, c.trackOffsetNm / top * 100), first: i === 0, same: this.picked()!.assignment?.same.includes(c.id) ?? false }));
+    return list.slice(0, 8).map((c, i) => ({ ...c, bar: Math.max(2, c.share != null ? c.share * 100 : c.trackOffsetNm / top * 100), first: i === 0, same: this.picked()!.assignment?.same.includes(c.id) ?? false }));
   });
 
   /** The flight picked, position by position: to the side, in height, and seen from above. */

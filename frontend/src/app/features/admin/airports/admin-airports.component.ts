@@ -12,6 +12,7 @@ import { AdminService } from '../../../core/services/admin.service';
 import { ApiService, VirtualNoisePointRaw } from '../../../core/services/api.service';
 import { ThemeService } from '../../../core/theme.service';
 import { TextPipe, tr } from '../../../core/i18n/i18n';
+import { AdminAirportList } from '../shared/admin-bar.component';
 import { AdminPageComponent } from '../shared/admin-page.component';
 import { reasonOf } from '../shared/setting-lab';
 import { measured, newRunway, nextStation, sameSheet, shownOf } from './airport-draft';
@@ -35,6 +36,7 @@ export class AdminAirportsComponent {
   private readonly api     = inject(ApiService);
   private readonly auth    = inject(AuthService);
   private readonly leaving = inject(DestroyRef);
+  private readonly list    = inject(AdminAirportList);
   private readonly theme   = inject(ThemeService);
   readonly canSave     = this.auth.hasPermission('Feature.SwitchAirport');
   readonly canStations = this.auth.hasPermission('Feature.ManagePublicVnp') && this.auth.hasPermission('Feature.CreateVnp');
@@ -70,6 +72,7 @@ export class AdminAirportsComponent {
   private readonly drawn = L.layerGroup();
 
   constructor() {
+    this.leaving.onDestroy(() => this.list.forget());
     this.reload();
     effect(() => {
       const box = this.box()?.nativeElement;
@@ -196,6 +199,20 @@ export class AdminAirportsComponent {
   }
   /** What is known of the airport changes with its stations. */
   private refresh(): void { this.admin.getAirportStates().pipe(takeUntilDestroyed(this.leaving)).subscribe({ next: all => this.all.set(all), error: () => { /* said at the next save */ } }); }
+
+  // ── Published routes ──────────────────────────────────────────────────────
+
+  async loadRoutes(event: Event): Promise<void> {
+    const box = event.target as HTMLInputElement, file = box.files?.[0], icao = this.draft()?.icao;
+    box.value = '';      // the same file may be chosen again
+    if (!file || !icao) return;
+    let routes: unknown;
+    try { routes = JSON.parse(await file.text()); } catch { this.note.set({ bad: true, text: tr('This file is not JSON.') }); return; }
+    this.ask(this.admin.loadRoutes(icao, routes), r => {
+      this.note.set({ bad: false, text: `${icao} · ${tr('{0} points and {1} routes loaded.', r.fixes, r.procedures)}` });
+      this.refresh();
+    });
+  }
 
   // ── Airport by the sea ────────────────────────────────────────────────────
 

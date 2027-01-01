@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.Extensions.Options;
 using Noise2Quite.Acoustics;
+using Noise2Quite.Api.Common;
 using Noise2Quite.Api.Models;
 using Noise2Quite.Api.Services;
 using Noise2Quite.Tracks;
@@ -15,6 +16,7 @@ public static class HistoryEndpoints
     /// <summary>About 45 km: nothing is recorded further.</summary>
     private const double MaxPlaceDeg = 0.4;
     private const string PlaceId = "place";
+    public sealed record AddressQuestion(double Lat, double Lon);
 
     public static void MapHistoryEndpoints(this WebApplication app)
     {
@@ -109,6 +111,21 @@ public static class HistoryEndpoints
         })
         .WithName("GetHistoryPlaceNoise").AllowAnonymous()
         .WithSummary("Noise of any place near the airport for each second of a past period, like GET /api/history/noise. Computed, not saved.");
+
+        // The place comes in the body, never in the address of the request, which the logs keep: it is where somebody lives.
+        grp.MapPost("place/report", async (
+            AddressQuestion asked, AddressReportService reports, AddressReportBudget budget, IOptions<AddressReportOptions> options, Airports airports, HttpContext http, CancellationToken ct) =>
+        {
+            var airport = airports.Current;
+            if (!(Math.Abs(asked.Lat) <= 90 && Math.Abs(asked.Lon) <= 180) || Geo.HaversineKm(asked.Lat, asked.Lon, airport.Lat, airport.Lon) > options.Value.MaxKm)
+                return Results.Problem("This place is too far from the airport.", statusCode: 400);
+            if (await reports.LastDayAsync(airport, ct) is not { } date) return Results.Problem("No recent day is saved for this airport.", statusCode: 404);
+            if (!budget.Left) return Results.Problem("Too many addresses were computed today. Try again tomorrow.", statusCode: 503);
+            http.Response.Headers.CacheControl = "private, no-store";
+            return Results.Ok(await reports.OfAsync(airport, Math.Round(asked.Lat, 4), Math.Round(asked.Lon, 4), date, ct));
+        })
+        .WithName("GetAddressReport").AllowAnonymous().RequireRateLimiting(RateLimits.AddressReport)
+        .WithSummary("The last recorded day at an address, free and without an account: aircraft overhead, and the noise of a station placed there. Computed, not saved.");
 
         grp.MapGet("points/{id}/noise", async (
             string id, long from, long to,

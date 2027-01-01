@@ -109,4 +109,27 @@ public sealed class AirportProceduresTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadRequest, (await _admin.PutAsJsonAsync("/api/airports/EB/procedures", File())).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await _admin.GetAsync(Path)).StatusCode);   // nothing was stored
     }
+
+    [Fact]
+    public async Task TheFileOfAnotherAirport_IsRefused()
+    {
+        object From(double lat, double lon) => new { fixes = Array.Empty<object>(), procedures = new[] { new { id = "LNO 9X", kind = "SID", runway = "06", path = new[] { new[] { lat, lon }, new[] { 50.59, 5.71 } } } } };
+        Assert.Equal(HttpStatusCode.OK, (await _admin.PutAsJsonAsync(Path, From(50.46, 4.47))).StatusCode);
+
+        var refused = await _admin.PutAsJsonAsync(Path, From(50.65, 5.46));     // Liège
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Contains("another one", await refused.Content.ReadAsStringAsync());
+        Assert.Contains("4.47", await _admin.GetStringAsync(Path));             // the former routes stay
+    }
+
+    [Theory]
+    [InlineData("04L/R", "04L/R")]
+    [InlineData("24", "24")]
+    [InlineData("04L/04R/22L", null)]
+    public void Runway_IsKeptOrRefused_NeverDropped(string runway, string? kept)
+    {
+        var file = JsonSerializer.SerializeToElement(new { fixes = Array.Empty<object>(), procedures = new[] { new { id = "LNO 3R", kind = "SID", runway, path = new[] { new[] { 50.6, 5.4 }, new[] { 50.7, 5.5 } } } } });
+        var json = Noise2Quite.Api.Services.AirportProceduresService.Clean(file, out _, out _, out _);
+        Assert.Equal(kept, json is null ? null : JsonDocument.Parse(json).RootElement.GetProperty("procedures")[0].GetProperty("runway").GetString());
+    }
 }

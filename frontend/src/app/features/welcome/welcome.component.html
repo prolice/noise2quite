@@ -46,7 +46,7 @@
           <p class="airport__code">@if (a.iata) { <b>{{ a.iata }}</b> } {{ a.icao }}</p>
           <h3>{{ a.city || a.name }}</h3>
           <p class="airport__name">{{ a.name }}</p>
-          <ul class="chips">@if (a.stations.length) { <li>{{ say(home.stations, a.stations.length) }}</li> }@if (a.runway; as r) { <li>{{ say(home.runway, r.id, r.lengthM) }}</li> }</ul>
+          <ul class="chips">@if (a.stations.length) { <li>{{ say(home.stations, a.stations.length) }}</li> }@for (r of a.runways; track r.id) { <li>{{ say(home.runway, r.id, r.lengthM) }}</li> }</ul>
           @if (lastDay(a); as day) { <p class="airport__day">{{ day.text }}</p> }
           <p class="airport__go">
             <a class="go go--main" [href]="mapOf(a.icao)">{{ home.open }} <span aria-hidden="true">→</span></a>

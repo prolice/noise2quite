@@ -222,6 +222,26 @@ public sealed class RouteConformanceTests
     }
 
     [Fact]
+    public void AFlightThatTurnsBackBehindTheRunway_IsNotGivenTheRouteAhead()
+    {
+        // Takes off to the west, turns round by the south and goes away to the east: only its first mile is that of the route ahead.
+        var ahead = new PublishedRoute("WEST 1A", "SID", "27", [At(0, 0), At(-30, 0)]);
+        var back  = new PublishedRoute("SOUTH 1B", "SID", "27", [At(0, 0), At(-1, 0), At(-1, -3), At(30, -3)]);
+        List<(double E, double N)> line = [.. Enumerable.Range(0, 10).Select(i => (-i * 0.1, 0.0)), .. Enumerable.Range(0, 30).Select(i => (-1.0, -i * 0.1)), .. Enumerable.Range(0, 200).Select(i => (-1 + i * 0.1, -3.0))];
+        var flight = line.Select((p, i) => { var (lat, lon) = At(p.E, p.N); return new FlightSample(i * 2, lat, lon, 400 + i * 40); }).ToList();
+
+        var both = RouteConformance.Check(flight, true, [ahead, back], Airport, Settings);
+        Assert.Equal("SOUTH 1B", both.Assignment!.RouteId);
+        Assert.Empty(both.Assignment.Same);
+        Assert.True(both.Assignment.Share > 0.9, $"{both.Assignment.Share}");
+        Assert.True(both.Candidates.Single(c => c.Id == "WEST 1A").Share < 0.2);
+
+        // Alone, the route ahead is not given either: better none than a wrong one.
+        var alone = RouteConformance.Check(flight, true, [ahead], Airport, Settings);
+        Assert.Equal((RouteVerdict.NoRoute, null), (alone.Verdict, alone.Assignment));
+    }
+
+    [Fact]
     public void AFlightFarFromEveryRoute_IsComparedWithNone()
     {
         // Circuits 4 NM south of the approach axis: nothing of it is the approach.

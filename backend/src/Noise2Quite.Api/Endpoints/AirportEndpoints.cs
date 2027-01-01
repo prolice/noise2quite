@@ -74,7 +74,7 @@ public static class AirportEndpoints
         return Results.Text(json, "application/json");
     }
 
-    private static async Task<IResult> SetProcedures(string icao, HttpRequest request, AirportProceduresService procedures, AdminGuard guard, CancellationToken ct)
+    private static async Task<IResult> SetProcedures(string icao, HttpRequest request, AirportProceduresService procedures, Airports airports, AdminGuard guard, CancellationToken ct)
     {
         if (!AirportProceduresService.IsIcao(icao)) return Results.BadRequest(new { error = "Give the four characters of the airport." });
         if (request.ContentLength is > AirportProceduresService.MaxBytes) return Results.BadRequest(new { error = "The file is too large." });
@@ -93,6 +93,8 @@ public static class AirportEndpoints
         catch (JsonException) { return Results.BadRequest(new { error = "This is not JSON." }); }
 
         if (AirportProceduresService.Clean(file, out var error, out var fixes, out var count) is not { } json) return Results.BadRequest(new { error });
+        if (airports.Find(icao) is { } airport && !AirportProceduresService.StartsAt(json, airport.Lat, airport.Lon))
+            return Results.BadRequest(new { error = "The departures of this file do not start at this airport: is it the file of another one?" });
         await procedures.SaveAsync(icao, json, ct);
         guard.Done("SetAirportProcedures", icao.ToUpperInvariant(), $"{fixes} fixes, {count} procedures");
         return Results.Ok(new { fixes, procedures = count });

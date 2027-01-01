@@ -5,7 +5,9 @@ export interface NightDay { date: string; saved: boolean; flights: number; recor
   /** Midnight at the airport, then one sign per half hour: 2 a whole METAR, 1 one that lacks a figure, 0 none. */
   fromUtc: number; metar: string;
   /** Flights that the traces lacked and that were rebuilt. Null: saved before this was done. */
-  rebuilt?: number | null }
+  rebuilt?: number | null;
+  /** Why its flights are not all saved. NotPublished: the source has no archive yet. The others are on our side. */
+  lack?: { kind: 'NotPublished' | 'Failed' | 'NotRead'; lookedUtc: string | null } | null }
 export interface NightCell { lden_dB: number | null; passes: number }
 export interface NightStation { id: string; name: string; days: (NightCell | null)[] }
 export interface NoiseShare { name: string; flights: number; passes: number; energy: number; lmax_dB: number | null }

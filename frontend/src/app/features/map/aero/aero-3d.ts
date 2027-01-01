@@ -1,6 +1,6 @@
 import type { GeoJSONSource, Map as MapLibre } from 'maplibre-gl';
 import { AeroData, AeroLayer } from '../../../core/models/aero.models';
-import { NM, ahead, localizerBeam, rounded, runwayOutline } from './aero-geometry';
+import { NM, ahead, localizerBeam, rounded, runwayOutline, serves } from './aero-geometry';
 import { fixSymbol, navaidSymbol } from './aero-symbols';
 
 type Position = [number, number];
@@ -35,7 +35,7 @@ export function aeroPieces(d: AeroData, view: AeroView): Piece[] {
   }
   for (const p of d.procedures) {
     const layer: AeroLayer = p.kind === 'SID' ? 'sid' : p.kind === 'STAR' ? 'star' : 'approach';
-    if (!view.shown(layer) || view.runway && p.runway && p.runway !== view.runway) continue;
+    if (!view.shown(layer) || !serves(p.runway, view.runway)) continue;
     pieces.push(line(p.kind === 'APP' ? 'app' : layer, rounded(p.path), !!p.approximate));
   }
   return pieces;

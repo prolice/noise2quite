@@ -6,6 +6,17 @@ import { Release } from '../../../core/releases/release.model';
  */
 export const AGENT_RELEASES: Release[] = [
   {
+    version: '0.10.2-alpha', date: '2027-01-01', title: 'The last day of the year',
+    changes: [
+      { kind: 'fixed', text: 'Finds the last day of a year when its archive is published with those of the next year, as in the last two years.' },
+      { kind: 'better', text: 'The journal no longer ends with "Everything is there" when a day is still missing.' },
+    ],
+  },
+  {
+    version: '0.10.1-alpha', date: '2026-12-31', title: 'Two runways side by side',
+    changes: [{ kind: 'fixed', text: 'The noise of a landing or a takeoff at an airport with two parallel runways is computed on the runway really used. The days of Liège saved before are to be computed again; those of Charleroi do not change.' }],
+  },
+  {
     version: '0.10.0-alpha', date: '2026-12-31', title: 'Several airports',
     changes: [
       { kind: 'new', text: 'Records every airport chosen in the page Airports, not only Charleroi. The archive of a day is downloaded once for all of them.' },
