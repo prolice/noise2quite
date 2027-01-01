@@ -1574,4 +1574,12 @@ export const DE: Texts = {
   'The lowest one was {0} m above the ground.': 'Das niedrigste flog {0} m über dem Boden.',
   'Only the flights recorded around {0} are counted.': 'Nur die um {0} aufgezeichneten Flüge werden gezählt.',
   'The loudest passes around the address. A pass without a recorded track is not drawn. Map: {0}.': 'Die lautesten Vorbeiflüge um die Adresse. Ein Vorbeiflug ohne aufgezeichnete Flugspur ist nicht eingezeichnet. Karte: {0}.',
+
+  // ── Return over land ─────────────────────────────────────────────────────
+  'Back over land': 'Zurück über Land',
+  'Came back over land after {0} NM over the sea, at an altitude that is not known: too few positions near the coast.': 'Nach {0} NM über dem Meer über Land zurückgekehrt, in unbekannter Höhe: zu wenige Positionen nahe der Küste.',
+  'Came back over land at {0} after {1} NM over the sea: under the least altitude of {2}.': 'In {0} über Land zurückgekehrt, nach {1} NM über dem Meer: unter der Mindesthöhe von {2}.',
+  'Came back over land at {0} after {1} NM over the sea: the least altitude of {2} was kept.': 'In {0} über Land zurückgekehrt, nach {1} NM über dem Meer: die Mindesthöhe von {2} wurde eingehalten.',
+  'Only the low returns': 'Nur die zu niedrigen Rückkehren',
+  'Points on the coast: ▲ in orange under {0} ft, ✓ in blue at that altitude or higher, ◌ in grey unknown. Click one to open its flight.': 'Punkte an der Küste: ▲ in Orange unter {0} ft, ✓ in Blau in dieser Höhe oder darüber, ◌ in Grau unbekannt. Ein Klick auf einen Punkt öffnet den Flug.',
 };

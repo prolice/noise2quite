@@ -21,18 +21,28 @@ public sealed class AirportSurvey(IHttpClientFactory http, ILogger<AirportSurvey
     /// <summary>A stand this close to a terminal is for airliners. One further than the second from a taxiway is left out.</summary>
     private const double TerminalM = 700, StandM = 150;
     private const double ShortestM = 200;
-    private const int MaxBytes = 8_000_000;
+    private const int MaxBytes = 8_000_000, MaxCoastBytes = 24_000_000;
+    public const string CoastClient = "Coast";
 
     /// <summary>Null when the service does not answer.</summary>
-    public async Task<string?> AskAsync(double lat, double lon, CancellationToken ct)
+    public Task<string?> AskAsync(double lat, double lon, CancellationToken ct)
     {
         var (north, east) = (HalfSideKm / 111.2, HalfSideKm / 111.2 / Math.Cos(lat * Math.PI / 180));
         var box   = FormattableString.Invariant($"{lat - north:F4},{lon - east:F4},{lat + north:F4},{lon + east:F4}");
         var query = $"[out:json][timeout:25];(way[\"aeroway\"~\"^(runway|taxiway|taxilane|terminal)$\"]({box});node[\"aeroway\"=\"parking_position\"]({box}););out body;>;out skel qt;";
+        return QueryAsync(nameof(AirportSurvey), query, MaxBytes, ct);
+    }
+
+    /// <summary>The coastline that crosses a box (south, west, north, east), for <see cref="Corridors.Coast"/>. Null when the service does not answer.</summary>
+    public Task<string?> AskCoastAsync(double[] box, CancellationToken ct)
+        => QueryAsync(CoastClient, FormattableString.Invariant($"[out:json][timeout:25];way[\"natural\"=\"coastline\"]({box[0]},{box[1]},{box[2]},{box[3]});out skel geom;"), MaxCoastBytes, ct);
+
+    private async Task<string?> QueryAsync(string name, string query, int maxBytes, CancellationToken ct)
+    {
         try
         {
-            using var client = http.CreateClient(nameof(AirportSurvey));
-            client.MaxResponseContentBufferSize = MaxBytes;
+            using var client = http.CreateClient(name);
+            client.MaxResponseContentBufferSize = maxBytes;
             using var answer = await client.PostAsync(Address, new FormUrlEncodedContent([new("data", query)]), ct);
             if (answer.IsSuccessStatusCode) return await answer.Content.ReadAsStringAsync(ct);
             log.LogWarning("[Survey] OpenStreetMap answered {Status}", (int)answer.StatusCode);

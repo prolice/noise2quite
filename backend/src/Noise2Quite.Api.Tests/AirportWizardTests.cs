@@ -33,7 +33,7 @@ public sealed class AirportWizardTests : IDisposable
         {"type":"node","id":10,"lat":50.6385,"lon":5.4530}]}
         """;
 
-    private readonly ApiFactory _api = new();
+    private readonly ApiFactory _api = new("Development", ("TrackHistory:CosmosEndpoint", ""));   // not the real archive
     public void Dispose() => _api.Dispose();
 
     [Fact]
@@ -105,7 +105,7 @@ public sealed class AirportWizardTests : IDisposable
         foreach (var id in Enumerable.Range(1, 17).Select(n => $"F{n:000}").Append("L1"))
             (await admin.DeleteAsync($"/api/points/admin/{id}?airport=EBLG")).IsSuccessStatusCode.Should().BeTrue(id);
         (await admin.DeleteAsync("/api/admin/airports/EBLG")).StatusCode.Should().Be(HttpStatusCode.NoContent);
-        (await admin.GetFromJsonAsync<List<AirportState>>("/api/admin/airports"))!.Should().ContainSingle();
+        (await admin.GetFromJsonAsync<List<AirportState>>("/api/admin/airports"))!.Select(a => a.Sheet.Icao).Should().BeEquivalentTo("EBCI", "LFMN");   // those shipped
     }
 
     /// <summary>The choice of the night is in the sheet. The agent reads it on the site, with the ground and the stations.</summary>

@@ -1,0 +1,59 @@
+{
+  "icao": "LFMN",
+  "iata": "NCE",
+  "name": "Nice Côte d'Azur Airport",
+  "city": "Nice",
+  "country": "France",
+  "lat": 43.665278,
+  "lon": 7.215,
+  "timezone": "Europe/Paris",
+  "elevationM": 3.66,
+  "geoidUndulationM": 48.77,
+  "radiusKm": 70,
+  "runways": [
+    {
+      "id": "04L/22R",
+      "lengthM": 2628,
+      "widthM": 45,
+      "ends": [
+        {
+          "id": "04L",
+          "lat": 43.652381,
+          "lon": 7.204828,
+          "bearing": 44.95,
+          "elevationFt": 10.8
+        },
+        {
+          "id": "22R",
+          "lat": 43.668178,
+          "lon": 7.226556,
+          "bearing": 224.96,
+          "elevationFt": 9.8
+        }
+      ]
+    },
+    {
+      "id": "04R/22L",
+      "lengthM": 2963,
+      "widthM": 45,
+      "ends": [
+        {
+          "id": "04R",
+          "lat": 43.646739,
+          "lon": 7.202492,
+          "bearing": 44.95,
+          "elevationFt": 9.8
+        },
+        {
+          "id": "22L",
+          "lat": 43.665608,
+          "lon": 7.228444,
+          "bearing": 224.97,
+          "elevationFt": 11.4
+        }
+      ]
+    }
+  ],
+  "open": false,
+  "nightly": false
+}

@@ -47,6 +47,15 @@ describe('DetectedRouteComponent', () => {
     expect(show(flight({ verdict: 'NoRoute', reason: 'off-routes', assignment: null })).text).toBe('Detected route∅ Flew none of the published routes');
   });
 
+  it('says at which altitude a departure came back over land, with or without a route', () => {
+    const back = { status: 'Below' as const, utc: 1300, lat: 43.6, lon: 7.1, altitudeFt: 7240, seaLevelFt: 7300, limitFt: 10000, seaNm: 18.5 };
+    expect(show(flight({ landReturn: back })).text).toContain('▲ Came back over land at 7,240 ft after 18.5 NM over the sea: under the least altitude of 10,000 ft.');
+    TestBed.resetTestingModule();
+    expect(show(flight({ verdict: 'NoRoute', reason: 'off-routes', assignment: null, landReturn: { ...back, status: 'Above', altitudeFt: 12000 } })).text).toContain('✓ Came back over land at 12,000 ft');
+    TestBed.resetTestingModule();
+    expect(show(flight({ landReturn: { ...back, status: 'Unknown', altitudeFt: null } })).text).toContain('◌ Came back over land after 18.5 NM over the sea, at an altitude that is not known');
+  });
+
   it('shows nothing on the live map, without the proof by charts, or when the server refuses', () => {
     const live = show(flight(), null);
     expect([live.text, live.asked.mock.calls.length]).toEqual(['', 0]);

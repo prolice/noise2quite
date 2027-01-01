@@ -406,6 +406,11 @@ path.is-pointed { animation: aero-flash 1s ease-in-out 3; }
 
 // Where a flight left its corridor (tracks of a day).
 .dev-point { cursor: pointer; filter: drop-shadow(0 0 3px rgba(220, 38, 38, .8)); }
+/* Where a departure came back over land */
+.sea-point { display: grid; place-items: center; box-sizing: border-box; border: 2px solid #fff; border-radius: 50%; color: #fff; font: 700 8px/1 sans-serif; box-shadow: 0 1px 4px rgba(15, 23, 42, .55);
+  &--above { background: #1d6fd0; } &--unknown { background: #64748b; } &--below { background: #c2410c; font-size: 11px; }
+  &:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; } }
+.sea-tip { max-width: 260px; white-space: normal; width: max-content; }
 .dev-popup {
   .leaflet-popup-content-wrapper { padding: 0; border-radius: 14px; overflow: hidden; box-shadow: 0 14px 40px rgba(15, 23, 42, .35); }
   .leaflet-popup-content { margin: 0; width: 300px !important; p { margin: 0; } }

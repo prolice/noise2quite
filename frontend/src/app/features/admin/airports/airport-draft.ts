@@ -1,6 +1,6 @@
 import { AirportRunway } from '../../../core/models/airport.models';
 import { AirportSheet, AirportState } from '../../../core/models/airport-admin.models';
-import { tr } from '../../../core/i18n/i18n';
+import { locale, tr } from '../../../core/i18n/i18n';
 
 const RAD = Math.PI / 180, EARTH_M = 6_371_000;
 type Place = { lat: number; lon: number };
@@ -45,6 +45,7 @@ export interface Shown { what: string; shown: boolean; why: string }
 export function shownOf(s: AirportState): Shown[] {
   const flights = s.lastDay !== null;
   const line = (what: string, shown: boolean, yes: string, no: string): Shown => ({ what, shown, why: shown ? yes : no });
+  const back = s.landReturn;
   return [
     line(tr('Flights of the past days: replay and tracks'), flights, tr('Saved until {0}.', s.lastDay ?? ''), s.sheet.nightly ? tr('They come after the next night run.') : tr('The recording at night is off.')),
     line(tr('Noise at the stations'), s.stations > 0 && flights, tr('Stations: {0}.', s.stations), s.stations ? tr('It needs the flights.') : tr('Place a station.')),
@@ -54,5 +55,7 @@ export function shownOf(s: AirportState): Shown[] {
     line(tr('Altitudes given by satellites'), s.knows.satelliteAltitude, tr('The height of the geoid is known.'), tr('Give the height of the geoid.')),
     line(tr('Published routes'), s.routes, tr('For the accounts allowed to see them.'), tr('Load them in the step Optional.')),
     line(tr('Check of the routes flown'), s.routes && s.charts, tr('For the accounts that handed in the charts.'), tr('It needs the routes and the list of the official charts.')),
+    // Most airports are not by the sea: nothing is said of it then.
+    ...(back ? [line(tr('Back over land after going out to sea'), back.enabled && s.routes, tr('{0} ft at least, in the route check.', back.minFt.toLocaleString(locale())), back.enabled ? tr('It needs the published routes.') : tr('This check is off.'))] : []),
   ];
 }

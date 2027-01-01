@@ -1574,4 +1574,12 @@ export const NL: Texts = {
   'The lowest one was {0} m above the ground.': 'Het laagste vloog op {0} m boven de grond.',
   'Only the flights recorded around {0} are counted.': 'Alleen de vluchten die rond {0} zijn opgenomen, tellen mee.',
   'The loudest passes around the address. A pass without a recorded track is not drawn. Map: {0}.': 'De luidste passages rond het adres. Een passage zonder opgenomen traject is niet getekend. Kaart: {0}.',
+
+  // ── Return over land ─────────────────────────────────────────────────────
+  'Back over land': 'Terug boven land',
+  'Came back over land after {0} NM over the sea, at an altitude that is not known: too few positions near the coast.': 'Teruggekomen boven land na {0} NM boven zee, op een onbekende hoogte: te weinig posities bij de kust.',
+  'Came back over land at {0} after {1} NM over the sea: under the least altitude of {2}.': 'Teruggekomen boven land op {0} na {1} NM boven zee: onder de minimumhoogte van {2}.',
+  'Came back over land at {0} after {1} NM over the sea: the least altitude of {2} was kept.': 'Teruggekomen boven land op {0} na {1} NM boven zee: de minimumhoogte van {2} is gerespecteerd.',
+  'Only the low returns': 'Alleen de te lage terugkeren',
+  'Points on the coast: ▲ in orange under {0} ft, ✓ in blue at that altitude or higher, ◌ in grey unknown. Click one to open its flight.': 'Punten op de kust: ▲ in oranje onder {0} ft, ✓ in blauw op die hoogte of hoger, ◌ in grijs onbekend. Klik op een punt om de vlucht te openen.',
 };

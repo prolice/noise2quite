@@ -149,6 +149,12 @@ public class TrackHistoryTests
         // The same answer as a fresh computation, and the flight alone is read from it too.
         var (read, fresh) = (await Get(period), await Get(period + "&fresh=true"));
         read.GetProperty("stored").GetProperty("current").GetBoolean().Should().BeTrue();
+        // No rule on the return over land at this airport: nothing of it is said, kept or computed.
+        foreach (var answer in new[] { read, fresh })
+        {
+            answer.GetProperty("landReturnFt").ValueKind.Should().Be(JsonValueKind.Null);
+            answer.GetProperty("flights").EnumerateArray().Should().OnlyContain(f => f.GetProperty("landReturn").ValueKind == JsonValueKind.Null);
+        }
         fresh.GetProperty("stored").ValueKind.Should().Be(JsonValueKind.Null);
         read.GetProperty("flights").GetRawText().Should().Be(fresh.GetProperty("flights").GetRawText());
         var flight = read.GetProperty("flights")[0];

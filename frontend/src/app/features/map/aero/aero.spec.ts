@@ -115,6 +115,23 @@ describe.each([['ebci', 'EBCI', 1], ['eblg', 'EBLG', 2], ['ebbr', 'EBBR', 3]] as
   });
 });
 
+describe('data of Nice', () => {
+  const text = readFileSync('public/aero/lfmn.json', 'utf8'), d = JSON.parse(text) as PublicAeroData & Partial<AeroData>;
+
+  it('says its source and date, and publishes no route', () => {
+    expect([d.icao, d.fixes, d.procedures]).toEqual(['LFMN', undefined, undefined]);
+    expect(d.credit).toContain('SIA');
+    expect(d.airac).toContain('24 DEC 2026');
+    for (const name of ['ORKAC', 'BASIP', '"path"', '"via"']) expect(text).not.toContain(name);
+  });
+
+  it('keeps every position around Nice, with beacons of a known kind', () => {
+    for (const n of d.navaids) expect(NAVAID_NAMES[n.kind], n.id).toBeTruthy();
+    const all: [number, number][] = [...d.navaids.map(n => [n.lat, n.lon] as [number, number]), ...d.airspaces.flatMap(a => a.ring), ...d.runways.flatMap(r => r.ends.map(e => [e.lat, e.lon] as [number, number]))];
+    expect(all.filter(([lat, lon]) => lat < 42 || lat > 45 || lon < 5 || lon > 9.5)).toEqual([]);
+  });
+});
+
 describe('airport layers in 3D', () => {
   const d: AeroData = { ...(JSON.parse(readFileSync('public/aero/ebci.json', 'utf8')) as PublicAeroData), fixes: [],
     procedures: [{ id: 'ONE 1A', kind: 'SID', runway: '24', via: ['AAAAA'], path: [[50.46, 4.47], [50.4, 4.2], [50.3, 4.3]] },

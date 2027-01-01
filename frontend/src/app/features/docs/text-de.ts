@@ -152,6 +152,7 @@ export const DOCS_DE: DocsText = {
     doc8168: 'Wie Abflug-, Anflug- und Landeverfahren entworfen werden, und die lärmmindernden Abflugverfahren.',
     doc9829: 'Der Leitfaden der ICAO hinter dem ausgewogenen Ansatz.',
     aip: 'Pisten, Funkfeuer, Punkte, Routen und Luftraum der Flughafenebenen wurden in der Ausgabe vom 24. Dezember 2026 gelesen. Die Website von skeyes erlaubt keine Kopien ihrer Seiten: Hier werden nur Positionen und Namen neu gezeichnet.',
+    'aip-fr': 'Pisten, Funkfeuer, Luftraum und Routen von Nizza, gelesen in der Ausgabe vom 24. Dezember 2026. Der SIA erlaubt die Weiterverwendung seiner öffentlichen Informationen mit Angabe von Quelle und Datum.',
     anp: 'Schub- und Lärmtabellen der Flugzeugtypen, veröffentlicht nach Verordnung (EU) Nr. 598/2014 und in die Richtlinie übernommen.',
     certificates: 'Zertifizierte Lärmpegel jedes Flugzeugtyps und Triebwerks.',
     adsblol: 'Von Freiwilligen empfangene Positionen, unter der Open Database License. Die vergangenen Tage dieser Website stammen daher.',

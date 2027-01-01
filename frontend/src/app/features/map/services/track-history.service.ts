@@ -12,6 +12,7 @@ import { TrackSelectionService, matches } from './track-selection.service';
 import { RouteCheckFlight, RouteVerdict, RouteCorridor } from '../../../core/models/route-check.models';
 import { RouteAccessService } from '../../../core/services/route-access.service';
 import { deviationPoints } from './deviation-points';
+import { returnPoints } from './land-return';
 
 export const PASSAGES: Record<PassageKind, { label: string; plural: string; colour: string; sign: string }> = {
   Arrival:    { label: tr('Arrival'),      plural: tr('Arrivals'),      colour: '#c2410c', sign: '↘' },
@@ -90,6 +91,13 @@ export class TrackHistoryService {
   /** The corridors as they are drawn, given by the map: a crossing is put where the line of its flight cuts them. */
   readonly corridors = signal<readonly RouteCorridor[]>([]);
   readonly deviations = computed(() => deviationPoints(this.shown(), this.checks(), route => this.corridors().find(c => c.id === route)));
+  /** Least altitude of the return over land (ft). Null: this airport has no such rule, or the account may not see the checks. */
+  readonly landReturnFt = signal<number | null>(null);
+  /** Only the flights that came back over land too low. */
+  readonly lowReturns = signal(false);
+  readonly lowReturnCount = computed(() => [...this.checks().values()].filter(c => c.landReturn?.status === 'Below').length);
+  /** Where the flights shown came back over land. */
+  readonly returns = computed(() => this.landReturnFt() === null ? [] : returnPoints(this.shown(), this.checks()));
   /** A filter on the route flown is set. */
   readonly byRoute = computed(() => this.checks().size > 0 && (this.verdicts().size < ROUTE_VERDICT_KINDS.length || this.routes().size > 0));
   readonly selectedId = signal<string | null>(null);
@@ -110,9 +118,10 @@ export class TrackHistoryService {
     if (this.selection.onlyKept()) return this.flights().filter(t => this.selection.kept().has(t.id));
     const criteria = this.selection.criteria(), zones = this.selection.zones(), asked = this.selection.active() > 0;
     const query = this.query().trim().toLowerCase();
-    const checks = this.checks(), byRoute = this.byRoute(), verdicts = this.verdicts(), routes = this.routes();
+    const checks = this.checks(), byRoute = this.byRoute(), verdicts = this.verdicts(), routes = this.routes(), low = this.lowReturns();
     return this.flights().filter(t => this.kinds().has(t.kind)
       && (!byRoute || keptByRoute(checks.get(t.id), verdicts, routes))
+      && (!low || checks.get(t.id)?.landReturn?.status === 'Below')
       && (!query || [t.callsign, t.registration, t.aircraftType, t.icao24].some(v => v?.toLowerCase().includes(query)))
       && (!asked || matches(t, criteria, zones, this.timezone())));
   });
@@ -179,12 +188,20 @@ export class TrackHistoryService {
     this.checkRequest?.unsubscribe();
     this.checks.set(new Map());
     this.routes.set(new Set());
+    this.forgetReturns();
     if (!this.access.granted()) { if (this.colourBy() === 'verdict') this.colourBy.set('kind'); return; }
     this.checkRequest = this.api.getRouteChecks(from, to).subscribe({
-      next: answer => { if (this.range()?.from === from) this.checks.set(new Map(answer.flights.map(f => [f.id, f]))); },
+      next: answer => {
+        if (this.range()?.from !== from) return;
+        this.checks.set(new Map(answer.flights.map(f => [f.id, f])));
+        this.landReturnFt.set(answer.landReturnFt ?? null);
+      },
       error: () => undefined,   // the flights stay shown without this
     });
   }
+
+  /** The filter goes with what it is about: otherwise it would hide every flight of the next day. */
+  private forgetReturns(): void { this.landReturnFt.set(null); this.lowReturns.set(false); }
 
   toggleVerdict(verdict: RouteVerdict): void {
     const verdicts = new Set(this.verdicts());
@@ -211,6 +228,7 @@ export class TrackHistoryService {
     this.request?.unsubscribe();
     this.checkRequest?.unsubscribe();
     this.checks.set(new Map());
+    this.forgetReturns();
     this.loading.set(false);
     this.waiting.set(false);
     this.error.set(null);

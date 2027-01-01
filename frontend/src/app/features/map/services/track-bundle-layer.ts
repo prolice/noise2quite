@@ -2,6 +2,7 @@ import * as L from 'leaflet';
 import { HistoryPoint, HistoryTrack, altitudeFt } from '../../../core/models/history.models';
 import { PASSAGES, TrackColour } from './track-history.service';
 import { DeviationPoint, deviationHtml, deviationTip } from './deviation-points';
+import { RETURN_SIGN, ReturnPoint, returnTip } from './land-return';
 import { RouteCorridor } from '../../../core/models/route-check.models';
 
 /** Colours of the altitudes, the lowest first: warm near the ground. */
@@ -52,6 +53,7 @@ export class TrackBundleLayer {
   private readonly bundle: L.LayerGroup;
   private readonly front: L.LayerGroup;
   private readonly points: L.LayerGroup;
+  private readonly returns: L.LayerGroup;
   /** One line per flight, used to find it under the mouse. */
   private lines = new Map<string, L.Polyline>();
   private spot?: L.CircleMarker;
@@ -65,6 +67,7 @@ export class TrackBundleLayer {
     this.front    = L.layerGroup().addTo(map);
     (map.getPane(POINTS) ?? map.createPane(POINTS)).style.zIndex = '425';
     this.points   = L.layerGroup().addTo(map);
+    this.returns  = L.layerGroup().addTo(map);
   }
 
   /**
@@ -92,6 +95,20 @@ export class TrackBundleLayer {
       });
       entry.on('popupclose', () => { if (walls) this.points.removeLayer(walls); walls = null; });
       this.points.addLayer(entry);
+    }
+  }
+
+  /** Where departures came back over land: a sign for the low ones, a small point for the others. A click opens the flight. */
+  markReturns(points: readonly ReturnPoint[], timezone: string, pick: (id: string, at: L.LatLng) => void): void {
+    this.returns.clearLayers();
+    for (const p of points) {
+      const low = p.back.status === 'Below', size = low ? 22 : 14;
+      const mark = L.marker([p.lat, p.lon], { pane: POINTS, zIndexOffset: low ? 1000 : 0,
+        icon: L.divIcon({ className: `sea-point sea-point--${p.back.status.toLowerCase()}`, iconSize: [size, size], html: RETURN_SIGN[p.back.status] }) })
+        .bindTooltip(returnTip(p, timezone), { direction: 'top', offset: [0, -size / 2], className: 'aero-tip sea-tip' });
+      mark.on('click', () => pick(p.track.id, mark.getLatLng()));
+      this.returns.addLayer(mark);
+      mark.getElement()?.setAttribute('aria-label', returnTip(p, timezone).textContent ?? '');
     }
   }
 
@@ -149,6 +166,7 @@ export class TrackBundleLayer {
     this.bundle.remove();
     this.front.remove();
     this.points.remove();
+    this.returns.remove();
     this.spot?.remove();
     this.renderer.remove();
   }

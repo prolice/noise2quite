@@ -45,6 +45,7 @@ public static class RouteCheckEndpoints
                 {
                     Airport = airport.Icao, airport.Timezone, FromUtc = from, ToUtc = to, Settings = JsonSerializer.Deserialize<JsonElement>(kept[0].Day.Settings),
                     Overflights = kept.Sum(d => d.Day.Overflights), Local = kept.Sum(d => d.Day.Local), Light = kept.All(d => d.Day.Light is not null) ? kept.Sum(d => d.Day.Light) : null, kept[^1].Day.DepartureRoutes, kept[^1].Day.ApproachRoutes,
+                    LandReturnFt = checks.LandReturnRule(airport)?.MinFt,
                     Flights = kept.SelectMany(d => d.Flights).DistinctBy(f => f.GetProperty("id").GetString()),
                     Stored = new { ComputedAtUtc = kept.Min(d => d.Day.ComputedAtUtc), Current = kept.All(d => d.Day.Fingerprint == archive.Fingerprint(routes)) },
                 });
@@ -53,6 +54,7 @@ public static class RouteCheckEndpoints
             {
                 Airport = airport.Icao, airport.Timezone, FromUtc = from, ToUtc = to, Settings = (object)checks.Settings,
                 period.Overflights, period.Local, Light = (int?)period.Light, period.DepartureRoutes, period.ApproachRoutes,
+                LandReturnFt = checks.LandReturnRule(airport)?.MinFt,
                 Flights = period.Flights.Select(f => RouteCheckJson.Flight(f, positions: false, paths: paths == true)),
                 Stored = (object?)null,
             });

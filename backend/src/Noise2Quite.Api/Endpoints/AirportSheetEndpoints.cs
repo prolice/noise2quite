@@ -1,3 +1,4 @@
+using Noise2Quite.Api.Corridors;
 using Noise2Quite.Api.Data.Entities;
 using Noise2Quite.Api.Models;
 using Noise2Quite.Api.Services;
@@ -11,8 +12,13 @@ namespace Noise2Quite.Api.Endpoints;
 /// <param name="GroundOnline">The ground map was read online, not shipped.</param>
 /// <param name="Routes">The published routes were loaded.</param>
 /// <param name="Charts">Official charts are asked from who wants to see the routes.</param>
+/// <param name="LandReturn">Null when its coast was never read.</param>
 /// <param name="LastDay">The latest of the last days whose flights are saved.</param>
-public sealed record AirportState(AirportSheet Sheet, bool Shipped, bool Default, AirportKnows Knows, int Stations, int? Stands, bool GroundOnline, bool Routes, bool Charts, DateOnly? LastDay);
+public sealed record AirportState(AirportSheet Sheet, bool Shipped, bool Default, AirportKnows Knows, int Stations, int? Stands, bool GroundOnline, bool Routes, bool Charts, LandReturnChoice? LandReturn, DateOnly? LastDay);
+/// <summary>Departures over the sea are checked when they come back over land, at this altitude at least (ft).</summary>
+public sealed record LandReturnChoice(bool Enabled, double MinFt);
+/// <param name="Land">Outlines of the land, latitude and longitude, in the box: south, west, north, east.</param>
+public sealed record CoastAnswer(double[][][] Land, double[] Box, string Source);
 /// <param name="Known">False: its code is not in the world list, everything is to be filled in.</param>
 public sealed record AirportProposal(AirportSheet Sheet, bool Known);
 public sealed record SurveyAnswer(IReadOnlyList<AirportRunway> Runways, int Taxiways, int Stands, string Source);
@@ -20,7 +26,7 @@ public sealed record SurveyAnswer(IReadOnlyList<AirportRunway> Runways, int Taxi
 /// <summary>The assistant that adds an airport: its sheet, its ground map, then its opening. Its stations go through /api/points/admin.</summary>
 public static class AirportSheetEndpoints
 {
-    private const string NotHere = "This airport is not on the site.";
+    private const string NotHere = "This airport is not on the site.", NoCoast = "Read the coast of this airport first.";
 
     public static void MapAirportSheetEndpoints(this IEndpointRouteBuilder app)
     {
@@ -78,13 +84,52 @@ public static class AirportSheetEndpoints
             .WithName("AdminReadAirportGround").RequireAuthorization(Policies.SwitchAirport).RequireRateLimiting(RateLimits.Expensive)
             .WithSummary("Read the runways, taxiways and stands in OpenStreetMap and keep them. The runways are proposed for the sheet, which does not change.");
 
-        group.MapDelete("{icao}", async (string icao, Airports airports, PointsDataService points, AdminGuard guard, CancellationToken ct) =>
+        group.MapGet("{icao}/coast", (string icao, Airports airports, LandReturnRules rules) =>
+                airports.Find(icao) is { } airport && rules.Kept(airport.Icao) is { } rule ? Results.Ok(new CoastAnswer(rule.Land, rule.Box, rule.Source)) : Results.NotFound(new { error = NoCoast }))
+            .WithName("AdminAirportCoast").WithSummary("The land used for the return over land, to look at on the map.");
+
+        group.MapPost("{icao}/coast", async (string icao, Airports airports, AirportSurvey survey, LandReturnRules rules, AdminGuard guard, CancellationToken ct) =>
+            {
+                if (airports.Find(icao) is not { } airport) return Results.NotFound(new { error = NotHere });
+                var box = Coast.BoxAround(airport.Lat, airport.Lon);
+                if (await survey.AskCoastAsync(box, ct) is not { } answer) return Results.Problem("OpenStreetMap does not answer. Try again in a few minutes.", statusCode: 502);
+                double[][][]? land;
+                try
+                {
+                    var ways = Coast.Ways(answer);
+                    if (ways.Count == 0) return Problem("OpenStreetMap has no coast within 50 km of this position.");
+                    land = Coast.Land(ways, box, (airport.Lat, airport.Lon));
+                }
+                catch (Exception ex) when (ex is System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException) { return Results.Problem("The answer of OpenStreetMap could not be read.", statusCode: 502); }
+                if (land is null) return Problem("The coast of OpenStreetMap could not be closed around this airport.");
+                // A first coast turns nothing on: the administrator looks at it, then chooses.
+                var rule = (rules.Kept(airport.Icao) ?? new LandReturnRule { Enabled = false, MinFt = 6_000 }) with { Land = land, Box = box, Source = $"{AirportSurvey.Source}: coastline, simplified to 100 m" };
+                await rules.SaveAsync(airport.Icao, rule, ct);
+                guard.Done("SetAirportCoast", airport.Icao, $"{land.Length} outlines, {land.Sum(r => r.Length)} points");
+                return Results.Ok(new CoastAnswer(rule.Land, rule.Box, rule.Source));
+            })
+            .WithName("AdminReadAirportCoast").RequireAuthorization(Policies.SwitchAirport).RequireRateLimiting(RateLimits.Expensive)
+            .WithSummary("Read the coast in OpenStreetMap and keep it. The check itself stays on or off as it was.");
+
+        group.MapPut("{icao}/land-return", async (string icao, LandReturnChoice choice, Airports airports, LandReturnRules rules, IServiceProvider services, AdminGuard guard, CancellationToken ct) =>
+            {
+                if (airports.Find(icao) is not { } airport) return Results.NotFound(new { error = NotHere });
+                if (choice is null || !(choice.MinFt is >= 500 and <= 45_000)) return Problem("The least altitude must be between 500 and 45,000 ft.");
+                if (rules.Kept(airport.Icao) is not { } rule) return Problem(NoCoast);
+                await rules.SaveAsync(airport.Icao, rule with { Enabled = choice.Enabled, MinFt = choice.MinFt }, ct);
+                guard.Done("SetLandReturn", airport.Icao, choice.Enabled ? $"{choice.MinFt:0} ft" : "off");
+                return Results.Ok(await StateAsync(airport, services, ct));
+            })
+            .WithName("AdminSetLandReturn").RequireAuthorization(Policies.SwitchAirport).WithSummary("Turn the check of the return over land on or off, with its least altitude.");
+
+        group.MapDelete("{icao}", async (string icao, Airports airports, PointsDataService points, LandReturnRules rules, AdminGuard guard, CancellationToken ct) =>
             {
                 if (airports.Find(icao) is not { } airport) return Results.NotFound(new { error = NotHere });
                 if (airports.IsShipped(icao)) return Problem("This airport comes with the application.");
                 if (airport.Open) return Problem("Close this airport first.");
                 using (airports.Use(airport))
                     if (points.GetAllRaw().Count > 0) return Problem("Delete its stations first.");
+                await rules.SaveAsync(airport.Icao, null, ct);
                 await airports.ForgetAsync(airport.Icao, ct);
                 guard.Done("DeleteAirport", airport.Icao);
                 return Results.NoContent();
@@ -114,6 +159,7 @@ public static class AirportSheetEndpoints
         return new(a.Sheet, airports.IsShipped(a.Icao), a.Icao == Airports.DefaultIcao, services.GetRequiredService<AirportView>().Of(a).Knows!,
             services.GetRequiredService<PointsDataService>().VisibleTo(null).Count, ground?.StandCount, airports.GroundOf(a.Icao) is not null,
             await services.GetRequiredService<AirportProceduresService>().ReadAsync(a.Icao, ct) is not null,
-            await services.GetRequiredService<RouteProofService>().DocumentsAsync(a.Icao, ct) is not null, last);
+            await services.GetRequiredService<RouteProofService>().DocumentsAsync(a.Icao, ct) is not null,
+            services.GetRequiredService<LandReturnRules>().Kept(a.Icao) is { } rule ? new LandReturnChoice(rule.Enabled, rule.MinFt) : null, last);
     }
 }

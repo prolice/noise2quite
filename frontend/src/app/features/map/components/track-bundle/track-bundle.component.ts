@@ -1,3 +1,4 @@
+import { DecimalPipe } from '@angular/common';
 import { AeroLayersService } from '../../aero/aero-layers.service';
 import { RouterLink } from '@angular/router';
 import {
@@ -27,7 +28,7 @@ const MAX_CHOICES = 8;
 @Component({
   selector: 'app-track-bundle',
   standalone: true,
-  imports: [PeriodPickerComponent, HelpComponent, TextPipe, RouterLink],
+  imports: [PeriodPickerComponent, HelpComponent, TextPipe, RouterLink, DecimalPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './track-bundle.component.html',
   styleUrl: './track-bundle.component.scss',
@@ -101,6 +102,10 @@ export class TrackBundleComponent implements OnInit, OnDestroy {
     effect(() => {
       const points = this.history.deviations(), zone = this.history.timezone(), corridors = this.aero.corridors(); this.drawn();
       untracked(() => this.layer?.mark(points, zone, route => corridors.find(c => c.id === route)));
+    });
+    effect(() => {
+      const points = this.history.returns(), zone = this.history.timezone(); this.drawn();
+      untracked(() => this.layer?.markReturns(points, zone, (id, at) => this.select(id, at)));
     });
     effect(() => { const p = this.history.period(); if (p) untracked(() => this.dateShown.emit(p.date)); });
   }
