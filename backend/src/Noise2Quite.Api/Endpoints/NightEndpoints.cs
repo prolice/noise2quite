@@ -6,6 +6,7 @@ using Noise2Quite.Api.Corridors;
 using Noise2Quite.Api.Data.Entities;
 using Noise2Quite.Api.Services;
 using Noise2Quite.Api.Services.Identity;
+using Noise2Quite.Tracks;
 
 namespace Noise2Quite.Api.Endpoints;
 
@@ -23,8 +24,8 @@ public static class NightEndpoints
                     ? await next(context) : Results.Problem("The history is not configured on this server.", statusCode: 503);
             });
 
-        group.MapGet("", async (NightConsoleService nights, CancellationToken ct, int days = 30)
-                => days is 7 or 14 or 30 ? Results.Ok(await nights.OverviewAsync(days, ct)) : Results.Problem("Ask for 7, 14 or 30 days.", statusCode: 400))
+        group.MapGet("", async (NightConsoleService nights, CancellationToken ct, int days = 0)
+                => days is 0 or 7 or 14 ? Results.Ok(await nights.OverviewAsync(days, ct)) : Results.Problem("Ask for 7 or 14 days, or for all those kept.", statusCode: 400))
             .WithName("AdminNights").WithSummary("Each past day: flights saved, noise computed at each public station, and which aircraft made it.");
 
         group.MapGet("runs", async (NightConsoleService nights, CancellationToken ct) =>
@@ -52,7 +53,7 @@ public static class NightEndpoints
                 try
                 {
                     var answer = await nights.AskAsync(ask, user.FindFirstValue("username"), ct);
-                    if (answer == NightAnswer.Asked) guard.Done("AskNightRun", "agent", $"{ask.From:yyyy-MM-dd} to {ask.To:yyyy-MM-dd}, flights {ask.Flights}, only missing {ask.OnlyMissing}, station {ask.PointId ?? "all"}");
+                    if (answer == NightAnswer.Asked) guard.Done("AskNightRun", "agent", $"{ask.From:yyyy-MM-dd} to {ask.To:yyyy-MM-dd}, flights {ask.Flights}, only missing {ask.OnlyMissing}, {(ask.Days is { } some ? $"only {some.Count} of these days, " : "")}stations {(ask.PointIds is { } ids ? string.Join(", ", ids) : "all")}");
                     return answer switch
                     {
                         NightAnswer.Asked     => Results.Accepted(),
@@ -71,6 +72,9 @@ public static class NightEndpoints
     /// <summary>What an administrator asks of the daily route check: these days judged again, with today's routes and corridor.</summary>
     public sealed record RouteCheckAsk(DateOnly From, DateOnly To);
 
+    /// <summary>As many as are ever kept: those that are not are skipped.</summary>
+    private const int MaxRouteCheckDays = 62;
+
     private static void MapRouteCheck(RouteGroupBuilder group)
     {
         group.MapGet("route-check", async (RouteCheckArchive archive, RouteCheckService checks, RouteCheckDailyState state, TrackHistoryService history, Airports airports, CancellationToken ct) =>
@@ -78,7 +82,7 @@ public static class NightEndpoints
                 var airport = airports.Current;
                 var routes  = await checks.RoutesAsync(airport, ct);
                 var today   = TrackHistoryService.DateAt(airport, history.Now);
-                var from    = today.AddDays(-RouteCheckDailyState.Days);
+                var from    = KeptDays.First(today);
                 var kept    = (await archive.ListAsync(from, ct)).ToDictionary(d => d.Date);
                 var print   = routes is null ? null : archive.Fingerprint(routes);
                 var days    = new List<object>();
@@ -101,7 +105,7 @@ public static class NightEndpoints
 
         group.MapPost("route-check", async (RouteCheckAsk ask, RouteCheckArchive archive, RouteCheckService checks, Airports airports, AdminGuard guard, ClaimsPrincipal user, CancellationToken ct) =>
             {
-                if (ask.To < ask.From || ask.To.DayNumber - ask.From.DayNumber >= RouteCheckDailyState.Days) return Results.Problem($"Ask for {RouteCheckDailyState.Days} days at most.", statusCode: 400);
+                if (ask.To < ask.From || ask.To.DayNumber - ask.From.DayNumber >= MaxRouteCheckDays) return Results.Problem($"Ask for {MaxRouteCheckDays} days at most.", statusCode: 400);
                 if (await checks.RoutesAsync(airports.Current, ct) is null) return Results.Problem("No route is loaded for this airport.", statusCode: 404);
                 var (done, skipped) = (new List<DateOnly>(), new List<DateOnly>());
                 for (var date = ask.From; date <= ask.To; date = date.AddDays(1))

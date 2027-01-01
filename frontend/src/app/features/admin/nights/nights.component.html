@@ -7,8 +7,8 @@
     <header class="head">
       <h1>{{ 'Night runs' | t }}</h1>
       <div class="seg" role="group" [attr.aria-label]="'Period' | t">
-        @for (d of [7, 14, 30]; track d) {
-          <button type="button" [attr.aria-pressed]="period() === d" (click)="setPeriod(d)">{{ '{0} days' | t:d }}</button>
+        @for (p of periods; track p.days) {
+          <button type="button" [attr.aria-pressed]="period() === p.days" (click)="setPeriod(p.days)">{{ p.name }}</button>
         }
       </div>
       <button type="button" class="b" [attr.aria-expanded]="reporting()" (click)="reporting.set(!reporting())">📄 {{ 'Airport report' | t }}</button>
@@ -118,7 +118,7 @@
                 <dd class="sub">{{ l.run.endUtc | date:'d MMM HH:mm' }} · {{ lengthOf(l.run) }}</dd>
               } @else { <dd>–</dd><dd class="sub">{{ 'no journal yet' | t }}</dd> }
             </div>
-            <div><dt>{{ 'Flights kept' | t }}</dt><dd>{{ flights() | number }}</dd><dd class="sub">{{ 'over {0} days{1}' | t:period():(tracks().rebuilt ? (' · ' + ('{0} rebuilt' | t:(tracks().rebuilt))) : '') }}</dd></div>
+            <div><dt>{{ 'Flights kept' | t }}</dt><dd>{{ flights() | number }}</dd><dd class="sub">{{ 'over {0} days{1}' | t:o.days.length:(tracks().rebuilt ? (' · ' + ('{0} rebuilt' | t:(tracks().rebuilt))) : '') }}</dd></div>
             <div><dt>{{ 'Free Azure quota' | t }}</dt><dd>{{ quota() * 100 | number:'1.0-1' }} %</dd>
               <dd class="sub"><span class="meter"><i [style.width.%]="quota() * 100"></i></span>{{ '{0} GB·s this month, estimated' | t:($safeNavigationMigration(runs()?.gbSeconds) | number:'1.0-0') }}</dd></div>
           </dl>
@@ -178,32 +178,32 @@
       <!-- ── Matrix ──────────────────────────────────────────────────────── -->
       <section class="card">
         <header class="card__head">
-          <div><h2>{{ 'Every station, every night' | t }}</h2><p>{{ 'Click a cell, a day or a station to compute it again. Shift + click extends to several days.' | t }}</p></div>
-          <label class="check"><input type="checkbox" [checked]="gaps()" (change)="gaps.set(!gaps())" /> {{ 'Only stations with gaps' | t }}</label>
+          <div><h2>{{ 'Every station, every night' | t }}</h2><p>{{ 'Click the days and the stations to compute again, or draw over the cells. Shift + click goes as far as another one.' | t }}</p></div>
+          <label class="check"><input type="checkbox" [checked]="gaps()" (change)="gaps.set(!gaps()); clear()" /> {{ 'Only stations with gaps' | t }}</label>
           <div class="seg" role="group" [attr.aria-label]="'Figure shown' | t">
             <button type="button" [attr.aria-pressed]="show() === 'lden'" (click)="show.set('lden')">{{ 'Lden (dB)' | t }}</button>
             <button type="button" [attr.aria-pressed]="show() === 'passes'" (click)="show.set('passes')">{{ 'Passes' | t }}</button>
           </div>
         </header>
-        <div class="grid-wrap">
-          <table class="grid">
+        <div class="grid-wrap" (pointerup)="released()" (pointerleave)="released()">
+          <table class="grid" [class.grid--chosen]="choice()">
             <thead>
-              <tr><th scope="col">{{ 'Station' | t }}</th>
+              <tr><th scope="col"><button type="button" class="grid__all" [attr.aria-pressed]="isAll()" (click)="pickAll()" [title]="'Every day of every station shown' | t"><i>{{ isAll() ? '✓' : '' }}</i>{{ 'All' | t }}</button></th>
                 @for (d of o.days; track d.date; let i = $index) {
-                  <th scope="col"><button type="button" (click)="pick(i, null, $event)" [class.off]="!d.saved && !waits(d)" [class.late]="waits(d)"
+                  <th scope="col"><button type="button" (click)="pickDay(i, $event)" [attr.aria-pressed]="!!choice()?.days && isChosen(i, null)" [class.off]="!d.saved && !waits(d)" [class.late]="waits(d)"
                       [title]="(('{0} · {1} flights · {2}{3}' | t:d.date:d.flights:((d.saved ? ('all saved' | t) : why(d))):((d.missing ? (' · ' + ('{0} aircraft without a track' | t:d.missing)) : ''))))">
-                    <small>{{ d.date | date:'EEEEE' }}</small>{{ d.date | date:'d' }}</button></th>
+                    <small [class.month]="d.date.endsWith('-01') || !i">{{ d.date | date:(d.date.endsWith('-01') || !i ? 'MMM' : 'EEEEE') }}</small>{{ d.date | date:'d' }}</button></th>
                 }
               </tr>
             </thead>
             <tbody>
               @for (s of stations(); track s.id; let r = $index) {
-                <tr><th scope="row"><button type="button" (click)="pickStation(s.id)" [title]="s.name"><b>{{ s.id }}</b> {{ s.name }}</button></th>
+                <tr><th scope="row"><button type="button" (click)="pickStation(s.id, $event)" [attr.aria-pressed]="!!choice()?.stations && isChosen(null, s.id)" [title]="s.name"><b>{{ s.id }}</b> {{ s.name }}</button></th>
                   @for (c of s.days; track $index; let i = $index) {
                     <td><button type="button" class="cell" [attr.data-cell]="r + '-' + i" [attr.data-step]="c ? stepOf(c) : null" [class.cell--none]="!c && !waits(o.days[i])" [class.cell--wait]="!c && waits(o.days[i])"
                         [class.cell--on]="isChosen(i, s.id)" [style.animation-delay.ms]="i * 14 + r * 10" [tabindex]="tabOf(r, i)"
                         [title]="labelOf(s.name, o.days[i], c)" [attr.aria-label]="labelOf(s.name, o.days[i], c)" [attr.aria-pressed]="isChosen(i, s.id)"
-                        (click)="focus.set([r, i]); pick(i, s.id, $event)" (keydown)="move($event, r, i)">{{ c ? textOf(c) : waits(o.days[i]) ? '⏳' : '!' }}</button></td>
+                        (pointerdown)="press(i, s.id, $event)" (pointerover)="over(i, s.id, $event)" (click)="focus.set([r, i]); pick(i, s.id, $event)" (keydown)="move($event, r, i)">{{ c ? textOf(c) : waits(o.days[i]) ? '⏳' : '!' }}</button></td>
                   }
                 </tr>
               } @empty { <tr><td class="empty" [attr.colspan]="o.days.length + 1">✓ {{ 'No station has a gap over this period.' | t }}</td></tr> }
@@ -341,17 +341,19 @@
       @if (chosen(); as c) {
         <section class="act" [attr.aria-label]="'Chosen days' | t">
           <div class="act__what">
-            <strong>{{ c.station ? c.station.id + ' · ' + c.station.name : ('All stations' | t) }}</strong>
-            <span>{{ c.days === 1 ? (c.from | date:'EEEE d MMMM') : (('{0} → {1} · {2} days' | t:(c.from | date:'d MMM'):(c.to | date:'d MMM'):c.days)) }}
+            <strong>{{ c.station ? c.station.id + ' · ' + c.station.name : c.all ? ('All stations' | t) : ('{0} stations' | t:c.stations) }}</strong>
+            <span>{{ c.days === 1 ? (c.from | date:'EEEE d MMMM') : ((c.whole ? '{0} → {1} · {2} days' : '{2} days between {0} and {1}') | t:(c.from | date:'d MMM'):(c.to | date:'d MMM'):c.days) }}
+              @if (c.cells > 1) { · {{ '{0} station-day(s)' | t:c.cells }} }
               @if (c.cell; as v) { · {{ '{0} · {1} passes' | t:(v.lden_dB === null ? ('no noise' | t) : ('Lden {0} dB' | t:v.lden_dB)):v.passes }} }
-              @if (c.day; as d) { · {{ '{0} flights, {1} % of the day recorded{2}{3}' | t:d.flights:(d.recorded * 100 | number:'1.0-0'):(d.missing ? (' · ' + ('{0} aircraft without a track' | t:d.missing)) : ''):(d.rebuilt ? (' · ' + ('{0} rebuilt' | t:d.rebuilt)) : '') }} }</span>
+              @if (c.one; as d) { · {{ '{0} flights, {1} % of the day recorded{2}{3}' | t:d.flights:(d.recorded * 100 | number:'1.0-0'):(d.missing ? (' · ' + ('{0} aircraft without a track' | t:d.missing)) : ''):(d.rebuilt ? (' · ' + ('{0} rebuilt' | t:d.rebuilt)) : '') }} }</span>
             @if (sure()) { <em>⚠ {{ 'This downloads the archives again (about 3.5 GB per day, {0}) and replaces the flights and the noise of all stations.' | t:c.flightTime }}</em> }
             @else if (c.late) { <em>⏳ {{ 'adsb.lol has not published all the flights of this choice yet: their noise comes after.' | t }}</em> }
-            @else if (!c.saved) { <em>⚠ {{ 'Some flights are not saved: catch up, or read them again, before the noise.' | t }}</em> }
+            @else if (!c.saved.length) { <em>⚠ {{ 'Some flights are not saved: catch up, or read them again, before the noise.' | t }}</em> }
+            @if (!sure() && c.saved.length && c.without) { <em>⚠ {{ '{0} day(s) without saved flights are left out: catch up, or read them again.' | t:c.without }}</em> }
           </div>
-          @if (c.day) { <a class="b" routerLink="/map" [queryParams]="replayOf(c.from)">▶ {{ 'Replay' | t }}</a> }
+          @if (c.one) { <a class="b" routerLink="/map" [queryParams]="replayOf(c.from)">▶ {{ 'Replay' | t }}</a> }
           @if (canAsk) {
-            <button type="button" class="b b--main" (click)="recompute()" [disabled]="busy() || sending() || !c.saved || !!runsError()"
+            <button type="button" class="b b--main" (click)="recompute()" [disabled]="busy() || sending() || !c.saved.length || !!runsError()"
                     [title]="'About {0}. Replaces the present figures.' | t:c.time">↻ {{ 'Recompute Lden' | t }} <small>~{{ c.time }}</small></button>
             <button type="button" class="b" [class.b--warn]="sure()" (click)="readAgain()" [disabled]="busy() || sending() || c.tooLong || !!runsError()"
                     [title]="c.tooLong ? ('3 days at most' | t) : ('Flights from the archives, then the noise of all stations' | t)">✈ {{ sure() ? ('Yes, read them again' | t) : ('Read flights again' | t) }}</button>

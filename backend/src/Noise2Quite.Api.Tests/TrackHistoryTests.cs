@@ -98,7 +98,7 @@ public class TrackHistoryTests
         public History(IEnumerable<TracePoint>[] flights, Func<DateOnly, bool>? saved = null, int emptyHour = -1, string? callsign = null, string? type = null, params (string Key, string Value)[] settings)
         {
             var points = flights.SelectMany(f => f).OrderBy(p => p.Utc).ToList();
-            for (var back = 0; back <= 32; back++)
+            for (var back = 0; back <= 64; back++)
             {
                 var day = Today.AddDays(-back);
                 if (saved?.Invoke(day) == false) continue;
@@ -280,13 +280,16 @@ public class TrackHistoryTests
     }
 
     [Fact]
-    public async Task Account_Sees30Days_AndNothingOlder()
+    public async Task Account_SeesThisMonthAndTheLastOne_AndNothingOlder()
     {
         using var history = new History([]);
         var client = await history.Api.SignInAsync("admin", "Admin123!");
-        (await client.GetFromJsonAsync<JsonElement>("/api/history/days")).GetProperty("days").GetArrayLength().Should().Be(30);
-        (await client.GetAsync(Tracks(Midnight(30), Midnight(29)))).StatusCode.Should().Be(HttpStatusCode.OK);
-        (await client.GetAsync(Tracks(Midnight(30) - 1, Midnight(29)))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var back = KeptDays.Back(Today);
+        var answer = await client.GetFromJsonAsync<JsonElement>("/api/history/days");
+        answer.GetProperty("days").EnumerateArray().Select(d => d.GetProperty("date").GetString()).Should().HaveCount(back).And.Contain($"{KeptDays.First(Today):yyyy-MM-dd}");
+        answer.GetProperty("memberDays").GetInt32().Should().Be(back);
+        (await client.GetAsync(Tracks(Midnight(back), Midnight(back - 1)))).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await client.GetAsync(Tracks(Midnight(back) - 1, Midnight(back - 1)))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
     [Fact]
@@ -712,7 +715,7 @@ public class TrackHistoryTests
     // ── Noise computed each morning ───────────────────────────────────────────
 
     private static Task<int> RecordNoise(History history, int days)
-        => ActivatorUtilities.CreateInstance<NoiseRecorder>(history.Api.Services).SaveAsync(Today.AddDays(-days), Today.AddDays(-1), false, null, null, default);
+        => ActivatorUtilities.CreateInstance<NoiseRecorder>(history.Api.Services).SaveAsync(Enumerable.Range(1, days).Select(back => Today.AddDays(-back)).ToList(), false, null, null, default);
 
     [Fact]
     public async Task NoiseOfPastDays_IsComputedOnce_ForThePublicStations()
@@ -803,7 +806,7 @@ public class TrackHistoryTests
         var recorder = new TrackRecorder(new HttpClient(new NoWeb()), logs.CreateLogger<TrackRecorder>(), new TrackedAirport("EBCI", Lat, Lon, ElevationM), new TrackArea()) { RetryDelay = TimeSpan.Zero };
         var noise    = ActivatorUtilities.CreateInstance<NoiseRecorder>(services, logs.CreateLogger<NoiseRecorder>());
         return new NightRunner(recorder, tracks, services.GetRequiredService<TrackHistoryService>(), noise, services.GetRequiredService<Airports>(),
-            services.GetRequiredService<IRunStore>(), logs.CreateLogger<NightRunner>(), recorded ?? (_ => Task.FromResult<IReadOnlyList<ActiveAirport>>([services.GetRequiredService<Airports>().Default]))).RunAsync(request, 3, default);
+            services.GetRequiredService<IRunStore>(), logs.CreateLogger<NightRunner>(), recorded ?? (_ => Task.FromResult<IReadOnlyList<ActiveAirport>>([services.GetRequiredService<Airports>().Default]))).RunAsync(request, default);
     }
 
     private sealed class NoWeb : HttpMessageHandler
@@ -822,7 +825,7 @@ public class TrackHistoryTests
         string Day(int ago) => $"{Today.AddDays(-ago):yyyy-MM-dd}";
 
         (await Get("?days=7")).GetProperty("completion").GetDouble().Should().Be(0);
-        (await Run(history, null)).Should().BeTrue();
+        (await Run(history, new RunRequest("r0", DateTime.UtcNow, "admin", Today.AddDays(-2), Today.AddDays(-1), Flights: false, OnlyMissing: true))).Should().BeTrue();
         await Get("/runs");                                          // the console notices that a run has ended
         var seen = await Get("?days=7");
         var days = seen.GetProperty("days").EnumerateArray().ToList();
@@ -862,6 +865,17 @@ public class TrackHistoryTests
         (await Get("/runs/" + last.GetProperty("id").GetString())).GetProperty("lines").EnumerateArray().Select(l => l.GetProperty("text").GetString())
             .Should().Contain(l => l!.Contains("of VNT104")).And.Contain(l => l!.Contains("1 station(s) computed"));
         (await admin.GetAsync("/api/admin/nights/runs/none")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        // Some stations and some days, which do not follow one another
+        (await Ask(new { from = Day(5), to = Day(2), days = new[] { Day(5), Day(3) } })).Should().Be(HttpStatusCode.BadRequest, "the period is that of the days");
+        (await Ask(new { from = Day(5), to = Day(2), pointIds = new[] { "VNT104", "none" } })).Should().Be(HttpStatusCode.NotFound);
+        (await Ask(new { from = $"{KeptDays.First(Today).AddDays(-1):yyyy-MM-dd}", to = Day(1) })).Should().Be(HttpStatusCode.BadRequest, "it is no longer kept");
+        (await Ask(new { from = Day(5), to = Day(2), pointIds = new[] { "VNT104", "VNT105" }, days = new[] { Day(5), Day(2) } })).Should().Be(HttpStatusCode.Accepted);
+        request = (await history.Api.Services.GetRequiredService<IRunStore>().RequestsAsync(default)).Single(r => r.Days is not null);
+        (await Run(history, request)).Should().BeTrue();
+        last = (await Get("/runs")).GetProperty("runs")[0].GetProperty("run");
+        last.GetProperty("steps").EnumerateArray().Select(s => (s.GetProperty("date").GetString(), s.GetProperty("count").GetInt32())).Should().Equal((Day(2), 2), (Day(5), 2));
+        (await Get("?days=0")).GetProperty("days").GetArrayLength().Should().Be(KeptDays.Back(Today));
     }
 
     [Fact]
@@ -887,7 +901,18 @@ public class TrackHistoryTests
         head.GetProperty("days").EnumerateArray().Last().GetString().Should().Be(Day(1)[1..]);
         head.GetProperty("runways")[0].GetArrayLength().Should().Be(4);
         (await Get(Day(1))).GetProperty("stations").GetArrayLength().Should().Be(0, "nothing is computed yet, and the report computes nothing");
+        // The nights before are there already: the nightly run only computes the last two.
+        var (points, noise) = (history.Api.Services.GetRequiredService<PointsDataService>(), history.Api.Services.GetRequiredService<INoiseDayStore>());
+        var shown = points.GetAllRaw().Where(p => p is { Enabled: true, IsPublic: true }).ToList();
+        var ebci  = history.Api.Services.GetRequiredService<Airports>().Default;
+        for (var back = 3; back <= KeptDays.Back(Today); back++)
+        {
+            foreach (var p in shown) await noise.SaveAsync(points.SeriesOf("EBCI", p), new NoiseDay(Today.AddDays(-back), CosmosTrackStore.Version, [], null, 0), [], default);
+            await noise.SaveLinksAsync("EBCI", NoiseLinks.Of(Today.AddDays(-back), ebci, [], []) with { Stations = shown.Count }, default);
+        }
         (await Run(history, null)).Should().BeTrue();
+        (await history.Api.Services.GetRequiredService<IRunStore>().ListAsync(DateTime.UtcNow.AddHours(-1), default))[0].Steps
+            .Where(s => s.Kind == RunKind.Noise).Select(s => (s.Date, s.Count)).Should().Equal((Today.AddDays(-1), shown.Count), (Today.AddDays(-2), shown.Count));
 
         var day = await Get(Day(1));
         var stations = day.GetProperty("stations").EnumerateArray().ToList();
@@ -980,10 +1005,10 @@ public class TrackHistoryTests
     [Fact]
     public void ARequest_IsReadByTheTrigger()
     {
-        var asked = new CosmosRunStore.RequestDocument("r1", "EBCI", new RunRequest("r1", DateTime.UtcNow, "admin", Today.AddDays(-2), Today, true, "VNT104", true), 86400);
+        var asked = new CosmosRunStore.RequestDocument("r1", "EBCI", new RunRequest("r1", DateTime.UtcNow, "admin", Today.AddDays(-2), Today, true, null, true, "EBCI", ["VNT104", "VNT105"], [Today.AddDays(-2), Today]), 86400);
         var text  = JsonSerializer.Serialize(asked, CosmosTrackStore.ClientOptions.UseSystemTextJsonSerializerWithOptions);
         text.Should().Contain("\"airport\":\"EBCI\"").And.Contain("\"ttl\":86400");
-        JsonSerializer.Deserialize<CosmosRunStore.RequestDocument>(text, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }).Should().Be(asked);
+        JsonSerializer.Deserialize<CosmosRunStore.RequestDocument>(text, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }).Should().BeEquivalentTo(asked);
     }
 
     [Fact]

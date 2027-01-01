@@ -6,6 +6,13 @@ import { Release } from '../../../core/releases/release.model';
  */
 export const AGENT_RELEASES: Release[] = [
   {
+    version: '0.11.0-alpha', date: '2027-01-01', title: 'This month and the last',
+    changes: [
+      { kind: 'better', text: 'Keeps the present month and the whole month before, instead of the last 31 days. The days already saved are given this longer time in the nights before they would be erased.' },
+      { kind: 'new', text: 'Computes the noise of the stations and days chosen by an administrator, whatever their number.' },
+    ],
+  },
+  {
     version: '0.10.2-alpha', date: '2027-01-01', title: 'The last day of the year',
     changes: [
       { kind: 'fixed', text: 'Finds the last day of a year when its archive is published with those of the next year, as in the last two years.' },

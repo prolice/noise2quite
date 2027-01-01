@@ -36,7 +36,10 @@ public sealed record NightRunItem(NightRun Run, bool Cut);
 
 /// <param name="Flights">Read them again too.</param>
 /// <param name="OnlyMissing">Nothing again: only the flights and the noise that are not there.</param>
-public sealed record NightAsk(DateOnly From, DateOnly To, bool Flights = false, string? PointId = null, bool OnlyMissing = false);
+/// <param name="PointIds">Only these stations. Null: all of them.</param>
+/// <param name="Days">Only these days of the period. Null: all of them.</param>
+/// <param name="PointId">One station, as asked by a page opened before <paramref name="PointIds"/> existed.</param>
+public sealed record NightAsk(DateOnly From, DateOnly To, bool Flights = false, IReadOnlyList<string>? PointIds = null, bool OnlyMissing = false, IReadOnlyList<DateOnly>? Days = null, string? PointId = null);
 
 public enum NightAnswer { Asked, Busy, WrongDays, NoStation, NotRecorded }
 
@@ -78,6 +81,7 @@ public sealed class NightConsoleService(
 
     public Task<NightRun?> RunAsync(string id, CancellationToken ct) => runs.ReadAsync(id, ct);
 
+    /// <param name="days">The last ones; 0: all those kept.</param>
     public async Task<NightOverview> OverviewAsync(int days, CancellationToken ct)
     {
         var airport = airports.Current;
@@ -85,6 +89,7 @@ public sealed class NightConsoleService(
         var key     = (airport.Icao, days, today);
         if (_known.TryGetValue(key, out NightOverview? known)) return known!;
 
+        if (days == 0) days = KeptDays.Back(today);
         var first    = today.AddDays(-days);
         var stations = points.VisibleTo(null).Where(p => p.Enabled).ToList();
         var reading  = Task.WhenAll(stations.Select(p => noise.ReadDaysAsync(points.SeriesOf(airport.Icao, p), first, ct)));
@@ -134,10 +139,14 @@ public sealed class NightConsoleService(
         var airport = airports.Current;
         if (!airport.Nightly) return NightAnswer.NotRecorded;
         var today   = TrackHistoryService.DateAt(airport, history.Now);
-        var count   = ask.To.DayNumber - ask.From.DayNumber + 1;
-        if (count < 1 || ask.To >= today || ask.From < today.AddDays(-history.MemberDays) || ask is { Flights: true, OnlyMissing: false } && count > MaxFlightDays) return NightAnswer.WrongDays;
-        var point = ask.PointId is null ? null : points.Find(ask.PointId, null);
-        if (ask.PointId is not null && point is not { Enabled: true }) return NightAnswer.NoStation;
+        if (ask.To < ask.From || ask.To >= today || ask.From < KeptDays.First(today)) return NightAnswer.WrongDays;
+        var days    = ask.Days?.Distinct().Order().ToList();
+        if (days is not null && (days.Count == 0 || days[0] != ask.From || days[^1] != ask.To)) return NightAnswer.WrongDays;
+        var period  = ask.To.DayNumber - ask.From.DayNumber + 1;
+        if (ask is { Flights: true, OnlyMissing: false } && (days?.Count ?? period) > MaxFlightDays) return NightAnswer.WrongDays;
+        var found   = (ask.PointIds ?? (ask.PointId is null ? null : [ask.PointId]))?.Distinct(StringComparer.OrdinalIgnoreCase).Select(id => points.Find(id, null)).ToList();
+        if (found is not null && (found.Count == 0 || found.Any(p => p is not { Enabled: true }))) return NightAnswer.NoStation;
+        var ids     = found?.Select(p => p!.Id).ToList();
 
         await _asking.WaitAsync(ct);
         try
@@ -145,7 +154,8 @@ public sealed class NightConsoleService(
             var now = history.Now.UtcDateTime;
             var all = await runs.ListAsync(now.AddDays(-2), ct);
             if (all.Any(r => r.State == RunState.Running && !r.IsCut(now)) || Waiting(await runs.RequestsAsync(ct), all, now).Count > 0) return NightAnswer.Busy;
-            await runs.AskAsync(new RunRequest($"{CosmosRunStore.IdOf(now)}-{Guid.NewGuid():N}"[..27], now, who, ask.From, ask.To, ask.Flights, point?.Id, ask.OnlyMissing, airport.Icao), ct);
+            await runs.AskAsync(new RunRequest($"{CosmosRunStore.IdOf(now)}-{Guid.NewGuid():N}"[..27], now, who, ask.From, ask.To, ask.Flights,
+                ids is [var one] ? one : null, ask.OnlyMissing, airport.Icao, ids is { Count: > 1 } ? ids : null, days?.Count < period ? days : null), ct);
             return NightAnswer.Asked;
         }
         finally { _asking.Release(); }

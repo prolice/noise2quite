@@ -37,7 +37,7 @@
                 <small>{{ 'About 45 m in Belgium. It turns the altitudes given by satellites into heights above the sea. Empty: they are not used.' | t }}</small></label>
             </div>
             <fieldset class="night"><legend>{{ 'Record its flights every night?' | t }}</legend>
-              <label><input type="radio" name="nightly" [checked]="d.nightly" [disabled]="!canSave" (change)="nightly(true)"><span><b>{{ 'Yes' | t }}</b><small>{{ 'The night agent saves its flights and the noise at its stations. The first time, it also looks for the past 30 days: this can take several nights.' | t }}</small></span></label>
+              <label><input type="radio" name="nightly" [checked]="d.nightly" [disabled]="!canSave" (change)="nightly(true)"><span><b>{{ 'Yes' | t }}</b><small>{{ 'The night agent saves its flights and the noise at its stations. The first time, it also looks for this month and the last one: this can take several nights.' | t }}</small></span></label>
               <label><input type="radio" name="nightly" [checked]="!d.nightly" [disabled]="!canSave" (change)="nightly(false)"><span><b>{{ 'No' | t }}</b><small>{{ 'Nothing new is saved. The days already saved stay until they expire. You can change this at any time.' | t }}</small></span></label>
             </fieldset>
           }

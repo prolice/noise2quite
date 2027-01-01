@@ -3,7 +3,7 @@ import { ApiService } from '../../../core/services/api.service';
 import { RouteCheckDays } from '../../../core/models/route-check.models';
 import { RouteCheckDaysComponent, routeCheckBadge } from './route-check-days.component';
 import { DatePipe, DecimalPipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../../core/auth/auth.service';
@@ -14,7 +14,7 @@ import { ReleaseListComponent } from '../../../core/releases/release-list.compon
 import { SITE_VERSION } from '../../../core/releases/site-releases';
 import { AirportReportComponent } from '../report/airport-report.component';
 import { AGENT_RELEASES } from './agent-releases';
-import { Choice, DayState, Dot, agentOf, LDEN_STEPS, PASS_STEPS, Source, barsOf, dayStateOf, dotsOf, extend, fitOf, lasting, metarOf, progressOf, sector, stepOf, strength, lackOf, SIGNS, SourceState, waits } from './night-figures';
+import { Choice, DayState, Dot, agentOf, LDEN_STEPS, PASS_STEPS, Source, barsOf, between, dayStateOf, dotsOf, fitOf, lasting, metarOf, progressOf, periodOf, sector, stepOf, toggled, strength, lackOf, SIGNS, SourceState, waits } from './night-figures';
 import { locale, TextPipe, tr, figure, colon } from '../../../core/i18n/i18n';
 import { AdminBarComponent } from '../shared/admin-bar.component';
 
@@ -54,7 +54,9 @@ export class AdminNightsComponent {
   readonly canAsk = inject(AuthService).hasPermission('Feature.ManagePublicVnp');
 
   readonly reporting = signal(false);
-  readonly period   = signal(30);
+  /** Days shown; 0: all those kept, this month and the last one. */
+  readonly period   = signal(0);
+  readonly periods  = [{ days: 7, name: tr('{0} days', 7) }, { days: 14, name: tr('{0} days', 14) }, { days: 0, name: tr('This month and the last') }];
   readonly overview = signal<NightOverview | null>(null);
   readonly runs     = signal<NightRuns | null>(null);
   readonly error    = signal('');
@@ -184,7 +186,7 @@ export class AdminNightsComponent {
   });
   /** The map plays the day from this time at the airport. */
   replayOf(date: string, time = '07:00'): { mode: string; t: string; speed: number } { return { mode: 'replay', t: `${date}T${time}`, speed: 10 }; }
-  choose(date: string): void { const i = this.overview()!.days.findIndex(d => d.date === date); this.answer.set(null); this.sure.set(false); this.choice.set({ station: null, from: i, to: i }); }
+  choose(date: string): void { const i = this.overview()!.days.findIndex(d => d.date === date); this.answer.set(null); this.sure.set(false); this.choice.set({ stations: null, days: [i] }); }
   fix(d: DayState): void {
     this.showDay(d.date);
     if (d.fix === 'catch' || d.fix === 'look') this.ask({ from: d.date, to: d.date, onlyMissing: true });
@@ -228,12 +230,17 @@ export class AdminNightsComponent {
   readonly chosen  = computed(() => {
     const c = this.choice(), o = this.overview();
     if (!c || !o) return null;
-    const days = c.to - c.from + 1, stations = c.station ? 1 : o.stations.length;
-    const cell = c.station && days === 1 ? o.stations.find(s => s.id === c.station)?.days[c.from] ?? null : null;
+    const days = o.days.filter((_, i) => !c.days || c.days.includes(i)), saved = days.filter(d => d.saved);
+    const stations = o.stations.filter(s => !c.stations || c.stations.includes(s.id));
+    if (!days.length || !stations.length) return null;
+    const one = days.length === 1 ? days[0] : null, all = stations.length === o.stations.length, period = periodOf(days.map(d => d.date));
     return {
-      from: o.days[c.from].date, to: o.days[c.to].date, days, station: o.stations.find(s => s.id === c.station) ?? null, cell,
-      day: days === 1 ? o.days[c.from] : null, saved: o.days.slice(c.from, c.to + 1).every(d => d.saved), late: o.days.slice(c.from, c.to + 1).some(waits),
-      time: lasting(days * stations * STATION_DAY_S), flightTime: lasting(days * FLIGHT_DAY_S), tooLong: days > MAX_FLIGHT_DAYS,
+      from: period.from, to: period.to, whole: !period.days, days: days.length, one, dates: days.map(d => d.date),
+      all, stations: stations.length, station: stations.length === 1 ? stations[0] : null, ids: all ? null : stations.map(s => s.id),
+      cell: one && stations.length === 1 ? stations[0].days[o.days.indexOf(one)] : null,
+      // The noise is computed from the flights: a day without them is left out.
+      saved: saved.map(d => d.date), without: days.filter(d => !d.saved && !waits(d)).length, late: days.some(waits), cells: saved.length * stations.length,
+      time: lasting(saved.length * stations.length * STATION_DAY_S), flightTime: lasting(days.length * FLIGHT_DAY_S), tooLong: days.length > MAX_FLIGHT_DAYS,
     };
   });
 
@@ -256,7 +263,7 @@ export class AdminNightsComponent {
     const index = (utc: number) => clamp(o.days.findIndex(d => d.date === new Date(utc * 1000).toISOString().slice(0, 10)), o.days.length);
     this.answer.set(null); this.sure.set(false);
     const own = o.days.findIndex(d => d.date === day.date), from = index(day.gaps[0].fromUtc), to = index(day.gaps[day.gaps.length - 1].toUtc - 1);
-    this.choice.set({ station: null, from: wholeDay ? Math.min(from, own) : from, to: wholeDay ? Math.max(to, own) : to });
+    this.choice.set({ stations: null, days: between([...o.days.keys()], wholeDay ? Math.min(from, own) : from, wholeDay ? Math.max(to, own) : to) });
   }
 
   // ── What makes the noise ──────────────────────────────────────────────────
@@ -315,6 +322,13 @@ export class AdminNightsComponent {
     });
   }
 
+  /** Two months are wider than the page: the last days first. Done once for each grid drawn. */
+  private readonly latestFirst = effect(() => {
+    if (!this.overview() || this.tab() === 'journal') return;
+    requestAnimationFrame(() => this.host.nativeElement.querySelectorAll<HTMLElement>('.grid-wrap:not([data-shown]), .cols:not([data-shown]), .metar__days:not([data-shown])')
+      .forEach(box => { box.dataset['shown'] = ''; box.scrollLeft = box.scrollWidth; }));
+  });
+
   setPeriod(days: number): void { this.period.set(days); this.clear(); this.focus.set([0, 0]); this.load(); }
 
   /** Often while something runs, seldom otherwise. */
@@ -343,20 +357,55 @@ export class AdminNightsComponent {
   }
 
   // ── Choosing ──────────────────────────────────────────────────────────────
-  pick(day: number, station: string | null, event?: MouseEvent): void {
-    const same = this.choice();
-    this.answer.set(null); this.sure.set(false);
-    if (!event?.shiftKey && same?.station === station && same.from === day && same.to === day) { this.choice.set(null); return; }
-    this.choice.set(extend(event?.shiftKey ? same : null, day, station));
+  /** Where Shift + click starts from. */
+  private anchor: { day?: number; station?: string } = {};
+  private select(choice: Choice | null): void { this.answer.set(null); this.sure.set(false); this.choice.set(choice && (choice.days || choice.stations) ? choice : null); }
+  private allDays(): number[] { return [...this.overview()!.days.keys()]; }
+  private allStations(): string[] { return this.stations().map(s => s.id); }
+
+  /** The head of a column: this day is added, or taken away. */
+  pickDay(day: number, event?: MouseEvent): void {
+    const c = this.choice(), days = event?.shiftKey && this.anchor.day !== undefined ? between(this.allDays(), this.anchor.day, day) : [day];
+    this.anchor.day = day;
+    this.select({ stations: c?.stations ?? null, days: event?.shiftKey ? [...new Set([...c?.days ?? [], ...days])] : toggled(c?.days ?? null, days) });
   }
-  pickStation(station: string): void {
-    this.answer.set(null); this.sure.set(false);
-    this.choice.set({ station, from: 0, to: this.overview()!.days.length - 1 });
+  /** The head of a row: this station is added, or taken away. */
+  pickStation(station: string, event?: MouseEvent): void {
+    const c = this.choice(), ids = event?.shiftKey && this.anchor.station ? between(this.allStations(), this.anchor.station, station) : [station];
+    this.anchor.station = station;
+    this.select({ days: c?.days ?? null, stations: event?.shiftKey ? [...new Set([...c?.stations ?? [], ...ids])] : toggled(c?.stations ?? null, ids) });
   }
-  clear(): void { this.choice.set(null); this.sure.set(false); }
-  isChosen(day: number, station: string | null): boolean {
+  /** One cell alone, or with Shift the rectangle up to it. */
+  pick(day: number, station: string, event?: MouseEvent): void {
+    if (this.dragged) { this.dragged = false; return; }
     const c = this.choice();
-    return !!c && day >= c.from && day <= c.to && (!c.station || c.station === station);
+    if (event?.shiftKey && this.anchor.day !== undefined && this.anchor.station) { this.rectangle(day, station); return; }
+    this.anchor = { day, station };
+    this.select(c?.days?.length === 1 && c.stations?.length === 1 && this.isChosen(day, station) ? null : { days: [day], stations: [station] });
+  }
+  private rectangle(day: number, station: string): void {
+    this.select({ days: between(this.allDays(), this.anchor.day!, day), stations: between(this.allStations(), this.anchor.station!, station) });
+  }
+  /** The mouse pressed on a cell and moved over others draws the rectangle. */
+  private from: { day: number; station: string } | null = null;
+  private dragged = false;
+  press(day: number, station: string, event: PointerEvent): void { this.dragged = false; this.from = event.pointerType === 'mouse' && event.button === 0 && !event.shiftKey ? { day, station } : null; }
+  over(day: number, station: string, event: PointerEvent): void {
+    if (!this.from || !(event.buttons & 1)) return;
+    if (!this.dragged && this.from.day === day && this.from.station === station) return;
+    this.dragged = true; this.anchor = { ...this.from };
+    this.rectangle(day, station);
+  }
+  /** Released on another cell than the first, the browser sends no click to a cell. */
+  released(): void { this.from = null; if (this.dragged) setTimeout(() => this.dragged = false); }
+
+  readonly isAll = computed(() => { const c = this.chosen(); return !!c && c.days === this.overview()!.days.length && c.stations >= this.stations().length; });
+  /** Every cell shown; the days and stations can then be taken away one by one. */
+  pickAll(): void { this.select(this.isAll() ? null : { days: this.allDays(), stations: this.allStations() }); }
+  clear(): void { this.choice.set(null); this.sure.set(false); }
+  isChosen(day: number | null, station: string | null): boolean {
+    const c = this.choice();
+    return !!c && (day === null || !c.days || c.days.includes(day)) && (station === null || !c.stations || c.stations.includes(station));
   }
 
   move(event: KeyboardEvent, row: number, day: number): void {
@@ -388,16 +437,16 @@ export class AdminNightsComponent {
     const days = this.overview()!.days;
     this.ask({ from: days[0].date, to: days[days.length - 1].date, onlyMissing: true });
   }
-  recompute(): void { const c = this.chosen(); if (c) this.ask({ from: c.from, to: c.to, pointId: c.station?.id ?? null }); }
+  recompute(): void { const c = this.chosen(); if (c?.saved.length) this.ask({ ...periodOf(c.saved), pointIds: c.ids }); }
   readAgain(): void {
     const c = this.chosen();
     if (!c || c.tooLong) return;
     if (!this.sure()) { this.sure.set(true); return; }
-    this.ask({ from: c.from, to: c.to, flights: true });
+    this.ask({ ...periodOf(c.dates), flights: true });
   }
   replay(run: NightRun): void {
     const r = run.request;
-    if (r) this.ask({ from: r.from, to: r.to, flights: r.flights, pointId: r.pointId, onlyMissing: r.onlyMissing });
+    if (r) this.ask({ from: r.from, to: r.to, flights: r.flights, onlyMissing: r.onlyMissing, pointIds: r.pointIds ?? (r.pointId ? [r.pointId] : null), ...(r.days ? { days: r.days } : {}) });
     else this.catchUp();
   }
 
@@ -422,9 +471,9 @@ export class AdminNightsComponent {
   stepName(step: string): string { const [kind, ...day] = step.split(' '); return [this.kinds[kind] ?? kind, ...day].join(' '); }
   titleOf(r: RunRequest | null): string {
     if (!r) return tr('Nightly run');
-    return `${r.airport ? `${r.airport} · ` : ''}${r.onlyMissing ? tr('Catch-up') : r.flights ? tr('Flights read again') : tr('Noise recomputed')}${r.pointId ? ` · ${r.pointId}` : ''}`;
+    return `${r.airport ? `${r.airport} · ` : ''}${r.onlyMissing ? tr('Catch-up') : r.flights ? tr('Flights read again') : tr('Noise recomputed')}${r.pointId ? ` · ${r.pointId}` : r.pointIds ? ` · ${tr('{0} stations', r.pointIds.length)}` : ''}`;
   }
-  daysOf(r: RunRequest | null): string { return !r ? tr('every missing day') : r.from === r.to ? r.from : `${r.from} → ${r.to}`; }
+  daysOf(r: RunRequest | null): string { return !r ? tr('every missing day') : r.from === r.to ? r.from : `${r.from} → ${r.to}${r.days ? ` (${tr('{0} days', r.days.length)})` : ''}`; }
   lengthOf(run: NightRun): string { return lasting((Date.parse(run.endUtc ?? run.seenUtc) - Date.parse(run.startUtc)) / 1000); }
   elapsed(run: NightRun): string { return lasting((this.now() - Date.parse(run.startUtc)) / 1000); }
   resultOf(run: NightRun): string {

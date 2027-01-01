@@ -20,6 +20,8 @@ export interface NightOverview {
 export type RunState = 'Running' | 'Done' | 'Failed' | 'Skipped';
 export interface RunRequest {
   id: string; askedUtc: string; askedBy: string | null; from: string; to: string; flights: boolean; pointId: string | null; onlyMissing: boolean; airport?: string | null;
+  /** Several stations, and days that do not all follow one another. */
+  pointIds?: string[] | null; days?: string[] | null;
 }
 export interface RunStep { kind: 'Flights' | 'Noise' | 'Links'; date: string; state: RunState; count: number; seconds: number; message: string | null; airport?: string | null }
 export interface RunLine { utc: string; level: string; text: string }
@@ -32,7 +34,7 @@ export interface NightRun {
 export interface NightRuns {
   nowUtc: string; nextUtc: string; runs: { run: NightRun; cut: boolean }[]; waiting: RunRequest[]; gbSeconds: number; freeGbSeconds: number;
 }
-export interface NightAsk { from: string; to: string; flights?: boolean; pointId?: string | null; onlyMissing?: boolean }
+export interface NightAsk { from: string; to: string; flights?: boolean; pointIds?: string[] | null; onlyMissing?: boolean; days?: string[] }
 
 /** Mirrors AirportReportService. */
 export interface AirportStation { id: string; name: string; lat: number; lon: number; halfAngleDeg: number; lengthKm: number; settings?: StationSettings | null }

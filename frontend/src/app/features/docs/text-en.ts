@@ -18,7 +18,7 @@ export const DOCS_EN: DocsText = {
         ['Windows', 'Move them by their header; a double click puts them back. The View menu opens again those you closed. The pin 📌 keeps the window of an aircraft or a station on the screen.'],
         ['Keyboard', 'The arrows go through the menus. Tab goes from station to station, Enter opens one, Escape closes.'],
       ],
-      note: 'The flights of a day arrive the next morning. An account goes back 30 days.',
+      note: 'The flights of a day arrive the next morning. An account goes back to the first day of last month.',
     },
     calculation: {
       title: 'From the aircraft to the level', lead: 'No microphone anywhere. Five steps lead from a radio message to a figure on the map.',

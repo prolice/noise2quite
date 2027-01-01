@@ -45,7 +45,7 @@ public static class PlaceEndpoints
             if (asked.At <= 0 || asked.At > now) return Results.Problem("Ask for a moment in the past.", statusCode: 400);
             if (PlaceOf(airport, asked.Lat, asked.Lon) is not { } at) return TooFar();
             var (from, to) = (asked.At - minutes * 60L, Math.Min(now, asked.At + minutes * 60L));
-            if (from < await history.EarliestUtcAsync(airport, true, ct)) return Results.Problem($"The history goes back {history.MemberDays} days.", statusCode: 403);
+            if (from < await history.EarliestUtcAsync(airport, true, ct)) return Results.Problem($"The history starts on {history.FirstKept(airport):yyyy-MM-dd}.", statusCode: 403);
 
             var evidence = await places.EvidenceAsync(airport, at.Lat, at.Lon, from, to, with, ct);
             var found    = PlaceService.Rank(evidence, asked.At, from, to, with);
@@ -75,7 +75,7 @@ public static class PlaceEndpoints
                 || date >= TrackHistoryService.DateAt(airport, history.Now)) return Results.Problem("Ask for a past day, as yyyy-MM-dd.", statusCode: 400);
             if (PlaceOf(airport, asked.Lat, asked.Lon) is not { } at) return TooFar();
             var (from, to) = TrackHistoryService.PeriodOf(airport, date);
-            if (from < await history.EarliestUtcAsync(airport, true, ct)) return Results.Problem($"The history goes back {history.MemberDays} days.", statusCode: 403);
+            if (from < await history.EarliestUtcAsync(airport, true, ct)) return Results.Problem($"The history starts on {history.FirstKept(airport):yyyy-MM-dd}.", statusCode: 403);
 
             var with = await settings.GetAsync<PlaceSettings>(ct);
             var (flights, gaps) = await places.DayAsync(airport, at.Lat, at.Lon, date, ct);

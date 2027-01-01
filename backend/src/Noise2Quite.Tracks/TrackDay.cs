@@ -32,4 +32,6 @@ public interface ITrackStore
     Task<bool> HasAsync(string airport, DateOnly day, CancellationToken ct);
     /// <summary>A day is there only once it is complete. Saving it again replaces it.</summary>
     Task SaveAsync(TrackDay day, CancellationToken ct);
+    /// <summary>Makes a saved day stay as long as <see cref="KeptDays"/> says, when it would go sooner. True when it was changed.</summary>
+    Task<bool> KeepAsync(string airport, DateOnly day, CancellationToken ct) => Task.FromResult(false);
 }

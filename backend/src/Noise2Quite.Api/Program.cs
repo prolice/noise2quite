@@ -416,13 +416,13 @@ builder.Services.AddSingleton<ITrackReader>(sp =>
 {
     var o = sp.GetRequiredService<IOptions<TrackHistoryOptions>>().Value;
     // Not enabled: the routes answer 503
-    return o.Folder.Length > 0 || !o.Enabled ? new FolderTrackStore(o.Folder) : new CosmosTrackStore(HistoryContainer(o), keepDays: 0);
+    return o.Folder.Length > 0 || !o.Enabled ? new FolderTrackStore(o.Folder) : new CosmosTrackStore(HistoryContainer(o));
 });
 builder.Services.AddSingleton<INoiseDayStore>(sp =>
 {
     var o = sp.GetRequiredService<IOptions<TrackHistoryOptions>>().Value;
     var folder = o.NoiseFolder.Length > 0 ? o.NoiseFolder : o.Folder;
-    return folder.Length > 0 || !o.Enabled ? new FolderNoiseStore(folder) : new CosmosNoiseStore(HistoryContainer(o), keepDetailDays: 0);
+    return folder.Length > 0 || !o.Enabled ? new FolderNoiseStore(folder) : new CosmosNoiseStore(HistoryContainer(o));
 });
 builder.Services.AddSingleton<IRunStore>(sp =>
 {

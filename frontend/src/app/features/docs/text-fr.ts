@@ -18,7 +18,7 @@ export const DOCS_FR: DocsText = {
         ['Fenêtres', 'Déplacez-les par leur en-tête ; un double-clic les remet en place. Le menu Affichage rouvre celles que vous avez fermées. L’épingle 📌 garde à l’écran la fenêtre d’un avion ou d’une station.'],
         ['Clavier', 'Les flèches parcourent les menus. Tab passe d’une station à l’autre, Entrée en ouvre une, Échap ferme.'],
       ],
-      note: 'Les vols d’une journée arrivent le lendemain matin. Avec un compte, vous remontez à 30 jours.',
+      note: 'Les vols d’une journée arrivent le lendemain matin. Avec un compte, vous remontez au premier jour du mois précédent.',
     },
     calculation: {
       title: 'De l’avion au niveau sonore', lead: 'Aucun microphone. Cinq étapes mènent d’un message radio à un chiffre sur la carte.',

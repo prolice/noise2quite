@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Azure.Cosmos;
 
 namespace Noise2Quite.Tracks;
@@ -38,6 +39,8 @@ public interface INoiseDayStore
     Task<byte[]?> ReadDetailAsync(string series, DateOnly date, CancellationToken ct);
     /// <summary>Replaces the day.</summary>
     Task SaveAsync(string series, NoiseDay day, byte[] detail, CancellationToken ct);
+    /// <summary>Makes the seconds of the days since this one stay as long as their tracks, when they would go sooner. How many were changed.</summary>
+    Task<int> KeepAsync(string series, DateOnly from, CancellationToken ct) => Task.FromResult(0);
     Task<IReadOnlyList<NoiseDayLinks>> ReadLinksAsync(string airport, DateOnly from, CancellationToken ct);
     Task SaveLinksAsync(string airport, NoiseDayLinks links, CancellationToken ct);
 }
@@ -47,7 +50,7 @@ public interface INoiseDayStore
 /// together, so that a year is one small query; the details, much bigger, are apart and disappear
 /// with the tracks.
 /// </summary>
-public sealed class CosmosNoiseStore(Container container, int keepDetailDays, TimeProvider? time = null) : INoiseDayStore
+public sealed class CosmosNoiseStore(Container container, TimeProvider? time = null) : INoiseDayStore
 {
     /// <summary>A year, and some days for the runs that come late.</summary>
     public const int KeepDays = 400;
@@ -82,11 +85,26 @@ public sealed class CosmosNoiseStore(Container container, int keepDetailDays, Ti
     public async Task SaveAsync(string series, NoiseDay day, byte[] detail, CancellationToken ct)
     {
         // The day last: it says that both are there.
-        await Write(DetailsOf(series), new DetailDocument(Id(day.Date), DetailsOf(series), day.Source, detail, SecondsLeft(day.Date, keepDetailDays)));
+        await Write(DetailsOf(series), new DetailDocument(Id(day.Date), DetailsOf(series), day.Source, detail, KeptDays.SecondsLeft(day.Date, time)));
         await Write(DaysOf(series), new DayDocument(Id(day.Date), DaysOf(series), day.Source, day.Hours, day.Lden_dB, day.PassCount, SecondsLeft(day.Date, KeepDays)));
 
         Task Write<T>(string partition, T document) => container.UpsertItemAsync(document, new PartitionKey(partition),
             new ItemRequestOptions { EnableContentResponseOnWrite = false }, ct);
+    }
+
+    public sealed record DetailEnd(string Id, int Ttl, [property: JsonPropertyName("_ts")] long WrittenUtc);
+
+    public async Task<int> KeepAsync(string series, DateOnly from, CancellationToken ct)
+    {
+        var ending = new List<DateOnly>();
+        using (var pages = container.GetItemQueryIterator<DetailEnd>(
+            new QueryDefinition("SELECT c.id, c.ttl, c._ts FROM c WHERE c.id >= @from").WithParameter("@from", Id(from)),
+            requestOptions: new QueryRequestOptions { PartitionKey = new PartitionKey(DetailsOf(series)), MaxItemCount = -1 }))
+            while (pages.HasMoreResults)
+                ending.AddRange((await pages.ReadNextAsync(ct)).Select(d => (Date: DateOnly.ParseExact(d.Id, "yyyy-MM-dd"), d.WrittenUtc, d.Ttl))
+                    .Where(d => KeptDays.EndsTooSoon(d.Date, d.WrittenUtc, d.Ttl, time)).Select(d => d.Date));
+        foreach (var date in ending) await CosmosTrackStore.KeepItemAsync(container, Id(date), DetailsOf(series), KeptDays.SecondsLeft(date, time), ct);
+        return ending.Count;
     }
 
     public sealed record LinksDocument(string Id, string Day, NoiseDayLinks Links, int Ttl);

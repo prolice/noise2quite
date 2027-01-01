@@ -46,7 +46,7 @@ public sealed class AirportReportService(
             return [a.Lat, a.Lon, b.Lat, b.Lon];
         }
         return new AirportReportHead(airport.Icao, airport.Name, airport.Timezone, airport.Lat, airport.Lon, map?.Runways.Select(Ends).ToList() ?? [],
-            Enumerable.Range(1, history.MemberDays).Select(back => today.AddDays(-back)).Reverse().ToList(),
+            Enumerable.Range(1, history.MemberDays(airport)).Select(back => today.AddDays(-back)).Reverse().ToList(),
             Stations().Select(p =>
             {
                 var cone = points.ConeOf(p);
@@ -59,7 +59,7 @@ public sealed class AirportReportService(
     {
         var airport = airports.Current;
         var today   = TrackHistoryService.DateAt(airport, history.Now);
-        if (date >= today || date < today.AddDays(-history.MemberDays)) return null;
+        if (date >= today || date < history.FirstKept(airport)) return null;
 
         var (from, to) = TrackHistoryService.PeriodOf(airport, date);
         var reading = Stations().Select(async p => (p.Id, Data: await noise.ReadDetailAsync(points.SeriesOf(airport.Icao, p), date, ct))).ToList();

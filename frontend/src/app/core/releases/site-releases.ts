@@ -6,6 +6,13 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.53.0-alpha', date: '2027-01-01', title: 'This month and the last',
+    changes: [
+      { kind: 'better', text: 'The past goes back to the first day of last month, instead of 30 days: one whole calendar month is always there, with the present one.' },
+      { kind: 'new', text: 'Administrators, Night runs > Noise: choose several days and several stations, or all of them, and compute their noise again in one go. Click the heads of the columns and of the rows, or draw over the cells.' },
+    ],
+  },
+  {
     version: '0.52.0-alpha', date: '2027-01-01', title: 'How far, how high, how loud',
     changes: [
       { kind: 'new', text: 'Window of an address: choose an aircraft on the map, and see it cross the sky above the address, in the true directions and in the light of that hour. The window gives the noise that this aircraft alone makes there, how long until the loudest moment, its distance on the ground and in a straight line, its height, its angle above the horizon and where to look. Slide along the curve of the noise to see another moment of the pass, in the replay and in the tracks of a day. On the map a line joins the two, in the colour of the noise.' },
