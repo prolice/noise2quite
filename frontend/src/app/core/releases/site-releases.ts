@@ -6,6 +6,10 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.44.0-alpha', date: '2027-01-01', title: 'Late at the source, or here?',
+    changes: [{ kind: 'new', text: 'Administrators: in Night runs, a day that adsb.lol has not published yet has its own sign (⏳, violet), with the time of the last look. The amber sign stays for what is not processed on our side.' }],
+  },
+  {
     version: '0.43.0-alpha', date: '2026-12-31', title: 'Routes loaded from the page Airports',
     changes: [{ kind: 'new', text: 'Administrators: the published routes of an airport are loaded with a button of the page Airports, step Optional. A file whose departures start at another airport is refused.' }],
   },

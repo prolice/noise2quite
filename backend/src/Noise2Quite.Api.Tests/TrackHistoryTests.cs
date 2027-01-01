@@ -837,6 +837,43 @@ public class TrackHistoryTests
         (await End(1)).Should().Be("[Run] Everything is there.");
     }
 
+    [Fact]
+    public async Task ADayWithoutFlights_SaysWhetherTheSourceOrTheAgentLacksIt()
+    {
+        using var history = new History([Fly(Midnight(1) + 43200, -27, 26.1, 2500, 2500)], saved: day => day < Today.AddDays(-1));
+        var admin = await history.Api.SignInAsync("admin", "Admin123!");
+        var store = history.Api.Services.GetRequiredService<IRunStore>();
+        async Task<JsonElement> Yesterday()
+        {
+            await admin.GetAsync("/api/admin/nights/runs");          // the console notices that a run has ended
+            return (await admin.GetFromJsonAsync<JsonElement>("/api/admin/nights?days=7")).GetProperty("days")[6].GetProperty("lack");
+        }
+        (await Yesterday()).GetProperty("kind").GetString().Should().Be("NotRead");
+
+        var now = DateTime.UtcNow;
+        await store.SaveAsync(new NightRun(CosmosRunStore.IdOf(now), null, now, now, now, RunState.Done, null, 1,
+            [new RunStep(RunKind.Flights, Today.AddDays(-1), RunState.Skipped, 0, 1, "The archive is not published.", "EBLG")], []), default);
+        var lack = await Yesterday();
+        lack.GetProperty("kind").GetString().Should().Be("NotPublished", "the archive of a day is the same for every airport");
+        lack.GetProperty("lookedUtc").GetDateTime().Should().BeCloseTo(now, TimeSpan.FromSeconds(1));
+    }
+
+    [Theory]
+    [InlineData("31:Skipped", LackKind.NotPublished)]
+    [InlineData("", LackKind.NotRead)]
+    [InlineData("31:Failed", LackKind.Failed)]
+    [InlineData("31:Skipped 31:Failed", LackKind.NotPublished)]      // the latest first
+    [InlineData("31:Failed@EBLG", LackKind.NotRead)]                 // that of another airport
+    [InlineData("30:Skipped", LackKind.NotRead)]
+    public void TheLastLook_SaysWhyADayLacks(string steps, LackKind kind)
+    {
+        var at   = new DateTime(2027, 1, 1, 10, 30, 0, DateTimeKind.Utc);
+        var runs = steps.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(s => s.Split(':', '@')).Select((s, i) => new NightRun($"{i}", null, at, at.AddDays(-i), at, RunState.Done, null, 1,
+            [new RunStep(RunKind.Flights, new DateOnly(2026, 12, int.Parse(s[0])), Enum.Parse<RunState>(s[1]), 0, 1, null, s.Length > 2 ? s[2] : "EBCI")], null)).ToList();
+        NightConsoleService.LackOf([new DateOnly(2026, 12, 31)], runs, "EBCI")!.Kind.Should().Be(kind);
+        NightConsoleService.LackOf([], runs, "EBCI").Should().BeNull();
+    }
+
     /// <summary>The site writes the request with the options of the database, Azure Functions reads it with its own.</summary>
     [Fact]
     public void ARequest_IsReadByTheTrigger()

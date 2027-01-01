@@ -17,7 +17,7 @@
       @for (x of tabs(); track x.id) {
         <button type="button" role="tab" [id]="'tab-' + x.id" [attr.aria-selected]="tab() === x.id" [tabindex]="tab() === x.id ? 0 : -1" aria-controls="night-panel" (click)="go(x.id)">
           <span class="tabs__name">{{ x.name }}</span>
-          <span class="tabs__say" [attr.data-state]="x.state">{{ x.state === 'ok' ? '✓ ' : x.state === 'bad' ? '⚠ ' : x.state === 'run' ? '● ' : '' }}{{ x.say }}</span>
+          <span class="tabs__say" [attr.data-state]="x.state">{{ x.state === 'ok' ? '✓ ' : x.state === 'bad' ? '⚠ ' : x.state === 'wait' ? '⏳ ' : x.state === 'run' ? '● ' : '' }}{{ x.say }}</span>
         </button>
       }
     </div>
@@ -65,7 +65,7 @@
                   <path class="ray__hit" [attr.d]="r.hit" />
                   @for (p of r.parts; track p.source) {
                     <path [attr.d]="p.d" [attr.data-source]="p.source" [attr.data-state]="p.state" />
-                    @if (p.state !== 'ok') { <text [attr.x]="p.x" [attr.y]="p.y + 4" text-anchor="middle">{{ p.state === 'bad' ? '!' : '~' }}</text> }
+                    @if (p.state !== 'ok') { <text [attr.x]="p.x" [attr.y]="p.y + 4" text-anchor="middle">{{ p.state === 'bad' ? '!' : p.state === 'wait' ? '⏳' : '~' }}</text> }
                   }
                 </g>
               }
@@ -76,9 +76,13 @@
 
           <div class="hero__main">
             <p class="hero__say">
-              @if (missing() === 0) { ✓ {{ 'Every night is there: {0} stations over {1} days.' | t:o.stations.length:o.days.length }} }
-              @else { ⚠ {{ '{0} station-day(s) missing{1}.' | t:missing():(daysWithoutFlights() ? (', ' + ('{0} day(s) without all their flights' | t:daysWithoutFlights())) : '') }} }
+              @if (!ours().cells && !ours().days) { ✓ @if (late().days) { {{ 'Everything that is published has been processed.' | t }} } @else { {{ 'Every night is there: {0} stations over {1} days.' | t:o.stations.length:o.days.length }} } }
+              @else { ⚠ {{ '{0} station-day(s) missing{1}.' | t:ours().cells:(ours().days ? (', ' + ('{0} day(s) without all their flights' | t:ours().days)) : '') }} }
             </p>
+            @if (late().days) {
+              <p class="hero__say hero__wait">⏳ <b>{{ (late().days === 1 ? ('{0} is not published yet by adsb.lol.' | t:(late().first | date:'d MMMM')) : ('{0} days are not published yet by adsb.lol.' | t:late().days)) }}</b>
+                {{ 'Nothing to do: the agent looks for it again at each run.' | t }} @if (late().looked; as at) { {{ 'Last look: {0}.' | t:(at | date:'d MMM HH:mm') }} }</p>
+            }
             <p class="hero__say">
               @if (tracks().days) { ⚠ {{ 'Tracks missing on {0} day(s): {1} aircraft{2}.' | t:(tracks().days):(tracks().aircraft):(tracks().days > 1 ? (', ' + ('the most on {0} ({1})' | t:((tracks().worst!.date | date:'d MMM')):(tracks().worst!.missing))) : (' ' + ('on {0}' | t:((tracks().worst!.date | date:'d MMM'))))) }}
                 @if (tracks().old) { {{ '“Read flights again” rebuilds most of them.' | t }} } }
@@ -95,12 +99,12 @@
               <article class="day" aria-live="polite">
                 <h2>{{ d.date | date:'EEEE d MMMM' }}</h2>
                 <ul>
-                  @for (s of d.says; track s.source) { <li [attr.data-state]="s.state"><b>{{ s.state === 'ok' ? '✓' : s.state === 'bad' ? '⚠' : '~' }} {{ s.name }}</b> {{ s.say }}</li> }
+                  @for (s of d.says; track s.source) { <li [attr.data-state]="s.state"><b>{{ signs[s.state] }} {{ s.name }}</b> {{ s.say }}</li> }
                 </ul>
                 <div class="hero__do">
                   <a class="b b--main" routerLink="/map" [queryParams]="replayOf(d.date)">▶ {{ 'Watch the replay' | t }}</a>
                   <a class="b b--ghost" routerLink="/map" [queryParams]="{ mode: 'tracks', day: d.date }">{{ 'Its tracks on the map' | t }}</a>
-                  @if (canAsk && d.fix) { <button type="button" class="b b--ghost" (click)="fix(d)" [disabled]="busy() || sending() || !!runsError()">↻ {{ d.fix === 'catch' ? ('Catch up this day' | t) : ('Repair this day' | t) }}</button> }
+                  @if (canAsk && d.fix) { <button type="button" class="b b--ghost" (click)="fix(d)" [disabled]="busy() || sending() || !!runsError()">↻ {{ d.fix === 'catch' ? ('Catch up this day' | t) : d.fix === 'look' ? ('Look for it again' | t) : ('Repair this day' | t) }}</button> }
                 </div>
               </article>
             }
@@ -123,7 +127,7 @@
         <section class="card">
           <header class="card__head">
             <div><h2>{{ 'Days to look at' | t }}</h2><p>{{ toLook().length ? ((toLook().length === 1 ? '{0} of {1} days lacks something.' : '{0} of {1} days lack something.') | t:toLook().length:o.days.length) : ('✓ Nothing is missing over this period.' | t) }}</p></div>
-            @if (canAsk && missing()) {
+            @if (canAsk && (ours().cells || ours().days)) {
               <button type="button" class="b b--main" (click)="catchUp()" [disabled]="busy() || sending() || !!runsError()"
                       [title]="'Reads the missing flights and computes the missing noise. Nothing that exists is changed.' | t">▶ {{ 'Catch up what is missing' | t }}</button>
             }
@@ -131,9 +135,9 @@
           <ul class="look-at">
             @for (d of toLook(); track d.date) {
               <li><b>{{ d.date | date:'EEE d MMM' }}</b>
-                <span>@for (s of d.says; track s.source) { @if (s.state !== 'ok') { <button type="button" [attr.data-state]="s.state" (click)="showDay(d.date); go(s.source)">{{ s.state === 'bad' ? '⚠' : '~' }} {{ s.name }}{{ colon() }}{{ s.say }}</button> } }</span>
+                <span>@for (s of d.says; track s.source) { @if (s.state !== 'ok') { <button type="button" [attr.data-state]="s.state" (click)="showDay(d.date); go(s.source)">{{ signs[s.state] }} {{ s.name }}{{ colon() }}{{ s.say }}</button> } }</span>
                 <span class="look-at__do"><a class="b" routerLink="/map" [queryParams]="replayOf(d.date)" [attr.aria-label]="'Replay of {0}' | t:d.date">▶ {{ 'Replay' | t }}</a>
-                  @if (canAsk && d.fix) { <button type="button" class="b" (click)="fix(d)" [disabled]="busy() || sending() || !!runsError()">↻ {{ d.fix === 'catch' ? ('Catch up' | t) : ('Repair' | t) }}</button> }</span></li>
+                  @if (canAsk && d.fix) { <button type="button" class="b" (click)="fix(d)" [disabled]="busy() || sending() || !!runsError()">↻ {{ d.fix === 'catch' ? ('Catch up' | t) : d.fix === 'look' ? ('Look for it again' | t) : ('Repair' | t) }}</button> }</span></li>
             }
           </ul>
         </section>
@@ -151,16 +155,16 @@
                     @if (d.missing) { <i class="cell--none" [style.height.%]="d.missing / mostFlights() * 82"></i> }
                     @if (d.rebuilt) { <i class="k-rebuilt" [style.height.%]="d.rebuilt / mostFlights() * 82"></i> }
                     <i class="k-noise" [style.height.%]="(d.flights - (d.rebuilt ?? 0)) / mostFlights() * 82" [style.animation-delay.ms]="i * 18"></i></span>
-                  <span class="col__state" [class.cell--none]="d.missing || !d.saved">{{ d.missing || (d.saved ? '✓' : '!') }}</span>
+                  <span class="col__state" [class.cell--none]="d.missing || !d.saved && !waits(d)" [class.cell--wait]="!d.missing && waits(d)">{{ d.missing || (d.saved ? '✓' : waits(d) ? '⏳' : '!') }}</span>
                   <span class="col__day">{{ d.date | date:'EEEEE' }}<br />{{ d.date | date:'d' }}</span></button></li>
               }
             </ol>
           </div>
-          <ul class="legend"><li><i class="k-noise"></i>{{ 'flights recorded' | t }}</li><li><i class="k-rebuilt"></i>{{ 'rebuilt from the positions received' | t }}</li><li><i class="cell--none">!</i>{{ 'aircraft seen, without a track' | t }}</li></ul>
+          <ul class="legend"><li><i class="k-noise"></i>{{ 'flights recorded' | t }}</li><li><i class="k-rebuilt"></i>{{ 'rebuilt from the positions received' | t }}</li><li><i class="cell--none">!</i>{{ 'aircraft seen, without a track' | t }}, {{ 'or day not processed on our side' | t }}</li><li><i class="cell--wait">⏳</i>{{ 'not published yet by adsb.lol' | t }}</li></ul>
           @if (trackDay(); as d) {
             <div class="detail">
               <h3>{{ d.date | date:'EEEE d MMMM' }}</h3>
-              <dl><div><dt>{{ 'Flights' | t }}</dt><dd>{{ d.flights }}{{ d.saved ? '' : (', not all saved' | t) }}</dd></div><div><dt>{{ 'Day recorded' | t }}</dt><dd>{{ d.recorded * 100 | number:'1.0-0' }} %</dd></div>
+              <dl><div><dt>{{ 'Flights' | t }}</dt><dd>{{ d.flights }}{{ d.saved ? '' : ', ' + why(d) }}</dd></div><div><dt>{{ 'Day recorded' | t }}</dt><dd>{{ d.recorded * 100 | number:'1.0-0' }} %</dd></div>
                 <div><dt>{{ 'Rebuilt' | t }}</dt><dd>{{ d.rebuilt ?? ('not tried' | t) }}</dd></div><div><dt>{{ 'Without a track' | t }}</dt><dd>{{ d.missing }}</dd></div></dl>
               @if (d.missing) { <p>{{ d.rebuilt == null ? ('Reading the flights again rebuilds most of them.' | t) : ('Too few positions were received to rebuild them.' | t) }}</p> }
               <div class="detail__do"><a class="b b--main" routerLink="/map" [queryParams]="replayOf(d.date)">▶ {{ 'Watch the replay' | t }}</a><a class="b" routerLink="/map" [queryParams]="{ mode: 'tracks', day: d.date }">{{ 'Its tracks on the map' | t }}</a>
@@ -186,8 +190,8 @@
             <thead>
               <tr><th scope="col">{{ 'Station' | t }}</th>
                 @for (d of o.days; track d.date; let i = $index) {
-                  <th scope="col"><button type="button" (click)="pick(i, null, $event)" [class.off]="!d.saved"
-                      [title]="(('{0} · {1} flights · {2}{3}' | t:d.date:d.flights:((d.saved ? ('all saved' | t) : ('flights not all saved' | t))):((d.missing ? (' · ' + ('{0} aircraft without a track' | t:d.missing)) : ''))))">
+                  <th scope="col"><button type="button" (click)="pick(i, null, $event)" [class.off]="!d.saved && !waits(d)" [class.late]="waits(d)"
+                      [title]="(('{0} · {1} flights · {2}{3}' | t:d.date:d.flights:((d.saved ? ('all saved' | t) : why(d))):((d.missing ? (' · ' + ('{0} aircraft without a track' | t:d.missing)) : ''))))">
                     <small>{{ d.date | date:'EEEEE' }}</small>{{ d.date | date:'d' }}</button></th>
                 }
               </tr>
@@ -196,10 +200,10 @@
               @for (s of stations(); track s.id; let r = $index) {
                 <tr><th scope="row"><button type="button" (click)="pickStation(s.id)" [title]="s.name"><b>{{ s.id }}</b> {{ s.name }}</button></th>
                   @for (c of s.days; track $index; let i = $index) {
-                    <td><button type="button" class="cell" [attr.data-cell]="r + '-' + i" [attr.data-step]="c ? stepOf(c) : null" [class.cell--none]="!c"
+                    <td><button type="button" class="cell" [attr.data-cell]="r + '-' + i" [attr.data-step]="c ? stepOf(c) : null" [class.cell--none]="!c && !waits(o.days[i])" [class.cell--wait]="!c && waits(o.days[i])"
                         [class.cell--on]="isChosen(i, s.id)" [style.animation-delay.ms]="i * 14 + r * 10" [tabindex]="tabOf(r, i)"
-                        [title]="labelOf(s.name, o.days[i].date, c)" [attr.aria-label]="labelOf(s.name, o.days[i].date, c)" [attr.aria-pressed]="isChosen(i, s.id)"
-                        (click)="focus.set([r, i]); pick(i, s.id, $event)" (keydown)="move($event, r, i)">{{ c ? textOf(c) : '!' }}</button></td>
+                        [title]="labelOf(s.name, o.days[i], c)" [attr.aria-label]="labelOf(s.name, o.days[i], c)" [attr.aria-pressed]="isChosen(i, s.id)"
+                        (click)="focus.set([r, i]); pick(i, s.id, $event)" (keydown)="move($event, r, i)">{{ c ? textOf(c) : waits(o.days[i]) ? '⏳' : '!' }}</button></td>
                   }
                 </tr>
               } @empty { <tr><td class="empty" [attr.colspan]="o.days.length + 1">✓ {{ 'No station has a gap over this period.' | t }}</td></tr> }
@@ -208,7 +212,8 @@
         </div>
         <ul class="legend">
           @for (l of legend(); track l; let i = $index) { <li><i [attr.data-step]="i"></i>{{ l }}</li> }
-          <li><i class="cell--none">!</i>{{ 'not computed' | t }}</li>
+          <li><i class="cell--none">!</i>{{ 'not computed on our side' | t }}</li>
+          <li><i class="cell--wait">⏳</i>{{ 'not published yet by adsb.lol' | t }}</li>
         </ul>
       </section>
 
@@ -304,7 +309,7 @@
           <ol class="metar__days" [style.--n]="o.days.length">
             @for (m of metars(); track m.date) {
               <li><small aria-hidden="true">{{ m.date | date:'EEEEE' }}<br />{{ m.date | date:'d' }}</small>
-                <button type="button" class="cell" [class.metar--all]="m.whole === m.expected" [class.cell--none]="m.whole < m.expected" [class.cell--on]="m.date === metarDay()?.date"
+                <button type="button" class="cell" [class.metar--all]="m.whole === m.expected" [class.cell--none]="m.whole < m.expected && !m.late" [class.cell--wait]="m.whole < m.expected && m.late" [class.cell--on]="m.date === metarDay()?.date"
                         [attr.aria-pressed]="m.date === metarDay()?.date" [attr.aria-label]="'{0}: {1} whole reports of {2}' | t:m.date:m.whole:m.expected" [title]="'{0}: {1} whole reports of {2}' | t:m.date:m.whole:m.expected"
                         (click)="showDay(m.date)">{{ m.whole }}</button></li>
             }
@@ -341,6 +346,7 @@
               @if (c.cell; as v) { · {{ '{0} · {1} passes' | t:(v.lden_dB === null ? ('no noise' | t) : ('Lden {0} dB' | t:v.lden_dB)):v.passes }} }
               @if (c.day; as d) { · {{ '{0} flights, {1} % of the day recorded{2}{3}' | t:d.flights:(d.recorded * 100 | number:'1.0-0'):(d.missing ? (' · ' + ('{0} aircraft without a track' | t:d.missing)) : ''):(d.rebuilt ? (' · ' + ('{0} rebuilt' | t:d.rebuilt)) : '') }} }</span>
             @if (sure()) { <em>⚠ {{ 'This downloads the archives again (about 3.5 GB per day, {0}) and replaces the flights and the noise of all stations.' | t:c.flightTime }}</em> }
+            @else if (c.late) { <em>⏳ {{ 'adsb.lol has not published all the flights of this choice yet: their noise comes after.' | t }}</em> }
             @else if (!c.saved) { <em>⚠ {{ 'Some flights are not saved: catch up, or read them again, before the noise.' | t }}</em> }
           </div>
           @if (c.day) { <a class="b" routerLink="/map" [queryParams]="replayOf(c.from)">▶ {{ 'Replay' | t }}</a> }

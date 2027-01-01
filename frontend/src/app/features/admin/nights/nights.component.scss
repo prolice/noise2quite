@@ -1,14 +1,14 @@
 // Colours: sequential blue for the levels, orange beside it, status colours always with an icon.
 :host {
   --page: #f1f5f9; --card: #fff; --ink: #0f172a; --soft: #526077; --line: #e2e8f0; --raised: #f1f5f9;
-  --noise: #257de0; --traffic: #94a3b8; --good: #0b7a1c; --bad: #c22f30; --warn: #8a5a00; --warn-bg: #fff7e0;
+  --noise: #257de0; --traffic: #94a3b8; --good: #0b7a1c; --bad: #c22f30; --warn: #8a5a00; --warn-bg: #fff7e0; --wait: #5b3fb0; --wait-bg: #efeaff;
   --s0: #e6f0fd; --s1: #b6d5f8; --s2: #84b9f3; --s3: #338ced; --s4: #1b64be; --s5: #0e3d7e;
   --t0: #1e3a5f; --t1: #10305a; --t2: #0b2545; --t3: #04162e; --t4: #fff; --t5: #fff;
   --evening: rgba(251, 179, 21, .16); --night: rgba(51, 65, 120, .14);
 }
 :host([data-look='dark']) {
   --page: #0b1120; --card: #141c2e; --ink: #e8eef8; --soft: #9fb0c9; --line: #263249; --raised: #1d2840;
-  --noise: #519ced; --traffic: #71819b; --good: #4fd063; --bad: #ff8b8b; --warn: #fbc84f; --warn-bg: #33290f;
+  --noise: #519ced; --traffic: #71819b; --good: #4fd063; --bad: #ff8b8b; --warn: #fbc84f; --warn-bg: #33290f; --wait: #c4b2ff; --wait-bg: #2a2150;
   --s0: #1a2740; --s1: #153e70; --s2: #1757ac; --s3: #2f86e6; --s4: #84b9f3; --s5: #d3e7fe;
   --t0: #b6c7e0; --t1: #dbe9fb; --t2: #fff; --t3: #04162e; --t4: #06203f; --t5: #06203f;
   --evening: rgba(251, 179, 21, .12); --night: rgba(130, 150, 255, .14);
@@ -51,22 +51,22 @@ button { font-family: inherit; }
 .tabs {
   display: flex; gap: .3rem; overflow-x: auto; padding: 4px; border-radius: 13px; background: var(--card); border: 1px solid var(--line); scrollbar-width: none;
   button { flex: 1 0 auto; padding: .5rem .9rem; border: 0; border-radius: 9px; background: none; color: var(--soft); text-align: left; cursor: pointer; transition: background .2s; &:hover { background: var(--raised); } }
-  button[aria-selected='true'] { background: linear-gradient(135deg, #14235a, #1d4ed8); color: #fff; box-shadow: 0 4px 14px rgba(29, 78, 216, .35); .tabs__say { color: #dbe7ff; } .tabs__say[data-state='bad'] { color: #ffcf73; } }
+  button[aria-selected='true'] { background: linear-gradient(135deg, #14235a, #1d4ed8); color: #fff; box-shadow: 0 4px 14px rgba(29, 78, 216, .35); .tabs__say { color: #dbe7ff; } .tabs__say[data-state='bad'] { color: #ffcf73; } .tabs__say[data-state='wait'] { color: #dccfff; } }
   &__name { display: block; font-size: .86rem; font-weight: 700; }
-  &__say { font-size: .7rem; font-variant-numeric: tabular-nums; white-space: nowrap; &[data-state='ok'] { color: var(--good); } &[data-state='bad'] { color: var(--warn); } &[data-state='run'] { color: var(--noise); } }
+  &__say { font-size: .7rem; font-variant-numeric: tabular-nums; white-space: nowrap; &[data-state='ok'] { color: var(--good); } &[data-state='bad'] { color: var(--warn); } &[data-state='wait'] { color: var(--wait); } &[data-state='run'] { color: var(--noise); } }
 }
 .panel { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); animation: rise .25s; }
 a.b { text-decoration: none; }
 .look-at {
   > li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .9rem; padding: .55rem 0; border-top: 1px solid var(--line); font-size: .8rem; > b { width: 84px; } > span { display: flex; flex-wrap: wrap; gap: .4rem; } > span:nth-child(2) { flex: 1 1 260px; } }
-  [data-state] { padding: .25rem .6rem; border: 0; border-radius: 8px; background: var(--warn-bg); color: var(--warn); font-size: .75rem; text-align: left; cursor: pointer; &:hover { text-decoration: underline; } } [data-state='part'] { background: var(--raised); color: var(--soft); }
+  [data-state] { padding: .25rem .6rem; border: 0; border-radius: 8px; background: var(--warn-bg); color: var(--warn); font-size: .75rem; text-align: left; cursor: pointer; &:hover { text-decoration: underline; } } [data-state='part'] { background: var(--raised); color: var(--soft); } [data-state='wait'] { background: var(--wait-bg); color: var(--wait); }
   .b { padding: .35rem .7rem; font-size: .75rem; }
 }
 .cols { display: grid; grid-template-columns: repeat(var(--n), minmax(28px, 1fr)); gap: 3px; padding: 3px; }
 .col {
   display: block; width: 100%; padding: 3px 2px; border: 0; border-radius: 8px; background: none; color: var(--soft); font-size: .68rem; cursor: pointer; &:hover { background: var(--raised); } &[aria-pressed='true'] { background: var(--raised); box-shadow: 0 0 0 2px var(--noise); }
   &__plot { display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; height: 190px; small { font-size: .66rem; font-variant-numeric: tabular-nums; } i { display: block; min-height: 2px; border-radius: 3px; transform-origin: bottom; } .k-noise { animation: grow .6s cubic-bezier(.2, .8, .2, 1) backwards; } }
-  &__state { display: block; margin: 5px 0 3px; border-radius: 5px; line-height: 20px; font-weight: 700; &:not(.cell--none) { color: var(--good); } } &__day { line-height: 1.25; }
+  &__state { display: block; margin: 5px 0 3px; border-radius: 5px; line-height: 20px; font-weight: 700; &:not(.cell--none, .cell--wait) { color: var(--good); } } &__day { line-height: 1.25; }
 }
 .k-rebuilt { background: var(--s2); }
 .detail {
@@ -102,7 +102,7 @@ a.b { text-decoration: none; }
   &:hover path[data-source] { opacity: 1; filter: brightness(1.2); }
   &--on path[data-source] { opacity: 1; filter: drop-shadow(0 0 5px currentColor) brightness(1.15); } &--on .ray__hit { fill: rgba(255, 255, 255, .13); stroke: #fff; stroke-width: 1.5; }
   &:focus-visible .ray__hit { stroke: #fff; stroke-width: 3; }
-  path[data-state='part'], path[data-state='bad'] { fill: #ffb224; opacity: 1; } path[data-state='part'] { fill: #d9b36a; } path[data-state='bad'] { animation: alert 1.8s ease-in-out infinite; }
+  path[data-state='part'], path[data-state='bad'] { fill: #ffb224; opacity: 1; } path[data-state='part'] { fill: #d9b36a; } path[data-state='bad'] { animation: alert 1.8s ease-in-out infinite; } path[data-state='wait'] { fill: #a78bfa; opacity: .75; }
 }
 // One hue in three shades: the ring and the name tell the source, and amber stays for what is missing.
 [data-source='tracks'] { --own: #3987e5; } [data-source='weather'] { --own: #82b8f7; } [data-source='noise'] { --own: #d2e5ff; }
@@ -115,7 +115,7 @@ path[data-source] { fill: var(--own); color: var(--own); }
 }
 .day {
   padding: .9rem 1rem; border-radius: 12px; background: rgba(5, 10, 24, .45); border: 1px solid rgba(255, 255, 255, .14);
-  ul { display: flex; flex-wrap: wrap; gap: .25rem 1.2rem; margin: .4rem 0 .8rem; font-size: .8rem; color: #dbe7ff; } li[data-state='bad'], li[data-state='part'] { color: #ffcf73; }
+  ul { display: flex; flex-wrap: wrap; gap: .25rem 1.2rem; margin: .4rem 0 .8rem; font-size: .8rem; color: #dbe7ff; } li[data-state='bad'], li[data-state='part'] { color: #ffcf73; } li[data-state='wait'] { color: #dccfff; }
 }
 .tiles {
   grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .6rem;
@@ -169,7 +169,7 @@ path[data-source] { fill: var(--own); color: var(--own); }
   width: 100%; border-spacing: 2px; border-collapse: separate; font-size: .7rem;
   button { border: 0; cursor: pointer; font-size: inherit; }
   th { padding: 0; font-weight: 500; color: var(--soft); }
-  thead button { width: 100%; padding: .15rem 0; border-radius: 5px; background: none; color: inherit; small { display: block; font-size: .6rem; opacity: .75; } &:hover { background: var(--raised); color: var(--ink); } &.off { color: var(--warn); text-decoration: underline wavy; } }
+  thead button { width: 100%; padding: .15rem 0; border-radius: 5px; background: none; color: inherit; small { display: block; font-size: .6rem; opacity: .75; } &:hover { background: var(--raised); color: var(--ink); } &.off { color: var(--warn); text-decoration: underline wavy; } &.late { color: var(--wait); text-decoration: underline dotted; } }
   th:first-child { position: sticky; left: 0; z-index: 1; background: var(--card); text-align: left; }
   tbody th button { width: 170px; padding: .25rem .4rem; border-radius: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; background: none; color: inherit; b { color: var(--ink); } &:hover { background: var(--raised); } }
   td { padding: 0; }
@@ -181,6 +181,9 @@ path[data-source] { fill: var(--own); color: var(--own); }
   &--on { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--ink); position: relative; z-index: 1; }
 }
 .cell--none, .cell.cell--none { background: var(--warn-bg) repeating-linear-gradient(45deg, transparent 0 4px, rgba(251, 179, 21, .35) 4px 6px); color: var(--warn); font-weight: 800; }
+// Late at the source, not here: another colour, dots and not lines.
+.cell--wait, .cell.cell--wait { background: var(--wait-bg) radial-gradient(circle, color-mix(in srgb, var(--wait) 45%, transparent) 1px, transparent 1.5px) 0 0 / 6px 6px; color: var(--wait); }
+.hero__wait { color: #dccfff; }
 
 // ── Weather ──
 .metar {

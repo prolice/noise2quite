@@ -105,6 +105,33 @@ describe('AdminNightsComponent', () => {
     expect(text(f)).toContain('21 aircraft without a track');
   });
 
+  it('tells a day late at the source from a day not processed here', () => {
+    const text = (f: ReturnType<typeof make>) => (f.nativeElement as HTMLElement).textContent!.replace(/\s+/g, ' ');
+    const none = (kind: 'NotPublished' | 'Failed' | 'NotRead') => {
+      const o = overview(false);
+      Object.assign(o.days[4], { saved: false, flights: 0, stations: 0, metar: '0'.repeat(48), lack: { kind, lookedUtc: '2026-12-25T10:30:00Z' } });
+      o.stations.forEach(s => s.days[4] = null);
+      api.getNights.mockReturnValue(of(o));
+      return make();
+    };
+    let f = none('NotPublished');
+    expect(text(f)).toContain('24 December is not published yet by adsb.lol.');
+    expect(text(f)).toContain('Everything that is published has been processed.');
+    expect(f.componentInstance.tabs()[0].state).toBe('wait');
+    expect(button(f, 'Catch up what is missing')).toBeUndefined();
+    button(f, 'Look for it again').click();
+    expect(api.askNightRun).toHaveBeenCalledWith(expect.objectContaining({ from: '2026-12-24', to: '2026-12-24', onlyMissing: true }));
+    f.componentInstance.go('noise'); f.detectChanges();
+    expect([f.nativeElement.querySelectorAll('td .cell--wait').length, f.nativeElement.querySelectorAll('td .cell--none').length]).toEqual([2, 0]);
+
+    f = none('Failed');
+    expect(text(f)).toContain('reading failed on our side'); expect(text(f)).not.toContain('adsb.lol');
+    expect(button(f, 'Catch up what is missing')).toBeDefined();
+    f.componentInstance.go('noise'); f.detectChanges();
+    expect([f.nativeElement.querySelectorAll('td .cell--wait').length, f.nativeElement.querySelectorAll('td .cell--none').length]).toEqual([0, 2]);
+    expect(text(none('NotRead'))).toContain('not processed yet on our side');
+  });
+
   it('shows the gaps and catches up over the period', () => {
     const f = make('noise');
     expect(f.nativeElement.querySelectorAll('td .cell--none')).toHaveLength(1);
