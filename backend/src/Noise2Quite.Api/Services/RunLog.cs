@@ -50,6 +50,9 @@ public sealed class RunLog : IRunProgress, IAsyncDisposable
         _saving = SaveOftenAsync();
     }
 
+    /// <summary>A day could not be done yet, without any error: its archive is not published.</summary>
+    public bool Waits { get { lock (_steps) return _steps.Any(s => s.State == RunState.Skipped); } }
+
     public void Plan(int steps) => Change(() => _planned += steps);
     public void Start(RunKind kind, DateOnly date, string airport) => Change(() => _now = (kind, date, airport, DateTime.UtcNow));
     public void End(RunState state, int count, string? message = null) => Change(() =>

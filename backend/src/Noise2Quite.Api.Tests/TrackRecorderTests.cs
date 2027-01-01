@@ -256,6 +256,27 @@ public class TrackRecorderTests
         web.Calls.Count(u => u.Host.Contains("mesonet")).Should().Be(1);
     }
 
+    /// <summary>The archives of 31 December 2024 and 2025 were published in the repository of the next year.</summary>
+    [Theory]
+    [InlineData("2026-12-31", "globe_history_2026", true)]
+    [InlineData("2026-12-31", "globe_history_2027", true)]
+    [InlineData("2027-01-01", "globe_history_2027", true)]
+    [InlineData("2026-12-31", "globe_history_2025", false)]
+    [InlineData("2026-12-22", "globe_history_2027", false)]
+    public async Task Archive_IsFound_InTheRepositoryOfItsYear_OrOfTheNextOne(string day, string repository, bool found)
+    {
+        var web = new FakeWeb(r =>
+        {
+            if (!r.RequestUri!.AbsolutePath.Contains($"/{repository}/") || r.RequestUri.AbsolutePath[^1] != 'a') return new HttpResponseMessage(HttpStatusCode.NotFound);
+            var answer = new HttpResponseMessage(HttpStatusCode.PartialContent) { Content = new ByteArrayContent([0]) };
+            answer.Content.Headers.ContentRange = new(0, 0, 512);
+            return answer;
+        });
+        var archive = await ReadsbArchive.FindAsync(web.CreateClient(""), NullLogger.Instance, DateOnly.Parse(day), default);
+        (archive is not null).Should().Be(found);
+        if (found) archive!.Name.Should().Be($"v{day.Replace('-', '.')}-planes-readsb-prod-0");
+    }
+
     [Fact]
     public async Task DayWithoutWeather_FailsBeforeTheDownload_AndIsNotSaved()
     {

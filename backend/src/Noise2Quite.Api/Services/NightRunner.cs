@@ -46,7 +46,7 @@ public sealed class NightRunner(
                 var last = request is null ? date.AddDays(-1) : request.Flights && request.To.AddDays(1) < date ? request.To.AddDays(1) : request.To;
                 await noise.SaveAsync(request?.From ?? date.AddDays(1 - keepDays), last, again: request is { OnlyMissing: false }, request?.PointId, journal, ct);
             }, ct);
-            log.LogInformation("[Run] {End}", failed ? "Ended with errors." : "Everything is there.");
+            log.LogInformation("[Run] {End}", failed ? "Ended with errors." : journal.Waits ? "Some days are still missing: the next run looks for them again." : "Everything is there.");
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { failed = true; journal.Add("Warning", "Stopped by Azure before the end."); throw; }
         finally { await journal.CloseAsync(failed); }
