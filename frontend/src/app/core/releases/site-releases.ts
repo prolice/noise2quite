@@ -6,6 +6,15 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.45.0-alpha', date: '2027-01-01', title: 'Runways and airspace of Brussels',
+    changes: [
+      { kind: 'new', text: 'Brussels (EBBR): its three runways, its radio beacons and its airspace can be shown on the map, from the official publication of 24 December 2026.' },
+      { kind: 'better', text: 'Welcome page: every airport has a card of the same size, with all its runways.' },
+      { kind: 'fixed', text: 'Welcome page: the last day available is a whole day. It could be a day of which only the first hour was saved.' },
+      { kind: 'fixed', text: 'Route check: a departure is compared only with the routes of the runway it left. At an airport with runways side by side, it could be compared with those of the other one and be marked outside its corridor by mistake.' },
+    ],
+  },
+  {
     version: '0.44.0-alpha', date: '2027-01-01', title: 'Late at the source, or here?',
     changes: [{ kind: 'new', text: 'Administrators: in Night runs, a day that adsb.lol has not published yet has its own sign (⏳, violet), with the time of the last look. The amber sign stays for what is not processed on our side.' }],
   },

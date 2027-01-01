@@ -44,8 +44,9 @@ ul, ol { list-style: none; }
 }
 @keyframes rise { from { opacity: 0; transform: translateY(40px); } }
 
-.airports { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr); gap: 1.2rem; margin-top: 1.8rem; }
-.airport { display: grid; grid-template-columns: minmax(200px, 300px) minmax(0, 1fr); gap: 1.6rem; align-items: center; padding: 1.4rem; border: 1px solid var(--d-line); border-radius: 22px; background: var(--d-card); box-shadow: 0 24px 60px -34px rgba(15, 27, 48, .5);
+/* As many airports as there are: cards of the same width, side by side when each keeps room for its drawing and its text. */
+.airports { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 29rem), 1fr)); gap: 1.2rem; margin-top: 1.8rem; }
+.airport { display: grid; grid-template-columns: minmax(150px, 40%) minmax(0, 1fr); gap: 1.4rem; align-items: center; padding: 1.4rem; border: 1px solid var(--d-line); border-radius: 22px; background: var(--d-card); box-shadow: 0 24px 60px -34px rgba(15, 27, 48, .5);
   svg { display: block; width: 100%; border-radius: 50%; background: radial-gradient(circle, var(--d-sky) 0%, var(--d-card) 100%); text { fill: var(--d-soft); font-size: 12px; font-weight: 700; text-anchor: middle; } }
   .far { fill: none; stroke: var(--d-line); stroke-dasharray: 3 6; } .rw { stroke: var(--d-ink); stroke-width: 7; stroke-linecap: round; }
   .st__dot { fill: var(--d-accent); stroke: var(--d-card); stroke-width: 1.5; } .st__ring { fill: none; stroke: var(--d-accent); stroke-width: 1.5; transform-box: fill-box; transform-origin: center; opacity: 0; animation: heard 3.4s ease-out infinite; animation-delay: calc(var(--i) * .2s); }
@@ -77,7 +78,7 @@ ul, ol { list-style: none; }
 .foot { max-width: 1120px; margin: 4.5rem auto 0; padding: 1.6rem 1.4rem 3rem; border-top: 1px solid var(--d-line); color: var(--d-soft); font-size: .9rem; p + p { margin-top: .4rem; } a { color: var(--d-accent); } }
 
 @media (max-width: 900px) {
-  .facts { grid-template-columns: 1fr 1fr; } .airports { grid-template-columns: 1fr; } .cards--3, .cards--guide, .block--limits dl { grid-template-columns: 1fr 1fr; }
+  .facts { grid-template-columns: 1fr 1fr; } .cards--3, .cards--guide, .block--limits dl { grid-template-columns: 1fr 1fr; }
 }
 @media (max-width: 620px) {
   .top { gap: .35rem; padding: 0 .7rem; &__set { gap: 0; } &__set button { min-width: 28px; } &__in { position: relative; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border-radius: 50%; app-icon { display: inline-flex; font-size: 1.1rem; } span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } } &__brand { font-size: 1rem; } }
