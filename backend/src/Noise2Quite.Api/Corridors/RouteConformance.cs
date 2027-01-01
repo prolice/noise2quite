@@ -161,8 +161,10 @@ public static class RouteConformance
             .Select(r => Against(flight, departure, r, reference, s)).Where(c => c.Positions.Count >= s.MinPositions).ToList();
         if (checks.Count == 0) return RouteCheck.None;
 
-        // A route that the flight only brushes must not win on a handful of positions.
-        var most = checks.Max(c => c.Positions.Count);
+        // A route that the flight only brushes must not win on a handful of positions. A route far away says nothing of how many
+        // there should be: a flight that goes across it, miles off, may have more of them than along its own.
+        var around = checks.Where(c => c.Candidates[0].TrackOffsetNm < s.AssignFarNm).ToList();
+        var most   = (around.Count > 0 ? around : checks).Max(c => c.Positions.Count);
         // Departure routes share their first miles: only what follows, above the ceiling too, tells them apart.
         var candidates = checks.Where(c => c.Positions.Count >= most * 0.6)
             .OrderBy(c => Math.Round(c.Candidates[0].TrackOffsetNm, 2)).ThenBy(c => c.Candidates[0].MeanOffsetNm).ToList();
