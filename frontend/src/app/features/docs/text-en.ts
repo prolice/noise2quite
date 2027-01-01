@@ -152,6 +152,7 @@ export const DOCS_EN: DocsText = {
     doc8168: 'How departure, arrival and approach procedures are designed, and the departure procedures that reduce noise.',
     doc9829: 'The guidance of ICAO behind the balanced approach.',
     aip: 'Runways, beacons, points, routes and airspace of the airport layers were read in the edition of 24 December 2026. The site of skeyes does not allow copies of its pages: only positions and names are redrawn here.',
+    'aip-fr': 'Runways, beacons, airspace and routes of Nice, read in the edition of 24 December 2026. The SIA allows its public information to be used again with its source and date.',
     anp: 'Thrust and noise tables of the aircraft types, published under Regulation (EU) No 598/2014 and reproduced in the directive.',
     certificates: 'Certified noise levels of each aircraft type and engine.',
     adsblol: 'Positions received by volunteers, under the Open Database License. The past days of this site come from it.',

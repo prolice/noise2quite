@@ -11,6 +11,7 @@
 label { display: grid; gap: .2rem; color: var(--soft); font-size: .8rem; small { line-height: 1.4; } } input.pick { width: 100%; box-sizing: border-box; } .short { width: 5.5rem !important; }
 .night { display: grid; gap: .6rem; margin: 0; padding: .6rem .9rem .9rem; border: 1px solid var(--line); border-radius: 10px; legend { font-weight: 700; font-size: .88rem; } label { display: flex; gap: .6rem; align-items: start; cursor: pointer; } input { margin-top: .15rem; accent-color: var(--accent); } b { color: var(--ink); font-size: .86rem; } small { display: block; } }
 .runway { display: flex; flex-wrap: wrap; align-items: end; gap: .6rem; margin: 0; padding: .5rem .8rem .8rem; border: 1px solid var(--line); border-radius: 10px; legend { font-weight: 700; font-size: .88rem; } .say { padding-bottom: .6rem; } }
+.night .least { align-items: center; } .night p { margin: 0; }
 .placing { display: flex; flex-wrap: wrap; align-items: end; gap: .6rem; padding: .8rem; border: 1px solid var(--accent); border-radius: 10px; }
 .list { display: grid; gap: .4rem; margin: 0; padding: 0; list-style: none; max-height: 46vh; overflow-y: auto;
   li { display: flex; align-items: center; gap: .7rem; padding: .5rem .7rem; border: 1px solid var(--line); border-radius: 10px; font-size: .88rem; } span { flex: 1; min-width: 0; } small { display: block; color: var(--soft); line-height: 1.4; }
@@ -24,6 +25,7 @@ a { color: var(--accent); } a.b { display: inline-flex; align-items: center; tex
 .airport { display: grid; grid-template-columns: 1fr auto; gap: .3rem; text-align: left; font: inherit; color: var(--ink); cursor: pointer; b, small { grid-column: 1 / -1; } small { color: var(--soft); } &:hover { border-color: var(--accent); } &__code { font-size: 1.4rem; font-weight: 800; letter-spacing: .02em; } }
 :host ::ng-deep {
   .ap-pin { border: 3px solid #fff; border-radius: 50%; box-shadow: 0 1px 5px rgb(0 0 0 / .5); background: #1d4ed8; &--end { background: #0f172a; cursor: move; } &--station { background: #15803d; } &--new { background: #c2410c; } }
+  .ap-land { stroke: #15803d; fill: #15803d; }
   .ap-radius { stroke: #1d4ed8; stroke-dasharray: 6 6; stroke-width: 1.5; } .ap-runway { stroke: #0f172a; }
   [data-basemap='dark'] { .ap-runway { stroke: #f8fafc; } .ap-radius { stroke: #7fb0ff; } }
 }

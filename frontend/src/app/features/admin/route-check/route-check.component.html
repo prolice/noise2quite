@@ -79,6 +79,31 @@
     </section>
 
     @if (data(); as d) {
+      <!-- ── Airport by the sea: back over land, high enough? ───────────────────────────── -->
+      @if (returns(); as r) {
+        <section class="card" aria-labelledby="land-title">
+          <div class="card__head"><h2 id="land-title">{{ 'Back over land after going out to sea' | t }}</h2><span>{{ '{0} ft at least where the track crosses the coast' | t:(r.limit | number) }}</span></div>
+          <p>{{ '{0} departures came back over land: {1} high enough, {2} too low, {3} at an unknown altitude.' | t:r.total:r.above:r.low.length:r.unknown.length }}</p>
+          <ol class="rc__cases">
+            @for (x of r.low; track x.flight.id) {
+              <li>
+                <button type="button" class="rc__case" [attr.aria-pressed]="pickedId() === x.flight.id" (click)="pick(x.flight.id)">
+                  <span class="rc__case-who"><b>{{ x.flight.callsign?.trim() || x.flight.icao24 }}</b> {{ x.flight.aircraftType }} · {{ time(x.flight.landReturn!.utc) }}
+                    <em>{{ routeName(x.flight.assignment) }}</em></span>
+                  <span class="rc__case-why">{{ x.why }}</span>
+                </button>
+              </li>
+            }
+          </ol>
+          @if (r.unknown.length) {
+            <div class="rc__chips">
+              @for (f of r.unknown; track f.id) { <button type="button" [attr.aria-pressed]="pickedId() === f.id" (click)="pick(f.id)">{{ f.callsign?.trim() || f.icao24 }}</button> }
+            </div>
+          }
+          <p class="hint">{{ 'The altitude compared is the one the aircraft sends, as its crew reads it in flight levels. Small islands do not count as land. Air traffic control may clear a lower altitude: a low return is a fact, not a fault.' | t }}</p>
+        </section>
+      }
+
       <!-- ── What was detected, what was not judged ─────────────────────────────────────── -->
       <div class="pair">
         <section class="card" aria-labelledby="dev-title">
@@ -245,6 +270,7 @@
             <div class="seg" role="group" [attr.aria-label]="'Verdict' | t">
               <button type="button" [attr.aria-pressed]="filter() === 'all'" (click)="filter.set('all')">{{ 'All' | t }}</button>
               @for (v of verdicts; track v) { <button type="button" [attr.aria-pressed]="filter() === v" (click)="filter.set(v)">{{ sign[v] }} {{ all()[v] }}</button> }
+              @if (returns(); as r) { <button type="button" [attr.aria-pressed]="filter() === 'low-return'" (click)="filter.set('low-return')">{{ 'Low over land' | t }} {{ r.low.length }}</button> }
             </div>
             <div class="seg" role="group" [attr.aria-label]="'Movement' | t">
               <button type="button" [attr.aria-pressed]="kind() === 'all'" (click)="kind.set('all')">{{ 'All' | t }}</button>

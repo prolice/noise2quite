@@ -5,7 +5,7 @@ import { aeroOf, runwaySize } from '../../../core/airport/aero-of-sheet';
 import { measured, nameOf, newRunway, nextStation, shownOf } from './airport-draft';
 
 const sheet: AirportSheet = { icao: 'EBLG', iata: 'LGG', name: 'Liège', city: 'Liège', country: 'Belgium', lat: 50.6374, lon: 5.4432, timezone: 'Europe/Brussels', elevationM: 201, geoidUndulationM: null, radiusKm: 70, runways: [], open: false, nightly: false };
-const state = (more: Partial<AirportState> = {}): AirportState => ({ sheet, shipped: false, default: false, stations: 0, stands: null, groundOnline: false, routes: false, charts: false, lastDay: null,
+const state = (more: Partial<AirportState> = {}): AirportState => ({ sheet, shipped: false, default: false, stations: 0, stands: null, groundOnline: false, routes: false, charts: false, landReturn: null, lastDay: null,
   knows: { stations: false, ground: false, runways: false, satelliteAltitude: false, forecast: false }, ...more });
 
 describe('a runway drawn on the map', () => {
@@ -39,6 +39,13 @@ describe('what visitors will find', () => {
     const [off, on] = [shownOf(state())[0], shownOf(state({ sheet: { ...sheet, nightly: true } }))[0]];
     expect([off.shown, on.shown]).toEqual([false, false]);
     expect(on.why).not.toBe(off.why);
+  });
+  it('speaks of the return over land only where a coast was read', () => {
+    const last = (s: Partial<AirportState>) => shownOf(state(s)).at(-1)!, usual = shownOf(state()).length;
+    expect(shownOf(state({ landReturn: { enabled: false, minFt: 6000 } }))).toHaveLength(usual + 1);
+    expect(last({ routes: true, landReturn: { enabled: false, minFt: 6000 } }).shown).toBe(false);
+    expect(last({ landReturn: { enabled: true, minFt: 6000 } }).shown).toBe(false);
+    expect(last({ routes: true, landReturn: { enabled: true, minFt: 6000 } })).toMatchObject({ shown: true, why: '6,000 ft at least, in the route check.' });
   });
   it('needs the flights for the noise and the forecast, not for the runways', () => {
     const ready = { stations: 2, stands: 40, knows: { stations: true, ground: true, runways: true, satelliteAltitude: false, forecast: true } };

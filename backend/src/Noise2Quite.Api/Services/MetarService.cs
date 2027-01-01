@@ -80,14 +80,15 @@ public sealed class MetarService : BackgroundService
         using var timer = new PeriodicTimer(CheckInterval, _clock);
         try
         {
-            do
-            {
-                if (_clock.GetUtcNow().UtcTicks >= Volatile.Read(ref _dueTicks)) await FetchAsync(stoppingToken);
-            }
+            do await CheckAsync(stoppingToken);
             while (await timer.WaitForNextTickAsync(stoppingToken));
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
     }
+
+    /// <summary>What the loop does every minute: asks only when it is time.</summary>
+    public Task CheckAsync(CancellationToken ct = default)
+        => _clock.GetUtcNow().UtcTicks >= Volatile.Read(ref _dueTicks) ? FetchAsync(ct) : Task.CompletedTask;
 
     /// <summary>1, 2, 4, 8 minutes after a failure, never longer than the normal interval.</summary>
     private void ScheduleNext(bool succeeded)

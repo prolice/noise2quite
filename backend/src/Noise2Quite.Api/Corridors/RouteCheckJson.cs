@@ -27,6 +27,11 @@ public static class RouteCheckJson
             FromNm = Math.Round(e.FromNm, 2), ToNm = Math.Round(e.ToNm, 2), Max = Math.Round(e.Max, e.Vertical ? 0 : 2), Over = Math.Round(e.Over, e.Vertical ? 0 : 2),
             e.Side, HeightFt = Math.Round(e.HeightFt), e.Lat, e.Lon, Entry = Place(e.Entry, e.Vertical), Exit = e.Exit is { } x ? Place(x, e.Vertical) : null,
         }),
+        LandReturn = f.LandReturn is { } back ? new
+        {
+            back.Status, Utc = Math.Round(back.Utc, 1), Lat = Math.Round(back.Lat, 5), Lon = Math.Round(back.Lon, 5),
+            AltitudeFt = Round(back.AltitudeFt), SeaLevelFt = Round(back.SeaLevelFt), back.LimitFt, SeaNm = Math.Round(back.SeaNm, 1),
+        } : null,
         Gaps = f.Check.Gaps.Select(g => new { FromUtc = Math.Round(g.FromUtc, 1), ToUtc = Math.Round(g.ToUtc, 1), FromNm = Math.Round(g.FromNm, 2), ToNm = Math.Round(g.ToNm, 2) }),
         // Along the route, to the side, limit there, outside: the line of the flight in its corridor.
         Path = paths ? f.Check.Positions.Select(p => new[] { Math.Round(p.AlongNm, 2), Math.Round(p.OffsetNm, 2), Math.Round(p.LimitNm, 2), p.Outside ? 1 : 0 }) : null,

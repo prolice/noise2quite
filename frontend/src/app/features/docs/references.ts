@@ -36,6 +36,7 @@ export const REFERENCES = [
   { id: 'doc9829',  group: 'standards', number: 'ICAO Doc 9829',                    url: 'https://store.icao.int', title: 'Guidance on the Balanced Approach to Aircraft Noise Management' },
 
   { id: 'aip',          group: 'data', number: 'skeyes',                 url: 'https://ops.skeyes.be/',                          title: 'AIP Belgium and Luxembourg' },
+  { id: 'aip-fr',       group: 'data', number: 'SIA',                    url: 'https://www.sia.aviation-civile.gouv.fr/',        title: 'AIP France' },
   { id: 'anp',          group: 'data', number: 'EASA',                   url: 'https://www.easa.europa.eu/en/domains/environment/policy-support-and-research/aircraft-noise-and-performance-anp-data', title: 'Aircraft Noise and Performance (ANP) data' },
   { id: 'certificates', group: 'data', number: 'EASA',                   url: 'https://www.easa.europa.eu/en/domains/environment/easa-certification-noise-levels', title: 'Certification noise levels' },
   { id: 'adsblol',      group: 'data', number: 'ODbL 1.0',               url: 'https://www.adsb.lol/docs/open-data/free-adsb-api', title: 'adsb.lol: positions of aircraft' },

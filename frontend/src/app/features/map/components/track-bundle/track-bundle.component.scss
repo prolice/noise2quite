@@ -83,6 +83,7 @@ button { cursor: pointer; }
     span { color: #526077; font-weight: 500; font-variant-numeric: tabular-nums; }
     &:hover { background: #f1f5f9; }
     &[aria-pressed='true'] { background: #0f172a; border-color: #0f172a; color: #fff; span { color: #cbd5e1; } }
+    &:disabled { opacity: .55; cursor: default; }
     &:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 2px; } } }
 .tbp__offer a { margin-left: .3rem; font-weight: 600; }
 .tbp__verdict { margin-right: .3rem; color: #334155; }

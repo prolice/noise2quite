@@ -10,12 +10,13 @@ import { ApiService } from '../../../core/services/api.service';
 import { refusalMessage } from '../../../core/services/refusal-message';
 import { ThemeService } from '../../../core/theme.service';
 import { airportClock, airportTime, fullTime } from '../../map/services/airport-time';
+import { landReturnText } from '../../map/services/land-return';
 import {
   VERDICTS, VERDICT_NAME, VERDICT_SIGN, bins, byHour, byRoute, confidenceOf, explain, followedShare, groups, median, operatorOf, routeName, severity, tally, ticks, toCsv, whyAssigned,
 } from './route-check-figures';
 import { AdminBarComponent } from '../shared/admin-bar.component';
 
-type Filter = 'all' | RouteVerdict;
+type Filter = 'all' | 'low-return' | RouteVerdict;
 type Kind = 'all' | 'Departure' | 'Arrival';
 interface Box { w: number; h: number; l: number; r: number; t: number; b: number; }
 const LATERAL: Box = { w: 760, h: 230, l: 46, r: 14, t: 16, b: 30 }, VERTICAL: Box = { w: 760, h: 200, l: 46, r: 14, t: 14, b: 30 }, PLAN = { w: 360, h: 330, pad: 26 };
@@ -107,6 +108,16 @@ export class AdminRouteCheckComponent {
       seconds: median(kept.map(e => e.seconds)), farthest: lateral.length ? Math.max(...lateral.map(e => e.max)) : null, height: median(kept.map(e => e.heightFt)),
     };
   });
+  /** Departures that came back over land after going out to sea, where the airport has a least altitude for it: the lowest first. */
+  readonly returns = computed(() => {
+    const limit = this.data()?.landReturnFt;
+    if (limit == null) return null;
+    const list = this.flights().filter(f => f.landReturn), of = (status: string) => list.filter(f => f.landReturn!.status === status);
+    return {
+      limit, total: list.length, above: of('Above').length, unknown: of('Unknown'),
+      low: of('Below').sort((a, b) => a.landReturn!.altitudeFt! - b.landReturn!.altitudeFt!).map(f => ({ flight: f, why: landReturnText(f.landReturn!) })),
+    };
+  });
   /** What was not judged, by reason. */
   readonly unjudged = computed(() => {
     const s = this.settings();
@@ -153,12 +164,12 @@ export class AdminRouteCheckComponent {
 
   readonly shown = computed(() => {
     const f = this.filter(), k = this.kind(), q = this.search().trim().toUpperCase();
-    return this.flights().filter(x => (f === 'all' || x.verdict === f) && (k === 'all' || x.kind === k)
+    return this.flights().filter(x => (f === 'all' || (f === 'low-return' ? x.landReturn?.status === 'Below' : x.verdict === f)) && (k === 'all' || x.kind === k)
       && (!q || `${x.callsign ?? ''} ${x.icao24} ${x.aircraftType ?? ''} ${x.assignment?.route ?? ''}`.toUpperCase().includes(q)))
       .sort((a, b) => a.startUtc - b.startUtc);
   });
   readonly picked = computed(() => this.flights().find(f => f.id === this.pickedId()) ?? null);
-  readonly pickedWhy = computed(() => { const f = this.picked(), s = this.settings(); return f && s ? explain(f, s) : []; });
+  readonly pickedWhy = computed(() => { const f = this.picked(), s = this.settings(); return f && s ? [...explain(f, s), ...(f.landReturn ? [landReturnText(f.landReturn)] : [])] : []; });
   readonly pickedAssigned = computed(() => { const f = this.picked(), s = this.settings(); return f?.assignment && s ? whyAssigned(f.assignment, s) : ''; });
   readonly candidates = computed(() => {
     const list = this.picked()?.candidates ?? [], top = Math.max(.2, ...list.map(c => c.trackOffsetNm));
@@ -363,7 +374,7 @@ export class AdminRouteCheckComponent {
     const d = this.data();
     if (!d) return;
     const link = document.createElement('a');
-    link.href = URL.createObjectURL(new Blob(['\ufeff' + toCsv(d.flights, d.timezone, fullTime)], { type: 'text/csv;charset=utf-8' }));
+    link.href = URL.createObjectURL(new Blob(['\ufeff' + toCsv(d.flights, d.timezone, fullTime, d.landReturnFt != null)], { type: 'text/csv;charset=utf-8' }));
     link.download = `route-check-${d.airport}-${this.date()}.csv`;
     link.click();
     URL.revokeObjectURL(link.href);
