@@ -44,8 +44,8 @@ describe('measured levels: figures', () => {
 
   it('lays the meters along the runway and moves apart those that would overlap', () => {
     const points = [
-      { id: 'F101', name: 'a', lat: 50.4479, lon: 4.4158 }, { id: 'F102', name: 'b', lat: 50.4481, lon: 4.4160 },
-      { id: 'F118', name: 'c', lat: 50.4960, lon: 4.5590 },
+      { id: 'VNT101', name: 'a', lat: 50.4479, lon: 4.4158 }, { id: 'VNT102', name: 'b', lat: 50.4481, lon: 4.4160 },
+      { id: 'VNT118', name: 'c', lat: 50.4960, lon: 4.5590 },
     ];
     const field = fieldOf([101, 102, 118, 121], points, [[50.455719, 4.438592], [50.467125, 4.477807]]);
     expect(field.places.map(p => p.id)).toEqual([101, 102, 118]);          // 121 has no virtual station

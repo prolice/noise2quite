@@ -26,7 +26,7 @@ export const FR_ADMIN: Texts = {
   // analysis
   'Light theme': 'Thème clair',
   'Dark theme': 'Thème sombre',
-  'A real sound level meter against the level computed at the same place, second by second. Pick an aircraft to follow it from its entry in the listening zone of the station to its exit.': 'Un vrai sonomètre face au niveau calculé au même endroit, seconde par seconde. Choisissez un avion pour le suivre de son entrée dans la zone d’écoute de la station jusqu’à sa sortie.',
+  'A real sound level meter against the level computed less than 100 m away, second by second. Pick an aircraft to follow it from its entry in the listening zone of the station to its exit.': 'Un vrai sonomètre face au niveau calculé à moins de 100 m, seconde par seconde. Choisissez un avion pour le suivre de son entrée dans la zone d’écoute de la station jusqu’à sa sortie.',
   'partly measured': 'mesuré en partie',
   'no virtual station': 'pas de station virtuelle',
   'No measure is stored yet. The collectors send them: see the Measures tab.': 'Aucune mesure n’est encore enregistrée. Les collecteurs les envoient : voyez l’onglet Mesures.',

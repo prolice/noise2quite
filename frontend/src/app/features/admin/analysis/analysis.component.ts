@@ -8,7 +8,7 @@ import { Station } from '../../../core/models/station.models';
 import { AdminService } from '../../../core/services/admin.service';
 import { ApiService } from '../../../core/services/api.service';
 import { ThemeService } from '../../../core/theme.service';
-import { localStamp } from '../measures/measure-figures';
+import { localStamp, stationAt } from '../measures/measure-figures';
 import { PassRow, Series, View, axisOf, columns, fit, flightOf, fromHours, fromRuns, lasting, pan, passRow, signed, summary, timeStep, zoom } from './analysis-figures';
 import { locale, TextPipe, tr } from '../../../core/i18n/i18n';
 import { AdminBarComponent } from '../shared/admin-bar.component';
@@ -23,7 +23,7 @@ const SPANS = [{ name: tr('Day'), seconds: 0 }, { name: '6 h', seconds: 21600 },
 interface Period { date: string; station: number; start: number; length: number }
 
 /**
- * The level of a real sound level meter and the level computed at the same place, on one time axis: to zoom
+ * The level of a real sound level meter and the level computed less than 100 m away, on one time axis: to zoom
  * in, and to look at each aircraft from the second it enters the listening zone of the station to the second
  * it leaves it.
  */
@@ -81,9 +81,9 @@ export class AdminAnalysisComponent {
 
   readonly zone  = computed(() => this.overview()?.timezone ?? 'UTC');
   readonly days  = computed(() => [...(this.overview()?.store.days ?? [])].sort((a, b) => b.date.localeCompare(a.date)));
-  readonly stations = computed(() => (this.overview()?.store.stations ?? []).map(id => ({ id, name: this.points().find(p => p.id === `F${id}`)?.name ?? null })));
+  readonly stations = computed(() => (this.overview()?.store.stations ?? []).map(id => ({ id, name: this.points().find(p => p.id === stationAt(id))?.name ?? null })));
   readonly stationName = computed(() => this.stations().find(s => s.id === this.station())?.name ?? '');
-  readonly listening = computed(() => this.points().find(p => p.id === `F${this.station()}`) ?? null);
+  readonly listening = computed(() => this.points().find(p => p.id === stationAt(this.station())) ?? null);
   readonly shown = computed(() => this.onlyClear() ? this.rows().filter(r => r.state === 'clear') : this.rows());
   readonly sum   = computed(() => summary(this.rows()));
   readonly axis  = computed(() => axisOf(...[this.measured(), this.virtual()].filter((s): s is Series => !!s)));
@@ -145,12 +145,12 @@ export class AdminAnalysisComponent {
         const start = day.start, length = day.end - day.start, hours: number[] = [];
         // Only the hours between the first and the last measure of the day: the others are not stored.
         for (let h = Math.floor(Math.max(start, day.from) / 3600); h * 3600 < Math.min(day.end, day.until); h++) hours.push(h);
-        const until = Math.min(day.end, Math.floor(Date.now() / 1000) - 120), twin = this.points().some(p => p.id === `F${station}`) || !this.points().length;
+        const until = Math.min(day.end, Math.floor(Date.now() / 1000) - 120), twin = this.points().some(p => p.id === stationAt(station)) || !this.points().length;
         this.noVirtual.set(!twin ? tr('No virtual station stands at this meter.') : until <= start ? tr('This day has not started.') : '');
         forkJoin({
           hours: !hours.length ? of([]) : forkJoin(hours.map(h => this.admin.getMeasureHour(station, h).pipe(catchError(() => of(null))))),
           noise: twin && until > start
-            ? this.api.getHistoryPointNoise(`F${station}`, start, until).pipe(catchError(e => { this.noVirtual.set(fromServer(e?.error?.detail) ?? tr('The computed level cannot be read for this day.')); return of(null); }))
+            ? this.api.getHistoryPointNoise(stationAt(station), start, until).pipe(catchError(e => { this.noVirtual.set(fromServer(e?.error?.detail) ?? tr('The computed level cannot be read for this day.')); return of(null); }))
             : of(null),
         }).subscribe(({ hours: found, noise }) => {
           if (mine !== this.asked) return;

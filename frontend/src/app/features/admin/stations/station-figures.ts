@@ -77,7 +77,7 @@ export function comparePasses(now: NoisePass[], tried: NoisePass[]): PassDot[] {
     .sort((a, b) => a.utc - b.utc);
 }
 
-/** The next number after the public stations: F120 after F119. */
+/** The next number after the public stations: VNT120 after VNT119. */
 export function nextId(ids: string[]): string {
   const known = ids.map(id => /^([A-Za-z]+)(\d+)$/.exec(id)).filter(m => m !== null);
   if (!known.length) return 'S1';

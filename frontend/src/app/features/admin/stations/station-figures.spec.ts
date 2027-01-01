@@ -13,7 +13,7 @@ describe('figures of the stations', () => {
   });
 
   it('suggests the next id and writes a change with its sign', () => {
-    expect(nextId(['F101', 'F119', 'F102'])).toBe('F120');
+    expect(nextId(['VNT101', 'VNT119', 'VNT102'])).toBe('VNT120');
     expect([signed(1.25), signed(-0.5), signed(0)]).toEqual(['+1.3', '−0.5', '±0.0']);
   });
 

@@ -26,7 +26,7 @@ export const DE_ADMIN: Texts = {
   // analysis
   'Light theme': 'Helles Design',
   'Dark theme': 'Dunkles Design',
-  'A real sound level meter against the level computed at the same place, second by second. Pick an aircraft to follow it from its entry in the listening zone of the station to its exit.': 'Ein echter Schallpegelmesser gegenüber dem am selben Ort berechneten Pegel, Sekunde für Sekunde. Wählen Sie ein Flugzeug, um ihm vom Eintritt in die Hörzone der Station bis zum Verlassen zu folgen.',
+  'A real sound level meter against the level computed less than 100 m away, second by second. Pick an aircraft to follow it from its entry in the listening zone of the station to its exit.': 'Ein echter Schallpegelmesser gegenüber dem weniger als 100 m entfernt berechneten Pegel, Sekunde für Sekunde. Wählen Sie ein Flugzeug, um ihm vom Eintritt in die Hörzone der Station bis zum Verlassen zu folgen.',
   'partly measured': 'teilweise gemessen',
   'no virtual station': 'keine virtuelle Station',
   'No measure is stored yet. The collectors send them: see the Measures tab.': 'Es ist noch keine Messung gespeichert. Die Sammler senden sie: siehe Reiter Messungen.',

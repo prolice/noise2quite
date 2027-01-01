@@ -69,9 +69,9 @@ public class InputValidationTests(ApiFactory api) : IClassFixture<ApiFactory>
         Assert.Equal(HttpStatusCode.NoContent, (await Keep(Enumerable.Range(0, 100).Select(i => new { Key = $"k{i}", JsonValue = "1" }))).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await Keep(new[] { new { Key = "k5", JsonValue = "2" } })).StatusCode);   // one of the hundred
         await RefusedAsync(await Keep(new[] { new { Key = "one-more", JsonValue = "1" } }));
-        await RefusedAsync(await client.PostAsJsonAsync("/api/user/vnps", new { VnpId = "F101", DataJson = new string('x', 16_001) }));
+        await RefusedAsync(await client.PostAsJsonAsync("/api/user/vnps", new { VnpId = "VNT101", DataJson = new string('x', 16_001) }));
         // A date of year one used to be an error of the server.
-        await RefusedAsync(await client.GetAsync("/api/points/F101/history?to=0001-01-01T00:00:00Z"));
+        await RefusedAsync(await client.GetAsync("/api/points/VNT101/history?to=0001-01-01T00:00:00Z"));
     }
 
     [Fact]

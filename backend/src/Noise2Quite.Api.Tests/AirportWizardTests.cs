@@ -102,7 +102,7 @@ public sealed class AirportWizardTests : IDisposable
         (await admin.DeleteAsync("/api/admin/airports/EBLG")).StatusCode.Should().Be(HttpStatusCode.BadRequest);   // open
         await Save(proposal.Sheet);
         (await admin.DeleteAsync("/api/admin/airports/EBLG")).StatusCode.Should().Be(HttpStatusCode.BadRequest);   // has stations
-        foreach (var id in Enumerable.Range(1, 17).Select(n => $"F{n:000}").Append("L1"))
+        foreach (var id in Enumerable.Range(201, 17).Select(n => $"VNT{n}").Append("L1"))
             (await admin.DeleteAsync($"/api/points/admin/{id}?airport=EBLG")).IsSuccessStatusCode.Should().BeTrue(id);
         (await admin.DeleteAsync("/api/admin/airports/EBLG")).StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await admin.GetFromJsonAsync<List<AirportState>>("/api/admin/airports"))!.Select(a => a.Sheet.Icao).Should().BeEquivalentTo("EBCI", "LFMN");   // those shipped

@@ -80,7 +80,7 @@ public class RouteAccessTests(ApiFactory api) : IClassFixture<ApiFactory>
     [Theory]
     [InlineData("POST", "/api/points/noise/debug")]
     [InlineData("GET",  "/api/debug/tracks/stats")]
-    [InlineData("DELETE", "/api/points/admin/F104")]
+    [InlineData("DELETE", "/api/points/admin/VNT104")]
     [InlineData("PUT",  "/api/admin/private-points")]
     public async Task Member_LacksThePermission(string method, string path)
     {
