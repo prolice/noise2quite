@@ -36,6 +36,9 @@ export interface FlightNoise {
   lmax_dB: number; sel_dB: number; distance_m: number;
 }
 
+/** What one flight alone makes heard at an address. The first second of a run is counted from the start of the flight. */
+export interface FlightAtPlace { startUtc: number; groundM: number; runs: { first: number; lp_dB: number[] }[] }
+
 export type PassageKind = 'Arrival' | 'Departure' | 'Overflight' | 'Local';
 
 /** Seconds after startUtc, lat, lon, pressureFt, satelliteFt, speedKt, trackDeg, verticalRateFtMin, seaLevelM. */

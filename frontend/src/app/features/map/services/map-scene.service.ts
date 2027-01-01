@@ -36,6 +36,8 @@ export class MapSceneService implements OnDestroy {
   readonly mode     = signal<MapMode>('live');
   /** icao24 of the aircraft whose popup is open. */
   readonly selected = signal<string | null>(null);
+  /** icao24 of the aircraft pinned last, whose window stays when its popup closes. */
+  readonly pinned   = signal<string | null>(null);
   /** Writes in the debug panel how the position of the selected aircraft is found. */
   readonly traced   = signal(false);
 

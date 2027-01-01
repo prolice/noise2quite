@@ -1,5 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, ElementRef, Input, OnDestroy, OnInit, afterRenderEffect, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Input, OnDestroy, OnInit, afterNextRender, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import * as L from 'leaflet';
 import { firstValueFrom } from 'rxjs';
 import { airportCode } from '../../../../core/airport/airport-choice';
 import { TextPipe, tenth, tr } from '../../../../core/i18n/i18n';
@@ -11,6 +12,8 @@ import { makePdf } from '../../report/make-report';
 import { NoiseReport, buildReport } from '../../report/noise-report';
 import { PlaceFound } from '../../services/address-search';
 import { airportClock, dayLabel } from '../../services/airport-time';
+import { MapSceneService } from '../../services/map-scene.service';
+import { AddressAircraftComponent } from '../address-aircraft/address-aircraft.component';
 
 /** Further from an airport, some of the aircraft heard are not recorded. The server refuses it too. */
 export const MAX_KM = 25;
@@ -27,11 +30,13 @@ export function airportFor(place: { lat: number; lon: number }, all: readonly Pi
 @Component({
   selector: 'app-address-report',
   standalone: true,
-  imports: [TextPipe],
+  imports: [AddressAircraftComponent, TextPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
+    @if (scene; as s) { <app-address-aircraft [place]="place" [scene]="s" [map]="map" /> }
+    <div class="day">
     @if (found(); as f) {
-      <h4>{{ 'Aircraft on {0}' | t:day() }}</h4>
+      <details [open]="!beside()"><summary><h4>{{ 'Aircraft on {0}' | t:day() }}</h4></summary>
       <dl>
         <div [title]="'Overhead: seen at more than {0}° above the horizon and lower than {1} m.' | t:tenth(f.answer.overhead.minDeg):f.answer.overhead.maxHeightM"><dt>{{ 'Aircraft overhead' | t }}</dt><dd>{{ f.answer.overhead.total }} <small>{{ '{0} at night' | t:f.answer.overhead.night }}</small></dd></div>
         <div><dt>{{ 'Aircraft heard, {0} dB(A) or more' | t:45 }}</dt><dd>{{ f.report.passes.length }}</dd></div>
@@ -43,6 +48,7 @@ export function airportFor(place: { lat: number; lon: number }, all: readonly Pi
       @if (known() < 99) { <p class="warn">{{ 'Flights are known for {0} % of that day only.' | t:known() }}</p> }
       <button type="button" [disabled]="busy()" (click)="download()">{{ busy() ? progress() : ('Noise report of that day (PDF)' | t) }}</button>
       @if (failure(); as text) { <p class="warn" role="alert">{{ text }}</p> }
+      </details>
       <p>{{ 'Computed from the flights recorded around {0}, not measured.' | t:around() }}</p>
     } @else if (failure(); as text) {
       <p class="warn" role="alert">{{ text }}</p>
@@ -50,12 +56,16 @@ export function airportFor(place: { lat: number; lon: number }, all: readonly Pi
     } @else {
       <p role="status">{{ 'Computing the noise at this address…' | t }}</p>
     }
+    </div>
   `,
   styles: [`
     :host, :host * { box-sizing: border-box; }
     h4, p, dl, dd { margin: 0; }
-    h4 { padding-bottom: 0.3rem; font-size: 0.8rem; color: var(--adr-ink); }
-    :host { display: grid; gap: 0.45rem; padding: 0.6rem 0.75rem 0.75rem; border-top: 1px solid var(--adr-line); }
+    h4 { display: inline; font-size: 0.8rem; color: var(--adr-ink); }
+    summary { padding-bottom: 0.3rem; cursor: pointer; color: var(--adr-soft); } details > * + button, details > * + p { margin-top: 0.45rem; } details button { width: 100%; }
+    summary:focus-visible { outline: 2px solid #3b82f6; outline-offset: 1px; }
+    :host { display: block; }
+    .day { display: grid; gap: 0.45rem; padding: 0.6rem 0.75rem 0.75rem; border-top: 1px solid var(--adr-line); }
     dl div { display: flex; align-items: baseline; justify-content: space-between; gap: 0.6rem; padding: 0.22rem 0; border-top: 1px solid var(--adr-line); }
     dt { font-size: 0.74rem; color: var(--adr-mid); }
     dd { flex-shrink: 0; text-align: right; font-size: 0.82rem; font-weight: 700; color: var(--adr-ink); font-variant-numeric: tabular-nums; }
@@ -70,11 +80,21 @@ export function airportFor(place: { lat: number; lon: number }, all: readonly Pi
 })
 export class AddressReportComponent implements OnInit, OnDestroy {
   @Input({ required: true }) place!: PlaceFound;
+  /** The aircraft on the map, when the address is shown there. */
+  @Input() scene: MapSceneService | null = null;
+  @Input() map: L.Map | null = null;
+  /** Keeps the window on the screen: the map goes to the aircraft chosen. */
+  @Input() hold: () => void = () => { /* nothing to hold */ };
   @Input() resized: () => void = () => { /* nothing to move */ };
 
   private readonly api      = inject(ApiService);
   private readonly airports = inject(AirportService);
   private readonly host     = inject<ElementRef<HTMLElement>>(ElementRef);
+
+  private readonly aircraft = viewChild(AddressAircraftComponent);
+  /** An aircraft is chosen: the day makes room for it. */
+  readonly beside = computed(() => !!this.aircraft()?.seen());
+  private held = false;
 
   readonly found    = signal<{ answer: AddressReport; report: NoiseReport } | null>(null);
   readonly failure  = signal<string | null>(null);
@@ -101,11 +121,16 @@ export class AddressReportComponent implements OnInit, OnDestroy {
   });
 
   constructor() {
+    const left = inject(DestroyRef);
+    effect(() => { if (this.beside() && !this.held) { this.held = true; untracked(() => this.hold()); } });
     // The popup grows upwards: the map moves when it would leave the screen.
-    afterRenderEffect(() => {
-      this.found(); this.failure();
-      const height = this.host.nativeElement.offsetHeight;
-      if (height !== this.height) { this.height = height; this.resized(); }
+    afterNextRender(() => {
+      const watch = new ResizeObserver(() => requestAnimationFrame(() => {   // moving it here would change its size again
+        const height = this.host.nativeElement.offsetHeight;
+        if (!this.closed && height !== this.height) { this.height = height; this.resized(); }
+      }));
+      watch.observe(this.host.nativeElement);
+      left.onDestroy(() => watch.disconnect());
     });
   }
 

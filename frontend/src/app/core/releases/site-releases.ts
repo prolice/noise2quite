@@ -6,6 +6,14 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.52.0-alpha', date: '2027-01-01', title: 'How far, how high, how loud',
+    changes: [
+      { kind: 'new', text: 'Window of an address: choose an aircraft on the map, and see it cross the sky above the address, in the true directions and in the light of that hour. The window gives the noise that this aircraft alone makes there, how long until the loudest moment, its distance on the ground and in a straight line, its height, its angle above the horizon and where to look. Slide along the curve of the noise to see another moment of the pass, in the replay and in the tracks of a day. On the map a line joins the two, in the colour of the noise.' },
+      { kind: 'new', text: 'Measure a distance, in View > On the map: click from point to point, and read each part, its direction and the total, in kilometres and nautical miles.' },
+      { kind: 'better', text: 'The window of an address stays open while an aircraft or a station is chosen on the map.' },
+    ],
+  },
+  {
     version: '0.51.0-alpha', date: '2027-01-01', title: 'Virtual noise terminals',
     changes: [
       { kind: 'new', text: 'Brussels has 32 virtual stations, VNT001 to VNT032, under the landing and departure routes, and on both sides of the two busiest departures.' },

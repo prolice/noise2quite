@@ -17,6 +17,8 @@ public static class HistoryEndpoints
     private const double MaxPlaceDeg = 0.4;
     private const string PlaceId = "place";
     public sealed record AddressQuestion(double Lat, double Lon);
+    /// <param name="Start">Start of the flight (Unix seconds).</param>
+    public sealed record FlightQuestion(double Lat, double Lon, string? Icao24, long Start);
 
     public static void MapHistoryEndpoints(this WebApplication app)
     {
@@ -124,7 +126,7 @@ public static class HistoryEndpoints
             AddressQuestion asked, AddressReportService reports, AddressReportBudget budget, IOptions<AddressReportOptions> options, Airports airports, HttpContext http, CancellationToken ct) =>
         {
             var airport = airports.Current;
-            if (!(Math.Abs(asked.Lat) <= 90 && Math.Abs(asked.Lon) <= 180) || Geo.HaversineKm(asked.Lat, asked.Lon, airport.Lat, airport.Lon) > options.Value.MaxKm)
+            if (TooFar(asked.Lat, asked.Lon, airport, options.Value))
                 return Results.Problem("This place is too far from the airport.", statusCode: 400);
             if (await reports.LastDayAsync(airport, ct) is not { } date) return Results.Problem("No recent day is saved for this airport.", statusCode: 404);
             if (!budget.Left) return Results.Problem("Too many addresses were computed today. Try again tomorrow.", statusCode: 503);
@@ -133,6 +135,23 @@ public static class HistoryEndpoints
         })
         .WithName("GetAddressReport").AllowAnonymous().RequireRateLimiting(RateLimits.AddressReport)
         .WithSummary("The last recorded day at an address, free and without an account: aircraft overhead, and the noise of a station placed there. Computed, not saved.");
+
+        // In the body for the same reason.
+        grp.MapPost("place/flight", async (
+            FlightQuestion asked, PastNoiseService noise, GroundElevationService ground, IOptions<AddressReportOptions> options,
+            TrackHistoryService history, Airports airports, ClaimsPrincipal user, HttpContext http, CancellationToken ct) =>
+        {
+            var airport = airports.Current;
+            if (TooFar(asked.Lat, asked.Lon, airport, options.Value)) return Results.Problem("This place is too far from the airport.", statusCode: 400);
+            var (flight, refused) = await FlightAsync(history, airport, user, asked.Icao24 ?? "", asked.Start, ct);
+            if (flight is null) return refused!;
+            var (lat, lon) = (Math.Round(asked.Lat, 4), Math.Round(asked.Lon, 4));
+            var place = new VirtualNoisePoint("address", "address", lat, lon, Enabled: true) { GroundM = await ground.AtAsync(lat, lon, ct) };
+            http.Response.Headers.CacheControl = "private, no-store";
+            return Results.Ok(await noise.FlightAtAsync(airport, place, flight, ct));
+        })
+        .WithName("GetFlightAtPlace").AllowAnonymous().RequireRateLimiting(RateLimits.Expensive)
+        .WithSummary("The level that one past flight alone makes at an address, for each second it is heard there. Computed, not saved.");
 
         grp.MapGet("points/{id}/noise", async (
             string id, long from, long to,
@@ -198,6 +217,9 @@ public static class HistoryEndpoints
         .WithName("GetHistoryRoute").AllowAnonymous()
         .WithSummary("Origin and destination of a past flight: usual route of its callsign, when its track agrees. 204 when unknown.");
     }
+
+    private static bool TooFar(double lat, double lon, ActiveAirport airport, AddressReportOptions options)
+        => !(Math.Abs(lat) <= 90 && Math.Abs(lon) <= 180) || Geo.HaversineKm(lat, lon, airport.Lat, airport.Lon) > options.MaxKm;
 
     /// <summary>The flight of this aircraft that starts at this second, or why this person cannot have it.</summary>
     private static async Task<(FlightTrack? Flight, IResult? Refused)> FlightAsync(

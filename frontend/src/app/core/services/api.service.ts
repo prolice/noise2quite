@@ -7,7 +7,7 @@ import { environment } from '../../../environments/environment';
 import { NoiseMeasurementCollection, NoiseMeasurementFeature, PointNoiseResponse, NoiseIndicators, PointNoiseHistoryResponse, StationNoise, NoiseDebugRequest, NoiseDebugResult, PeriodNoise } from '../models/geo-json.models';
 import { TrackLevel, DelayedTrafficResponse, SmoothedTrafficResponse, LiveView, NoiseTimeline } from '../models/traffic.models';
 import { NoiseForecast } from '../models/forecast.models';
-import { FlightNoise, HistoryDays, HistoryTracks, AddressReport, PlaceAnswer, PlaceDay, PlaceOptions } from '../models/history.models';
+import { FlightAtPlace, FlightNoise, HistoryDays, HistoryTracks, AddressReport, PlaceAnswer, PlaceDay, PlaceOptions } from '../models/history.models';
 import { NoiseDataResponse } from '../models/noise.models';
 import { AircraftTypeResponse, FlightRouteInfo } from '../models/aircraft.models';
 import { AirportDto, ActiveAirportDto } from '../models/airport.models';
@@ -190,6 +190,11 @@ export class ApiService {
   /** POST /api/history/place/report – the last recorded day at an address, for everybody. The place is in the body, as above. */
   getAddressReport(lat: number, lon: number, airport: string): Observable<AddressReport> {
     return this.http.post<AddressReport>(`${this.base}/api/history/place/report`, { lat, lon }, { params: { airport } });
+  }
+
+  /** POST /api/history/place/flight – the level of one past flight alone at an address, second by second. The place is in the body, as above. */
+  getFlightAtPlace(lat: number, lon: number, icao24: string, start: number): Observable<FlightAtPlace> {
+    return this.http.post<FlightAtPlace>(`${this.base}/api/history/place/flight`, { lat, lon, icao24, start });
   }
 
   /** GET /api/forecast – how busy each station should be today and tomorrow, and the last forecasts beside what was heard. Premium. */
