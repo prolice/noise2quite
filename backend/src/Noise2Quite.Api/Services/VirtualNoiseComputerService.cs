@@ -87,6 +87,10 @@ public sealed class VirtualNoiseComputerService
         }).ToList();
     }
 
+    /// <summary>What these points, or this place, can hear: an aircraft further than that from all of them changes nothing.</summary>
+    public IReadOnlyList<(double Lat, double Lon, double Reach_m)> ReachOf(IReadOnlyCollection<string>? pointIds, VirtualNoisePoint? place = null)
+        => (place is null ? Metas(pointIds) : [MetaOf(place)]).Select(m => (m.Lat, m.Lon, m.Cone.Reach_m)).ToList();
+
     /// <summary>Changes when one of these points is added, removed or moved: older results are no longer right.</summary>
     public string PointsKey(IReadOnlyCollection<string> pointIds) => string.Join(';', Metas(pointIds).Select(m => m.Series));
 

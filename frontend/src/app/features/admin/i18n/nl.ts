@@ -68,7 +68,6 @@ export const NL_ADMIN: Texts = {
   'Enters the zone': 'Komt in de zone',
   'Leaves the zone': 'Verlaat de zone',
   'Virtual LAmax': 'Virtuele LAmax',
-  'at {0}': 'om {0}',
   'Measured max': 'Gemeten maximum',
   'Gap, virtual − measured': 'Verschil, virtueel − gemeten',
   'Peak shift': 'Verschuiving van de piek',

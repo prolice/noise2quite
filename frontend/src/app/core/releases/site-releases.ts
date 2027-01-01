@@ -6,6 +6,13 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.47.0-alpha', date: '2027-01-01', title: 'The noise at your address',
+    changes: [
+      { kind: 'new', text: 'Map: the address search is open to everybody, without an account. The window of an address gives the last recorded day there: aircraft overhead, aircraft heard, the loudest one, and the levels Lden and Lnight in dB(A).' },
+      { kind: 'new', text: 'From the same window, a free PDF report of that day at the address, with the same graphs, formulas and limits as the report of a station. The address is not saved.' },
+    ],
+  },
+  {
     version: '0.46.0-alpha', date: '2027-01-01', title: 'The route that holds the flight',
     changes: [
       { kind: 'better', text: 'Route check: a flight is given the route whose corridor holds the largest share of the miles it flew, and none when that is under 30 %. The share is shown in the aircraft window and in the administration.' },

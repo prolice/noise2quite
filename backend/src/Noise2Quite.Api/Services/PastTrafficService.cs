@@ -96,7 +96,9 @@ public sealed class PastTrafficService(
     }
 
     /// <summary>The aircraft of each of these seconds.</summary>
-    public IReadOnlyList<IReadOnlyList<AircraftState>> EachSecond(IEnumerable<PastFlight> flights, DateTime fromUtc, int seconds)
+    /// <param name="near">Only where one of these places may hear it. Null: everywhere. Most of the flights of a day are far from one place.</param>
+    public IReadOnlyList<IReadOnlyList<AircraftState>> EachSecond(IEnumerable<PastFlight> flights, DateTime fromUtc, int seconds,
+        IReadOnlyList<(double Lat, double Lon, double Reach_m)>? near = null)
     {
         var result = new List<AircraftState>[seconds];
         for (var s = 0; s < seconds; s++) result[s] = [];
@@ -106,15 +108,31 @@ public sealed class PastTrafficService(
             if (points.Count == 0 || !kinds.IsAircraft(flight.Track.Icao24, onGround: false)) continue;
             var first = Math.Max(0, (int)Math.Ceiling((points[0].TimestampUtc - fromUtc).TotalSeconds));
             var last  = Math.Min(seconds - 1, (int)Math.Floor((points[^1].TimestampUtc - fromUtc).TotalSeconds));
-            var ground_m = first <= last ? computer.GroundElevation_m(points[^1].Lat, points[^1].Lon) : 0;
-            for (int s = first, i = 0; s <= last; s++)
+            if (first > last) continue;
+            double? ground = null;
+            for (int s = first, i = 0, asked = -1, within = 0; s <= last; s++)
             {
                 var utc = fromUtc.AddSeconds(s);
                 while (i + 1 < points.Count && points[i + 1].TimestampUtc <= utc) i++;
+                if (near is not null)
+                {
+                    if (asked != i) (asked, within) = (i, MayHear(points[i], points[Math.Min(i + 1, points.Count - 1)], near) ? 1 : 0);
+                    if (within == 0) continue;
+                }
+                var ground_m = ground ??= computer.GroundElevation_m(points[^1].Lat, points[^1].Lon);
                 if (StateAt(flight, i, utc, ground_m) is { } state) result[s].Add(state);
             }
         }
         return result;
+    }
+
+    /// <summary>False when the curve between these two positions is surely out of reach: it strays from them by less than twice their distance.</summary>
+    private static bool MayHear(TrajectoryPoint a, TrajectoryPoint b, IReadOnlyList<(double Lat, double Lon, double Reach_m)> near)
+    {
+        var stray = 2 * Geo.HaversineM(a.Lat, a.Lon, b.Lat, b.Lon) + 500;
+        foreach (var (lat, lon, reach) in near)
+            if (Math.Min(Geo.HaversineM(a.Lat, a.Lon, lat, lon), Geo.HaversineM(b.Lat, b.Lon, lat, lon)) - stray <= reach) return true;
+        return false;
     }
 
     /// <summary>The aircraft of this flight at one instant, null when its place is unknown.</summary>
