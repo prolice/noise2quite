@@ -10,7 +10,13 @@ namespace Noise2Quite.Api.Services;
 /// <param name="Rebuilt">Flights that the traces lacked and that the agent rebuilt. Null: saved before it did, and worth reading again.</param>
 /// <param name="Stations">With their noise, out of those of the site.</param>
 /// <param name="Metar">One sign for each half hour from <paramref name="FromUtc"/>, midnight at the airport: see <see cref="PastWeather.HalfHours"/>.</param>
-public sealed record NightDay(DateOnly Date, bool Saved, int Flights, double Recorded, int Missing, int Stations, bool Linked, long FromUtc, string Metar, int? Rebuilt);
+/// <param name="Lack">Why its flights are not all saved. Null: they are.</param>
+public sealed record NightDay(DateOnly Date, bool Saved, int Flights, double Recorded, int Missing, int Stations, bool Linked, long FromUtc, string Metar, int? Rebuilt, NightLack? Lack);
+
+/// <summary>NotPublished: the source has no archive yet, nothing can be done here. Failed and NotRead: on our side.</summary>
+public enum LackKind { NotPublished, Failed, NotRead }
+/// <param name="LookedUtc">Last time the agent looked for it. Null: never.</param>
+public sealed record NightLack(LackKind Kind, DateTime? LookedUtc);
 
 /// <param name="Days">Same order as the days of the answer; null when it is not computed.</param>
 public sealed record NightStation(string Id, string Name, IReadOnlyList<NightCell?> Days);
@@ -88,13 +94,17 @@ public sealed class NightConsoleService(
 
         var dates = Enumerable.Range(0, days).Select(i => first.AddDays(i)).ToList();
         var list  = new List<NightDay>();
+        // Every run looks again for all that is missing, twice a day: the last ones say why.
+        IReadOnlyList<NightRun>? recent = null;
         foreach (var date in dates)
         {
             var day = flights.GetValueOrDefault(date);
             var (from, to) = TrackHistoryService.PeriodOf(airport, date);
-            list.Add(new NightDay(date, await history.IsSavedAsync(airport, date, ct), day?.Tracks ?? 0, day?.Recorded ?? 0, day?.Missing ?? 0,
+            var unsaved = await history.UnsavedAsync(airport, date, ct);
+            if (unsaved.Count > 0) recent ??= await runs.ListAsync(history.Now.UtcDateTime.AddDays(-3), ct);
+            list.Add(new NightDay(date, unsaved.Count == 0, day?.Tracks ?? 0, day?.Recorded ?? 0, day?.Missing ?? 0,
                 levels.Count(l => l.ContainsKey(date)), links.Any(l => l.Date == date),
-                from, PastWeather.HalfHours(await history.WeatherAsync(airport, from, to, ct), from, to), day?.Rebuilt));
+                from, PastWeather.HalfHours(await history.WeatherAsync(airport, from, to, ct), from, to), day?.Rebuilt, LackOf(unsaved, recent ?? [], airport.Icao)));
         }
         var all = list.Count * stations.Count;
         return _known.Set(key, new NightOverview(airport.Icao, airport.Timezone, all == 0 ? 0 : Math.Round(list.Sum(d => d.Stations) / (double)all, 4), list,
@@ -103,6 +113,19 @@ public sealed class NightConsoleService(
                 NoiseLinks.Together(links.SelectMany(l => l.Kinds)),
                 Enumerable.Range(0, 24).Select(h => new NoiseHourLink(links.Sum(l => l.Hours[h].Flights), links.Sum(l => l.Hours[h].Energy))).ToList())),
             TimeSpan.FromMinutes(1));
+    }
+
+    /// <param name="recent">The latest first.</param>
+    public static NightLack? LackOf(IReadOnlyList<DateOnly> unsaved, IReadOnlyList<NightRun> recent, string icao)
+    {
+        if (unsaved.Count == 0) return null;
+        // An archive that is not published is so for every airport; a failure is that of one of them.
+        var looks = unsaved.Select(day => recent.SelectMany(r => r.Steps.Reverse().Select(s => (Step: s, At: r.EndUtc ?? r.SeenUtc)))
+            .FirstOrDefault(x => x.Step.Kind == RunKind.Flights && x.Step.Date == day
+                && (x.Step.State == RunState.Skipped || (x.Step.Airport ?? Airports.DefaultIcao).Equals(icao, StringComparison.OrdinalIgnoreCase)))).ToList();
+        var kind = looks.Any(l => l.Step?.State == RunState.Failed) ? LackKind.Failed
+            : looks.All(l => l.Step?.State == RunState.Skipped) ? LackKind.NotPublished : LackKind.NotRead;
+        return new NightLack(kind, looks.Where(l => l.Step is not null).Select(l => (DateTime?)l.At).Max());
     }
 
     /// <summary>One request at a time: the agent is a small computer.</summary>

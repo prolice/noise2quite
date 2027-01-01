@@ -129,12 +129,16 @@ public sealed class TrackHistoryService(ITrackReader reader, IOptions<TrackHisto
     }
 
     /// <summary>Everything received during this day at the airport is saved.</summary>
-    public async Task<bool> IsSavedAsync(ActiveAirport airport, DateOnly date, CancellationToken ct)
+    public async Task<bool> IsSavedAsync(ActiveAirport airport, DateOnly date, CancellationToken ct) => (await UnsavedAsync(airport, date, ct)).Count == 0;
+
+    /// <summary>The UTC days, those of the archives, that this day at the airport still lacks.</summary>
+    public async Task<IReadOnlyList<DateOnly>> UnsavedAsync(ActiveAirport airport, DateOnly date, CancellationToken ct)
     {
         var (from, to) = PeriodOf(airport, date);
+        var unsaved = new List<DateOnly>();
         foreach (var day in UtcDays(from, to))
-            if (await SummaryAsync(airport.Icao, day, ct) is null) return false;
-        return true;
+            if (await SummaryAsync(airport.Icao, day, ct) is null) unsaved.Add(day);
+        return unsaved;
     }
 
     /// <summary>The reports saved for this period, without reading its tracks.</summary>
