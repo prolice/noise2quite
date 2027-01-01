@@ -13,7 +13,7 @@
       } @else { <span></span> }
     }
   </div>
-  <p class="pp__hint">{{ 'Number of flights under each day. Yesterday arrives at about 05:30.' | t }}</p>
+  <p class="pp__hint">{{ 'Number of flights under each day. Yesterday arrives during the night, usually before 06:00.' | t }}</p>
   <div class="pp__times">
     <label>{{ 'From' | t }} <input type="time" [value]="from()" (change)="from.set($any($event.target).value)"></label>
     <label>{{ 'To' | t }} <input type="time" [value]="to()" (change)="to.set($any($event.target).value)"></label>

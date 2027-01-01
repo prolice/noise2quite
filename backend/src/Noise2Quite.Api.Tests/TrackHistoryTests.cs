@@ -1033,8 +1033,9 @@ public class TrackHistoryTests
         run.IsCut(now).Should().BeTrue();
         (run with { SeenUtc = now.AddMinutes(-1) }).IsCut(now).Should().BeFalse();
         NightConsoleService.Next(now).Should().Be(now.Date.AddHours(10.5));
-        NightConsoleService.Next(now.Date).Should().Be(now.Date.AddHours(4.5));
-        NightConsoleService.Next(now.Date.AddHours(11)).Should().Be(now.Date.AddDays(1).AddHours(4.5));
+        NightConsoleService.Next(now.Date).Should().Be(now.Date.AddMinutes(15));
+        NightConsoleService.Next(now.Date.AddMinutes(15)).Should().Be(now.Date.AddHours(4.5));
+        NightConsoleService.Next(now.Date.AddHours(11)).Should().Be(now.Date.AddDays(1).AddMinutes(15));
         NoiseLinks.Airline("RYR12AB").Should().Be("RYR");
         NoiseLinks.Airline("OOABC").Should().Be("Private or other");
     }

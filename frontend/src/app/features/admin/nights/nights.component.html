@@ -366,7 +366,7 @@
     @if (tab() === 'journal') {
     <!-- ── Journal ───────────────────────────────────────────────────────── -->
     <section class="card">
-      <header class="card__head"><div><h2>{{ 'Journal' | t }}</h2><p>{{ 'The runs of the last two weeks at least: every day at 04:30 and 10:30 UTC, and those asked here.' | t }}</p></div>
+      <header class="card__head"><div><h2>{{ 'Journal' | t }}</h2><p>{{ 'The runs of the last two weeks at least: every day at 00:15, 04:30 and 10:30 UTC, and those asked here.' | t }}</p></div>
         <label class="check"><input type="checkbox" [checked]="onlyBad()" (change)="onlyBad.set(!onlyBad())" /> {{ 'Only errors' | t }}</label></header>
       <ol class="runs">
         @for (r of history(); track r.run.id) {
@@ -428,9 +428,9 @@
     </section>
 
     <section class="card">
-      <header class="card__head"><div><h2>{{ 'What it does at each run' | t }}</h2><p>{{ 'Every day at 04:30 UTC, again at 10:30 UTC for late archives, and when an administrator asks. Only what is missing is done.' | t }}</p></div></header>
+      <header class="card__head"><div><h2>{{ 'What it does at each run' | t }}</h2><p>{{ 'Every day at 00:15 UTC for the day that has just ended, at 04:30 and 10:30 UTC for the archives, and when an administrator asks. Only what is missing is done.' | t }}</p></div></header>
       <ol class="agent__steps">
-        <li><b>{{ 'Flights and weather' | t }}</b><p>{{ 'Reads the daily archive of adsb.lol, keeps the aircraft around the airport and rebuilds those without a trace. Adds the weather reports (METAR) of the Iowa Environmental Mesonet.' | t }}</p>
+        <li><b>{{ 'Flights and weather' | t }}</b><p>{{ 'With a key of adsb.lol, looks every five minutes at who flies around the airports, and reads their traces just after midnight UTC. Otherwise, or when something is missing, reads the daily archive of adsb.lol, keeps the aircraft around the airport and rebuilds those without a trace. Adds the weather reports (METAR) of the Iowa Environmental Mesonet.' | t }}</p>
           <small>{{ a.steps[0].count ? (('About {0} per day, over {1} days read' | t:(lasting(a.steps[0].seconds)):(a.steps[0].count))) : ('No day read in this journal' | t) }}</small></li>
         <li><b>{{ 'Noise' | t }}</b><p>{{ 'Asks the site for its public stations and their settings, then computes the level of every second at each one, with the same code as the site.' | t }}</p>
           <small>{{ a.steps[1].count ? (('About {0} per day, over {1} days computed' | t:(lasting(a.steps[1].seconds)):(a.steps[1].count))) : ('No day computed in this journal' | t) }}</small></li>

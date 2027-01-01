@@ -25,15 +25,21 @@ if (args is ["record", var date, var folder])
 
 // Compute the noise of the days in this folder: dotnet run -- noise <folder>
 // Do what is asked on the site of a developer (TrackHistory:NoiseFolder): dotnet run -- watch <folder>
+// Look at who flies, every five minutes: dotnet run -- look <folder> (500 requests a day without Tracks__AdsbLolKey)
 // With Tracks__CosmosEndpoint, the flights come from the database (read only) and the noise goes to the folder.
-var noiseFolder = args is ["noise" or "watch", var given] ? given : null;
+var noiseFolder = args is ["noise" or "watch" or "look", var given] ? given : null;
 
 var builder = FunctionsApplication.CreateBuilder(noiseFolder is null ? args : []);
 var options = builder.Configuration.GetSection(TrackAgentOptions.Section).Get<TrackAgentOptions>() ?? new();
 builder.Services.AddSingleton(options);
 builder.Services.AddHttpClient(TrackAgentOptions.Section);
+builder.Services.AddSingleton(sp => new AdsbLolApi(Named(sp.GetRequiredService<IHttpClientFactory>().CreateClient(TrackAgentOptions.Section)), options.AdsbLolKey));
+builder.Services.AddSingleton<ILookStore>(sp => noiseFolder is null ? new CosmosLookStore(sp.GetRequiredService<Container>()) : new FolderLookStore(noiseFolder));
+builder.Services.AddSingleton(sp => new SkyWatcher(sp.GetRequiredService<AdsbLolApi>(), sp.GetRequiredService<ILookStore>(), options.Area,
+    async ct => (await sp.GetRequiredService<Func<CancellationToken, Task<IReadOnlyList<ActiveAirport>>>>()(ct)).Select(a => new TrackedAirport(a.Icao, a.Lat, a.Lon, a.ElevationM)).ToList(), options.AdsbLolDaily));
 builder.Services.AddSingleton(sp => Recorder(
-    sp.GetRequiredService<IHttpClientFactory>().CreateClient(TrackAgentOptions.Section), sp.GetRequiredService<ILogger<TrackRecorder>>(), options, sp.GetRequiredService<AircraftRegistryService>()));
+    sp.GetRequiredService<IHttpClientFactory>().CreateClient(TrackAgentOptions.Section), sp.GetRequiredService<ILogger<TrackRecorder>>(), options, sp.GetRequiredService<AircraftRegistryService>(),
+    options.AdsbLolKey.Length == 0 ? null : new QuickTraces(sp.GetRequiredService<AdsbLolApi>(), sp.GetRequiredService<ILookStore>(), options.Area, sp.GetRequiredService<ILogger<QuickTraces>>())));
 builder.Services.AddSingleton(_ => new CosmosClient(options.CosmosEndpoint, new DefaultAzureCredential(), CosmosTrackStore.ClientOptions)
     .GetContainer(options.Database, options.Container));
 builder.Services.AddSingleton(sp => new CosmosTrackStore(sp.GetRequiredService<Container>()));
@@ -74,6 +80,10 @@ builder.Services.AddSingleton<Func<CancellationToken, Task<IReadOnlyList<ActiveA
 builder.Services.AddSingleton<NightRunner>();
 
 var app = builder.Build();
+if (noiseFolder is not null && args[0] == "look")
+    for (; ; await Task.Delay(Looks.Every))
+        Console.WriteLine(await app.Services.GetRequiredService<SkyWatcher>().LookAsync(default) is { } look
+            ? $"{look.Utc:HH:mm:ss} {look.Aircraft.Count} in flight; {string.Join(", ", look.Airports.Select(a => $"{a.Key} {a.Value.Near.Count} near, {a.Value.ToRead.Count} to read"))}" : "Nothing.");
 if (noiseFolder is not null && args[0] == "watch")
 {
     var runs = app.Services.GetRequiredService<IRunStore>();
@@ -98,11 +108,17 @@ if (noiseFolder is not null)
 await app.RunAsync();
 return 0;
 
-static TrackRecorder Recorder(HttpClient http, ILogger log, TrackAgentOptions o, AircraftRegistryService registry)
+static HttpClient Named(HttpClient http)
 {
     http.DefaultRequestHeaders.UserAgent.ParseAdd("track-recorder/1.0");
-    return new TrackRecorder(http, log, new TrackedAirport(o.Airport, o.Lat, o.Lon, o.ElevationM), new TrackArea(o.RadiusKm, o.MaxAltitudeFt, o.TrackRadiusKm))
+    return http;
+}
+
+static TrackRecorder Recorder(HttpClient http, ILogger log, TrackAgentOptions o, AircraftRegistryService registry, QuickTraces? quick = null)
+{
+    return new TrackRecorder(Named(http), log, new TrackedAirport(o.Airport, o.Lat, o.Lon, o.ElevationM), o.Area)
     {
+        Quick = quick,
         Registry = icao24 => registry.Lookup(icao24) is { } known ? (known.Typecode, known.Registration) : default,
     };
 }
