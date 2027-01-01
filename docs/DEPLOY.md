@@ -111,6 +111,18 @@ apiUrl      = https://noise2quite-api.azurewebsites.net
 frontendUrl = https://ashy-dune-0178fc103.1.azurestaticapps.net
 ```
 
+### Key of adsb.lol for the night agent (optional)
+
+With it, the flights of a day are read just after midnight UTC instead of at 04:30. Ask for a free key at
+https://www.adsb.lol/request, then give it to the agent without writing it anywhere else:
+
+```bash
+read -rs KEY && az functionapp config appsettings set --subscription "Azure Noise2Quite" -g noise2quite-tracks \
+  -n <name of the agent> --settings Tracks__AdsbLolKey="$KEY" --output none; unset KEY
+```
+
+`infra/tracks.bicep` erases it when it is deployed without its parameter `adsbLolKey`.
+
 ---
 
 ## Step 5 – Update frontend environment

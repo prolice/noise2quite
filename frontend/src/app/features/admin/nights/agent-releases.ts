@@ -6,6 +6,13 @@ import { Release } from '../../../core/releases/release.model';
  */
 export const AGENT_RELEASES: Release[] = [
   {
+    version: '0.12.0-alpha', date: '2027-01-01', title: 'The day that has just ended',
+    changes: [
+      { kind: 'new', text: 'With a key of adsb.lol, the flights and the noise of a day are there less than an hour after midnight UTC, instead of after 04:30. The agent looks every five minutes at who flies around the first airport and those near it, then reads the trace of each aircraft.' },
+      { kind: 'better', text: 'When something is missing, the daily archive is read as before, and the journal says why.' },
+    ],
+  },
+  {
     version: '0.11.0-alpha', date: '2027-01-01', title: 'This month and the last',
     changes: [
       { kind: 'better', text: 'Keeps the present month and the whole month before, instead of the last 31 days. The days already saved are given this longer time in the nights before they would be erased.' },

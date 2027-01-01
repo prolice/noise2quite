@@ -6,6 +6,13 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.54.0-alpha', date: '2027-01-01', title: 'Yesterday, sooner',
+    changes: [
+      { kind: 'better', text: 'The site is ready to show the flights and the noise of the day before in the middle of the night, without waiting for the archive of the morning.' },
+      { kind: 'better', text: 'Administrators, Night runs: one more run at 00:15 UTC, and the journal says whether the flights come from the fast source or from the archive.' },
+    ],
+  },
+  {
     version: '0.53.0-alpha', date: '2027-01-01', title: 'This month and the last',
     changes: [
       { kind: 'better', text: 'The past goes back to the first day of last month, instead of 30 days: one whole calendar month is always there, with the present one.' },

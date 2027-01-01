@@ -3,11 +3,13 @@
 // ============================================================================
 //   • Cosmos DB, free tier       1,000 RU/s and 25 GB: $0. One per subscription,
 //                                and it can only be chosen when the account is created.
-//   • Function App, Flex         a few minutes a day: within the monthly free grant.
+//   • Function App, Flex         a few minutes a day and a look every five
+//                                minutes: within the monthly free grant.
 //   • Storage account            code and timer state: a few cents a month.
 //   • Log Analytics              capped at 0.1 GB a day: within the 5 GB free.
 //
-// No key anywhere: the agent opens everything with its own identity.
+// No key of Azure anywhere: the agent opens everything with its own identity.
+// The only key is that of adsb.lol, optional, for the flights just after midnight.
 //
 //   az group create --subscription "Azure Noise2Quite" -n noise2quite-tracks -l westeurope
 //   az deployment group create --subscription "Azure Noise2Quite" -g noise2quite-tracks \
@@ -27,6 +29,10 @@ param budgetStart string = utcNow('yyyy-MM-01')
 
 @description('Address of the API: the agent asks it for the public stations before computing their noise.')
 param siteApi string = 'https://${appName}-api.azurewebsites.net'
+
+@secure()
+@description('Free key of the API of adsb.lol (https://www.adsb.lol/request): the day is then read just after midnight. Empty: only the archives. To give again at each deployment, otherwise it is erased.')
+param adsbLolKey string = ''
 
 var suffix = uniqueString(resourceGroup().id, appName)
 var storageBlobDataOwner = 'b7e6dc6d-f1e8-4753-8033-0f276bb0955b'
@@ -147,6 +153,7 @@ resource agent 'Microsoft.Web/sites@2024-04-01' = {
         { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: insights.properties.ConnectionString }
         { name: 'Tracks__CosmosEndpoint', value: cosmos.properties.documentEndpoint }
         { name: 'Tracks__SiteApi', value: siteApi }
+        { name: 'Tracks__AdsbLolKey', value: adsbLolKey }
         { name: 'Requests__accountEndpoint', value: cosmos.properties.documentEndpoint }
       ]
     }

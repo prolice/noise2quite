@@ -23,6 +23,10 @@ public sealed partial class TrackRecorder(HttpClient http, ILogger log, TrackedA
     public TimeSpan? RetryDelay { get; init; }
     /// <summary>Type and registration of an aircraft: the snapshots do not have them.</summary>
     public Func<string, (string? Type, string? Registration)> Registry { get; init; } = _ => default;
+    /// <summary>The day that has just ended, before its archive is published. Null: only the archives.</summary>
+    public QuickTraces? Quick { get; init; }
+    /// <summary>The weather of a day is there when it has a report of its last hour and a half.</summary>
+    private static readonly TimeSpan WeatherUntil = TimeSpan.FromMinutes(90);
 
     /// <summary>
     /// Saves those of these days that are not in the store, or all of them <paramref name="again"/>.
@@ -46,18 +50,21 @@ public sealed partial class TrackRecorder(HttpClient http, ILogger log, TrackedA
         foreach (var (day, without) in missing)
         {
             progress?.Start(RunKind.Flights, day, without[0].Icao);
-            IReadOnlyList<Read>? all = null;
+            // Asked again, a day is read in its archive, the only one that can add something.
+            var all = again ? [] : await ReadQuicklyAsync(day, without, ct);
+            var left = without.Where(a => !all.ContainsKey(a.Icao)).ToList();
             Exception? failure = null;
-            try { all = await ReadAsync(day, without, ct); }
+            try { if (left.Count > 0 && await ReadAsync(day, left, ct) is { } read) foreach (var (a, r) in left.Zip(read)) all[a.Icao] = r; }
             catch (Exception ex) when (!ct.IsCancellationRequested) { failure = ex; }
 
             foreach (var (a, i) in without.Select((a, i) => (a, i)))
             {
                 if (i > 0) progress?.Start(RunKind.Flights, day, a.Icao);
-                var error = failure ?? all?[i].Error;
+                var known = all.GetValueOrDefault(a.Icao);
+                var error = known is null ? failure : known.Error;
                 try
                 {
-                    if (error is null && all?[i].Day is { } read)
+                    if (error is null && known?.Day is { } read)
                     {
                         await store.SaveAsync(read, ct);
                         progress?.End(RunState.Done, read.Tracks.Count, (read.Rebuilt, read.Missing) switch
@@ -87,6 +94,35 @@ public sealed partial class TrackRecorder(HttpClient http, ILogger log, TrackedA
 
     /// <summary>A day of one airport, or why it has none: the others are not concerned.</summary>
     public sealed record Read(TrackDay? Day, Exception? Error);
+
+    /// <summary>The airports whose day is complete without its archive.</summary>
+    private async Task<Dictionary<string, Read>> ReadQuicklyAsync(DateOnly day, IReadOnlyList<TrackedAirport> airports, CancellationToken ct)
+    {
+        var all = new Dictionary<string, Read>();
+        if (Quick is null) return all;
+        try
+        {
+            var flights = await Quick.ReadAsync(day, airports, ct);
+            if (flights.All(f => f is null)) return all;
+            var weather = await ReadWeatherAsync(airports, day, ct);
+            foreach (var (a, f) in airports.Zip(flights))
+            {
+                if (f is null) continue;
+                var reports = weather[a.Icao].ToList();
+                if (reports.Count == 0 || reports.Max(r => r.Utc) < day.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc) - WeatherUntil)
+                {
+                    log.LogWarning("[Tracks] {Airport} {Day:yyyy-MM-dd}: the weather of the evening is not there yet, so the archive is used.", a.Icao, day);
+                    continue;
+                }
+                log.LogInformation("[Tracks] {Airport} {Day:yyyy-MM-dd}: {Tracks} passages of {Kept} aircraft, from the API of adsb.lol; {Missing} aircraft missing.",
+                    a.Icao, day, f.Tracks.Count, f.Tracks.Select(t => t.Icao24).Distinct().Count(), f.Missing);
+                // Looked at all day long: no hour is a gap.
+                all[a.Icao] = new Read(new TrackDay(a.Icao, day, "api.adsb.lol", Enumerable.Repeat(360, 24).ToArray(), reports, f.Tracks, f.Missing, 0), null);
+            }
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested) { log.LogWarning("[Tracks] {Day:yyyy-MM-dd}: the API of adsb.lol did not answer ({Why}), so the archive is used.", day, ex.Message); }
+        return all;
+    }
 
     /// <summary>What is gathered for one airport while the archive goes by.</summary>
     private sealed class Place(TrackedAirport airport, List<WeatherReport> weather)

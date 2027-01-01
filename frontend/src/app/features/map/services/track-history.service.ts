@@ -147,7 +147,7 @@ export class TrackHistoryService {
             this.error.set(tr(days.daysBack < days.memberDays && !days.days.some(d => d.date === date) ? 'Sign in to see {0}. This is {1}.' : 'There is no data for {0}. This is {1}.', dayLabel(date), dayLabel(day.date)));
         } else {
           this.loading.set(false);
-          this.error.set(tr('Yesterday\'s flights are not there yet. They usually arrive at about 05:30.'));
+          this.error.set(tr('Yesterday\'s flights are not there yet. They usually arrive before 06:00.'));
         }
       },
       error: err => this.fail(err),

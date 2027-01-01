@@ -10,7 +10,7 @@
       "polygon"
     ],
     "CreatedAtUtc": "2026-03-01T14:33:56.070555Z",
-    "Enabled": true
+    "Enabled": false
   },
   {
     "Id": "97ef4adc52fe450883c929b903649542",
@@ -23,7 +23,7 @@
       "point"
     ],
     "CreatedAtUtc": "2026-03-01T14:46:35.5162074Z",
-    "Enabled": true
+    "Enabled": false
   },
   {
     "Id": "451ef4aa38654325a7f380034c0b58f9",
@@ -36,6 +36,6 @@
       "point"
     ],
     "CreatedAtUtc": "2026-03-01T14:47:54.8658611Z",
-    "Enabled": true
+    "Enabled": false
   }
 ]

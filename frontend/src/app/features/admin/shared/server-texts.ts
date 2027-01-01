@@ -37,6 +37,8 @@ export const SERVER_TEXTS: readonly string[] = [
   'Every missing day.', 'Asked: {0} to {1}, what is missing.', 'Asked: {0} to {1}, flights and noise.', 'Asked: {0} to {1}, noise.',
   'Asked: {0} to {1}, what is missing of {2}.', 'Asked: {0} to {1}, flights and noise of {2}.', 'Asked: {0} to {1}, noise of {2}.', 'Ended with errors.', 'Everything is there.', 'Some days are still missing: the next run looks for them again.', 'The archive of {0} is not published.', '{0} failed; the next run tries again.',
   '{0}: {1} passages of {2} aircraft; {3} aircraft looked at, {4} without a trace: {5} passages rebuilt, {6} aircraft missing.',
+  '{0}: {1} passages of {2} aircraft, from the API of adsb.lol; {3} aircraft missing.', '{0}: nobody looked at the sky for {1} minutes, so the archive is used.', '{0}: {1} traces to read, but only {2} requests left today at adsb.lol, so the archive is used.',
+  '{0}: the API of adsb.lol did not answer ({1}), so the archive is used.', '{0}: {1} of {2} aircraft lack their flight in the API, so the archive is used.', '{0}: the weather of the evening is not there yet, so the archive is used.',
   '{0} has no heatmap: probably still being published.', 'Cut at {0} of {1} bytes, resuming ({2}).', 'The flights of {0} are not all saved.',
   '{0}: {1} station(s) computed.', '{0}: noise linked to the aircraft.', '{0} rebuilt, {1} aircraft without a track', '{0} rebuilt', '{0} aircraft without a track', 'The archive is not published.', 'The flights are not all saved.',
 ];
