@@ -7,15 +7,16 @@ namespace Noise2Quite.Tracks;
 
 /// <summary>
 /// The API of adsb.lol (open data, ODbL 1.0): who flies now, and the last 24 hours of one aircraft. The requests are
-/// counted from midnight UTC: 500 a day for an address, 1 000 with a free key.
+/// counted from midnight UTC: 500 a day for an address, 1 000 with a free key. It also refuses more than a few in a row, and says
+/// how long to wait: a refusal is not counted.
 /// </summary>
 public sealed class AdsbLolApi(HttpClient http, string key)
 {
-    private const int Attempts = 4;
+    private const int Attempts = 6;
     /// <summary>Between two attempts, when the API does not say how long.</summary>
     public TimeSpan RetryDelay { get; init; } = TimeSpan.FromSeconds(5);
-    /// <summary>Asked to wait longer than this, give up.</summary>
-    private static readonly TimeSpan Patience = TimeSpan.FromMinutes(1);
+    /// <summary>Asked to wait longer than this, give up: the next look is never far; the traces have the night.</summary>
+    private static readonly TimeSpan LookPatience = TimeSpan.FromMinutes(1), TracePatience = TimeSpan.FromMinutes(40);
 
     /// <summary>Requests left today, as last told. Null: not known.</summary>
     public int? Remaining { get; private set; }
@@ -23,7 +24,7 @@ public sealed class AdsbLolApi(HttpClient http, string key)
     /// <summary>The aircraft in flight in this circle, with the time of the answer.</summary>
     public async Task<(DateTime Utc, IReadOnlyList<SeenAircraft> Aircraft)> AroundAsync(double lat, double lon, int radiusNm, CancellationToken ct)
     {
-        using var json = await AskAsync(string.Create(CultureInfo.InvariantCulture, $"v2/point/{lat:F4}/{lon:F4}/{radiusNm}"), ct)
+        using var json = await AskAsync(string.Create(CultureInfo.InvariantCulture, $"v2/point/{lat:F4}/{lon:F4}/{radiusNm}"), LookPatience, ct)
             ?? throw new InvalidDataException("The API of adsb.lol does not know this request.");
         var utc = DateTimeOffset.FromUnixTimeMilliseconds((long)json.RootElement.GetProperty("now").GetDouble()).UtcDateTime;
         var all = new List<SeenAircraft>();
@@ -41,14 +42,17 @@ public sealed class AdsbLolApi(HttpClient http, string key)
         return (utc, all);
     }
 
-    /// <summary>Null when it has none. The last minutes of an aircraft in flight are not there yet.</summary>
-    public async Task<AircraftTrace?> TraceAsync(string icao24, CancellationToken ct)
+    /// <summary>
+    /// Null when it has none. The whole trace (24 hours) gets its last minutes only 20 to 30 minutes after the flight;
+    /// the <paramref name="recent"/> one has them at once, but nothing else.
+    /// </summary>
+    public async Task<AircraftTrace?> TraceAsync(string icao24, bool recent, CancellationToken ct)
     {
-        using var json = await AskAsync($"1/trace/full/{icao24}", ct);
+        using var json = await AskAsync($"1/trace/{(recent ? "recent" : "full")}/{icao24}", TracePatience, ct);
         return json is null ? null : TraceFile.Read(icao24, json.RootElement);
     }
 
-    private async Task<JsonDocument?> AskAsync(string path, CancellationToken ct)
+    private async Task<JsonDocument?> AskAsync(string path, TimeSpan patience, CancellationToken ct)
     {
         for (var attempt = 1; ; attempt++)
         {
@@ -64,8 +68,8 @@ public sealed class AdsbLolApi(HttpClient http, string key)
                 if (response.StatusCode == HttpStatusCode.NotFound) return null;
                 if (response.IsSuccessStatusCode) return Parse(await response.Content.ReadAsByteArrayAsync(limit.Token));
 
-                wait = response.Headers.RetryAfter?.Delta ?? RetryDelay * attempt;
-                if (attempt == Attempts || wait > Patience || response.StatusCode != HttpStatusCode.TooManyRequests && (int)response.StatusCode < 500)
+                wait = response.Headers.RetryAfter?.Delta is { } asked ? asked + (asked > TimeSpan.Zero ? TimeSpan.FromSeconds(1) : TimeSpan.Zero) : RetryDelay * attempt;
+                if (attempt == Attempts || wait > patience || response.StatusCode != HttpStatusCode.TooManyRequests && (int)response.StatusCode < 500)
                     throw new InvalidOperationException($"HTTP {(int)response.StatusCode}");
             }
             catch (Exception ex) when (attempt < Attempts && !ct.IsCancellationRequested && ex is HttpRequestException or OperationCanceledException) { wait = RetryDelay * attempt; }

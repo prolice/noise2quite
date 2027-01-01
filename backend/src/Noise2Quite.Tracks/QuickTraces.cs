@@ -39,8 +39,12 @@ public sealed class SkyWatcher(AdsbLolApi api, ILookStore looks, TrackArea area,
 /// </summary>
 public sealed class QuickTraces(AdsbLolApi api, ILookStore looks, TrackArea area, ILogger log, TimeProvider? time = null)
 {
-    /// <summary>The API goes back 24 hours: later, the first flights of the day would be lost.</summary>
+    /// <summary>The API goes back 24 hours: started later, the first flights of the day would be lost.</summary>
     public static readonly TimeSpan Until = TimeSpan.FromMinutes(50);
+    /// <summary>A reading takes as long as the pace of the API asks, about 45 minutes. Longer than this, the archive is not far.</summary>
+    public static readonly TimeSpan Longest = TimeSpan.FromMinutes(90);
+    /// <summary>A whole trace that ends this close to its reading may lack its last minutes.</summary>
+    private const double UnfinishedSeconds = 45 * 60;
     /// <summary>A passage that starts or ends this close to the look tells of it.</summary>
     private const double CloseSeconds = 120;
     /// <summary>A free service: one request after the other, without hurry.</summary>
@@ -104,11 +108,21 @@ public sealed class QuickTraces(AdsbLolApi api, ILookStore looks, TrackArea area
         var tracks  = airports.Select(_ => new List<FlightTrack>()).ToList();
         var missing = new int[airports.Count];
 
+        double Now() => Unix((time ?? TimeProvider.System).GetUtcNow().UtcDateTime);
+        var started = Now();
         for (var n = 0; n < order.Count; n++)
         {
+            if (Now() - started > Longest.TotalSeconds) throw new TimeoutException($"{n} traces of {order.Count} in {Longest.TotalMinutes:0} minutes");
             if (api.Remaining is { } left && left < order.Count - n && n > 0) throw new NotEnoughRequests(order.Count - n, left);
             if (n > 0) await Task.Delay(Pause, ct);
-            var trace = await api.TraceAsync(order[n], ct);
+            var trace = await api.TraceAsync(order[n], recent: false, ct);
+            if (trace?.Points is [.., var end] && end.Utc < last && end.Utc > Now() - UnfinishedSeconds
+                && await api.TraceAsync(order[n], recent: true, ct) is { } recent)
+                trace = trace with
+                {
+                    Points = [.. trace.Points, .. recent.Points.Where(p => p.Utc > end.Utc)],
+                    Callsigns = [.. trace.Callsigns, .. recent.Callsigns.Where(c => c.Utc > end.Utc)],
+                };
             if (trace is not null) trace = trace with { Points = trace.Points.Where(p => p.Utc >= first && p.Utc < last).ToList() };
             for (var i = 0; i < airports.Count; i++)
             {

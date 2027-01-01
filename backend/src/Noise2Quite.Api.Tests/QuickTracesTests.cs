@@ -32,6 +32,8 @@ public sealed class QuickTracesTests : IDisposable
         public double Now;                                       // seconds after the midnight that starts the day
         public int Left = 1000;
         public HashSet<string> WithoutTrace { get; } = [];
+        /// <summary>The whole traces stop here: what came later is only in the recent ones.</summary>
+        public double WholeUntil = double.MaxValue;
         public string LastReport = "2350";
         public ConcurrentQueue<HttpStatusCode> Refusals { get; } = new();
         public List<string> Keys { get; } = [];
@@ -45,7 +47,7 @@ public sealed class QuickTracesTests : IDisposable
             r.RequestUri.Host.Should().Be("api.adsb.lol");
             Keys.Add(r.Headers.GetValues("x-api-key").Single());
             if (Refusals.TryDequeue(out var refusal)) return new HttpResponseMessage(refusal) { Headers = { { "Retry-After", "0" } } };
-            var answer = path.StartsWith("/v2/point/") ? Point() : Trace(path.Split('/')[^1]);
+            var answer = path.StartsWith("/v2/point/") ? Point() : Trace(path.Split('/')[^1], path.Contains("/recent/"));
             answer.Headers.Add("x-ratelimit-remaining", $"{--Left}");
             return answer;
         });
@@ -61,7 +63,7 @@ public sealed class QuickTracesTests : IDisposable
                 .Append(new { hex = "46ffff", lat = Here.Lat + 1.5, lon = Here.Lon, alt_baro = 38000, gs = 450.0 }),
         }));
 
-        private HttpResponseMessage Trace(string id)
+        private HttpResponseMessage Trace(string id, bool recent)
         {
             var mine = flights.Where(f => f.Id == id).ToList();
             if (mine.Count == 0 || WithoutTrace.Contains(id)) return new HttpResponseMessage(HttpStatusCode.NotFound);
@@ -71,7 +73,7 @@ public sealed class QuickTracesTests : IDisposable
                 {
                     icao = id, t = "B738", r = "EI-ABC", timestamp = (double)new DateTimeOffset(Midnight).ToUnixTimeSeconds(),
                     trace = mine.SelectMany(f => Enumerable.Range(0, (int)f.Seconds / 5 + 1).Select(i => i * 5 / f.Seconds).Select((at, i) => new object?[]
-                        { f.StartS + i * 5, f.Place(at).Lat, f.Place(at).Lon, (int)f.Place(at).Ft, 180.0, 90.0, 0, -1200, i == 0 ? new { flight = "RYR92VY " } : null, "adsb_icao", null, null, null, null })),
+                        { f.StartS + i * 5, f.Place(at).Lat, f.Place(at).Lon, (int)f.Place(at).Ft, 180.0, 90.0, 0, -1200, i == 0 ? new { flight = "RYR92VY " } : null, "adsb_icao", null, null, null, null })).Where(p => recent ? (double)p[0]! > 86400 - 300 : (double)p[0]! <= WholeUntil),
                 });
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(zipped.ToArray()) };
         }
@@ -170,6 +172,20 @@ public sealed class QuickTracesTests : IDisposable
         sky.WithoutTrace.Add("4ca002");
         foreach (var refusal in new[] { HttpStatusCode.TooManyRequests, HttpStatusCode.BadGateway }) sky.Refusals.Enqueue(refusal);
         (await NightAsync(api, web)).Store.Saved.Should().ContainSingle().Which.Missing.Should().Be(1);
+    }
+
+    /// <summary>As 4ca24f on 1 January 2027: a quarter of an hour after its landing, the whole trace still lacked it.</summary>
+    [Fact]
+    public async Task ALandingJustBeforeMidnight_IsCompletedWithTheRecentTrace()
+    {
+        var sky = new Sky(new("4ca001", 36000), new("4ca002", 86400 - 500));
+        var web = sky.Web();
+        var api = Api(web);
+        await WatchAsync(sky, api);
+        sky.WholeUntil = 86400 - 250;
+        var track = (await NightAsync(api, web)).Store.Saved.Single().Tracks[^1];
+        (track.Icao24, track.Kind, track.PointCount).Should().Be(("4ca002", TrackKind.Arrival, 77), "each point is there, once");
+        web.Calls.Count(u => u.AbsolutePath.Contains("/recent/")).Should().Be(1, "the other one ended long ago");
     }
 
     /// <summary>Asked by an administrator: what the archive has can be more.</summary>
