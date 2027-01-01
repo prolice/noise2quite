@@ -1,4 +1,5 @@
 import * as L from 'leaflet';
+import { paneOf } from '../map/services/map-panes';
 import { tr } from '../../core/i18n/i18n';
 import { PlaceAircraft } from '../../core/models/history.models';
 import { trafficSvg } from '../map/components/map/traffic-icon';
@@ -17,8 +18,7 @@ export class PlaceMapLayer {
   private chosen: string | null = null;
 
   constructor(private readonly map: L.Map, private readonly picked: (place: Address) => void, private readonly selected: (id: string) => void) {
-    const pane = map.getPane(PANE) ?? map.createPane(PANE);
-    pane.style.zIndex = '630';   // above the stations, below the popups
+    paneOf(map, PANE, true);
     this.place = L.marker([0, 0], { pane: PANE, interactive: false, keyboard: false, icon: L.divIcon({ className: '', html: '<div class="wa-place"><i></i><i></i><b></b></div>', iconSize: [0, 0] }) });
     this.sight = L.polyline([], { pane: PANE, interactive: false, color: '#b45309', weight: 2, dashArray: '4 6' }).bindTooltip('', { permanent: true, direction: 'center', className: 'wa-distance' });
     this.ways.addTo(map);

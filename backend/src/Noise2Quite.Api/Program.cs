@@ -282,6 +282,8 @@ builder.Services.AddScoped<PlaceService>();
 builder.Services.Configure<AddressReportOptions>(builder.Configuration.GetSection(AddressReportOptions.Section));
 builder.Services.AddSingleton<AddressReportBudget>();
 builder.Services.AddScoped<AddressReportService>();
+builder.Services.AddScoped<FlightDensityService>();
+builder.Services.AddHostedService<FlightDensityDailyService>();
 builder.Services.AddSingleton<Noise2Quite.Api.Forecast.ForecastState>();
 builder.Services.AddSingleton<Noise2Quite.Api.Forecast.TafClient>();
 builder.Services.AddScoped<Noise2Quite.Api.Forecast.ForecastArchive>();

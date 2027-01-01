@@ -1,5 +1,6 @@
 import { tenth, tr } from '../../../core/i18n/i18n';
 import * as L from 'leaflet';
+import { paneOf } from './map-panes';
 import { LatLon, Zone, ZoneShape } from './track-selection.service';
 
 const PANE = 'zonePane';
@@ -38,9 +39,7 @@ export class ZoneDraw {
   private pressed = false;
 
   constructor(private readonly map: L.Map, private readonly done: (shape: ZoneShape, corners: LatLon[]) => void, private readonly stopped: () => void) {
-    const pane = map.getPane(PANE) ?? map.createPane(PANE);
-    pane.style.zIndex        = '415';     // below the flights
-    pane.style.pointerEvents = 'none';
+    paneOf(map, PANE);
     this.shown  = L.layerGroup().addTo(map);
     this.sketch = L.layerGroup().addTo(map);
   }

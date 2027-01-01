@@ -1,5 +1,5 @@
 :host {
-  position: absolute; z-index: 1000; left: 10px; right: 10px; bottom: 26px;
+  position: absolute; z-index: var(--z-window); left: 10px; right: 10px; bottom: 26px;
   font: 13px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #1e293b; cursor: default;
 }
 button, input, select { font: inherit; color: inherit; }
@@ -8,7 +8,7 @@ button { cursor: pointer; }
 button:hover:not(.rb__main, [aria-pressed='true']) { background: #eff6ff; }
 :focus-visible { outline: 2px solid #1d4ed8; outline-offset: 1px; }
 
-:host(:has(.rb__picker)) { z-index: 1002 !important; }   // its window is above the others
+:host(:has(.rb__picker)) { z-index: var(--z-picker) !important; }   // its window is above the others
 
 .rb {
   position: relative; padding: 8px 12px 4px; background: #fff; border-radius: 10px; box-shadow: 0 4px 18px rgba(15, 23, 42, .28);

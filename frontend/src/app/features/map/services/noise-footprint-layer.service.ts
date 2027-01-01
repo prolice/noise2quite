@@ -1,6 +1,7 @@
-import { tenth } from '../../../core/i18n/i18n';
+import { tenth, tr } from '../../../core/i18n/i18n';
 import { Injectable, inject, OnDestroy, signal } from '@angular/core';
 import * as L from 'leaflet';
+import { paneOf } from './map-panes';
 import { Subscription } from 'rxjs';
 import { catchError, of } from 'rxjs';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -202,14 +203,9 @@ export class NoiseFootprintLayerService implements OnDestroy {
   attach(map: L.Map): void {
     this.map = map;
 
-    // Create a dedicated pane between overlayPane (400) and markerPane (600)
-    if (!map.getPane('footprintPane')) {
-      this.footprintPane = map.createPane('footprintPane');
-      this.footprintPane.style.zIndex        = '450';
-      this.footprintPane.style.pointerEvents = 'none';
-    } else {
-      this.footprintPane = map.getPane('footprintPane') ?? null;
-    }
+    // The shapes are a surface on the ground; the distances written at both ends are above the aircraft and the stations.
+    this.footprintPane = paneOf(map, 'footprintPane');
+    paneOf(map, 'footprintLabels');
 
     this.footprintRenderer = L.svg({ pane: 'footprintPane' });
     (this.footprintRenderer as any).addTo(map);
@@ -773,14 +769,14 @@ export class NoiseFootprintLayerService implements OnDestroy {
       color: '#fff', weight: 2, opacity: 0.9, dashArray: '5 5', interactive: false,
       pane: 'footprintPane', renderer: this.footprintRenderer ?? undefined,
     }).addTo(this.map);
-    const label = (side: string, metres: number) => L.marker([0, 0], {
-      interactive: false, keyboard: false, pane: 'footprintPane',
+    const label = (text: string, metres: number) => L.marker([0, 0], {
+      interactive: false, keyboard: false, pane: 'footprintLabels',
       icon: L.divIcon({
         className: 'footprint-reach', iconSize: [0, 0],
-        html: `<span><b>${formatReach(metres)}</b> ${side} · ${reach.thresholdDb} dB</span>`,
+        html: `<span><b>${formatReach(metres)}</b> ${text} · ${reach.thresholdDb} dB</span>`,
       }),
     }).addTo(this.map!);
-    return { reach, line, ahead: label('ahead', reach.ahead_m), behind: label('behind', reach.behind_m) };
+    return { reach, line, ahead: label(tr('ahead'), reach.ahead_m), behind: label(tr('behind'), reach.behind_m) };
   }
 
   private removeReach(state: AircraftFootprintState): void {

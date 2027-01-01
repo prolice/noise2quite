@@ -112,6 +112,13 @@ public static class HistoryEndpoints
         .WithName("GetHistoryPlaceNoise").AllowAnonymous()
         .WithSummary("Noise of any place near the airport for each second of a past period, like GET /api/history/noise. Computed, not saved.");
 
+        grp.MapGet("density", async (FlightDensityService density, CancellationToken ct, int days = 30) =>
+            !FlightDensityService.Periods.Contains(days) ? Results.Problem($"Ask for {string.Join(", ", FlightDensityService.Periods)} days.", statusCode: 400)
+            : await density.OfAsync(days, ct) is { } found ? Results.Ok(found)
+            : Results.Problem("No day is counted for this airport yet.", statusCode: 404))
+        .WithName("GetHistoryDensity").AllowAnonymous()
+        .WithSummary("How many flights passed near each square of the map over the last days, added up. No flight can be told from it: it is the same for everybody.");
+
         // The place comes in the body, never in the address of the request, which the logs keep: it is where somebody lives.
         grp.MapPost("place/report", async (
             AddressQuestion asked, AddressReportService reports, AddressReportBudget budget, IOptions<AddressReportOptions> options, Airports airports, HttpContext http, CancellationToken ct) =>

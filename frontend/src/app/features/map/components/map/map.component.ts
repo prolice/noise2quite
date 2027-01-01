@@ -74,6 +74,8 @@ import { Reliability, ReliabilityComponent } from '../../../../core/reliability/
 import { WhatsNew, WhatsNewComponent } from '../../../../core/releases/whats-new.component';
 import { environment } from '../../../../../environments/environment';
 import { OverlayUploadApiService } from '../../../../core/services/overlay-upload.service';
+import { DensityWindow, DensityWindowComponent } from '../density-window/density-window.component';
+import { STATION_BEHIND, paneOf } from '../../services/map-panes';
 import { addAddressSearch } from '../../services/address-search';
 import { AddressReportComponent } from '../address-report/address-report.component';
 import { OverlayRenderService } from '../../services/overlay-render.service';
@@ -214,7 +216,7 @@ const POPUP_HANDLES = '.acp__header, .acp__compact, .npp__header, .npp__compact,
   selector: 'app-map',
   standalone: true,
   providers: [MapSceneService],
-  imports: [CommonModule, FormsModule, DatePipe, ListeningConeComponent, TrackBundleComponent, TrackFilterComponent, ReplayBarComponent, DraggableDirective, Map3dComponent, BarMenuComponent, WhatsNewComponent, ReliabilityComponent, ForecastWindowComponent, WhichAircraftWindowComponent, StationTableComponent, AirportLayersComponent, ModalFocusDirective, HelpComponent, FlagComponent, TextPipe],
+  imports: [CommonModule, FormsModule, DatePipe, ListeningConeComponent, TrackBundleComponent, TrackFilterComponent, ReplayBarComponent, DraggableDirective, Map3dComponent, BarMenuComponent, WhatsNewComponent, ReliabilityComponent, ForecastWindowComponent, WhichAircraftWindowComponent, StationTableComponent, DensityWindowComponent, AirportLayersComponent, ModalFocusDirective, HelpComponent, FlagComponent, TextPipe],
   templateUrl: './map.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./map.component.scss', './top-bar.scss'],
@@ -362,6 +364,9 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   readonly liveEnabled: boolean = environment.live && inject(AirportService).active().live;
   /** The map once it exists, for the components that draw on it. */
   readonly leafletMap = signal<L.Map | null>(null);
+  /** Opens the field of the address search, once it is loaded. */
+  readonly openAddressSearch = signal<(() => void) | null>(null);
+  readonly densityWindow = inject(DensityWindow);
   /** Day asked by the address, then the one shown. */
   readonly trackDate  = signal<string | null>(null);
   readonly dayLabel   = dayLabel;
@@ -1292,7 +1297,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   private async initGeocoder(): Promise<void> {
     if (!environment.enableAddressSearch) return;
     try {
-      await addAddressSearch(this.map, (place, resized) => {
+      const open = await addAddressSearch(this.map, (place, resized) => {
         const element = document.createElement('div');
         const ref = createComponent(AddressReportComponent, { environmentInjector: this.envInjector, hostElement: element });
         ref.instance.place   = place;
@@ -1301,6 +1306,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
         this.addressShown = true;
         return { element, destroy: () => { this.addressShown = false; ref.destroy(); } };
       });
+      this.openAddressSearch.set(open);
       this.debugSvc.info('[Geocoder] Address search enabled (Nominatim).');
     } catch (err) {
       this.debugSvc.warn('[Geocoder] Failed to load leaflet-control-geocoder: ' + String(err));
@@ -1808,13 +1814,11 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     this.trafficLayer = L.layerGroup().addTo(this.map);
 
     // ── Debug overlay – permanent top pane + dedicated SVG renderer ──────────
-    // Pane z-index 700 sits above markerPane(600) and tooltipPane(650).
+    // Above the markers and the tooltips, below the popups (map-panes.ts).
     // Shapes are added DIRECTLY to this.map with pane:'debugPane' —
     // no LayerGroup intermediary, which avoids renderer detachment on remove().
     // Visibility is controlled exclusively via debugPaneEl.style.display.
-    const debugPaneEl = this.map.createPane('debugPane');
-    debugPaneEl.style.zIndex       = '700';
-    debugPaneEl.style.pointerEvents = 'none';
+    const debugPaneEl = paneOf(this.map, 'debugPane');
     debugPaneEl.style.display      = 'none';   // hidden until debug is toggled on
 
     this.debugOverlayRenderer = L.svg({ pane: 'debugPane' });
@@ -2317,7 +2321,7 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     const marker = L.marker([lat, lng], {
       icon:        this.buildNoiseIcon(props, null),
       alt:         props.name,
-      zIndexOffset: -100,
+      zIndexOffset: STATION_BEHIND,
     });
 
     const popup = L.popup({
