@@ -44,26 +44,32 @@ export function metarOf(day: Pick<NightDay, 'fromUtc' | 'metar'>, timezone: stri
 }
 
 export type Source = 'tracks' | 'weather' | 'noise';
-/** ok: nothing is missing. part: something is, for good. bad: something is, and a run may bring it. */
-export type SourceState = 'ok' | 'part' | 'bad';
+/** ok: nothing is missing. part: something is, for good. bad: something is, and a run may bring it. wait: the source has not published it yet. */
+export type SourceState = 'ok' | 'part' | 'bad' | 'wait';
+/** Of each state, never by the colour alone. */
+export const SIGNS: Record<SourceState, string> = { ok: '✓', part: '~', bad: '⚠', wait: '⏳' };
+/** Nothing to do here: adsb.lol has no archive of this day yet. */
+export const waits = (d: Pick<NightDay, 'saved' | 'lack'>): boolean => !d.saved && d.lack?.kind === 'NotPublished';
+/** Why the flights of a day are not all there. */
+export const lackOf = (d: Pick<NightDay, 'lack'>): string => d.lack?.kind === 'NotPublished' ? tr('not published yet by adsb.lol') : d.lack?.kind === 'Failed' ? tr('reading failed on our side') : tr('not processed yet on our side');
 export interface DayState {
   date: string; ok: boolean;
   says: { source: Source; name: string; state: SourceState; say: string }[];
-  /** catch: compute what is missing. read: read the archives of the day again. */
-  fix: 'catch' | 'read' | null;
+  /** catch: compute what is missing. look: the same, for a day that was not published. read: read the archives of the day again. */
+  fix: 'catch' | 'look' | 'read' | null;
 }
 
 /** What one day has and lacks, source by source. */
 export function dayStateOf(d: NightDay, stations: number, metar: Pick<MetarDay, 'expected' | 'whole'>): DayState {
-  const lack = metar.expected - metar.whole;
-  const tracks: SourceState = !d.saved || d.missing && d.rebuilt == null ? 'bad' : d.missing ? 'part' : 'ok';
+  const lack = metar.expected - metar.whole, late = waits(d);
+  const tracks: SourceState = late ? 'wait' : !d.saved || d.missing && d.rebuilt == null ? 'bad' : d.missing ? 'part' : 'ok';
   const says: DayState['says'] = [
     { source: 'tracks', name: tr('Tracks'), state: tracks,
-      say: !d.saved ? tr('flights not all saved') : d.missing ? tracks === 'part' ? tr('{0} aircraft without a track, too few positions', d.missing) : tr('{0} aircraft without a track', d.missing) : tr('{0} flights', d.flights) },
-    { source: 'weather', name: tr('Weather'), state: lack ? 'bad' : 'ok', say: lack ? tr(lack > 1 ? '{0} half hours incomplete' : '{0} half hour incomplete', lack) : tr('{0} reports', metar.whole) },
-    { source: 'noise', name: tr('Noise'), state: d.stations < stations ? 'bad' : 'ok', say: d.stations < stations ? tr('{0} of {1} stations not computed', stations - d.stations, stations) : tr('{0} stations', stations) },
+      say: !d.saved ? lackOf(d) : d.missing ? tracks === 'part' ? tr('{0} aircraft without a track, too few positions', d.missing) : tr('{0} aircraft without a track', d.missing) : tr('{0} flights', d.flights) },
+    { source: 'weather', name: tr('Weather'), state: !lack ? 'ok' : late ? 'wait' : 'bad', say: lack && late ? tr('comes with the flights') : lack ? tr(lack > 1 ? '{0} half hours incomplete' : '{0} half hour incomplete', lack) : tr('{0} reports', metar.whole) },
+    { source: 'noise', name: tr('Noise'), state: d.stations >= stations ? 'ok' : late ? 'wait' : 'bad', say: d.stations < stations && late ? tr('comes after the flights') : d.stations < stations ? tr('{0} of {1} stations not computed', stations - d.stations, stations) : tr('{0} stations', stations) },
   ];
-  return { date: d.date, says, ok: says.every(s => s.state === 'ok'), fix: !d.saved || d.stations < stations ? 'catch' : tracks === 'bad' || lack ? 'read' : null };
+  return { date: d.date, says, ok: says.every(s => s.state === 'ok'), fix: late ? 'look' : !d.saved || d.stations < stations ? 'catch' : tracks === 'bad' || lack ? 'read' : null };
 }
 
 /** A piece of ring, angles in turns from the top. */

@@ -14,7 +14,7 @@ import { ReleaseListComponent } from '../../../core/releases/release-list.compon
 import { SITE_VERSION } from '../../../core/releases/site-releases';
 import { AirportReportComponent } from '../report/airport-report.component';
 import { AGENT_RELEASES } from './agent-releases';
-import { Choice, DayState, Dot, agentOf, LDEN_STEPS, PASS_STEPS, Source, barsOf, dayStateOf, dotsOf, extend, fitOf, lasting, metarOf, progressOf, sector, stepOf, strength } from './night-figures';
+import { Choice, DayState, Dot, agentOf, LDEN_STEPS, PASS_STEPS, Source, barsOf, dayStateOf, dotsOf, extend, fitOf, lasting, metarOf, progressOf, sector, stepOf, strength, lackOf, SIGNS, SourceState, waits } from './night-figures';
 import { locale, TextPipe, tr, figure, colon } from '../../../core/i18n/i18n';
 import { AdminBarComponent } from '../shared/admin-bar.component';
 
@@ -30,6 +30,9 @@ const TABS: { id: Tab; name: string }[] = [{ id: 'overview', name: tr('Overview'
 const PLOT = { w: 520, h: 350, left: 42, right: 14, top: 14, bottom: 34 };
 
 /** Console of the work done every night by the agent on Azure: what is there, what made the noise, and what to run again. */
+/** Of a tab: what is late here comes before what is late at the source. */
+const worst = (states: SourceState[]): 'ok' | 'bad' | 'wait' => states.some(s => s === 'bad' || s === 'part') ? 'bad' : states.includes('wait') ? 'wait' : 'ok';
+
 @Component({
   selector: 'app-admin-nights',
   standalone: true,
@@ -64,6 +67,16 @@ export class AdminNightsComponent {
     return o ? o.days.reduce((sum, d) => sum + o.stations.length - d.stations, 0) : 0;
   });
   readonly daysWithoutFlights = computed(() => this.overview()?.days.filter(d => !d.saved).length ?? 0);
+  /** Days that adsb.lol has not published yet: nothing to do here. */
+  readonly late = computed(() => {
+    const o = this.overview(), days = o?.days.filter(waits) ?? [];
+    return { days: days.length, cells: days.reduce((sum, d) => sum + o!.stations.length - d.stations, 0), first: days[0]?.date, looked: days.at(-1)?.lack?.lookedUtc ?? null };
+  });
+  /** What is missing on our side. */
+  readonly ours = computed(() => ({ cells: this.missing() - this.late().cells, days: this.daysWithoutFlights() - this.late().days }));
+  readonly signs = SIGNS;
+  readonly waits = waits;
+  readonly why = lackOf;
   readonly percent = computed(() => {
     const c = this.overview()?.completion ?? 0;
     // That of the least complete source, and never 100 % when something is missing.
@@ -82,7 +95,7 @@ export class AdminNightsComponent {
   });
   tracksOf(d: NightDay): string {
     const all = [`${d.date}${colon()}${tr('{0} flights', d.flights)}`];
-    if (!d.saved) all.push(tr('not all saved'));
+    if (!d.saved) all.push(lackOf(d));
     if (d.missing) all.push(d.rebuilt == null ? tr('{0} aircraft without a track: read the flights again to rebuild them', d.missing) : tr('{0} aircraft without a track, too few positions to rebuild them', d.missing));
     if (d.rebuilt) all.push(tr('{0} rebuilt', d.rebuilt));
     return all.join(' · ');
@@ -99,7 +112,7 @@ export class AdminNightsComponent {
 
   readonly tabs = computed(() => {
     const o = this.overview(), sources = this.sources();
-    const of = (id: Tab): { state: 'ok' | 'bad' | 'run' | 'none'; say: string } => {
+    const of = (id: Tab): { state: 'ok' | 'bad' | 'wait' | 'run' | 'none'; say: string } => {
       if (id === 'journal') {
         const last = this.last();
         return this.busy() ? { state: 'run', say: tr('running') } : last ? { state: last.run.state === 'Failed' ? 'bad' : 'ok', say: last.run.state === 'Failed' ? tr('errors') : tr('last run') } : { state: 'none', say: '–' };
@@ -107,9 +120,9 @@ export class AdminNightsComponent {
       if (id === 'routes') return routeCheckBadge(this.routeDays());
       if (id === 'agent') { const a = this.agent(); return a.version ? { state: a.late ? 'bad' : 'ok', say: a.version } : { state: 'none', say: tr('version not known') }; }
       if (!o) return { state: 'none', say: '…' };
-      if (id === 'overview') return { state: this.toLook().length ? 'bad' : 'ok', say: `${figure(this.percent())} %` };
+      if (id === 'overview') return { state: worst(this.toLook().flatMap(d => d.says.map(s => s.state))), say: `${figure(this.percent())} %` };
       const s = sources.find(x => x.id === id)!;
-      return { state: s.days ? 'bad' : 'ok', say: s.days ? tr(s.days > 1 ? '{0} days' : '{0} day', s.days) : tr('complete') };
+      return { state: worst(this.states().map(d => d.says.find(x => x.source === id)!.state)), say: s.days ? tr(s.days > 1 ? '{0} days' : '{0} day', s.days) : tr('complete') };
     };
     return TABS.map(t => ({ ...t, ...of(t.id) }));
   });
@@ -174,7 +187,7 @@ export class AdminNightsComponent {
   choose(date: string): void { const i = this.overview()!.days.findIndex(d => d.date === date); this.answer.set(null); this.sure.set(false); this.choice.set({ station: null, from: i, to: i }); }
   fix(d: DayState): void {
     this.showDay(d.date);
-    if (d.fix === 'catch') this.ask({ from: d.date, to: d.date, onlyMissing: true });
+    if (d.fix === 'catch' || d.fix === 'look') this.ask({ from: d.date, to: d.date, onlyMissing: true });
     // The archives are saved by UTC day: missing reports may be in the one before.
     else if (d.says.some(s => s.source === 'weather' && s.state !== 'ok')) this.repairMetar(d.says.some(s => s.source === 'tracks' && s.state === 'bad'));
     else this.choose(d.date);
@@ -219,13 +232,13 @@ export class AdminNightsComponent {
     const cell = c.station && days === 1 ? o.stations.find(s => s.id === c.station)?.days[c.from] ?? null : null;
     return {
       from: o.days[c.from].date, to: o.days[c.to].date, days, station: o.stations.find(s => s.id === c.station) ?? null, cell,
-      day: days === 1 ? o.days[c.from] : null, saved: o.days.slice(c.from, c.to + 1).every(d => d.saved),
+      day: days === 1 ? o.days[c.from] : null, saved: o.days.slice(c.from, c.to + 1).every(d => d.saved), late: o.days.slice(c.from, c.to + 1).some(waits),
       time: lasting(days * stations * STATION_DAY_S), flightTime: lasting(days * FLIGHT_DAY_S), tooLong: days > MAX_FLIGHT_DAYS,
     };
   });
 
   // ── Weather ───────────────────────────────────────────────────────────────
-  readonly metars = computed(() => { const o = this.overview(); return o ? o.days.map(d => ({ date: d.date, saved: d.saved, ...metarOf(d, o.timezone) })) : []; });
+  readonly metars = computed(() => { const o = this.overview(); return o ? o.days.map(d => ({ date: d.date, saved: d.saved, late: waits(d), ...metarOf(d, o.timezone) })) : []; });
   readonly metar  = computed(() => {
     const sum = (pick: (d: { expected: number; received: number; whole: number }) => number) => this.metars().reduce((s, d) => s + pick(d), 0);
     const expected = sum(d => d.expected), whole = sum(d => d.whole), received = sum(d => d.received);
@@ -366,8 +379,8 @@ export class AdminNightsComponent {
     return cell.lden_dB === null ? null : stepOf(cell.lden_dB, LDEN_STEPS);
   }
   textOf(cell: NightCell): string { return this.show() === 'passes' ? `${cell.passes}` : cell.lden_dB === null ? '–' : cell.lden_dB.toFixed(0); }
-  labelOf(name: string, date: string, cell: NightCell | null): string {
-    return `${name}, ${date}${colon()}` + (cell ? `${cell.lden_dB === null ? tr('no aircraft noise') : tr('Lden {0} dB', cell.lden_dB)}, ${tr('{0} passes', cell.passes)}` : tr('not computed'));
+  labelOf(name: string, day: NightDay, cell: NightCell | null): string {
+    return `${name}, ${day.date}${colon()}` + (cell ? `${cell.lden_dB === null ? tr('no aircraft noise') : tr('Lden {0} dB', cell.lden_dB)}, ${tr('{0} passes', cell.passes)}` : waits(day) ? tr('not published yet by adsb.lol') : tr('not computed'));
   }
 
   // ── Asking ────────────────────────────────────────────────────────────────
