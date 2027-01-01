@@ -7,7 +7,7 @@ using Noise2Quite.Tracks;
 namespace Noise2Quite.Api.Corridors;
 
 /// <summary>One archived flight against the published routes. <see cref="Reason"/>: why nothing could be said, when so.</summary>
-/// <param name="Reason">rebuilt, no-height, no-route (none of this kind is loaded), off-routes (far from all of them), not-in-reach (nothing recorded where routes are judged), holes.</param>
+/// <param name="Reason">rebuilt, no-height, no-route (none of this kind is loaded), off-routes (no corridor holds enough of it), not-in-reach (nothing recorded where routes are judged), holes.</param>
 /// <param name="Samples">Airborne positions with a height, all of them only when asked for.</param>
 public sealed record FlightRouteCheck(FlightTrack Track, RouteCheck Check, string? Reason, int SampleCount, double? FirstHeightFt, double? LastHeightFt, IReadOnlyList<FlightSample> Samples);
 

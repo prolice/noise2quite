@@ -68,8 +68,4 @@ public static class RunwayUsed
         var number = new string([.. routeRunway.TakeWhile(char.IsAsciiDigit)]);
         return routeRunway.Split('/').Any(part => (part.Length > 0 && char.IsAsciiDigit(part[0]) ? part : number + part) == end);
     }
-
-    /// <summary>True when runways side by side have their own routes (25L and 25R): only there does the runway change a verdict.</summary>
-    public static bool Matters(IReadOnlyList<PublishedRoute> routes)
-        => routes.Where(r => r.Runway.Length > 2).Select(r => (r.Kind, r.Runway)).Distinct().GroupBy(r => (r.Kind, r.Runway[..2])).Any(g => g.Count() > 1);
 }

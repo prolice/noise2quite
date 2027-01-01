@@ -8,7 +8,7 @@
     <header class="head rc__head">
       <div>
         <h1>{{ 'Route check' | t }}</h1>
-        <p>{{ 'Every departure and arrival of a day against the published routes{0}. Each flight is given the route it is nearest to, then followed position by position inside the corridor of that route. A deviation is a fact, not a fault: air traffic control often gives another heading.' | t:(data() ? (' ' + ('of {0}' | t:(data()!.airport))) : '') }}</p>
+        <p>{{ 'Every departure and arrival of a day against the published routes{0}. Each flight is given the route whose corridor holds the most of its miles, then followed position by position inside the corridor of that route. A deviation is a fact, not a fault: air traffic control often gives another heading.' | t:(data() ? (' ' + ('of {0}' | t:(data()!.airport))) : '') }}</p>
       </div>
       <div class="rc__pick">
         <label>{{ 'Day' | t }}
@@ -154,12 +154,13 @@
                   <p class="hint">{{ pickedAssigned() }}</p>
                   @if (candidates().length > 1) {
                     <table class="rc__cand">
-                      <caption>{{ 'Mean distance to each route (NM), over what was recorded' | t }}</caption>
+                      <caption>{{ (candidates()[0].share != null ? 'Share of the miles compared inside the corridor of each route, and mean distance to its axis (NM)' : 'Mean distance to each route (NM), over what was recorded') | t }}</caption>
                       <tbody>
                         @for (c of candidates(); track c.id) {
                           <tr [class.is-first]="c.first" [class.is-same]="c.same">
                             <th scope="row">{{ c.first ? '●' : c.same ? '≈' : '' }} {{ c.id }}</th>
-                            <td><div class="rc__bar"><i [style.width.%]="c.share"></i></div></td>
+                            <td><div class="rc__bar"><i [style.width.%]="c.bar"></i></div></td>
+                            @if (c.share != null) { <td class="num">{{ c.share * 100 | number: '1.0-0' }} %</td> }
                             <td class="num">{{ c.trackOffsetNm | number: '1.2-2' }}</td>
                           </tr>
                         }
