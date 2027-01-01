@@ -6,6 +6,16 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.49.0-alpha', date: '2027-01-01', title: 'Where they fly low',
+    changes: [
+      { kind: 'new', text: 'Flight density, in View > On the map, for everybody: where aircraft fly under 10,000 ft over the last 1, 7 or 30 days, in colours from few to many, for the whole day or the night only. The number of flights a day is read under the mouse.' },
+      { kind: 'better', text: 'Map: everything is drawn in one fixed order. The distances written at both ends of the noise footprint are above the aircraft, the stations and the tracks; the names of the routes are above the routes and the runways; the noise footprint is above the airspace and under the lines; an aircraft is always above a station.' },
+      { kind: 'better', text: 'Windows: the one opened or touched last is above the others. The zoom buttons no longer cover a window, and the address search is in front while it is open.' },
+      { kind: 'fixed', text: 'Noise forecast: the wind was drawn behind the map.' },
+      { kind: 'fixed', text: 'Noise footprint: the words “ahead” and “behind” were in English in every language.' },
+    ],
+  },
+  {
     version: '0.48.0-alpha', date: '2027-01-01', title: 'Nice in preparation',
     changes: [
       { kind: 'new', text: 'Administrators: Nice Côte d’Azur (LFMN) is in preparation, with its runways, stands, radio beacons and airspace from the French aeronautical publication (SIA, 24 December 2026).' },

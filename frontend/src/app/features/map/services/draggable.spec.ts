@@ -45,7 +45,7 @@ describe('a floating window', () => {
   it('held from the start: in front of the others, and it can still be moved', () => {
     stop();
     stop = makeDraggable(panel, '.head', false, true);
-    expect(panel.style.zIndex).toBe('1001');
+    expect(panel.classList.contains('is-front')).toBe(true);
     expect(panel.style.transform).toMatch(/^translate\(0px(, 0px)?\)$/);   // jsdom 31 leaves out a second zero
     drag(panel.querySelector('.head')!, 100, -50);
     expect(panel.style.transform).toBe('translate(100px, -50px)');

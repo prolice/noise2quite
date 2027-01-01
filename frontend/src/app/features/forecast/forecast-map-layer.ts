@@ -1,4 +1,5 @@
 import * as L from 'leaflet';
+import { paneOf } from '../map/services/map-panes';
 import { NoiseForecast, RunwayPlace } from '../../core/models/forecast.models';
 import { ForecastBlock, ForecastDay } from '../../core/models/forecast.models';
 import { LEVEL_COLOURS } from './forecast-scene.component';
@@ -17,10 +18,9 @@ export class ForecastMapLayer {
   private before = 0;
 
   constructor(private readonly map: L.Map, private readonly chosen: (id: string) => void) {
-    const pane = map.getPane(PANE) ?? map.createPane(PANE);
-    pane.style.zIndex = '390';   // below the aircraft and the stations
-    Object.assign(this.canvas.style, { position: 'absolute', inset: '0', zIndex: '395', pointerEvents: 'none' });
-    map.getContainer().appendChild(this.canvas);
+    paneOf(map, PANE, true);
+    Object.assign(this.canvas.style, { position: 'absolute', left: '0', top: '0' });
+    paneOf(map, 'forecastWind').appendChild(this.canvas);
     map.getContainer().classList.add('has-forecast');
     if (!this.still) this.frame = requestAnimationFrame(this.blow);
   }
@@ -70,6 +70,7 @@ export class ForecastMapLayer {
       [this.canvas.width, this.canvas.height] = [size.x * ratio, size.y * ratio];
       [this.canvas.style.width, this.canvas.style.height] = [`${size.x}px`, `${size.y}px`];
     }
+    L.DomUtil.setPosition(this.canvas, this.map.containerPointToLayerPoint([0, 0]));   // the wind stays when the map moves
     const g = this.canvas.getContext('2d')!;
     g.setTransform(ratio, 0, 0, ratio, 0, 0);
     // What was drawn fades: each grain leaves a trail.

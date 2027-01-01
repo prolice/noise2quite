@@ -121,6 +121,29 @@ app-root {
 }
 
 
+/* ── What is over the map, from the back to the front. Inside the map: map-panes.ts ── */
+:root {
+  --z-tip: 650;        /* name of the flight under the mouse */
+  --z-controls: 850;   /* zoom, address search, credits */
+  --z-view3d: 900;     /* the 3D map hides the flat one and its controls */
+  --z-window: 1000;    /* floating windows, pinned popups, bar of the replay */
+  --z-front: 1010;     /* the window opened or touched last */
+  --z-picker: 1020;    /* choice of the day, opened from the bar of the replay */
+  --z-search: 1030;    /* address search while somebody types */
+  --z-console: 1050;
+  --z-bar: 1100;       /* top bar and its menus */
+  --z-alert: 1110;
+  --z-veil: 3000; --z-dialog: 3001;
+  --z-placing: 4000;   /* "click on the map to place a point" */
+}
+.leaflet-container :is(.leaflet-top, .leaflet-bottom) { z-index: var(--z-controls); }
+.leaflet-container .leaflet-top:has(.leaflet-control-geocoder-expanded) { z-index: var(--z-search); }
+.is-front { z-index: var(--z-front) !important; }
+
+/* The lines of a whole day would hide the density: a hint of them is enough. */
+.leaflet-trackBundle-pane { transition: opacity .25s; }
+.has-density .leaflet-trackBundle-pane { opacity: .22; }
+
 /* ── Reach of the noise footprint, ahead of and behind the aircraft ────────── */
 .footprint-reach span {
   position: absolute;
@@ -156,7 +179,7 @@ app-root {
 
 // Names the flight under the mouse, on the flat map and in 3D
 .track-tip {
-  position: absolute; top: 0; left: 0; z-index: 650; display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 1px 7px; padding: 5px 10px 6px 6px; border-radius: 9px;
+  position: absolute; top: 0; left: 0; z-index: var(--z-tip); display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 1px 7px; padding: 5px 10px 6px 6px; border-radius: 9px;
   color: #eaf1ff; background: rgba(13, 24, 54, .94); box-shadow: 0 4px 16px rgba(0, 0, 0, .35); font: 500 12px/1.35 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; white-space: nowrap; pointer-events: none;
   &[hidden] { display: none; }
   i { display: grid; place-content: center; width: 20px; height: 20px; border-radius: 6px; color: #fff; font-style: normal; font-weight: 700; }
@@ -203,7 +226,7 @@ app-root {
 }
 // ── Popup pinned by the user: a window of the screen, below the top bar ──────
 .pinned-popup {
-  position: absolute; z-index: 1000; border-radius: 12px; cursor: default; pointer-events: auto;
+  position: absolute; z-index: var(--z-window); border-radius: 12px; cursor: default; pointer-events: auto;
   .leaflet-popup-content { font-size: 13px; }
 }
 :is(.acp, .npp) button[aria-pressed] { font-size: 0.7rem; }

@@ -122,7 +122,7 @@ interface Row { id: AeroLayer; name: string; about: string }
       } @else { <p class="al__none" role="status">{{ 'Loading…' | t }}</p> }
     </section>`,
   styles: `
-    :host { position: absolute; z-index: 1001; top: 58px; right: 12px; width: min(350px, calc(100% - 20px)); max-height: calc(100% - 100px - var(--replay-h, 0px)); display: flex;
+    :host { position: absolute; z-index: var(--z-window); top: 58px; right: 12px; width: min(350px, calc(100% - 20px)); max-height: calc(100% - 100px - var(--replay-h, 0px)); display: flex;
       font: .8rem/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #1f2937; cursor: default;
       --sid: #0f766e; --star: #b45309; --app: #6d28d9; --ctr: #1d4ed8; --ink: #1b3a6b; }
     section { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; background: #fff; border-radius: 12px; box-shadow: 0 10px 28px rgba(0, 0, 0, .22); animation: al-in .22s cubic-bezier(.2, .9, .3, 1.15); }

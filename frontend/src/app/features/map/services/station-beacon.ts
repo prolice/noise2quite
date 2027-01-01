@@ -1,5 +1,6 @@
 import { tr } from '../../../core/i18n/i18n';
 import * as L from 'leaflet';
+import { paneOf } from './map-panes';
 import { StationPlace, stationSign } from './station-locator';
 
 interface Box { left: number; top: number; right: number; bottom: number }
@@ -24,9 +25,7 @@ export class StationBeacon {
 
   /** @param closed The user has closed it, or it has gone back. */
   constructor(private readonly map: L.Map, private readonly closed: () => void) {
-    const pane = map.getPane('stationBeacon') ?? map.createPane('stationBeacon');
-    pane.style.zIndex = '640';   // above the markers, below the popups
-    pane.style.pointerEvents = 'none';
+    paneOf(map, 'stationBeacon');
   }
 
   show(station: StationPlace, room: Box, windows: Box[]): void {

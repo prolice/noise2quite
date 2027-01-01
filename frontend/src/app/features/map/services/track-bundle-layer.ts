@@ -1,4 +1,5 @@
 import * as L from 'leaflet';
+import { paneOf } from './map-panes';
 import { HistoryPoint, HistoryTrack, altitudeFt } from '../../../core/models/history.models';
 import { PASSAGES, TrackColour } from './track-history.service';
 import { DeviationPoint, deviationHtml, deviationTip } from './deviation-points';
@@ -59,13 +60,11 @@ export class TrackBundleLayer {
   private spot?: L.CircleMarker;
 
   constructor(private readonly map: L.Map) {
-    const pane = map.getPane(PANE) ?? map.createPane(PANE);
-    pane.style.zIndex        = '420';
-    pane.style.pointerEvents = 'none';   // the map itself receives the clicks
+    paneOf(map, PANE);   // the map itself receives the clicks
     this.renderer = L.canvas({ pane: PANE, padding: 0.3 });
     this.bundle   = L.layerGroup().addTo(map);
     this.front    = L.layerGroup().addTo(map);
-    (map.getPane(POINTS) ?? map.createPane(POINTS)).style.zIndex = '425';
+    paneOf(map, POINTS, true);
     this.points   = L.layerGroup().addTo(map);
     this.returns  = L.layerGroup().addTo(map);
   }

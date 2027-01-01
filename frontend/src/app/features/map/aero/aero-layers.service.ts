@@ -1,6 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import * as L from 'leaflet';
+import { paneOf } from '../services/map-panes';
 import { aeroOf, runwaySize } from '../../../core/airport/aero-of-sheet';
 import { AirportService } from '../../../core/services/airport.service';
 import { AERO_LAYERS, AeroData, AeroLayer, AeroRoutes, Fix, Navaid, PublicAeroData, RESTRICTED_AERO_LAYERS } from '../../../core/models/aero.models';
@@ -14,8 +15,6 @@ import { NM, ahead, arrowsAlong, localizerBeam, rounded, runwayOutline, runwaysO
 import { NAVAID_NAMES, fixSymbol, navaidSymbol } from './aero-symbols';
 
 const KEY = 'n2q.airport-layers';
-/** Behind the tracks, the stations and the aircraft: these are a background. */
-const PANES: Record<AeroLayer, number> = { airspace: 405, depCorridors: 407, appCorridors: 408, approach: 410, star: 412, sid: 414, runways: 418, fixes: 422, navaids: 424 };
 const FIRST: readonly AeroLayer[] = ['runways', 'navaids', 'sid', 'star'];
 /** Under this zoom the names would cover each other. */
 const NAMES_FROM_ZOOM = 10;
@@ -135,11 +134,10 @@ export class AeroLayersService {
     this.drawn.clear();
     this.credited = '';
     for (const layer of AERO_LAYERS) {
-      const pane = map.getPane(`aero-${layer}`) ?? map.createPane(`aero-${layer}`);
-      pane.style.zIndex = String(PANES[layer]);
-      pane.classList.add('aero-pane');
+      paneOf(map, `aero-${layer}`, true).classList.add('aero-pane');
       this.groups.set(layer, L.layerGroup());
     }
+    paneOf(map, 'aero-names').classList.add('aero-pane');
     this.zoom.set(map.getZoom());
     map.on('zoomend', () => this.zoom.set(map.getZoom()));
     this.draw(this.names() && this.zoom() >= NAMES_FROM_ZOOM);
@@ -213,6 +211,8 @@ export class AeroLayersService {
   private draw(names: boolean): void {
     const map = this.map, d = this.data();
     if (!map) return;
+    const written = map.getPane('aero-names');
+    if (written) written.style.opacity = String(this.strength());
     for (const [layer, group] of this.groups) {
       group.clearLayers();
       const pane = map.getPane(`aero-${layer}`);
@@ -282,7 +282,7 @@ export class AeroLayersService {
         labels.set(key, label);
       }
     }
-    for (const l of labels.values()) add(l.layer, L.marker(l.at, { pane: `aero-${l.layer}`, interactive: false, keyboard: false,
+    for (const l of labels.values()) add(l.layer, L.marker(l.at, { pane: 'aero-names', interactive: false, keyboard: false,
       icon: L.divIcon({ className: `aero-chip aero-chip--${l.kind}`, html: `<span>${esc(shortList(l.ids))}</span>`, iconSize: [0, 0] }) }));
 
     for (const f of d.fixes) add('fixes', this.mark('fixes', [f.lat, f.lon], fixSymbol(f.role, f.flyOver, 16), 16, f.id, `<b>${esc(f.id)}</b><br>${esc(roleName(f))}`, names, hot === `fix-${f.id}`));
