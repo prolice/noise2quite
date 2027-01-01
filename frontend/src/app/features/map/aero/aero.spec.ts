@@ -84,7 +84,7 @@ describe('runways of a route', () => {
   });
 });
 
-describe.each([['ebci', 'EBCI', 1], ['eblg', 'EBLG', 2]] as const)('data of %s', (file, icao, runways) => {
+describe.each([['ebci', 'EBCI', 1], ['eblg', 'EBLG', 2], ['ebbr', 'EBBR', 3]] as const)('data of %s', (file, icao, runways) => {
   const text = readFileSync(`public/aero/${file}.json`, 'utf8');
   const d = JSON.parse(text) as PublicAeroData & Partial<AeroData>;
   const inBelgium = ([lat, lon]: readonly [number, number]) => lat > 49 && lat < 52 && lon > 2 && lon < 7;

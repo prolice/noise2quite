@@ -83,6 +83,7 @@ public sealed class RouteCheckService(TrackHistoryService history, PastTrafficSe
             .Where(p => p is { AltM: not null, OnGround: false, IsOutlier: false })
             .Select(p => new FlightSample(new DateTimeOffset(p.TimestampUtc, TimeSpan.Zero).ToUnixTimeMilliseconds() / 1000.0, p.Lat, p.Lon, (p.AltM!.Value - airport.ElevationM) / 0.3048))
             .ToList();
+        if (departure) routes = RunwayLeft.Routes(routes, RunwayLeft.Of(samples, airport.Runways, (airport.Lat, airport.Lon)));
         var check  = RouteConformance.Check(samples, departure, routes, (airport.Lat, airport.Lon), settings.Value);
         var reason = check.Verdict switch
         {
