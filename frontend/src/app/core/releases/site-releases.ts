@@ -6,6 +6,10 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.49.0-alpha', date: '2027-01-01', title: 'The report of the returns over land',
+    changes: [{ kind: 'new', text: 'Administrators: at an airport by the sea with a least altitude for the return over land, the page Route check makes a PDF report of these returns for the days chosen: how many were too low, where on the coast, when, by route, airline and aircraft, and the list of the low ones.' }],
+  },
+  {
     version: '0.48.0-alpha', date: '2027-01-01', title: 'Nice in preparation',
     changes: [
       { kind: 'new', text: 'Administrators: Nice Côte d’Azur (LFMN) is in preparation, with its runways, stands, radio beacons and airspace from the French aeronautical publication (SIA, 24 December 2026).' },
