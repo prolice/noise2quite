@@ -823,6 +823,20 @@ public class TrackHistoryTests
         (await store.ReadAsync((await store.ListAsync(DateTime.UtcNow.AddHours(-1), default))[0].Id, default))!.Lines.Should().Contain(l => l.Text.Contains("the site sleeps"));
     }
 
+    [Fact]
+    public async Task ARunThatLacksADay_DoesNotSayThatEverythingIsThere()
+    {
+        using var history = new History([Fly(Midnight(1) + 43200, -27, 26.1, 2500, 2500)], saved: day => day >= Today.AddDays(-2));
+        async Task<string> End(int from)
+        {
+            (await Run(history, new RunRequest("r1", DateTime.UtcNow, "admin", Today.AddDays(-from), Today.AddDays(-1), Flights: false))).Should().BeTrue();
+            var store = history.Api.Services.GetRequiredService<IRunStore>();
+            return (await store.ReadAsync((await store.ListAsync(DateTime.UtcNow.AddHours(-1), default))[0].Id, default))!.Lines![^1].Text;
+        }
+        (await End(2)).Should().Be("[Run] Some days are still missing: the next run looks for them again.");
+        (await End(1)).Should().Be("[Run] Everything is there.");
+    }
+
     /// <summary>The site writes the request with the options of the database, Azure Functions reads it with its own.</summary>
     [Fact]
     public void ARequest_IsReadByTheTrigger()
