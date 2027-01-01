@@ -4,6 +4,7 @@ using Noise2Quite.Api.Data.Entities;
 using Noise2Quite.Api.Forecast;
 using Noise2Quite.Api.Services;
 using Noise2Quite.Api.Services.Identity;
+using Noise2Quite.Tracks;
 
 namespace Noise2Quite.Api.Endpoints;
 
@@ -54,7 +55,7 @@ public static class FeatureSettingEndpoints
                 var today   = TrackHistoryService.DateAt(airport, history.Now);
                 if (ask.At <= 0 || ask.At > history.Now.ToUnixTimeSeconds()) return Results.Problem("Ask for a day that is over and still kept.", statusCode: 400);
                 var date    = TrackHistoryService.DateAt(airport, DateTimeOffset.FromUnixTimeSeconds(ask.At));
-                if (date >= today || date < today.AddDays(-history.MemberDays)) return Results.Problem("Ask for a day that is over and still kept.", statusCode: 400);
+                if (date >= today || date < KeptDays.First(today)) return Results.Problem("Ask for a day that is over and still kept.", statusCode: 400);
 
                 await PlaceTrials.WaitAsync(ct);
                 try

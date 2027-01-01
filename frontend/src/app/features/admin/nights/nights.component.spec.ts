@@ -10,7 +10,7 @@ import { ThemeService } from '../../../core/theme.service';
 import { signal, ɵresolveComponentResources as resolveResources } from '@angular/core';
 import { readFile } from 'node:fs/promises';
 import { AdminNightsComponent } from './nights.component';
-import { barsOf, dotsOf, dayStateOf, extend, fitOf, lasting, metarOf, sector, stepOf, LDEN_STEPS, agentOf } from './night-figures';
+import { barsOf, between, dotsOf, dayStateOf, fitOf, lasting, metarOf, periodOf, sector, stepOf, toggled, LDEN_STEPS, agentOf } from './night-figures';
 
 const share = (name: string, flights: number, energy: number) => ({ name, flights, passes: flights, energy, lmax_dB: 70 });
 const overview = (missing = true): NightOverview => ({
@@ -31,8 +31,10 @@ describe('figures of the nights', () => {
   it('gives a step, a length and a choice of days', () => {
     expect([30, 45, 59.9, 70].map(v => stepOf(v, LDEN_STEPS))).toEqual([0, 1, 3, 5]);
     expect([5, 61, 3700].map(lasting)).toEqual(['5 s', '1 min 01 s', '1 h 01 min']);
-    expect(extend(extend(null, 4, 'A'), 2, 'A')).toEqual({ from: 2, to: 4, station: 'A' });
-    expect(extend(extend(null, 4, 'A'), 2, 'B')).toEqual({ from: 2, to: 2, station: 'B' });
+    expect([between([0, 1, 2, 3], 3, 1), between(['A', 'B'], 'gone', 'B')]).toEqual([[1, 2, 3], ['B']]);
+    expect([toggled(null, [1]), toggled([1, 2], [1]), toggled([1], [1]), toggled([1], [1, 2])]).toEqual([[1], [2], null, [1, 2]]);
+    expect(periodOf(['2026-12-31', '2027-01-01'])).toEqual({ from: '2026-12-31', to: '2027-01-01' });
+    expect(periodOf(['2027-01-01', '2026-12-30'])).toEqual({ from: '2026-12-30', to: '2027-01-01', days: ['2026-12-30', '2027-01-01'] });
   });
 
   it('correlates passes and level, without the days that lack a station', () => {
@@ -101,7 +103,7 @@ describe('AdminNightsComponent', () => {
     expect(states.map(c => c.textContent)).toEqual(['✓', '21', '✓', '2', '✓']);
     expect(f.nativeElement.querySelector('.detail').textContent).toContain('Reading the flights again rebuilds most of them');
     button(f, 'Read this day again').click(); f.detectChanges();
-    expect(f.componentInstance.chosen()).toMatchObject({ from: '2026-12-21', station: null, days: 1 });
+    expect(f.componentInstance.chosen()).toMatchObject({ from: '2026-12-21', all: true, days: 1 });
     expect(text(f)).toContain('21 aircraft without a track');
   });
 
@@ -145,12 +147,53 @@ describe('AdminNightsComponent', () => {
     const f = make('noise');
     (f.nativeElement.querySelector('[data-cell="0-1"]') as HTMLElement).click(); f.detectChanges();
     button(f, 'Recompute Lden').click();
-    expect(api.askNightRun).toHaveBeenCalledWith({ from: '2026-12-21', to: '2026-12-21', pointId: 'A' });
+    expect(api.askNightRun).toHaveBeenCalledWith({ from: '2026-12-21', to: '2026-12-21', pointIds: ['A'] });
+  });
+
+  it('recomputes the days and the stations chosen by their heads, and everything at once', () => {
+    const f = make('noise'), el = f.nativeElement as HTMLElement, c = f.componentInstance;
+    const day = (i: number) => el.querySelectorAll<HTMLElement>('.grid thead th button')[i + 1], row = (i: number) => el.querySelectorAll<HTMLElement>('.grid tbody th button')[i];
+    const on = () => [...el.querySelectorAll('.cell--on')].map(x => x.getAttribute('data-cell'));
+    day(0).click(); day(3).click(); f.detectChanges();
+    expect(on()).toEqual(['0-0', '0-3', '1-0', '1-3']);
+    row(1).click(); f.detectChanges();
+    expect(on()).toEqual(['1-0', '1-3']);
+    expect([day(0), day(1), row(0), row(1)].map(b => b.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false', 'true']);
+    expect(el.querySelector('.act strong')!.textContent).toBe('B · Station B');
+    button(f, 'Recompute Lden').click();
+    expect(api.askNightRun).toHaveBeenLastCalledWith({ from: '2026-12-20', to: '2026-12-23', days: ['2026-12-20', '2026-12-23'], pointIds: ['B'] });
+
+    f.detectChanges(); el.querySelector<HTMLElement>('.grid__all')!.click(); f.detectChanges();
+    expect(on()).toHaveLength(10);
+    expect(el.querySelector('.act')!.textContent).toContain('10 station-day(s)');
+    button(f, 'Recompute Lden').click();
+    expect(api.askNightRun).toHaveBeenLastCalledWith({ from: '2026-12-20', to: '2026-12-24', pointIds: null });
+    // All but one day
+    f.detectChanges(); el.querySelector<HTMLElement>('.grid__all')!.click(); day(4).click(); f.detectChanges();
+    expect(c.chosen()).toMatchObject({ from: '2026-12-20', to: '2026-12-23', days: 4, all: true, ids: null });
+  });
+
+  it('draws over the cells, goes further with Shift, and leaves out the days without flights', () => {
+    const o = overview(); Object.assign(o.days[2], { saved: false });
+    api.getNights.mockReturnValue(of(o));
+    const f = make('noise'), el = f.nativeElement as HTMLElement, c = f.componentInstance;
+    const mouse = { pointerType: 'mouse', button: 0, buttons: 1, shiftKey: false } as PointerEvent;
+    c.press(1, 'A', mouse); c.over(1, 'A', mouse); expect(c.choice()).toBeNull();
+    c.over(3, 'B', mouse); c.released();
+    expect(c.choice()).toEqual({ days: [1, 2, 3], stations: ['A', 'B'] });
+    vi.advanceTimersByTime(1); f.detectChanges();
+    expect(el.querySelector('.act')!.textContent).toContain('1 day(s) without saved flights are left out');
+    c.recompute();
+    expect(api.askNightRun).toHaveBeenLastCalledWith({ from: '2026-12-21', to: '2026-12-23', days: ['2026-12-21', '2026-12-23'], pointIds: null });
+    c.pick(0, 'A'); c.pick(2, 'B', { shiftKey: true } as MouseEvent);
+    expect(c.choice()).toEqual({ days: [0, 1, 2], stations: ['A', 'B'] });
+    c.clear(); c.pickDay(1); c.pickDay(3, { shiftKey: true } as MouseEvent);
+    expect(c.choice()).toEqual({ days: [1, 2, 3], stations: null });
   });
 
   it('asks twice before it reads the flights again, and never for more than three days', () => {
     const f = make(), c = f.componentInstance;
-    c.pick(0, null); f.detectChanges();
+    c.pickDay(0); f.detectChanges();
     button(f, 'Read flights again').click(); f.detectChanges();
     expect(api.askNightRun).not.toHaveBeenCalled();
     button(f, 'Yes, read them again').click();
@@ -181,7 +224,7 @@ describe('AdminNightsComponent', () => {
     expect(card.querySelector('.metar__gaps')!.textContent).toContain('No report 00:00–01:00');
     expect(card.querySelector('h3 a')!.getAttribute('href')).toBe('/map?mode=replay&t=2026-12-22T00:00&speed=10');
     button(f, 'Choose the days').click();
-    expect(f.componentInstance.choice()).toEqual({ station: null, from: 1, to: 2 });
+    expect(f.componentInstance.choice()).toEqual({ stations: null, days: [1, 2] });
   });
 
   it('replays a run that was cut', () => {
@@ -189,7 +232,7 @@ describe('AdminNightsComponent', () => {
     api.getNightRuns.mockReturnValue(of(runs([{ run: run('3', { request, endUtc: null, state: 'Running' }), cut: true }])));
     const f = make('journal');
     button(f, 'Replay').click();
-    expect(api.askNightRun).toHaveBeenCalledWith({ from: '2026-12-21', to: '2026-12-22', flights: false, pointId: 'A', onlyMissing: false });
+    expect(api.askNightRun).toHaveBeenCalledWith({ from: '2026-12-21', to: '2026-12-22', flights: false, pointIds: ['A'], onlyMissing: false });
   });
 
   it('only shows to those who may not launch, and says when the agent cannot be reached', () => {
@@ -216,7 +259,7 @@ describe('AdminNightsComponent', () => {
     el.querySelectorAll<SVGElement>('.ray')[1].dispatchEvent(new MouseEvent('click', { bubbles: true })); f.detectChanges();
     expect(el.querySelector('.day a')!.getAttribute('href')).toBe('/map?mode=replay&t=2026-12-21T07:00&speed=10');
     button(f, 'Repair this day').click();
-    expect(f.componentInstance.choice()).toEqual({ station: null, from: 0, to: 0 });      // 23:00 UTC the day before
+    expect(f.componentInstance.choice()).toEqual({ stations: null, days: [0] });      // 23:00 UTC the day before
     el.querySelector<HTMLElement>('.sources [data-source=weather]')!.click(); f.detectChanges();
     expect(el.querySelector('.metar__day h3')!.textContent).toContain('21 December');
   });

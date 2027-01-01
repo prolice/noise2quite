@@ -7,12 +7,26 @@ export const LDEN_STEPS = [0, 45, 50, 55, 60, 65];
 export const PASS_STEPS = [0, 1, 25, 50, 100, 200];
 export const stepOf = (value: number, steps: number[]): number => steps.filter(s => value >= s).length - 1;
 
-/** Days and stations that a click has chosen; station null: all of them. */
-export interface Choice { from: number; to: number; station: string | null }
+/** Columns and rows chosen in the matrix: the cells where they cross. Null: all of them. */
+export interface Choice { days: number[] | null; stations: string[] | null }
 
-/** From the first cell clicked to this one, when both are of the same line. */
-export const extend = (choice: Choice | null, day: number, station: string | null): Choice =>
-  choice && choice.station === station ? { station, from: Math.min(choice.from, day), to: Math.max(choice.to, day) } : { station, from: day, to: day };
+/** Everything from one to the other, whatever their order. */
+export const between = <T>(all: readonly T[], a: T, b: T): T[] => {
+  const [i, j] = [all.indexOf(a), all.indexOf(b)].sort((x, y) => x - y);
+  return i < 0 ? [b] : all.slice(i, j + 1);
+};
+
+/** Adds these to a list, or takes them away when they are all in it. Null when nothing is left. */
+export function toggled<T>(list: readonly T[] | null, these: readonly T[]): T[] | null {
+  const now = list ?? [], left = these.every(x => now.includes(x)) ? now.filter(x => !these.includes(x)) : [...now, ...these.filter(x => !now.includes(x))];
+  return left.length ? left : null;
+}
+
+/** What is asked of the server for these days: the list itself only when they do not all follow one another. */
+export function periodOf(dates: readonly string[]): { from: string; to: string; days?: string[] } {
+  const all = [...dates].sort(), from = all[0], to = all[all.length - 1];
+  return (Date.parse(to) - Date.parse(from)) / 86_400_000 + 1 === all.length ? { from, to } : { from, to, days: all };
+}
 
 export interface Dot { date: string; passes: number; lden: number }
 

@@ -173,6 +173,13 @@ path[data-source] { fill: var(--own); color: var(--own); }
   th:first-child { position: sticky; left: 0; z-index: 1; background: var(--card); text-align: left; }
   tbody th button { width: 170px; padding: .25rem .4rem; border-radius: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; background: none; color: inherit; b { color: var(--ink); } &:hover { background: var(--raised); } }
   td { padding: 0; }
+  user-select: none;
+  .month { font-weight: 800; color: var(--ink); opacity: 1; }
+  thead button[aria-pressed='true'], tbody th button[aria-pressed='true'] { background: var(--noise); color: #fff; b, small { color: inherit; opacity: 1; } }
+  &__all.grid__all { display: inline-flex; align-items: center; gap: .4rem; width: auto; padding: .25rem .4rem; font-weight: 600; i { width: 15px; height: 15px; border: 1.5px solid currentColor; border-radius: 4px; font-style: normal; font-size: 10px; line-height: 12px; text-align: center; } }
+  // The chosen cells stand out because the others step back.
+  &--chosen .cell:not(.cell--on) { opacity: .35; }
+  &--chosen .cell--on { box-shadow: 0 0 0 2px var(--noise); }
 }
 .cell {
   display: block; width: 100%; min-width: 26px; height: 26px; padding: 0; border-radius: 5px; font-variant-numeric: tabular-nums; animation: appear .35s backwards;

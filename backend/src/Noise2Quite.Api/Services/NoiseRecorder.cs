@@ -9,29 +9,32 @@ public sealed class NoiseRecorder(
     INoiseDayStore store, ILogger<NoiseRecorder> log)
 {
     /// <summary>
-    /// Saves the days that are not in the store, or all of them <paramref name="again"/>, the latest
-    /// first. A day that fails does not stop the others.
+    /// Saves the days that are not in the store, or all of them <paramref name="again"/>.
+    /// A day that fails does not stop the others.
     /// </summary>
-    /// <param name="pointId">Only this station.</param>
+    /// <param name="days">Days at the airport, in the order to compute them.</param>
+    /// <param name="pointIds">Only these stations.</param>
     /// <returns>Number of days of a station that were computed.</returns>
-    public async Task<int> SaveAsync(DateOnly first, DateOnly last, bool again, string? pointId, IRunProgress? progress, CancellationToken ct)
+    public async Task<int> SaveAsync(IReadOnlyList<DateOnly> days, bool again, IReadOnlyList<string>? pointIds, IRunProgress? progress, CancellationToken ct)
     {
         var airport  = airports.Current;
         var stations = points.GetAllRaw().Where(p => p is { Enabled: true, IsPublic: true }).ToList();
-        if (stations.Count == 0 && pointId is null)
+        if (days.Count == 0) return 0;
+        if (stations.Count == 0 && pointIds is null)
         {
             log.LogInformation("[Noise] {Airport} has no station yet.", airport.Icao);
             return 0;
         }
-        var asked    = stations.Where(p => pointId is null || p.Id.Equals(pointId, StringComparison.OrdinalIgnoreCase)).ToList();
-        if (asked.Count == 0) throw new InvalidOperationException($"No public station {pointId}.");
+        var asked    = stations.Where(p => pointIds is null || pointIds.Contains(p.Id, StringComparer.OrdinalIgnoreCase)).ToList();
+        if (asked.Count == 0) throw new InvalidOperationException($"No public station {string.Join(", ", pointIds!)}.");
+        var first = days.Min();
         var known = new Dictionary<string, HashSet<DateOnly>>();
         foreach (var series in stations.Select(p => points.SeriesOf(airport.Icao, p)))
             known[series] = (await store.ReadDaysAsync(series, first, ct)).Where(d => d.Source == CosmosTrackStore.Version).Select(d => d.Date).ToHashSet();
         var linked = (await store.ReadLinksAsync(airport.Icao, first, ct)).Where(l => l.Source == CosmosTrackStore.Version).ToDictionary(l => l.Date, l => l.Stations);
 
         var plan = new List<(DateOnly Date, List<VirtualNoisePoint> Missing)>();
-        for (var date = last; date >= first; date = date.AddDays(-1))
+        foreach (var date in days)
         {
             var missing = asked.Where(p => again || !known[points.SeriesOf(airport.Icao, p)].Contains(date)).ToList();
             if (missing.Count > 0 || linked.GetValueOrDefault(date) != stations.Count) plan.Add((date, missing));
@@ -73,6 +76,15 @@ public sealed class NoiseRecorder(
         }
         if (errors.Count > 0) throw new AggregateException($"The noise of {errors.Count} day(s) failed.", errors);
         return saved;
+    }
+
+    /// <summary>The seconds already saved stay as long as their tracks.</summary>
+    public async Task<int> KeepAsync(DateOnly from, CancellationToken ct)
+    {
+        var changed = 0;
+        foreach (var point in points.GetAllRaw().Where(p => p is { Enabled: true, IsPublic: true }).ToList())
+            changed += await store.KeepAsync(points.SeriesOf(airports.Current.Icao, point), from, ct);
+        return changed;
     }
 
     private async Task SaveLinksAsync(ActiveAirport airport, DateOnly date, List<VirtualNoisePoint> stations, CancellationToken ct)

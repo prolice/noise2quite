@@ -18,7 +18,7 @@ export const DOCS_NL: DocsText = {
         ['Vensters', 'Verplaats ze met hun kop; een dubbelklik zet ze terug. Het menu Weergave opent opnieuw wat u gesloten hebt. De speld 📌 houdt het venster van een vliegtuig of station op het scherm.'],
         ['Toetsenbord', 'Met de pijltjes loopt u door de menu’s. Tab gaat van station naar station, Enter opent er een, Escape sluit.'],
       ],
-      note: 'De vluchten van een dag komen de volgende ochtend binnen. Met een account gaat u 30 dagen terug.',
+      note: 'De vluchten van een dag komen de volgende ochtend binnen. Met een account gaat u terug tot de eerste dag van de vorige maand.',
     },
     calculation: {
       title: 'Van het vliegtuig tot het geluidsniveau', lead: 'Nergens een microfoon. Vijf stappen leiden van een radiobericht naar een cijfer op de kaart.',

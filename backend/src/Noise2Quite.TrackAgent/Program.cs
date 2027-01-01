@@ -36,7 +36,7 @@ builder.Services.AddSingleton(sp => Recorder(
     sp.GetRequiredService<IHttpClientFactory>().CreateClient(TrackAgentOptions.Section), sp.GetRequiredService<ILogger<TrackRecorder>>(), options, sp.GetRequiredService<AircraftRegistryService>()));
 builder.Services.AddSingleton(_ => new CosmosClient(options.CosmosEndpoint, new DefaultAzureCredential(), CosmosTrackStore.ClientOptions)
     .GetContainer(options.Database, options.Container));
-builder.Services.AddSingleton(sp => new CosmosTrackStore(sp.GetRequiredService<Container>(), options.KeepDays));
+builder.Services.AddSingleton(sp => new CosmosTrackStore(sp.GetRequiredService<Container>()));
 builder.Services.AddSingleton<ITrackStore>(sp => noiseFolder is null ? sp.GetRequiredService<CosmosTrackStore>()
     : new TrialTracks(options.CosmosEndpoint.Length > 0 ? sp.GetRequiredService<CosmosTrackStore>() : null, new FolderTrackStore(noiseFolder)));
 
@@ -51,7 +51,7 @@ builder.Services.AddSingleton(sp => new NoiseHistoryService(sp.GetRequiredServic
 builder.Services.AddSingleton<ITrackReader>(sp => noiseFolder is null || options.CosmosEndpoint.Length > 0
     ? sp.GetRequiredService<CosmosTrackStore>() : new FolderTrackStore(noiseFolder));
 builder.Services.AddSingleton<INoiseDayStore>(sp => noiseFolder is null
-    ? new CosmosNoiseStore(sp.GetRequiredService<Container>(), options.KeepDays) : new FolderNoiseStore(noiseFolder));
+    ? new CosmosNoiseStore(sp.GetRequiredService<Container>()) : new FolderNoiseStore(noiseFolder));
 builder.Services.AddSingleton<NoiseRecorder>();
 builder.Services.AddSingleton<IRunStore>(sp =>
 {
@@ -81,7 +81,7 @@ if (noiseFolder is not null && args[0] == "watch")
     {
         var known = (await runs.ListAsync(DateTime.MinValue, default)).Select(r => r.Request?.Id).ToHashSet();
         foreach (var request in (await runs.RequestsAsync(default)).Where(r => !known.Contains(r.Id)))
-            await app.Services.GetRequiredService<NightRunner>().RunAsync(request, options.KeepDays, default);
+            await app.Services.GetRequiredService<NightRunner>().RunAsync(request, default);
     }
 }
 if (noiseFolder is not null)
@@ -91,7 +91,7 @@ if (noiseFolder is not null)
     var saved = 0;
     foreach (var airport in recorded)
         using (app.Services.GetRequiredService<Airports>().Use(airport))
-            saved += await app.Services.GetRequiredService<NoiseRecorder>().SaveAsync(today.AddDays(1 - options.KeepDays), today.AddDays(-1), false, null, null, default);
+            saved += await app.Services.GetRequiredService<NoiseRecorder>().SaveAsync(Enumerable.Range(1, KeptDays.Back(today)).Select(back => today.AddDays(-back)).ToList(), false, null, null, default);
     Console.WriteLine($"{saved} days of a station in {watch.Elapsed.TotalSeconds:0} s, {Environment.WorkingSet / 1_000_000} MB");
     return 0;
 }
