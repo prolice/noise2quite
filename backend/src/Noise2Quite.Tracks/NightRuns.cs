@@ -8,10 +8,20 @@ namespace Noise2Quite.Tracks;
 /// <summary>Asked by an administrator: compute some days again, or only what they lack.</summary>
 /// <param name="From">First day at the airport, <paramref name="To"/> the last one.</param>
 /// <param name="Flights">Read the flights again from the archives (minutes per day) before the noise.</param>
-/// <param name="PointId">Only this station. Null: all the public ones.</param>
+/// <param name="PointId">Only this station. Null: see <paramref name="PointIds"/>.</param>
 /// <param name="OnlyMissing">Flights and noise that are already there stay as they are.</param>
 /// <param name="Airport">Null: the first airport of the site.</param>
-public sealed record RunRequest(string Id, DateTime AskedUtc, string? AskedBy, DateOnly From, DateOnly To, bool Flights, string? PointId = null, bool OnlyMissing = false, string? Airport = null);
+/// <param name="PointIds">Only these stations. Null: all the public ones.</param>
+/// <param name="Days">Only these days, when they do not all follow one another. Null: every day of the period.</param>
+public sealed record RunRequest(string Id, DateTime AskedUtc, string? AskedBy, DateOnly From, DateOnly To, bool Flights, string? PointId = null, bool OnlyMissing = false, string? Airport = null,
+    IReadOnlyList<string>? PointIds = null, IReadOnlyList<DateOnly>? Days = null)
+{
+    /// <summary>The latest first.</summary>
+    public IReadOnlyList<DateOnly> AllDays() => Days is { Count: > 0 } some ? some.Distinct().OrderDescending().ToList()
+        : Enumerable.Range(0, Math.Max(0, To.DayNumber - From.DayNumber + 1)).Select(i => To.AddDays(-i)).ToList();
+    /// <summary>Null: all of them.</summary>
+    public IReadOnlyList<string>? Stations() => PointIds is { Count: > 0 } ? PointIds : PointId is null ? null : [PointId];
+}
 
 public enum RunKind  { Flights, Noise, Links }
 public enum RunState { Running, Done, Failed, Skipped }

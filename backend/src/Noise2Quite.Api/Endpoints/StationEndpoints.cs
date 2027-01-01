@@ -4,6 +4,7 @@ using Noise2Quite.Api.Data.Entities;
 using Noise2Quite.Api.Models;
 using Noise2Quite.Api.Services;
 using Noise2Quite.Api.Services.Identity;
+using Noise2Quite.Tracks;
 
 namespace Noise2Quite.Api.Endpoints;
 
@@ -73,7 +74,7 @@ public static class StationEndpoints
                     || !point.IsPublic && !user.HasClaim("permission", PermissionCodes.ManagePublicVnp)) return Results.NotFound();
                 var airport = airports.Current;
                 var today   = TrackHistoryService.DateAt(airport, history.Now);
-                if (ask.Date >= today || ask.Date < today.AddDays(-history.MemberDays)) return Results.Problem("Ask for a day that is over and still kept.", statusCode: 400);
+                if (ask.Date >= today || ask.Date < KeptDays.First(today)) return Results.Problem("Ask for a day that is over and still kept.", statusCode: 400);
 
                 await Trials.WaitAsync(ct);
                 try

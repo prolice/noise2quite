@@ -9,6 +9,7 @@ using Microsoft.Extensions.Options;
 using Noise2Quite.Api.Data;
 using Noise2Quite.Api.Data.Entities;
 using Noise2Quite.Api.Services;
+using Noise2Quite.Tracks;
 
 namespace Noise2Quite.Api.Corridors;
 
@@ -16,8 +17,6 @@ namespace Noise2Quite.Api.Corridors;
 public sealed class RouteCheckDailyState
 {
     public const int EveryMinutes = 15;
-    /// <summary>Days looked at, at each pass.</summary>
-    public const int Days = 30;
     /// <summary>A year, and some days.</summary>
     public const int KeepDays = 400;
 
@@ -163,9 +162,9 @@ public sealed class RouteCheckArchive(AppDbContext db, RouteCheckService checks,
         var today = TrackHistoryService.DateAt(airport, history.Now);
         // Days kept by the first version of the check, which did not say where a flight goes through the limit of its corridor
         // and judged sharp turns as cut corners: judged again, once.
-        var kept  = (await ListAsync(today.AddDays(-RouteCheckDailyState.Days), ct)).Where(d => d.Settings.Contains(Since)).Select(d => d.Date).ToHashSet();
+        var kept  = (await ListAsync(KeptDays.First(today), ct)).Where(d => d.Settings.Contains(Since)).Select(d => d.Date).ToHashSet();
         var stored = 0;
-        for (var date = today.AddDays(-1); date >= today.AddDays(-RouteCheckDailyState.Days); date = date.AddDays(-1))
+        for (var date = today.AddDays(-1); date >= KeptDays.First(today); date = date.AddDays(-1))
             if (!kept.Contains(Id(date)) && await StoreAsync(date, "daily check", ct) is not null) stored++;
         var oldest = Id(today.AddDays(-RouteCheckDailyState.KeepDays));
         await db.RouteCheckDays.Where(d => d.Airport == airport.Icao && string.Compare(d.Date, oldest) < 0).ExecuteDeleteAsync(ct);

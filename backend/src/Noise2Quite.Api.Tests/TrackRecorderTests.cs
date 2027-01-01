@@ -287,11 +287,38 @@ public class TrackRecorderTests
     }
 
     [Theory]
-    [InlineData("2026-12-22", 31)]
-    [InlineData("2026-11-22", 1)]
-    public void SavedDay_IsDeleted_CountingFromItsFlights(string day, int daysLeft)
-        => new CosmosTrackStore(null!, 31, new Fixed(new DateTimeOffset(2026, 12, 23, 0, 0, 0, TimeSpan.Zero)))
-            .SecondsToKeep(DateOnly.Parse(day)).Should().Be(daysLeft * 86400);
+    [InlineData("2026-12-22", "2027-02-02")]
+    [InlineData("2026-12-31", "2027-03-02")]      // the first day of January starts in it, in Belgium
+    [InlineData("2026-11-30", "2027-02-02")]
+    [InlineData("2026-11-29", "2027-01-02")]
+    public void SavedDay_IsDeleted_WhenItsMonthIsNoLongerTheLastOne(string day, string end)
+    {
+        var now = new DateTimeOffset(2026, 12, 23, 0, 0, 0, TimeSpan.Zero);
+        new CosmosTrackStore(null!, new Fixed(now)).SecondsToKeep(DateOnly.Parse(day))
+            .Should().Be((DateOnly.Parse(end).DayNumber - DateOnly.FromDateTime(now.UtcDateTime).DayNumber) * 86400);
+    }
+
+    [Theory]
+    [InlineData("2027-01-01", "2026-12-01", 31)]
+    [InlineData("2027-01-31", "2026-12-01", 61)]
+    [InlineData("2027-03-01", "2027-02-01", 28)]
+    public void ThePastKept_IsThisMonthAndTheLastOne(string today, string first, int back)
+    {
+        KeptDays.First(DateOnly.Parse(today)).Should().Be(DateOnly.Parse(first));
+        KeptDays.Back(DateOnly.Parse(today)).Should().Be(back);
+        // Every day that can be asked is still there, with the UTC day in which it starts.
+        KeptDays.Until(DateOnly.Parse(first).AddDays(-1)).Should().BeAfter(DateOnly.Parse(today).AddDays(1).ToDateTime(TimeOnly.MinValue));
+    }
+
+    [Theory]
+    [InlineData("2026-12-03", 2, true)]      // saved for 31 days, until the agent 0.11: gone in two days
+    [InlineData("2026-12-20", 19, false)]    // not yet: the next runs do it
+    [InlineData("2026-11-28", 1, false)]     // its month is over
+    public void ADaySavedForThirtyOneDays_IsGivenItsMonth_BeforeItGoes(string day, int daysLeft, bool changed)
+    {
+        var now = new DateTimeOffset(2027, 1, 1, 4, 30, 0, TimeSpan.Zero);
+        KeptDays.EndsTooSoon(DateOnly.Parse(day), now.AddDays(-5).ToUnixTimeSeconds(), (5 + daysLeft) * 86400, new Fixed(now)).Should().Be(changed);
+    }
 
     private sealed class Fixed(DateTimeOffset now) : TimeProvider { public override DateTimeOffset GetUtcNow() => now; }
 }

@@ -10,7 +10,7 @@ namespace Noise2Quite.Tracks;
 /// weather and the hours received. That one is written last: without it the day is not complete.
 /// Every document has its own date of deletion, counted from the day of the flights.
 /// </summary>
-public sealed class CosmosTrackStore(Container container, int keepDays, TimeProvider? time = null) : ITrackStore, ITrackReader
+public sealed class CosmosTrackStore(Container container, TimeProvider? time = null) : ITrackStore, ITrackReader
 {
     private const string DayId = "day";
     /// <summary>Raised when the days already saved must be read again from the archives.</summary>
@@ -75,6 +75,32 @@ public sealed class CosmosTrackStore(Container container, int keepDays, TimeProv
             ? saved.RootElement.Deserialize<DayDocument>(Json) : null;
     }
 
+    public async Task<bool> KeepAsync(string airport, DateOnly day, CancellationToken ct)
+    {
+        var partition = PartitionOf(airport, day);
+        using (var response = await container.ReadItemStreamAsync(DayId, new PartitionKey(partition), cancellationToken: ct))
+        {
+            if (response.StatusCode == HttpStatusCode.NotFound) return false;
+            response.EnsureSuccessStatusCode();
+            using var saved = await JsonDocument.ParseAsync(response.Content, cancellationToken: ct);
+            if (!KeptDays.EndsTooSoon(day, saved.RootElement.GetProperty("_ts").GetInt64(), saved.RootElement.GetProperty("ttl").GetInt32(), time)) return false;
+        }
+        var ids = new List<string>();
+        using (var pages = container.GetItemQueryIterator<string>(new QueryDefinition("SELECT VALUE c.id FROM c"),
+            requestOptions: new QueryRequestOptions { PartitionKey = new PartitionKey(partition), MaxItemCount = -1 }))
+            while (pages.HasMoreResults) ids.AddRange(await pages.ReadNextAsync(ct));
+        // The day last: cut before the end, it is done again at the next run.
+        foreach (var id in ids.Where(id => id != DayId).Append(DayId)) await KeepItemAsync(container, id, partition, SecondsToKeep(day), ct);
+        return true;
+    }
+
+    /// <summary>Changes nothing but the time that is left, which starts again now.</summary>
+    internal static async Task KeepItemAsync(Container container, string id, string partition, int seconds, CancellationToken ct)
+    {
+        using var response = await container.PatchItemStreamAsync(id, new PartitionKey(partition), [PatchOperation.Set("/ttl", seconds)], cancellationToken: ct);
+        if (response.StatusCode != HttpStatusCode.NotFound) response.EnsureSuccessStatusCode();
+    }
+
     public async Task SaveAsync(TrackDay day, CancellationToken ct)
     {
         var partition = PartitionOf(day.Airport, day.Day);
@@ -99,12 +125,11 @@ public sealed class CosmosTrackStore(Container container, int keepDays, TimeProv
             new ItemRequestOptions { EnableContentResponseOnWrite = false }, ct);
     }
 
-    /// <summary>The day stays while it is one of the last <c>keepDays</c>, whenever it was saved.</summary>
-    public int SecondsToKeep(DateOnly day) => SecondsLeft(day, keepDays, time);
+    /// <summary>Counted from the day of the flights, whenever it is saved.</summary>
+    public int SecondsToKeep(DateOnly day) => KeptDays.SecondsLeft(day, time);
 
     internal static int SecondsLeft(DateOnly day, int keepDays, TimeProvider? time)
     {
-        var end = day.AddDays(keepDays + 1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
-        return Math.Max(1, (int)(end - (time ?? TimeProvider.System).GetUtcNow().UtcDateTime).TotalSeconds);
+        return KeptDays.Seconds(day.AddDays(keepDays + 1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), time);
     }
 }

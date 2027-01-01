@@ -165,7 +165,7 @@
         </tbody></table></div>
       @if (canSave) {
         <div class="save">
-          <p>@if (sure()) { <em>⚠ @if (kind() === 'public') { {{ (toSave().length === 1 ? 'The 30 days kept for this station show as not computed until the next night run.' : 'The 30 days kept for these stations show as not computed until the next night run.') | t }} } @else { {{ (toSave().length === 1 ? 'The owner sees the new levels at once.' : 'The owners see the new levels at once.') | t }} }@if (warned().length) { {{ '{0} would lose many passes.' | t:(warned().join(', ')) }} }</em> }
+          <p>@if (sure()) { <em>⚠ @if (kind() === 'public') { {{ (toSave().length === 1 ? 'The days kept for this station show as not computed until the next night run.' : 'The days kept for these stations show as not computed until the next night run.') | t }} } @else { {{ (toSave().length === 1 ? 'The owner sees the new levels at once.' : 'The owners see the new levels at once.') | t }} }@if (warned().length) { {{ '{0} would lose many passes.' | t:(warned().join(', ')) }} }</em> }
             @else if (!changed() && !toSave().length) { {{ 'Move a setting to try something else.' | t }} } @else { {{ (toSave().length === 1 ? '{0} station would change.' : '{0} stations would change.') | t:toSave().length }} }</p>
           <button type="button" class="b b--main" (click)="save()" [disabled]="!toSave().length || saving()">{{ sure() ? ('Yes, save' | t) : (('Save for {0}' | t:((toSave().length === 1 ? nameOf(toSave()[0]) : (('{0} stations' | t:(toSave().length))))))) }}</button>
           @if (sure()) { <button type="button" class="b" (click)="sure.set(false)">{{ 'Cancel' | t }}</button> }

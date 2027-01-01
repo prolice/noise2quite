@@ -13,11 +13,6 @@ public sealed class TrackAgentOptions
     public string CosmosEndpoint { get; init; } = "";
     public string Database       { get; init; } = "noise2quite";
     public string Container      { get; init; } = "tracks";
-    /// <summary>
-    /// Days kept, and looked for at each run: the first run fills them all. One more than the 30
-    /// shown, because a Belgian day starts in the UTC day before.
-    /// </summary>
-    public int    KeepDays       { get; init; } = 31;
 
     /// <summary>For "record", and the place of the journal. The airports recorded are those chosen on the site.</summary>
     public string Airport        { get; init; } = "EBCI";
@@ -32,7 +27,7 @@ public sealed class TrackAgentOptions
     public double TrackRadiusKm  { get; init; } = 40;
 }
 
-public sealed class TrackAgentFunction(NightRunner runner, TrackAgentOptions options, ILogger<TrackAgentFunction> log)
+public sealed class TrackAgentFunction(NightRunner runner, ILogger<TrackAgentFunction> log)
 {
     /// <summary>
     /// The archive of the day before comes out at about 03:30 UTC. The second run catches the late
@@ -41,7 +36,7 @@ public sealed class TrackAgentFunction(NightRunner runner, TrackAgentOptions opt
     [Function("RecordTracks")]
     public async Task RunAsync([TimerTrigger("0 30 4,10 * * *")] TimerInfo timer, CancellationToken ct)
     {
-        if (!await runner.RunAsync(null, options.KeepDays, ct)) throw new InvalidOperationException("Some days failed: see the journal of the run.");
+        if (!await runner.RunAsync(null, ct)) throw new InvalidOperationException("Some days failed: see the journal of the run.");
     }
 
     /// <summary>What an administrator asks on the site. A failure is in the journal, and is not tried again by itself.</summary>
@@ -53,7 +48,7 @@ public sealed class TrackAgentFunction(NightRunner runner, TrackAgentOptions opt
         foreach (var request in asked.Select(d => d.Request))
         {
             log.LogInformation("[Run] Request {Id}", request.Id);
-            await runner.RunAsync(request, options.KeepDays, ct);
+            await runner.RunAsync(request, ct);
         }
     }
 }

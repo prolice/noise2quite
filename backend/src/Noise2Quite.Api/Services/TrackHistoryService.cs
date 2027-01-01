@@ -23,8 +23,6 @@ public sealed class TrackHistoryOptions
 
     /// <summary>How many days back a visitor can go: 1 is yesterday. One more until yesterday is saved, in the morning.</summary>
     public int GuestDays  { get; init; } = 1;
-    /// <summary>The same with an account.</summary>
-    public int MemberDays { get; init; } = 30;
 
     public bool Enabled => CosmosEndpoint.Length > 0 || Folder.Length > 0;
 }
@@ -49,9 +47,12 @@ public sealed class TrackHistoryService(ITrackReader reader, IOptions<TrackHisto
     private const int Hour = 3600, Day = 24 * Hour;
 
     private readonly MemoryCache _days      = new(new MemoryCacheOptions { SizeLimit = 8 });   // about 1 MB each
-    private readonly MemoryCache _summaries = new(new MemoryCacheOptions { SizeLimit = 200 });
+    private readonly MemoryCache _summaries = new(new MemoryCacheOptions { SizeLimit = 400 });
 
-    public int MemberDays => options.Value.MemberDays;
+    /// <summary>The oldest day that an account can see: that of <see cref="KeptDays"/>.</summary>
+    public DateOnly FirstKept(ActiveAirport airport) => KeptDays.First(Today(airport));
+    /// <summary>The same in days back.</summary>
+    public int MemberDays(ActiveAirport airport) => KeptDays.Back(Today(airport));
 
     /// <summary>
     /// How many days back this person can go. Yesterday is saved at about 05:30: until then, a
@@ -59,7 +60,7 @@ public sealed class TrackHistoryService(ITrackReader reader, IOptions<TrackHisto
     /// </summary>
     public async Task<int> DaysBackAsync(ActiveAirport airport, bool signedIn, CancellationToken ct)
     {
-        if (signedIn) return MemberDays;
+        if (signedIn) return MemberDays(airport);
         var days = options.Value.GuestDays;
         return days > 0 && await SummaryAsync(airport.Icao, Today(airport).AddDays(-1), ct) is null ? days + 1 : days;
     }

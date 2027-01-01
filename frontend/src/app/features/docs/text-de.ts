@@ -18,7 +18,7 @@ export const DOCS_DE: DocsText = {
         ['Fenster', 'Verschieben Sie sie an der Kopfzeile; ein Doppelklick setzt sie zurück. Das Menü Ansicht öffnet geschlossene Fenster wieder. Die Nadel 📌 hält das Fenster eines Flugzeugs oder einer Station auf dem Bildschirm.'],
         ['Tastatur', 'Die Pfeiltasten führen durch die Menüs. Tab geht von Station zu Station, Enter öffnet eine, Escape schließt.'],
       ],
-      note: 'Die Flüge eines Tages kommen am nächsten Morgen. Mit einem Konto können Sie 30 Tage zurückgehen.',
+      note: 'Die Flüge eines Tages kommen am nächsten Morgen. Mit einem Konto können Sie bis zum ersten Tag des vorigen Monats zurückgehen.',
     },
     calculation: {
       title: 'Vom Flugzeug zum Pegel', lead: 'Nirgends ein Mikrofon. Fünf Schritte führen von einer Funkmeldung zu einer Zahl auf der Karte.',

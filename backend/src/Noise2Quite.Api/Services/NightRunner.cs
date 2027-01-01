@@ -9,16 +9,16 @@ public sealed class NightRunner(
     TrackRecorder recorder, ITrackStore store, TrackHistoryService history, NoiseRecorder noise, Airports airports,
     IRunStore runs, ILogger<NightRunner> log, Func<CancellationToken, Task<IReadOnlyList<ActiveAirport>>> recorded)
 {
-    /// <summary>Every missing day of the last <paramref name="keepDays"/> at each airport recorded, or what an administrator asked.</summary>
+    /// <summary>Every missing day of those kept (<see cref="KeptDays"/>) at each airport recorded, or what an administrator asked.</summary>
     /// <returns>False when something failed: the journal says what.</returns>
-    public async Task<bool> RunAsync(RunRequest? request, int keepDays, CancellationToken ct)
+    public async Task<bool> RunAsync(RunRequest? request, CancellationToken ct)
     {
         await using var journal = new RunLog(runs, request);
         var failed = false;
         try
         {
             log.LogInformation("[Run] {What}", request is null ? "Every missing day."
-                : $"Asked: {request.From:yyyy-MM-dd} to {request.To:yyyy-MM-dd}, {(request.OnlyMissing ? "what is missing" : request.Flights ? "flights and noise" : "noise")}{(request.PointId is { } id ? $" of {id}" : "")}.");
+                : $"Asked: {request.From:yyyy-MM-dd} to {request.To:yyyy-MM-dd}, {(request.OnlyMissing ? "what is missing" : request.Flights ? "flights and noise" : "noise")}{(request.Stations() is { } ids ? $" of {string.Join(", ", ids)}" : "")}.");
             // The site can sleep: the flights of the first airport, which take the longest, do not wait for it.
             IReadOnlyList<ActiveAirport>? known = null;
             await TryAsync(async () => known = await recorded(ct), ct);
@@ -29,11 +29,12 @@ public sealed class NightRunner(
             else log.LogInformation("[Run] Airports: {Airports}.", string.Join(", ", here.Select(a => a.Icao)));
             var places = here.Select(a => new TrackedAirport(a.Icao, a.Lat, a.Lon, a.ElevationM)).ToList();
             var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            if (request is null) failed |= !await TryAsync(() => KeepFlightsAsync(places, today, ct), ct);
             failed |= !await TryAsync(() => request is null
-                ? recorder.SaveAsync(store, places, Days(today.AddDays(-keepDays), today.AddDays(-1)), again: false, journal, ct)
+                ? recorder.SaveAsync(store, places, WithDayBefore(Past(today)), again: false, journal, ct)
                 // A day at the airport starts in the UTC day before.
-                : request.OnlyMissing ? recorder.SaveAsync(store, places, Days(request.From.AddDays(-1), request.To), again: false, journal, ct)
-                : request.Flights ? recorder.SaveAsync(store, places, Days(request.From, request.To), again: true, journal, ct)
+                : request.OnlyMissing ? recorder.SaveAsync(store, places, WithDayBefore(request.AllDays()), again: false, journal, ct)
+                : request.Flights ? recorder.SaveAsync(store, places, request.AllDays(), again: true, journal, ct)
                 : Task.CompletedTask, ct);
             history.Forget();
 
@@ -42,9 +43,11 @@ public sealed class NightRunner(
             {
                 using var at = airports.Use(airport);
                 var date = TrackHistoryService.DateAt(airport, history.Now);
+                if (request is null) await noise.KeepAsync(KeptDays.First(date), ct);
                 // Flights read again change the noise of the next day too, which starts in their UTC day.
-                var last = request is null ? date.AddDays(-1) : request.Flights && request.To.AddDays(1) < date ? request.To.AddDays(1) : request.To;
-                await noise.SaveAsync(request?.From ?? date.AddDays(1 - keepDays), last, again: request is { OnlyMissing: false }, request?.PointId, journal, ct);
+                var days = request is null ? Past(date) : !request.Flights ? request.AllDays()
+                    : request.AllDays().SelectMany(d => new[] { d.AddDays(1), d }).Where(d => d < date).Distinct().OrderDescending().ToList();
+                await noise.SaveAsync(days, again: request is { OnlyMissing: false }, request?.Stations(), journal, ct);
             }, ct);
             log.LogInformation("[Run] {End}", failed ? "Ended with errors." : journal.Waits ? "Some days are still missing: the next run looks for them again." : "Everything is there.");
         }
@@ -60,8 +63,15 @@ public sealed class NightRunner(
         catch (Exception ex) when (!ct.IsCancellationRequested) { log.LogError(ex, "[Run] Failed."); return false; }
     }
 
-    private static IEnumerable<DateOnly> Days(DateOnly from, DateOnly to)
+    /// <summary>The days kept, the latest first.</summary>
+    private static IReadOnlyList<DateOnly> Past(DateOnly today) => Enumerable.Range(1, KeptDays.Back(today)).Select(back => today.AddDays(-back)).ToList();
+
+    private static IEnumerable<DateOnly> WithDayBefore(IReadOnlyList<DateOnly> days) => days.SelectMany(d => new[] { d, d.AddDays(-1) }).Distinct().OrderDescending();
+
+    private async Task KeepFlightsAsync(IReadOnlyList<TrackedAirport> places, DateOnly today, CancellationToken ct)
     {
-        for (var day = to; day >= from; day = day.AddDays(-1)) yield return day;
+        foreach (var place in places)
+            foreach (var day in WithDayBefore(Past(today)))
+                if (await store.KeepAsync(place.Icao, day, ct)) log.LogInformation("[Tracks] {Airport}: {Day:yyyy-MM-dd} is kept until the end of next month.", place.Icao, day);
     }
 }
