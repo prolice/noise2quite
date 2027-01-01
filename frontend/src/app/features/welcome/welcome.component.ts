@@ -11,7 +11,7 @@ import { fill } from '../docs/sum.component';
 import { GuideText, PAGES } from '../guide/guide-text';
 import { IconComponent, IconId } from '../guide/icon.component';
 import { ActiveAirportDto } from '../../core/models/airport.models';
-import { drawn, mainRunway } from './airports';
+import { drawn } from './airports';
 
 /** The first page a visitor sees: what the site does, the airport to look at, and where to learn more. */
 @Component({
@@ -35,7 +35,7 @@ export class WelcomeComponent implements AfterViewInit {
   readonly language  = language();
   readonly chooseLanguage = chooseLanguage;
   private readonly sheets = signal<ActiveAirportDto[] | null>(null);
-  readonly airports = computed(() => this.sheets()?.map(a => ({ ...a, map: drawn(a, 300, 11.5), runway: mainRunway(a) })) ?? null);
+  readonly airports = computed(() => this.sheets()?.map(a => ({ ...a, map: drawn(a, 300, 11.5) })) ?? null);
   /** The server did not answer: it may be asleep. */
   readonly failed   = signal(false);
   readonly ways: { icon: IconId; query: Record<string, string> }[] = [{ icon: 'play', query: { mode: 'replay' } }, { icon: 'route', query: { mode: 'tracks' } }, { icon: 'peaks', query: { mode: 'tracks' } }];
@@ -85,9 +85,9 @@ export class WelcomeComponent implements AfterViewInit {
   /** Another airport than the last one loads the page again (watchAddress). */
   mapOf(icao: string, mode?: string): string { return `#/map?airport=${icao}${mode ? `&mode=${mode}` : ''}`; }
 
-  /** The last day with flights. */
+  /** The last day with flights. The first hour of a day comes with the day before: that hour alone is not a day to look at. */
   lastDay(a: ActiveAirportDto): { date: string; text: string } | null {
-    const day = this.history()[a.icao]?.days.find(d => d.tracks > 0);
+    const day = this.history()[a.icao]?.days.find(d => d.tracks > 0 && d.recorded > 0.1);
     if (!day) return null;
     const date = new Date(`${day.date}T12:00:00Z`).toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
     return { date: day.date, text: this.home.lastDay.replace('{0}', date).replace('{1}', day.tracks.toLocaleString(locale())) };
