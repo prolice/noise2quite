@@ -26,11 +26,14 @@ public readonly record struct ListeningCone(double HalfAngle_deg, double Length_
     public bool Hears(double elevation_deg, double distance_m)
         => distance_m <= Length_km * 1000.0 && elevation_deg >= 90.0 - HalfAngle_deg;
 
+    /// <summary>On the ground, further than this (m) no aircraft can be heard: see <see cref="MayHear"/>.</summary>
+    public double Reach_m => 2.0 * Length_km * 1000.0;
+
     /// <summary>
     /// False when the aircraft is surely out of the cone, seen from where it is now. Since it
     /// flies slower than sound, it was at most twice as close when it emitted the sound.
     /// </summary>
     public bool MayHear(double horizontal_m, double height_m)
         => height_m <= Ceiling_m
-        && Math.Sqrt(horizontal_m * horizontal_m + height_m * height_m) <= 2.0 * Length_km * 1000.0;
+        && Math.Sqrt(horizontal_m * horizontal_m + height_m * height_m) <= Reach_m;
 }

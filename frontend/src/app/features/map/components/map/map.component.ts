@@ -75,6 +75,7 @@ import { WhatsNew, WhatsNewComponent } from '../../../../core/releases/whats-new
 import { environment } from '../../../../../environments/environment';
 import { OverlayUploadApiService } from '../../../../core/services/overlay-upload.service';
 import { addAddressSearch } from '../../services/address-search';
+import { AddressReportComponent } from '../address-report/address-report.component';
 import { OverlayRenderService } from '../../services/overlay-render.service';
 import { TrackSyncService, SyncStats } from '../../services/track-sync.service';
 import { NoiseFootprintLayerService } from '../../services/noise-footprint-layer.service';
@@ -1287,13 +1288,19 @@ export class MapComponent implements AfterViewInit, OnDestroy {
     if ((event.target as Element).isConnected && !(event.target as Element).closest('.topbar')) this.menus.close();
   }
 
-  /** Initialise the address-search geocoder control (Nominatim via leaflet-control-geocoder). */
+  /** The address search (Nominatim), for everybody, and what was heard there on the last recorded day. */
   private async initGeocoder(): Promise<void> {
     if (!environment.enableAddressSearch) return;
-    // Geocoder requires authentication (UseAddressSearch is Member+ only)
-    if (!this.authSvc.isLoggedIn()) return;
     try {
-      await addAddressSearch(this.map);
+      await addAddressSearch(this.map, (place, resized) => {
+        const element = document.createElement('div');
+        const ref = createComponent(AddressReportComponent, { environmentInjector: this.envInjector, hostElement: element });
+        ref.instance.place   = place;
+        ref.instance.resized = resized;
+        this.appRef.attachView(ref.hostView);
+        this.addressShown = true;
+        return { element, destroy: () => { this.addressShown = false; ref.destroy(); } };
+      });
       this.debugSvc.info('[Geocoder] Address search enabled (Nominatim).');
     } catch (err) {
       this.debugSvc.warn('[Geocoder] Failed to load leaflet-control-geocoder: ' + String(err));
@@ -1706,11 +1713,13 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   private readonly pinnedAircraft: Record<string, { ref: ComponentRef<AircraftPopupComponent>; flight: number | null }> = {};
   private readonly aircraftLabels: Record<string, AircraftLabel> = {};
   private _labelsPlacedMs = 0;
+  private addressShown = false;
   /** They are about the day shown: another one closes them. */
   private readonly _dayPinned = effect(() => {
     this.history.range();
     // The open window of a station too: it holds the day it was opened on.
-    untracked(() => { this.pins?.closeAll(); this.map?.closePopup(); });
+    // That of an address stays: it says its own day.
+    untracked(() => { this.pins?.closeAll(); if (!this.addressShown) this.map?.closePopup(); });
   });
 
   /** A click on what is already pinned shows its window, instead of a second one. */

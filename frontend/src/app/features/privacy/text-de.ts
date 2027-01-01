@@ -3,7 +3,7 @@ import { PrivacyText } from './privacy-text';
 export const PRIVACY_DE: PrivacyText = {
   title: 'Datenschutz',
   lead: 'Was diese Website über Sie weiß, warum, wie lange, und wie Sie es löschen lassen.',
-  updated: 'Letzte Änderung: 30. Dezember 2026.',
+  updated: 'Letzte Änderung: 1. Januar 2027.',
   ownerIs: 'Verantwortlich für diese Website:',
   home: 'Startseite',
   account: 'Mein Konto löschen',
@@ -37,6 +37,7 @@ export const PRIVACY_DE: PrivacyText = {
       'Die Website und ihre Daten liegen bei Microsoft Azure, in der Region Westeuropa.',
       'Die Kartenhintergründe und die Fotos von Flugzeugen kommen direkt von anderen Diensten wie OpenStreetMap, CARTO, VersaTiles, NASA oder Planespotters. Wie bei jeder Webseite erhalten sie Ihre IP-Adresse. Einige befinden sich außerhalb der Europäischen Union.',
       'Der Text einer Adresse, die Sie suchen, wird an Nominatim gesendet, den Dienst von OpenStreetMap.',
+      'Eine über die Suche gefundene Adresse wird ebenfalls auf etwa 10 m gerundet und an unseren Server gesendet, der dort den Fluglärm des letzten aufgezeichneten Tages berechnet. Sie dient nur der Antwort, bleibt höchstens einige Stunden im Speicher des Servers, ohne Ihren Namen oder Ihre IP-Adresse, und wird weder in unsere Datenbank noch in die Protokolle geschrieben. Der PDF-Bericht wird in Ihrem Browser erstellt.',
       'Der Ort, den Sie bei „Welches Flugzeug war das?“ angeben, wird auf etwa 10 m gerundet, dient nur der Antwort und wird weder in unserer Datenbank noch in den Protokollen gespeichert. Die Position Ihres Geräts wird nur verwendet, wenn Sie auf den Knopf drücken und Ihr Browser es erlaubt.',
     ]],
     ['Flugzeuge', [

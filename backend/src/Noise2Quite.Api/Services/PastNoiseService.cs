@@ -79,6 +79,17 @@ public sealed class PastNoiseService(
             return await InTurnAsync(() => Task.FromResult((NoiseTimeline.From(Frames(flights, period, fromUtc, seconds, [], place)), period.Gaps.Count == 0)), ct);
         });
 
+    /// <summary>A whole day at a place that is not a station, as a station gives it. Kept a few hours in memory, never saved.</summary>
+    public Task<StationNoise> PlaceDayAsync(ActiveAirport airport, VirtualNoisePoint place, DateOnly date, CancellationToken ct)
+    {
+        var (from, to) = TrackHistoryService.PeriodOf(airport, date);
+        return CachedAsync((airport.Icao, "place-day", place.Lat, place.Lon, place.GroundM, from), async () =>
+        {
+            var noise = (await InTurnAsync(() => ComputeStationAsync(airport, place, from, to, ct, trial: true), ct)).Noise;
+            return (noise, noise.Gaps.Count == 0);
+        });
+    }
+
     /// <summary>
     /// The flights of a short period seen from a place, each with the noise it alone made there. Kept nowhere.
     /// The flights are all there, heard or not; the passes are those that a station counts.
@@ -267,7 +278,7 @@ public sealed class PastNoiseService(
     {
         var (first, last) = (Time(fromUtc), Time(fromUtc + seconds));
         var aircraft = traffic.EachSecond(
-            flights.Where(f => f.Points.Count > 0 && f.Points[0].TimestampUtc < last && f.Points[^1].TimestampUtc >= first), first, seconds);
+            flights.Where(f => f.Points.Count > 0 && f.Points[0].TimestampUtc < last && f.Points[^1].TimestampUtc >= first), first, seconds, computer.ReachOf(place is null ? pointIds : null, place));
         return computer.Compute(Enumerable.Range(0, seconds)
             .Where(s => !period.Gaps.Any(g => fromUtc + s >= g.FromUtc && fromUtc + s < g.ToUtc))
             .Select(s => (first.AddSeconds(s), aircraft[s])).ToList(), Weather(period), pointIds, place);
