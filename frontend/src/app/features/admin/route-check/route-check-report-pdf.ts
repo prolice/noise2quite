@@ -166,13 +166,25 @@ export async function writeRouteCheckReport(pdf: jsPDF, d: RouteChecks, date: st
     p.small(tr('"At": distance along the route, from the runway for a departure, to the threshold for an arrival. "Height": above the runway, at the crossing. "Farthest": from the axis of the route, or from the floor or the slope. "Beyond": past the limit, margin included. "Seconds": time spent outside.'));
   }
 
+  // ── Back over land, at an airport by the sea ──────────────────────────────
+  if (d.landReturnFt != null) {
+    const back = flights.filter(f => f.landReturn), of = (status: string) => back.filter(f => f.landReturn!.status === status);
+    const low = of('Below').sort((a, b) => a.landReturn!.altitudeFt! - b.landReturn!.altitudeFt!);
+    p.section(++section, tr('Back over land after going out to sea'));
+    p.text(tr('{0} departures came back over land: {1} high enough, {2} too low, {3} at an unknown altitude.', num(back.length), num(of('Above').length), num(low.length), num(of('Unknown').length)));
+    if (low.length) p.table([tr('Time'), tr('Flight'), tr('Type'), tr('Route'), tr('Altitude, ft'), tr('Least, ft')],
+      low.map(f => [airportClock(f.landReturn!.utc, zone), name(f), f.aircraftType ?? '–', f.route ?? '–', num(f.landReturn!.altitudeFt!), num(f.landReturn!.limitFt)]),
+      [20, 28, 20, 40, 28, 28], ['left', 'left', 'left', 'left', 'right', 'right'], { cut: [1, 3] });
+    p.small(tr('The altitude compared is the one the aircraft sends, as its crew reads it in flight levels. Small islands do not count as land. Air traffic control may clear a lower altitude: a low return is a fact, not a fault.'));
+  }
+
   // ── Routes ────────────────────────────────────────────────────────────────
   p.section(++section, tr('By detected route'));
   const routes = byRoute(flights);
   if (!routes.length) p.text(tr('No flight could be given a route that day.'));
   else {
     p.table([tr('Route'), tr('Kind'), tr('Rwy'), tr('Flights'), tr('Followed'), tr('Deviation'), tr('Not judged'), tr('Offset, NM')],
-      routes.map(r => { const [kind, runway] = r.note.split(' · runway '); return [r.name.replace(/ or /g, ` ${tr('or')} `), kind === 'Departure' ? tr('Departure') : tr('Approach'), runway ?? '–',
+      routes.map(r => { const [kind, runway] = r.note.split(' · '), end = runway?.split(' ').pop(); return [r.name.replace(/ or /g, ` ${tr('or')} `), kind, !end || end === '?' ? '–' : end,
         num(r.total), num(r.Followed), num(r.Deviated), num(r.NotAssessable + r.NoRoute), r.offsetNm === null ? '–' : num(r.offsetNm, 2)]; }),
       [60, 20, 11, 13, 16, 15, 16, 17], ['left', 'left', 'left', 'right', 'right', 'right', 'right', 'right'], { cut: [0, 1] });
     p.small(tr('The route is the nearest one over what was recorded. "A or B": the two follow the same line as far as the flight was recorded. "Offset": median distance of the flights to the axis of the route, where they were judged.'));

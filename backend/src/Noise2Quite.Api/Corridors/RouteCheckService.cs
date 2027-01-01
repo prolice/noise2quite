@@ -9,7 +9,11 @@ namespace Noise2Quite.Api.Corridors;
 /// <summary>One archived flight against the published routes. <see cref="Reason"/>: why nothing could be said, when so.</summary>
 /// <param name="Reason">rebuilt, no-height, no-route (none of this kind is loaded), off-routes (far from all of them), not-in-reach (nothing recorded where routes are judged), holes.</param>
 /// <param name="Samples">Airborne positions with a height, all of them only when asked for.</param>
-public sealed record FlightRouteCheck(FlightTrack Track, RouteCheck Check, string? Reason, int SampleCount, double? FirstHeightFt, double? LastHeightFt, IReadOnlyList<FlightSample> Samples);
+public sealed record FlightRouteCheck(FlightTrack Track, RouteCheck Check, string? Reason, int SampleCount, double? FirstHeightFt, double? LastHeightFt, IReadOnlyList<FlightSample> Samples)
+{
+    /// <summary>Null: no such rule at this airport, an arrival, or a flight that did not come back over land after going out to sea.</summary>
+    public LandReturn? LandReturn { get; init; }
+}
 
 /// <summary>What a period holds, with the movements that are not compared with any route.</summary>
 /// <param name="Light">Departures and arrivals of aircraft under <see cref="AircraftWeight.Limit_t"/>.</param>
@@ -20,12 +24,13 @@ public sealed record RouteCheckPeriod(IReadOnlyList<FlightRouteCheck> Flights, i
 /// the result only depends on the archive, on the routes and on <see cref="CorridorSettings"/>.
 /// </summary>
 public sealed class RouteCheckService(TrackHistoryService history, PastTrafficService traffic, AirportProceduresService procedures,
-    AircraftRegistryService registry, NoiseDataService noise, IOptions<CorridorSettings> settings)
+    AircraftRegistryService registry, NoiseDataService noise, IOptions<CorridorSettings> settings, LandReturnRules landReturns)
 {
     /// <summary>An approach ends at a threshold; a missed approach, drawn from it, is not one to compare a landing with.</summary>
     private const double ThresholdWithinNm = 2;
 
     public CorridorSettings Settings => settings.Value;
+    public LandReturnRule? LandReturnRule(ActiveAirport airport) => landReturns.Of(airport.Icao);
 
     /// <summary>Null when no route is loaded for the airport.</summary>
     public async Task<IReadOnlyList<PublishedRoute>?> RoutesAsync(ActiveAirport airport, CancellationToken ct)
@@ -74,6 +79,19 @@ public sealed class RouteCheckService(TrackHistoryService history, PastTrafficSe
     }
 
     public FlightRouteCheck Check(ActiveAirport airport, IReadOnlyList<PublishedRoute> routes, FlightTrack track, IReadOnlyList<WeatherReport> weather, bool positions)
+        => AgainstRoutes(airport, routes, track, weather, positions) with { LandReturn = Return(airport, track, weather) };
+
+    /// <summary>It needs an altitude at the coast and no route: a track rebuilt from scattered positions, or far from every route, is looked at too.</summary>
+    private LandReturn? Return(ActiveAirport airport, FlightTrack track, IReadOnlyList<WeatherReport> weather)
+    {
+        if (track.Kind != TrackKind.Departure || LandReturnRule(airport) is not { } rule) return null;
+        var flight   = traffic.Of(track, weather);
+        var received = TrackPoints.Read(track.Points, track.StartUtc);
+        // The recorded positions, one for one, without the estimated start of the flight.
+        return Corridors.LandReturn.Of(received.Zip(flight.Points.Skip(flight.Before), (r, p) => new AltitudeSample(r.Utc, r.Lat, r.Lon, r.PressureFt, p.AltM / 0.3048)).ToList(), rule);
+    }
+
+    private FlightRouteCheck AgainstRoutes(ActiveAirport airport, IReadOnlyList<PublishedRoute> routes, FlightTrack track, IReadOnlyList<WeatherReport> weather, bool positions)
     {
         var departure = track.Kind == TrackKind.Departure;
         // A track put together from scattered positions has no turn of its own to judge.

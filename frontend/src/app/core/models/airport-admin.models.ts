@@ -16,8 +16,13 @@ export interface AirportState {
   sheet: AirportSheet; shipped: boolean; default: boolean; knows: ActiveAirportDto['knows']; stations: number;
   /** Stands of its ground map; null without a map. */
   stands: number | null; groundOnline: boolean; routes: boolean; charts: boolean;
+  /** Departures over the sea are checked when they come back over land. Null: its coast was never read. */
+  landReturn: LandReturnChoice | null;
   /** The latest day whose flights are saved, among the last ones. */
   lastDay: string | null;
 }
+export interface LandReturnChoice { enabled: boolean; minFt: number }
+/** Outlines of the land, [lat, lon], in the box: south, west, north, east. */
+export interface AirportCoast { land: [number, number][][]; box: [number, number, number, number]; source: string }
 export interface AirportProposal { sheet: AirportSheet; known: boolean }
 export interface AirportSurvey { runways: AirportRunway[]; taxiways: number; stands: number; source: string }

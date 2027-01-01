@@ -5,7 +5,7 @@ import * as L from 'leaflet';
 import { Observable } from 'rxjs';
 import { airportCode, forgetAirport } from '../../../core/airport/airport-choice';
 import { AuthService } from '../../../core/auth/auth.service';
-import { AirportSheet, AirportState, AirportSurvey } from '../../../core/models/airport-admin.models';
+import { AirportCoast, AirportSheet, AirportState, AirportSurvey, LandReturnChoice } from '../../../core/models/airport-admin.models';
 import { AirportRunway } from '../../../core/models/airport.models';
 import { DEFAULT_MAP_SETTINGS, getBasemapById } from '../../../core/models/basemap.models';
 import { AdminService } from '../../../core/services/admin.service';
@@ -55,6 +55,8 @@ export class AdminAirportsComponent {
   readonly code   = signal('');
   readonly survey = signal<AirportSurvey | null>(null);
   readonly stations = signal<VirtualNoisePointRaw[]>([]);
+  /** What counts as land, once it is asked for. */
+  readonly coast = signal<AirportCoast | null>(null);
   /** The station being placed. */
   readonly placing  = signal<{ id: string; name: string; lat: number; lon: number } | null>(null);
   /** The ends of a runway being drawn. */
@@ -74,7 +76,7 @@ export class AdminAirportsComponent {
       if (box && !this.map) this.openMap(box);
       if (!box && this.map) this.closeMap();
     });
-    effect(() => { this.draft(); this.stations(); this.placing(); this.drawing(); this.step(); this.box(); untracked(() => this.draw()); });
+    effect(() => { this.draft(); this.stations(); this.placing(); this.drawing(); this.coast(); this.step(); this.box(); untracked(() => this.draw()); });
     this.leaving.onDestroy(() => this.closeMap());
   }
 
@@ -108,7 +110,7 @@ export class AdminAirportsComponent {
   }
 
   private show(sheet: AirportSheet): void {
-    this.stations.set([]); this.survey.set(null); this.step.set(0); this.sure.set(null); this.placing.set(null); this.drawing.set(null);
+    this.stations.set([]); this.survey.set(null); this.coast.set(null); this.step.set(0); this.sure.set(null); this.placing.set(null); this.drawing.set(null);
     this.draft.set(sheet);
     setTimeout(() => this.fit());
   }
@@ -141,7 +143,7 @@ export class AdminAirportsComponent {
 
   /** What was changed is saved first: the next steps need the airport to be on the server. */
   go(step: number): void {
-    const move = () => { this.step.set(step); this.placing.set(null); this.drawing.set(null); };
+    const move = () => { this.step.set(step); this.placing.set(null); this.drawing.set(null); if (step === 3) this.showCoast(); };
     if (this.changed() && this.canSave) this.save(move);
     else if (this.state()) { this.note.set(null); this.sure.set(null); move(); }
   }
@@ -195,6 +197,42 @@ export class AdminAirportsComponent {
   /** What is known of the airport changes with its stations. */
   private refresh(): void { this.admin.getAirportStates().pipe(takeUntilDestroyed(this.leaving)).subscribe({ next: all => this.all.set(all), error: () => { /* said at the next save */ } }); }
 
+  // ── Airport by the sea ────────────────────────────────────────────────────
+
+  private showCoast(): void {
+    const s = this.state();
+    if (!s?.landReturn || this.coast()) return;
+    this.admin.getAirportCoast(s.sheet.icao).pipe(takeUntilDestroyed(this.leaving)).subscribe({
+      next: c => { if (this.draft()?.icao === s.sheet.icao) { this.coast.set(c); this.fit(); } },
+      error: (e: HttpErrorResponse) => this.note.set({ bad: true, text: reasonOf(e) }),
+    });
+  }
+  /** Turned on for the first time, the coast is read before. */
+  landReturn(on: boolean): void {
+    const now = this.state()?.landReturn;
+    if (now) this.keepLandReturn({ ...now, enabled: on });
+    else if (on) this.readCoast(() => { const made = this.state()?.landReturn; if (made) this.keepLandReturn({ ...made, enabled: true }); });
+  }
+  leastAltitude(value: string): void {
+    const now = this.state()?.landReturn, ft = value.trim() === '' ? NaN : Number(value);
+    if (now && Number.isFinite(ft)) this.keepLandReturn({ ...now, minFt: Math.round(ft) });
+  }
+  readCoast(then: () => void = () => this.note.set({ bad: false, text: tr('Coast read and saved.') })): void {
+    const icao = this.draft()?.icao;
+    if (!icao) return;
+    this.ask(this.admin.surveyCoast(icao), c => {
+      this.coast.set(c); this.fit();
+      this.ask(this.admin.getAirportStates(), all => { this.all.set(all); then(); });
+    });
+  }
+  private keepLandReturn(choice: LandReturnChoice): void {
+    const icao = this.draft()?.icao;
+    if (icao) this.ask(this.admin.saveLandReturn(icao, choice), s => {
+      this.all.update(all => (all ?? []).map(a => a.sheet.icao === icao ? s : a));
+      this.note.set({ bad: false, text: tr('Saved.') });
+    });
+  }
+
   // ── Opening ───────────────────────────────────────────────────────────────
 
   setOpen(open: boolean): void {
@@ -245,6 +283,8 @@ export class AdminAirportsComponent {
     const sheet = this.draft();
     if (!this.map || !sheet) return;
     this.map.invalidateSize();
+    const coast = this.step() === 3 ? this.coast() : null;
+    if (coast) { this.map.fitBounds([[coast.box[0], coast.box[1]], [coast.box[2], coast.box[3]]]); return; }
     const places = [...sheet.runways.flatMap(r => r.ends), ...(this.step() === 2 ? this.stations() : [])].map(p => L.latLng(p.lat, p.lon));
     if (places.length) this.map.fitBounds(L.latLngBounds(places), { padding: [50, 50], maxZoom: 14 });
     else if (sheet.lat || sheet.lon) this.map.setView([sheet.lat, sheet.lon], 12);
@@ -261,6 +301,9 @@ export class AdminAirportsComponent {
       if (moved) mark.on('dragend', () => { const p = mark.getLatLng().wrap(); moved({ lat: +p.lat.toFixed(6), lon: +p.lng.toFixed(6) }); });
       this.drawn.addLayer(mark);
     };
+    const coast = this.step() === 3 ? this.coast() : null;
+    // Together in one shape: what is in two outlines is water again.
+    if (coast) L.polygon([coast.land], { className: 'ap-land', weight: 2, fillOpacity: .25, fillRule: 'evenodd', interactive: false }).addTo(this.drawn);
     if (sheet.lat || sheet.lon) {
       L.circle([sheet.lat, sheet.lon], { radius: sheet.radiusKm * 1000, className: 'ap-radius', fill: false, interactive: false }).addTo(this.drawn);
       pin([sheet.lat, sheet.lon], 'airport', sheet.icao, this.step() === 0 ? to => this.draft.update(d => d && { ...d, ...to }) : undefined);

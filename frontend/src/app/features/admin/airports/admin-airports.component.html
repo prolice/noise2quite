@@ -91,6 +91,17 @@
               <li><span><b>{{ 'Sound level meters' | t }}</b><small>{{ 'Real measures of the airport, to check the computed levels.' | t }}</small></span>
                 <a class="b" [href]="'#/admin/measures?airport=' + d.icao">{{ 'Measures' | t }}</a></li>
             </ul>
+            <fieldset class="night"><legend>{{ 'Airport by the sea' | t }}</legend>
+              <label><input type="checkbox" [checked]="state()?.landReturn?.enabled" [disabled]="busy() || !canSave" (change)="landReturn($any($event.target).checked); $any($event.target).checked = !!state()?.landReturn?.enabled"><span><b>{{ 'Check the altitude of the return over land' | t }}</b><small>{{ 'For the departures that go out over the sea, where they cross the coast again. Off, nothing of it is computed or shown for this airport. The result is in the route check, which needs the published routes.' | t }}</small></span></label>
+              @if (busy() && !state()?.landReturn) { <p class="say say--now" role="status">{{ 'Reading…' | t }}</p> }
+              @if (state()?.landReturn; as l) {
+                <label class="least"><span>{{ 'Least altitude at the coast (ft)' | t }}</span> <input class="pick short" type="number" min="500" max="45000" step="100" [value]="l.minFt" [disabled]="busy() || !canSave" (change)="leastAltitude($any($event.target).value)"></label>
+                <p class="say">{{ 'To be found in the official publication of the airport. The days already judged keep the former rule until they are judged again, in Night runs, Routes.' | t }}</p>
+                <p class="say">{{ 'In colour on the map: what counts as land. Islands under 100 km² do not, unless the airport is there.' | t }}</p>
+                <p><button type="button" class="b" [disabled]="busy() || !canSave" (click)="readCoast()">{{ busy() ? ('Reading…' | t) : ('Read the coast again' | t) }}</button></p>
+                <p class="say"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">{{ credit }}</a></p>
+              }
+            </fieldset>
           }
           @case (4) {
             <h2>{{ 'What visitors will find' | t }}</h2>

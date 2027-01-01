@@ -37,6 +37,16 @@ export interface RouteExcursion {
   /** Missing in a day kept before these were computed. */
   entry?: RouteCrossing; exit?: RouteCrossing | null;
 }
+/** Where a departure that had gone out to sea came back over land, at an airport by the sea that has a least altitude for it. */
+export interface LandReturn {
+  /** Unknown: it came back, but no position near the coast tells at which altitude. */
+  status: 'Above' | 'Below' | 'Unknown';
+  utc: number; lat: number; lon: number;
+  /** The altitude compared: that of the flight level, as the crew reads it; else the one above the sea. */
+  altitudeFt: number | null; seaLevelFt: number | null; limitFt: number;
+  /** Flown over the water before (NM). */
+  seaNm: number;
+}
 export interface RouteGap { fromUtc: number; toUtc: number; fromNm: number; toNm: number; }
 
 export interface RouteCheckFlight {
@@ -44,6 +54,8 @@ export interface RouteCheckFlight {
   verdict: RouteVerdict; reason: RouteReason | null; route: string | null; runway: string | null;
   /** Left the assigned route, but stayed inside one that looks the same: not marked. */
   benefitOfDoubt: boolean;
+  /** Null: no such rule here, or the flight did not come back over land after going out to sea. */
+  landReturn?: LandReturn | null;
   assignment: RouteAssignment | null;
   sampleCount: number; firstHeightFt: number | null; lastHeightFt: number | null;
   /** Positions inside the stretch that is judged. */
@@ -64,6 +76,8 @@ export interface RouteChecks {
   /** Departures and arrivals of aircraft under 10 t, left out. Null: a day kept before this rule, where they are judged. */
   light: number | null;
   departureRoutes: number; approachRoutes: number;
+  /** Least altitude of the departures that come back over land after going out to sea (ft). Null: no such rule at this airport. */
+  landReturnFt?: number | null;
   flights: RouteCheckFlight[];
   /** Read as the daily check judged it: when, and whether the routes and the corridor are still those of today. Null: computed for this answer. */
   stored?: { computedAtUtc: number; current: boolean } | null;

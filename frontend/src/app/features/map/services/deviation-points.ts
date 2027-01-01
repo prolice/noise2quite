@@ -47,7 +47,7 @@ const NEAR_S = 45;
  * A crossing put on the line of the flight as it is drawn: where that line cuts the outline of the corridor, the cut nearest
  * to the crossing; without one, the place of the line nearest to the crossing. The crossing itself when the line has no position around its time.
  */
-export function onTrack(track: HistoryTrack, c: RouteCrossing, ring?: readonly [number, number][]): { lat: number; lon: number; t: number } {
+export function onTrack(track: HistoryTrack, c: Pick<RouteCrossing, 'utc' | 'lat' | 'lon'>, ring?: readonly [number, number][]): { lat: number; lon: number; t: number } {
   const at = c.utc - track.startUtc, k = Math.cos(c.lat * Math.PI / 180);
   const far = (lat: number, lon: number) => Math.hypot(lat - c.lat, (lon - c.lon) * k);
   let cut: { lat: number; lon: number; t: number } | null = null, near: { lat: number; lon: number; t: number } | null = null;

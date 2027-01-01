@@ -1545,4 +1545,10 @@ export const DE: Texts = {
   'The whole sky laid flat: straight up in the middle, the horizon around. Inside the dashed circle, an aircraft is overhead.': 'Der ganze Himmel flach gelegt: senkrecht nach oben in der Mitte, ringsum der Horizont. Im gestrichelten Kreis ist ein Flugzeug über Ihnen.',
   'See it in the sky': 'Am Himmel ansehen',
   'Overhead: seen at more than {0}° above the horizon and lower than {1} m.': 'Über Ihnen: mehr als {0}° über dem Horizont und niedriger als {1} m.',
+  'Back over land': 'Zurück über Land',
+  'Came back over land after {0} NM over the sea, at an altitude that is not known: too few positions near the coast.': 'Nach {0} NM über dem Meer über Land zurückgekehrt, in unbekannter Höhe: zu wenige Positionen nahe der Küste.',
+  'Came back over land at {0} after {1} NM over the sea: under the least altitude of {2}.': 'In {0} über Land zurückgekehrt, nach {1} NM über dem Meer: unter der Mindesthöhe von {2}.',
+  'Came back over land at {0} after {1} NM over the sea: the least altitude of {2} was kept.': 'In {0} über Land zurückgekehrt, nach {1} NM über dem Meer: die Mindesthöhe von {2} wurde eingehalten.',
+  'Only the low returns': 'Nur die zu niedrigen Rückkehren',
+  'Points on the coast: ▲ in orange under {0} ft, ✓ in blue at that altitude or higher, ◌ in grey unknown. Click one to open its flight.': 'Punkte an der Küste: ▲ in Orange unter {0} ft, ✓ in Blau in dieser Höhe oder darüber, ◌ in Grau unbekannt. Ein Klick auf einen Punkt öffnet den Flug.',
 };

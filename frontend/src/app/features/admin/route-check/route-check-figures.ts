@@ -122,15 +122,18 @@ export function ticks(from: number, to: number, about = 6): number[] {
   return out;
 }
 
-export function toCsv(flights: RouteCheckFlight[], timezone: string, time: (utc: number, zone: string) => string): string {
+/** @param landReturn The airport has a least altitude for the return over land: its columns are added. */
+export function toCsv(flights: RouteCheckFlight[], timezone: string, time: (utc: number, zone: string) => string, landReturn = false): string {
   const cell = (v: unknown) => { const t = v == null ? '' : String(v); return /[",;\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
   const head = ['start_local', 'callsign', 'icao24', 'type', 'kind', 'verdict', 'reason', 'detected_route', 'same_line_as', 'runway', 'confidence', 'route_offset_nm',
-    'judged_positions', 'corridor_mean_offset_nm', 'stays_outside', 'longest_s', 'worst_lateral_nm', 'worst_vertical_ft', 'holes_share'];
+    'judged_positions', 'corridor_mean_offset_nm', 'stays_outside', 'longest_s', 'worst_lateral_nm', 'worst_vertical_ft', 'holes_share',
+    ...(landReturn ? ['land_return', 'land_return_ft', 'land_return_limit_ft'] : [])];
   const rows = flights.map(f => {
     const kept = f.excursions.filter(e => e.kept);
     return [time(f.startUtc, timezone), f.callsign?.trim(), f.icao24, f.aircraftType, f.kind, f.verdict, f.reason, f.assignment?.route, f.assignment?.same.join(' | '), f.assignment?.runway,
       f.assignment?.confidence, f.assignment?.offsetNm, f.judged, f.meanOffsetNm, kept.length, kept.length ? Math.max(...kept.map(e => e.seconds)) : '',
-      Math.max(0, ...kept.filter(e => !e.vertical).map(e => e.max)) || '', Math.max(0, ...kept.filter(e => e.vertical).map(e => e.max)) || '', f.gapShare].map(cell).join(';');
+      Math.max(0, ...kept.filter(e => !e.vertical).map(e => e.max)) || '', Math.max(0, ...kept.filter(e => e.vertical).map(e => e.max)) || '', f.gapShare,
+      ...(landReturn ? [f.landReturn?.status, f.landReturn?.altitudeFt, f.landReturn?.limitFt] : [])].map(cell).join(';');
   });
   return [head.join(';'), ...rows].join('\n');
 }

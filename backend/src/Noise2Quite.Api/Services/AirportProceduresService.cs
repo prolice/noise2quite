@@ -72,7 +72,7 @@ public sealed class AirportProceduresService(AppDbContext db)
             if (p.TryGetProperty("via", out var names) && names.ValueKind == JsonValueKind.Array)
                 foreach (var n in names.EnumerateArray().Take(MaxPathPoints))
                     if (n.ValueKind == JsonValueKind.String && n.GetString() is { Length: > 0 and <= 12 } name) via.Add(name);
-            var procedure = new JsonObject { ["id"] = id, ["kind"] = kind, ["runway"] = Name(p, "runway", 4) ?? "", ["via"] = via, ["path"] = outPath };
+            var procedure = new JsonObject { ["id"] = id, ["kind"] = kind, ["runway"] = Name(p, "runway", 7) ?? "", ["via"] = via, ["path"] = outPath };
             if (p.TryGetProperty("approximate", out var rough) && rough.ValueKind == JsonValueKind.True) procedure["approximate"] = true;
             outProcedures.Add(procedure);
         }

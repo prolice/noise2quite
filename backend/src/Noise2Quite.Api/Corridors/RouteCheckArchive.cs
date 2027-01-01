@@ -52,6 +52,8 @@ public sealed class RouteCheckArchive(AppDbContext db, RouteCheckService checks,
         var text = new StringBuilder(JsonSerializer.Serialize(checks.Settings)).Append("|engine 3");
         foreach (var r in routes.OrderBy(r => r.Id, StringComparer.Ordinal))
             text.Append('|').Append(r.Id).Append(r.Kind).Append(r.Runway).AppendJoin(';', r.Path.Select(p => $"{p.Lat:0.#####},{p.Lon:0.#####}"));
+        // Only where there is such a rule: the days kept for the other airports stay those of today's rules.
+        if (checks.LandReturnRule(airports.Current) is { } back) text.Append("|land ").Append(JsonSerializer.Serialize(back));
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())))[..12].ToLowerInvariant();
     }
 

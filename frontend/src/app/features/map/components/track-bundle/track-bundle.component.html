@@ -56,6 +56,13 @@
           </div>
           @if (history.deviations().length) { <p class="tbp__note tbp__out"><i aria-hidden="true"></i>{{ 'Red point: where the flight went through the wall, the floor or the ceiling of its corridor. In red: what it flew outside. Ring: where it came back inside.' | t }}</p> }
           <p class="tbp__note">{{ 'A route also keeps the flights on the routes that follow the same line. Overflights and aircraft under 10 t are compared with no route.' | t }}</p>
+          @if (history.landReturnFt(); as least) {
+            <h2 class="tbp__label" id="tbp-sea">{{ 'Back over land' | t }}</h2>
+            <div class="tbp__routes" role="group" aria-labelledby="tbp-sea">
+              <button type="button" [attr.aria-pressed]="history.lowReturns()" [disabled]="!history.lowReturnCount() && !history.lowReturns()" (click)="history.lowReturns.set(!history.lowReturns())">▲ {{ 'Only the low returns' | t }}<span>{{ history.lowReturnCount() }}</span></button>
+            </div>
+            <p class="tbp__note">{{ 'Points on the coast: ▲ in orange under {0} ft, ✓ in blue at that altitude or higher, ◌ in grey unknown. Click one to open its flight.' | t:(least | number) }}</p>
+          }
         } @else if (history.access.offered()) {
           <p class="tbp__note tbp__offer">🔓 {{ 'Hand in the official charts of the airport in your profile to pick the flights by route and by whether they stayed inside its corridor.' | t }}
             <a routerLink="/account">{{ 'Open my profile' | t }}</a></p>

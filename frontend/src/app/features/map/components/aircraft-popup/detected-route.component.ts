@@ -4,6 +4,7 @@ import { RouteAccessService } from '../../../../core/services/route-access.servi
 import { TextPipe, locale, tr } from '../../../../core/i18n/i18n';
 import { RouteCheckFlight } from '../../../../core/models/route-check.models';
 import { ApiService } from '../../../../core/services/api.service';
+import { landReturnText } from '../../services/land-return';
 
 /**
  * The published route a past flight is taken to have flown, with how near it stayed and how sure that is.
@@ -30,6 +31,12 @@ import { ApiService } from '../../../../core/services/api.service';
         <div class="dr" data-verdict="NoRoute">
           <div class="dr__head">{{ 'Detected route' | t }}</div>
           <div class="dr__verdict">∅ {{ 'Flew none of the published routes' | t }}</div>
+        </div>
+      }
+      @if (c.landReturn; as r) {
+        <div class="dr" [attr.data-verdict]="r.status === 'Below' ? 'Deviated' : r.status === 'Unknown' ? 'NotAssessable' : 'Followed'">
+          <div class="dr__head">{{ 'Back over land' | t }}</div>
+          <div class="dr__value">{{ r.status === 'Below' ? '▲' : r.status === 'Unknown' ? '◌' : '✓' }} {{ landReturnText(r) }}</div>
         </div>
       }
     }
@@ -60,6 +67,7 @@ export class DetectedRouteComponent {
   private readonly aircraft = signal('');
   private readonly started = signal<number | null>(null);
   readonly check = signal<RouteCheckFlight | null>(null);
+  readonly landReturnText = landReturnText;
 
   readonly level = computed(() => {
     const c = this.check()?.assignment?.confidence ?? 0;

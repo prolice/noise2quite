@@ -152,6 +152,7 @@ export const DOCS_FR: DocsText = {
     doc8168: 'Comment les procédures de départ, d’arrivée et d’approche sont conçues, et les procédures de départ qui réduisent le bruit.',
     doc9829: 'Le guide de l’OACI derrière l’approche équilibrée.',
     aip: 'Pistes, balises, points, routes et espaces aériens des couches de l’aéroport ont été lus dans l’édition du 24 décembre 2026. Le site de skeyes n’autorise pas la copie de ses pages : seuls des positions et des noms sont redessinés ici.',
+    'aip-fr': 'Pistes, balises, espaces aériens et routes de Nice, lus dans l’édition du 24 décembre 2026. Le SIA permet de réutiliser ses informations publiques en citant la source et la date.',
     anp: 'Tables de poussée et de bruit des types d’avions, publiées en vertu du règlement (UE) n° 598/2014 et reprises dans la directive.',
     certificates: 'Niveaux de bruit certifiés de chaque type d’avion et de moteur.',
     adsblol: 'Positions reçues par des bénévoles, sous licence Open Database. Les jours passés de ce site en viennent.',

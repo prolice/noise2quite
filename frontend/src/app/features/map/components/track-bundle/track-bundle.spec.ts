@@ -1,5 +1,7 @@
 import { deviationFacts, deviationHtml, deviationPoints, onTrack, surfaceOf } from '../../services/deviation-points';
 import { RouteCheckFlight, RouteVerdict, RouteCorridor } from '../../../../core/models/route-check.models';
+import { returnPoints, returnTip } from '../../services/land-return';
+import { RouteAccessService } from '../../../../core/services/route-access.service';
 import { keptByRoute } from '../../services/track-history.service';
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
@@ -149,6 +151,37 @@ describe('picking flights by the route flown', () => {
     expect(keptByRoute(check('Followed', 'ALFA 1A'), all, routes)).toBe(false);
     expect(keptByRoute(check('NoRoute', null), all, routes)).toBe(false);
     expect(keptByRoute(check('Deviated', 'BRAVO 2B'), new Set<RouteVerdict>(['Followed']), routes)).toBe(false);
+  });
+});
+
+describe('where a flight came back over land', () => {
+  const back = (status: 'Above' | 'Below' | 'Unknown', altitudeFt: number | null) => ({ status, utc: 1030, lat: 50.4, lon: 4.46, altitudeFt, seaLevelFt: altitudeFt, limitFt: 6000, seaNm: 12 });
+  const check = (id: string, landReturn: object | null) => ({ id, verdict: 'Followed', assignment: null, landReturn }) as unknown as RouteCheckFlight;
+  const south = { ...north, id: 'c', callsign: '<b>x' };
+
+  it('is put on the line of the flight, the low ones above the others', () => {
+    const points = returnPoints([south, north, east], new Map([['a', check('a', null)], ['b', check('b', back('Above', 9000))], ['c', check('c', back('Below', 4200))]]));
+    expect(points.map(p => p.track.id)).toEqual(['b', 'c']);
+    expect(points[0].lon).toBeCloseTo(4.45, 5);                       // the line, not the place recorded beside it
+    const tip = returnTip(points[1], 'UTC');
+    expect(tip.textContent).toContain('▲ <b>x · 00:17');              // a callsign is text, never a tag
+    expect(tip.textContent).toContain('4,200 ft');
+  });
+
+  it('can be the only ones shown, where the airport has the rule, and not on the next day', () => {
+    const answer = { landReturnFt: 6000 as number | null, flights: [check('a', null), check('b', back('Below', 4200))] };
+    TestBed.configureTestingModule({ providers: [
+      { provide: RouteAccessService, useValue: { granted: () => true, offered: () => false } },
+      { provide: ApiService, useValue: { getHistoryDays: () => of({ airport: 'LFMN', timezone: 'Europe/Paris', daysBack: 30, memberDays: 30, maxHours: 48, days: [day('2026-12-21', 1)] }),
+        getHistoryTracks: () => of({ airport: 'LFMN', fromUtc: 0, toUtc: 1, gaps: [], tracks: [east, north], weather: [] }), getRouteChecks: () => of(answer) } }] });
+    const history = TestBed.inject(TrackHistoryService);
+    history.open();
+    expect([history.landReturnFt(), history.lowReturnCount(), history.returns().length]).toEqual([6000, 1, 1]);
+    history.lowReturns.set(true);
+    expect(history.shown().map(t => t.id)).toEqual(['b']);
+    answer.landReturnFt = null;                                       // turned off, or another airport
+    history.load({ date: '2026-12-21', from: '00:00', to: '20:00' });
+    expect([history.landReturnFt(), history.lowReturns(), history.returns().length, history.shown().length]).toEqual([null, false, 0, 2]);
   });
 });
 

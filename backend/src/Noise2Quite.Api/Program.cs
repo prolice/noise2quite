@@ -272,6 +272,7 @@ builder.Services.AddScoped<PermissionService>();
 builder.Services.AddScoped<AirportProceduresService>();
 builder.Services.AddScoped<RouteProofService>();
 builder.Services.Configure<Noise2Quite.Api.Corridors.CorridorSettings>(builder.Configuration.GetSection(Noise2Quite.Api.Corridors.CorridorSettings.Section));
+builder.Services.AddSingleton<Noise2Quite.Api.Corridors.LandReturnRules>();
 builder.Services.AddScoped<Noise2Quite.Api.Corridors.RouteCheckService>();
 builder.Services.AddSingleton<Noise2Quite.Api.Corridors.RouteCheckDailyState>();
 builder.Services.AddScoped<Noise2Quite.Api.Corridors.RouteCheckArchive>();
@@ -444,11 +445,12 @@ builder.Services.AddPastNoise();
 builder.Services.AddSingleton<AirportView>();
 
 // Runways and stands of an airport being added, read in OpenStreetMap
-builder.Services.AddHttpClient(nameof(AirportSurvey), c =>
-{
-    c.Timeout = TimeSpan.FromSeconds(28);   // the browser waits 30 s
-    c.DefaultRequestHeaders.UserAgent.ParseAdd("airport-ground-map/1.0");
-});
+foreach (var name in new[] { nameof(AirportSurvey), AirportSurvey.CoastClient })
+    builder.Services.AddHttpClient(name, c =>
+    {
+        c.Timeout = TimeSpan.FromSeconds(28);   // the browser waits 30 s
+        c.DefaultRequestHeaders.UserAgent.ParseAdd("airport-ground-map/1.0");
+    });
 builder.Services.AddSingleton<AirportSurvey>();
 // A day of tracks is several MB of JSON. The answers hold no secret, so that compressing them is safe with HTTPS.
 builder.Services.AddResponseCompression(o => o.EnableForHttps = true);

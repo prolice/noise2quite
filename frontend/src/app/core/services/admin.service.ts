@@ -22,7 +22,7 @@ import { AirportReportDay, AirportReportHead, NightAsk, NightOverview, NightRun,
 /**
  * AdminService – wraps all /api/admin endpoints for the admin panel.
  */
-import { AirportProposal, AirportSheet, AirportState, AirportSurvey } from '../models/airport-admin.models';
+import { AirportCoast, AirportProposal, AirportSheet, AirportState, AirportSurvey, LandReturnChoice } from '../models/airport-admin.models';
 import { RouteDocument, RouteDocumentsAsked } from '../models/route-proof.models';
 @Injectable({ providedIn: 'root' })
 export class AdminService {
@@ -42,6 +42,18 @@ export class AdminService {
 
   saveAirport(sheet: AirportSheet): Observable<AirportState> {
     return this.http.put<AirportState>(`${this.base}/airports/${sheet.icao}`, sheet);
+  }
+
+  /** What counts as land around it, as it is kept. */
+  getAirportCoast(icao: string): Observable<AirportCoast> {
+    return this.http.get<AirportCoast>(`${this.base}/airports/${icao}/coast`);
+  }
+  /** Reads its coast in OpenStreetMap and keeps it. */
+  surveyCoast(icao: string): Observable<AirportCoast> {
+    return this.http.post<AirportCoast>(`${this.base}/airports/${icao}/coast`, null);
+  }
+  saveLandReturn(icao: string, choice: LandReturnChoice): Observable<AirportState> {
+    return this.http.put<AirportState>(`${this.base}/airports/${icao}/land-return`, choice);
   }
 
   /** Reads its runways and stands in OpenStreetMap. */

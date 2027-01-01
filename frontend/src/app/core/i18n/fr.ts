@@ -1545,4 +1545,10 @@ export const FR: Texts = {
   'The whole sky laid flat: straight up in the middle, the horizon around. Inside the dashed circle, an aircraft is overhead.': 'Tout le ciel mis à plat : la verticale au centre, l’horizon autour. Dans le cercle en pointillés, un avion est au-dessus de vous.',
   'See it in the sky': 'Le voir dans le ciel',
   'Overhead: seen at more than {0}° above the horizon and lower than {1} m.': 'Au-dessus : vu à plus de {0}° au-dessus de l’horizon et à moins de {1} m de hauteur.',
+  'Back over land': 'Retour au-dessus des terres',
+  'Came back over land after {0} NM over the sea, at an altitude that is not known: too few positions near the coast.': 'Revenu au-dessus des terres après {0} NM au-dessus de la mer, à une altitude inconnue : trop peu de positions près de la côte.',
+  'Came back over land at {0} after {1} NM over the sea: under the least altitude of {2}.': 'Revenu au-dessus des terres à {0} après {1} NM au-dessus de la mer : sous l’altitude minimale de {2}.',
+  'Came back over land at {0} after {1} NM over the sea: the least altitude of {2} was kept.': 'Revenu au-dessus des terres à {0} après {1} NM au-dessus de la mer : l’altitude minimale de {2} est respectée.',
+  'Only the low returns': 'Seulement les retours trop bas',
+  'Points on the coast: ▲ in orange under {0} ft, ✓ in blue at that altitude or higher, ◌ in grey unknown. Click one to open its flight.': 'Points sur la côte : ▲ en orange sous {0} ft, ✓ en bleu à cette altitude ou plus haut, ◌ en gris inconnue. Cliquez sur un point pour ouvrir son vol.',
 };

@@ -152,6 +152,7 @@ export const DOCS_NL: DocsText = {
     doc8168: 'Hoe vertrek-, aankomst- en naderingsprocedures worden ontworpen, en de vertrekprocedures die het geluid beperken.',
     doc9829: 'De leidraad van ICAO achter de evenwichtige aanpak.',
     aip: 'Banen, bakens, punten, routes en luchtruim van de luchthavenlagen zijn gelezen in de editie van 24 december 2026. De site van skeyes staat geen kopieën van haar pagina’s toe: hier worden alleen posities en namen hertekend.',
+    'aip-fr': 'Banen, bakens, luchtruim en routes van Nice, gelezen in de editie van 24 december 2026. De SIA staat hergebruik van haar openbare informatie toe met vermelding van bron en datum.',
     anp: 'Stuwkracht- en geluidstabellen van de vliegtuigtypes, gepubliceerd krachtens Verordening (EU) nr. 598/2014 en overgenomen in de richtlijn.',
     certificates: 'Gecertificeerde geluidsniveaus van elk vliegtuigtype en elke motor.',
     adsblol: 'Posities ontvangen door vrijwilligers, onder de Open Database License. De voorbije dagen van deze site komen ervan.',

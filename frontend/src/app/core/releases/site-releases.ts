@@ -6,6 +6,18 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.40.0-alpha', date: '2027-01-01', title: 'Nice in preparation',
+    changes: [
+      { kind: 'new', text: 'Administrators: Nice Côte d’Azur (LFMN) is in preparation, with its runways, stands, radio beacons and airspace from the French aeronautical publication (SIA, 24 December 2026).' },
+      { kind: 'new', text: 'Route check, at Nice: departures that go out to sea must be at 6,000 ft or higher when they come back over land. Those that are lower are listed, with their altitude at the coast, in the page, the table to download and the report.' },
+      { kind: 'new', text: 'The same is said in the window of a past flight, for the accounts that see the detected route.' },
+      { kind: 'new', text: 'Administrators: any airport by the sea can have this check, in the step Optional of the page Airports. It is off until it is chosen; the coast is read in OpenStreetMap and shown on the map, and the least altitude can be changed there.' },
+      { kind: 'new', text: 'Tracks of a past day, at an airport with this check: a point on the coast for each return over land, in orange when it was too low, with its altitude under the mouse. A button keeps the low ones only.' },
+      { kind: 'fixed', text: 'A route used from two parallel runways, such as 22L/R, lost the name of its runway when it was loaded. Load the routes again to see it.' },
+      { kind: 'fixed', text: 'Report of the route check: in French, Dutch and German, departures were called approaches and their runway was missing in the table of the routes.' },
+    ],
+  },
+  {
     version: '0.39.0-alpha', date: '2026-12-31', title: 'Adding an airport',
     changes: [
       { kind: 'new', text: 'Administrators: the new page Airports adds an airport in five steps, without changing the program: its sheet, its runways and stands read in OpenStreetMap, its stations placed on the map, what is optional, then a list of what visitors will find.' },

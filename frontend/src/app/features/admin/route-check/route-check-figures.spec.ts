@@ -97,5 +97,10 @@ describe('route check figures', () => {
     const csv = toCsv([flight({ verdict: 'Deviated', excursions: [stay()], assignment: { ...flight().assignment!, same: ['CHARLIE 3C'] } })], 'UTC', utc => `t${utc}`).split('\n');
     expect(csv[0].split(';')).toHaveLength(19);
     expect(csv[1]).toBe('t1798182000;TST12A;abc;B738;Departure;Deviated;;ALFA 1A;CHARLIE 3C;27;0.9;0.04;66;0.02;1;40;2.1;;0');
+    const back = { status: 'Below' as const, utc: 1, lat: 43.6, lon: 7.1, altitudeFt: 7240, seaLevelFt: 7300, limitFt: 10000, seaNm: 18.5 };
+    const coast = toCsv([flight({ landReturn: back }), flight()], 'UTC', String, true).split('\n');
+    expect(coast[0]).toMatch(/;holes_share;land_return;land_return_ft;land_return_limit_ft$/);
+    expect(coast[1]).toMatch(/;0;Below;7240;10000$/);
+    expect(coast[2]).toMatch(/;0;;;$/);
   });
 });
