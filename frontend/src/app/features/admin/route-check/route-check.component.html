@@ -101,6 +101,7 @@
             </div>
           }
           <p class="hint">{{ 'The altitude compared is the one the aircraft sends, as its crew reads it in flight levels. Small islands do not count as land. Air traffic control may clear a lower altitude: a low return is a fact, not a fault.' | t }}</p>
+          <app-land-return-report [days]="days()" [zone]="zone()" />
         </section>
       }
 

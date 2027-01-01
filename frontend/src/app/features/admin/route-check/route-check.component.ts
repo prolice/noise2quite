@@ -14,6 +14,7 @@ import { landReturnText } from '../../map/services/land-return';
 import {
   VERDICTS, VERDICT_NAME, VERDICT_SIGN, bins, byHour, byRoute, confidenceOf, explain, followedShare, groups, median, operatorOf, routeName, severity, tally, ticks, toCsv, whyAssigned,
 } from './route-check-figures';
+import { LandReturnReportComponent } from './land-return-report.component';
 import { AdminBarComponent } from '../shared/admin-bar.component';
 
 type Filter = 'all' | 'low-return' | RouteVerdict;
@@ -53,7 +54,7 @@ function stretches<T>(rows: T[], inside: (row: T) => boolean, at: (row: T) => [n
 @Component({
   selector: 'app-admin-route-check',
   standalone: true,
-  imports: [AdminBarComponent, DecimalPipe, TextPipe],
+  imports: [AdminBarComponent, DecimalPipe, LandReturnReportComponent, TextPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './route-check.component.html',
   styleUrls: ['../_admin-shared.scss', '../measures/measures.component.scss', './route-check.component.scss'],
