@@ -10,7 +10,7 @@
 ┌─────────────────────────────────────────────┐
 │  Azure Static Web Apps (Free)               │
 │  Angular SPA → noise2quite-web              │
-│  URL: https://ashy-dune-0178fc103.1.azurestaticapps.net
+│  URL: https://noise2quite.be
 └───────────────────┬─────────────────────────┘
                     │ HTTPS API calls
 ┌───────────────────▼─────────────────────────┐
@@ -108,7 +108,7 @@ This creates:
 Note the outputs — you'll need them in later steps:
 ```
 apiUrl      = https://noise2quite-api.azurewebsites.net
-frontendUrl = https://ashy-dune-0178fc103.1.azurestaticapps.net
+frontendUrl = https://noise2quite.be
 ```
 
 ### Key of adsb.lol for the night agent (optional)
@@ -137,7 +137,7 @@ export const environment = {
     tenantId:    '<REDACTED-TOKEN>',
     clientId:    '<REDACTED-TOKEN>',   // noise2quite-spa
     authority:   'https://YOUR_TENANT.ciamlogin.com/<REDACTED-TOKEN>/v2.0',
-    redirectUri: 'https://ashy-dune-0178fc103.1.azurestaticapps.net',
+    redirectUri: 'https://noise2quite.be',
     apiScope:    'api://<REDACTED-TOKEN>/access_as_user',
   },
 };
@@ -147,7 +147,7 @@ Also update `backend/src/Noise2Quite.Api/appsettings.json` CORS:
 ```json
 "Cors": {
   "AllowedOrigins": [
-    "https://ashy-dune-0178fc103.1.azurestaticapps.net"
+    "https://noise2quite.be"
   ]
 }
 ```
@@ -229,11 +229,11 @@ GitHub Actions will:
 Invoke-RestMethod https://noise2quite-api.azurewebsites.net/health
 
 # Open the frontend in the default browser
-Start-Process "https://ashy-dune-0178fc103.1.azurestaticapps.net"
+Start-Process "https://noise2quite.be"
 ```
 
 > ✅ **Done** – API returns `Healthy` as of 2026-02-26.  
-> 🌐 Frontend: https://ashy-dune-0178fc103.1.azurestaticapps.net  
+> 🌐 Frontend: https://noise2quite.be  
 > 🔧 Backend:  https://noise2quite-api.azurewebsites.net/health
 
 ---
@@ -382,7 +382,7 @@ az webapp start `
 Invoke-RestMethod https://noise2quite-api.azurewebsites.net/health
 
 # 3 – Open the frontend
-Start-Process "https://ashy-dune-0178fc103.1.azurestaticapps.net"
+Start-Process "https://noise2quite.be"
 ```
 
 Then re-enable the keep-warm cron in `.github/workflows/deploy.yml` by
