@@ -75,6 +75,8 @@ import { WhatsNew, WhatsNewComponent } from '../../../../core/releases/whats-new
 import { environment } from '../../../../../environments/environment';
 import { OverlayUploadApiService } from '../../../../core/services/overlay-upload.service';
 import { DensityWindow, DensityWindowComponent } from '../density-window/density-window.component';
+import { NoiseZonesWindowComponent } from '../noise-zones/noise-zones-window.component';
+import { NOISE_ZONE_AIRPORTS, NoiseZonesService } from '../../services/noise-zones';
 import { RulerWindow, RulerWindowComponent } from '../ruler-window/ruler-window.component';
 import { STATION_BEHIND, paneOf } from '../../services/map-panes';
 import { addAddressSearch } from '../../services/address-search';
@@ -98,7 +100,7 @@ import { ACCESS_LEVEL_WORDS, LANGUAGES, TextPipe, chooseLanguage, language, tr }
 import { StationTable, StationTableComponent } from '../station-table/station-table.component';
 import { AirportLayersComponent } from '../airport-layers/airport-layers.component';
 import { AeroLayersService } from '../../aero/aero-layers.service';
-import { airportQuery, chooseAirport } from '../../../../core/airport/airport-choice';
+import { airportCode, airportQuery, chooseAirport } from '../../../../core/airport/airport-choice';
 import { AERO_LAYERS } from '../../../../core/models/aero.models';
 import { ModalFocusDirective } from '../../../../shared/directives/modal-focus.directive';
 import { weatherText } from './weather-text';
@@ -217,7 +219,7 @@ const POPUP_HANDLES = '.acp__header, .acp__compact, .npp__header, .npp__compact,
   selector: 'app-map',
   standalone: true,
   providers: [MapSceneService],
-  imports: [CommonModule, FormsModule, DatePipe, ListeningConeComponent, TrackBundleComponent, TrackFilterComponent, ReplayBarComponent, DraggableDirective, Map3dComponent, BarMenuComponent, WhatsNewComponent, ReliabilityComponent, ForecastWindowComponent, WhichAircraftWindowComponent, StationTableComponent, DensityWindowComponent, RulerWindowComponent, AirportLayersComponent, ModalFocusDirective, HelpComponent, FlagComponent, TextPipe],
+  imports: [CommonModule, FormsModule, DatePipe, ListeningConeComponent, TrackBundleComponent, TrackFilterComponent, ReplayBarComponent, DraggableDirective, Map3dComponent, BarMenuComponent, WhatsNewComponent, ReliabilityComponent, ForecastWindowComponent, WhichAircraftWindowComponent, StationTableComponent, DensityWindowComponent, NoiseZonesWindowComponent, RulerWindowComponent, AirportLayersComponent, ModalFocusDirective, HelpComponent, FlagComponent, TextPipe],
   templateUrl: './map.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./map.component.scss', './top-bar.scss'],
@@ -368,6 +370,8 @@ export class MapComponent implements AfterViewInit, OnDestroy {
   /** Opens the field of the address search, once it is loaded. */
   readonly openAddressSearch = signal<(() => void) | null>(null);
   readonly densityWindow = inject(DensityWindow);
+  readonly noiseZones = inject(NoiseZonesService);
+  readonly hasNoiseZones = NOISE_ZONE_AIRPORTS.includes(airportCode());
   readonly rulerWindow   = inject(RulerWindow);
   /** Day asked by the address, then the one shown. */
   readonly trackDate  = signal<string | null>(null);

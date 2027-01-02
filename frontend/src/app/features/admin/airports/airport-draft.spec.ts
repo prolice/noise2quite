@@ -31,7 +31,7 @@ it('names the stations after the airport', () => {
 
 describe('what visitors will find', () => {
   it('is nothing for an airport just added, with the reason of each', () => {
-    const all = shownOf(state());
+    const all = shownOf(state({ sheet: { ...sheet, icao: 'EHBK' } }));
     expect(all.some(x => x.shown)).toBe(false);
     expect(all.every(x => x.why)).toBe(true);
   });
@@ -39,6 +39,10 @@ describe('what visitors will find', () => {
     const [off, on] = [shownOf(state())[0], shownOf(state({ sheet: { ...sheet, nightly: true } }))[0]];
     expect([off.shown, on.shown]).toEqual([false, false]);
     expect(on.why).not.toBe(off.why);
+  });
+  it('speaks of the official noise zones only where the site has them', () => {
+    const named = (icao: string) => shownOf(state({ sheet: { ...sheet, icao } })).some(x => x.what === 'Official noise zones on the map');
+    expect([named('EBLG'), named('EHBK')]).toEqual([true, false]);
   });
   it('speaks of the return over land only where a coast was read', () => {
     const last = (s: Partial<AirportState>) => shownOf(state(s)).at(-1)!, usual = shownOf(state()).length;
@@ -49,8 +53,8 @@ describe('what visitors will find', () => {
   });
   it('needs the flights for the noise and the forecast, not for the runways', () => {
     const ready = { stations: 2, stands: 40, knows: { stations: true, ground: true, runways: true, satelliteAltitude: false, forecast: true } };
-    expect(shownOf(state(ready)).filter(x => x.shown)).toHaveLength(2);
-    expect(shownOf(state({ ...ready, lastDay: '2026-12-30' })).filter(x => x.shown)).toHaveLength(5);
+    expect(shownOf(state(ready)).filter(x => x.shown)).toHaveLength(3);
+    expect(shownOf(state({ ...ready, lastDay: '2026-12-30' })).filter(x => x.shown)).toHaveLength(6);
   });
 });
 

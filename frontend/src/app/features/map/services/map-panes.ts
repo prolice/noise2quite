@@ -8,6 +8,7 @@ import * as L from 'leaflet';
 export const PANES = {
   // Leaflet: tilePane 200, the map itself
   densityPane:           210,
+  noiseZonesPane:        220,
   // Surfaces and routes published for the airport: a background
   overlayAirspaceCTR:    300,
   overlayAirspaceOther:  305,
