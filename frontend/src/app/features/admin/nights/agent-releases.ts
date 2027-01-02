@@ -6,6 +6,10 @@ import { Release } from '../../../core/releases/release.model';
  */
 export const AGENT_RELEASES: Release[] = [
   {
+    version: '0.13.0-alpha', date: '2027-01-02', title: 'The speeds in the air',
+    changes: [{ kind: 'new', text: 'Keeps the indicated and true airspeed and the Mach number that aircraft send, for the window of an aircraft. Days saved before do not have them, unless their flights are read again.' }],
+  },
+  {
     version: '0.12.0-alpha', date: '2027-01-01', title: 'The day that has just ended',
     changes: [
       { kind: 'new', text: 'With a key of adsb.lol, the flights and the noise of a day are there about an hour after midnight UTC, instead of after 04:30. The agent looks every five minutes at who flies around the first airport and those near it, then reads the trace of each aircraft.' },

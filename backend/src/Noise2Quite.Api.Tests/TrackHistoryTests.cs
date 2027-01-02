@@ -62,6 +62,30 @@ public class TrackHistoryTests
     }
 
     [Fact]
+    public void SpeedsInTheAir_AreReadInATrace_Kept_AndStillThereAcrossMidnight()
+    {
+        using var json = System.Text.Json.JsonDocument.Parse("""
+            {"timestamp": 1000, "t": "A320", "trace": [
+              [0.0,  50.46, 4.46, 2000, 180.0, 90.0, 0, 1200, {"tas": 191, "mach": 0.284}, "adsb_icao", 2100, 1200, 184, 0.1],
+              [4.0,  50.46, 4.47, 2100, 181.0, 90.0, 0, 1200, null, "adsb_icao", 2200, 1200, 185, 0.1],
+              [12.0, 50.46, 4.48, 2200, 182.0, 90.0, 0, 1200, null, "adsb_icao", 2300, 1200, 186, 0.1],
+              [16.0, 50.46, 4.49, 2300, 183.0, 90.0, 0, 1200, null, "adsb_icao", 2400, 1200, null, null]]}
+            """);
+        var trace = TraceFile.Read("4ca24e", json.RootElement);
+        var track = PassageFinder.Find(trace, "EBCI", Lat, Lon, ElevationM, new TrackArea()).Single();
+        TrackPoints.Read(track.Points, track.StartUtc, track.Air).Should().Equal(trace.Points);
+        TrackPoints.Read(track.Points, track.StartUtc)[0].IndicatedKt.Should().BeNull();
+        Noise2Quite.Api.Endpoints.HistoryEndpoints.AirSpeeds(track).Should().BeEquivalentTo(
+            new double?[][] { [0, 184, 191, 0.284], [12, 186, null, null] }, o => o.WithStrictOrdering());
+
+        var without = Find(Fly(1100, 1, 60, 1200, 12000)).Single();
+        without.Air.Should().BeNull();
+        var joined = track.JoinedWith(without);
+        var points = TrackPoints.Read(joined.Points, joined.StartUtc, joined.Air);
+        (points[0].TrueKt, points[1].IndicatedKt, points[^1].IndicatedKt).Should().Be((191, 185, null));
+    }
+
+    [Fact]
     public void Simplify_KeepsTheTurns_AndDropsTheStraightPoints()
     {
         var turn = Fly(0, 0, 10, 0, 0).Concat(Enumerable.Range(1, 50).Select(i =>

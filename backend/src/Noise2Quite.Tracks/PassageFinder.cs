@@ -63,6 +63,7 @@ public static class PassageFinder
                     MinHeightM = (int)Math.Round(lowest!.Value),
                     PointCount = passage.Count,
                     Points     = TrackPoints.Write(passage),
+                    Air        = TrackPoints.WriteAir(passage),
                 });
             passage = [];
         }
