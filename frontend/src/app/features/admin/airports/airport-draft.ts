@@ -1,6 +1,7 @@
 import { AirportRunway } from '../../../core/models/airport.models';
 import { AirportSheet, AirportState } from '../../../core/models/airport-admin.models';
 import { locale, tr } from '../../../core/i18n/i18n';
+import { NOISE_ZONE_AIRPORTS } from '../../map/services/noise-zones';
 
 const RAD = Math.PI / 180, EARTH_M = 6_371_000;
 type Place = { lat: number; lon: number };
@@ -55,6 +56,8 @@ export function shownOf(s: AirportState): Shown[] {
     line(tr('Altitudes given by satellites'), s.knows.satelliteAltitude, tr('The height of the geoid is known.'), tr('Give the height of the geoid.')),
     line(tr('Published routes'), s.routes, tr('For the accounts allowed to see them.'), tr('Load them in the step Optional.')),
     line(tr('Check of the routes flown'), s.routes && s.charts, tr('For the accounts that handed in the charts.'), tr('It needs the routes and the list of the official charts.')),
+    // They come with the site, for some airports only: nothing can be done about it here.
+    ...(NOISE_ZONE_AIRPORTS.includes(s.sheet.icao) ? [line(tr('Official noise zones on the map'), true, tr('In the menu View of the map.'), '')] : []),
     // Most airports are not by the sea: nothing is said of it then.
     ...(back ? [line(tr('Back over land after going out to sea'), back.enabled && s.routes, tr('{0} ft at least, in the route check.', back.minFt.toLocaleString(locale())), back.enabled ? tr('It needs the published routes.') : tr('This check is off.'))] : []),
   ];

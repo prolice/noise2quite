@@ -6,6 +6,13 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.55.0-alpha', date: '2027-01-02', title: 'The official noise zones',
+    changes: [
+      { kind: 'new', text: 'Noise zones, in View > On the map, for everybody. Charleroi and Liège: the zones A′ to D′ of the noise exposure plan, in its revision of October 2025, and the zones A to D of the long-term plan. Brussels has no such plan: the map shows the levels Lden computed for 2024, and the three zones of the Brussels Region with the most noise that one aircraft may make. The zone is read under the mouse.' },
+      { kind: 'new', text: 'The window of an address says in which of these zones it is. This is found in your browser: the address is sent nowhere for it.' },
+    ],
+  },
+  {
     version: '0.54.0-alpha', date: '2027-01-01', title: 'Yesterday, sooner',
     changes: [
       { kind: 'better', text: 'The site is ready to show the flights and the noise of the day before in the middle of the night, without waiting for the archive of the morning.' },

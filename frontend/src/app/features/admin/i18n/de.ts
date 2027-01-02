@@ -919,7 +919,6 @@ export const DE_ADMIN: Texts = {
   'Added by the users for themselves': 'Von den Benutzern für sich selbst hinzugefügt',
   'No user has a private station': 'Kein Benutzer hat eine private Station',
   'Flights of': 'Flüge vom',
-  'Zone': 'Zone',
   'Zone of the station': 'Zone der Station',
   'Automatic{0}': 'Automatisch{0}',
   'Runway {0}:': 'Piste {0}:',
@@ -1047,7 +1046,6 @@ export const DE_ADMIN: Texts = {
   'Loading users…': 'Benutzer werden geladen…',
   'No users match the current filters.': 'Kein Benutzer entspricht den Filtern.',
   'Users list': 'Liste der Benutzer',
-  'Level': 'Stufe',
   'Providers': 'Anmeldedienste',
   'View user details': 'Benutzerdetails ansehen',
   'Enable': 'Aktivieren',
@@ -1499,4 +1497,8 @@ export const DE_ADMIN: Texts = {
   'The day that has just ended': 'Der gerade beendete Tag',
   'With a key of adsb.lol, the flights and the noise of a day are there about an hour after midnight UTC, instead of after 04:30. The agent looks every five minutes at who flies around the first airport and those near it, then reads the trace of each aircraft.': 'Mit einem Schlüssel von adsb.lol sind die Flüge und der Lärm eines Tages etwa eine Stunde nach Mitternacht UTC da, statt nach 04:30. Der Agent schaut alle fünf Minuten, wer um den ersten Flughafen und die in seiner Nähe fliegt, und liest dann die Spur jedes Flugzeugs.',
   'When something is missing, the daily archive is read as before, and the journal says why.': 'Wenn etwas fehlt, wird das Tagesarchiv wie bisher gelesen, und das Journal sagt warum.',
+
+  // ── Noise zones ──────────────────────────────────────────────────────────
+  'Official noise zones on the map': 'Amtliche Lärmzonen auf der Karte',
+  'In the menu View of the map.': 'Im Menü Ansicht der Karte.',
 };

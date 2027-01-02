@@ -14,6 +14,7 @@ import { PlaceFound } from '../../services/address-search';
 import { airportClock, dayLabel } from '../../services/airport-time';
 import { MapSceneService } from '../../services/map-scene.service';
 import { AddressAircraftComponent } from '../address-aircraft/address-aircraft.component';
+import { AddressZoneComponent } from '../noise-zones/address-zone.component';
 
 /** Further from an airport, some of the aircraft heard are not recorded. The server refuses it too. */
 export const MAX_KM = 25;
@@ -30,10 +31,11 @@ export function airportFor(place: { lat: number; lon: number }, all: readonly Pi
 @Component({
   selector: 'app-address-report',
   standalone: true,
-  imports: [AddressAircraftComponent, TextPipe],
+  imports: [AddressAircraftComponent, AddressZoneComponent, TextPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (scene; as s) { <app-address-aircraft [place]="place" [scene]="s" [map]="map" /> }
+    @if (near(); as icao) { <app-address-zone [place]="place" [icao]="icao" /> }
     <div class="day">
     @if (found(); as f) {
       <details [open]="!beside()"><summary><h4>{{ 'Aircraft on {0}' | t:day() }}</h4></summary>
@@ -97,6 +99,7 @@ export class AddressReportComponent implements OnInit, OnDestroy {
   private held = false;
 
   readonly found    = signal<{ answer: AddressReport; report: NoiseReport } | null>(null);
+  readonly near     = signal<string | null>(null);
   readonly failure  = signal<string | null>(null);
   readonly again    = signal(false);
   readonly busy     = signal(false);
@@ -150,6 +153,7 @@ export class AddressReportComponent implements OnInit, OnDestroy {
       const all = this.airports.choice().length ? this.airports.choice() : await firstValueFrom(this.api.getAirports());
       const airport = airportFor(this.place, all);
       if (!airport) return this.failure.set(tr('This address is more than {0} km from the airports of this site: the flights around it are not recorded.', MAX_KM));
+      this.near.set(airport);
       const answer = await firstValueFrom(this.api.getAddressReport(this.place.lat, this.place.lon, airport));
       if (this.closed) return;
       const station = {
