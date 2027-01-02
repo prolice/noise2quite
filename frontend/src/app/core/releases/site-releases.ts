@@ -6,6 +6,10 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.58.1-alpha', date: '2027-01-02', title: 'The window of a station, whole',
+    changes: [{ kind: 'fixed', text: 'Window of a station: on a phone it was wider than the screen, and a name of a tab could be cut.' }],
+  },
+  {
     version: '0.58.0-alpha', date: '2027-01-02', title: 'Which altitude, which speed',
     changes: [
       { kind: 'new', text: 'Window of an aircraft, tab Position, Flight vector: every altitude of a past flight (above sea level, pressure altitude, altimeter on QNH, satellite) and every speed (ground, true, indicated, Mach), in two parts that open. True and indicated speed and Mach are there for the days recorded from now on.' },

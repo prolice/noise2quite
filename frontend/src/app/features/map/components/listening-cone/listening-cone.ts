@@ -46,7 +46,7 @@ export function coneReachM(heightM: number, halfAngleDeg: number, lengthKm: numb
     </dl>
   `,
   styles: `
-    :host { display: flex; align-items: center; gap: 0.75rem; font-size: 0.75rem; }
+    :host { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; font-size: 0.75rem; }
     svg { width: 9.5rem; flex-shrink: 0; }
     .cone { fill: #3b82f6; fill-opacity: 0.18; stroke: #2563eb; stroke-width: 1.5; }
     .axis { stroke: #64748b; stroke-dasharray: 3 3; }

@@ -401,7 +401,9 @@ function barPct(lp: number): number {
     .npp {
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       width: 100%;
-      min-width: 340px;   /* ensures full popup is 340px+ even with auto Leaflet width */
+      --npp-screen: calc(100vw - 48px);   /* never wider than the screen */
+      min-width: min(340px, var(--npp-screen));
+      max-width: var(--npp-screen);
       box-sizing: border-box;
       color: var(--np-ink);
       background: var(--np-bg);
@@ -568,12 +570,12 @@ function barPct(lp: number): number {
     /* ── Tab bar ─────────────────────────────────────────────────────────── */
     .npp__tabs {
       display: flex;
+      flex-wrap: wrap;   /* a name is never cut: the last tabs go below */
       border-bottom: 1px solid var(--np-line);
       background: var(--np-sunk);
-      overflow: hidden;   /* prevent tab bar itself from growing wider */
     }
     .npp__tab {
-      flex: 1;
+      flex: 1 0 auto;
       padding: 0.5rem 0.25rem;
       font-size: 0.70rem;
       font-weight: 600;
@@ -587,8 +589,6 @@ function barPct(lp: number): number {
       margin-bottom: -1px;
       line-height: 1.3;
       white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
       text-align: center;
       &:hover { color: var(--np-link); }
       &.npp__tab--active {
@@ -751,7 +751,7 @@ function barPct(lp: number): number {
     }
 
     /* ── History tab ─────────────────────────────────────────────────────── */
-    .npp--wide { width: min(620px, calc(100vw - 48px)); }
+    .npp--wide { width: min(620px, var(--npp-screen)); }
     .npp__hero { display: grid; grid-template-columns: 200px 1fr; align-items: center; gap: 1.1rem; }
     .npp__side { display: flex; flex-direction: column; gap: 0.7rem; min-width: 0; }
     .npp__shown { margin: 0; font-size: 0.7rem; color: var(--np-mid); }
@@ -783,7 +783,11 @@ function barPct(lp: number): number {
     @media (prefers-reduced-motion: reduce) { .npp__meter i { animation: none; } }
     /* On a phone: above the bar of the replay. */
     @media (max-width: 600px) {
-      .npp--wide .npp__body { max-height: max(220px, calc(100dvh - 400px)); }
+      .npp__header { flex-wrap: wrap; }          /* the name, then the buttons */
+      .npp__header-left { flex-basis: 100%; }
+      .npp__header-right { margin-left: auto; }
+      .npp__tabs { display: grid; grid-template-columns: repeat(3, 1fr); }
+      .npp__body { max-height: max(220px, calc(100dvh - 400px)); }
       .npp__hero { grid-template-columns: 1fr; } app-noise-dial { width: 190px; margin: 0 auto; }
     }
 
