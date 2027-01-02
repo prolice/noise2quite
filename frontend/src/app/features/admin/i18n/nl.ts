@@ -919,7 +919,6 @@ export const NL_ADMIN: Texts = {
   'Added by the users for themselves': 'Door de gebruikers voor zichzelf toegevoegd',
   'No user has a private station': 'Geen gebruiker heeft een privéstation',
   'Flights of': 'Vluchten van',
-  'Zone': 'Zone',
   'Zone of the station': 'Zone van het station',
   'Automatic{0}': 'Automatisch{0}',
   'Runway {0}:': 'Baan {0}:',
@@ -1047,7 +1046,6 @@ export const NL_ADMIN: Texts = {
   'Loading users…': 'Gebruikers laden…',
   'No users match the current filters.': 'Geen gebruiker voldoet aan de filters.',
   'Users list': 'Lijst van gebruikers',
-  'Level': 'Niveau',
   'Providers': 'Aanmeldingen',
   'View user details': 'Gebruikersfiche bekijken',
   'Enable': 'Inschakelen',
@@ -1499,4 +1497,8 @@ export const NL_ADMIN: Texts = {
   'The day that has just ended': 'De dag die net voorbij is',
   'With a key of adsb.lol, the flights and the noise of a day are there about an hour after midnight UTC, instead of after 04:30. The agent looks every five minutes at who flies around the first airport and those near it, then reads the trace of each aircraft.': 'Met een sleutel van adsb.lol zijn de vluchten en het geluid van een dag er ongeveer een uur na middernacht UTC, in plaats van na 04:30. De agent kijkt elke vijf minuten wie rond de eerste luchthaven en die in de buurt vliegt, en leest dan het spoor van elk vliegtuig.',
   'When something is missing, the daily archive is read as before, and the journal says why.': 'Als er iets ontbreekt, wordt het dagelijkse archief gelezen zoals voorheen, en het logboek zegt waarom.',
+
+  // ── Noise zones ──────────────────────────────────────────────────────────
+  'Official noise zones on the map': 'Officiële geluidszones op de kaart',
+  'In the menu View of the map.': 'In het menu Weergave van de kaart.',
 };

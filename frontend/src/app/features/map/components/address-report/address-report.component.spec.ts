@@ -4,6 +4,7 @@ import { of, throwError } from 'rxjs';
 import { AddressReport } from '../../../../core/models/history.models';
 import { AirportService } from '../../../../core/services/airport.service';
 import { ApiService } from '../../../../core/services/api.service';
+import { NoiseZonesService } from '../../services/noise-zones';
 import { AddressReportComponent, airportFor } from './address-report.component';
 
 const AIRPORTS = [{ icao: 'EBCI', city: 'Charleroi', lat: 50.4592, lon: 4.4525 }, { icao: 'EBBR', city: 'Brussels', lat: 50.9014, lon: 4.4844 }];
@@ -23,7 +24,7 @@ describe('the noise at an address', () => {
   async function show(reply: AddressReport | number, place = { lat: 50.61, lon: 4.542, title: 'Rue du Try 12', town: '1490 Court-Saint-Etienne' }) {
     const asked = vi.fn(() => typeof reply === 'number' ? throwError(() => new HttpErrorResponse({ status: reply })) : of(reply)), resized = vi.fn();
     TestBed.resetTestingModule();
-    TestBed.configureTestingModule({ providers: [{ provide: ApiService, useValue: { getAddressReport: asked } }, { provide: AirportService, useValue: { choice: () => AIRPORTS } }] });
+    TestBed.configureTestingModule({ providers: [{ provide: ApiService, useValue: { getAddressReport: asked } }, { provide: AirportService, useValue: { choice: () => AIRPORTS } }, { provide: NoiseZonesService, useValue: { of: async () => null, open: () => false } }] });
     const fixture = TestBed.createComponent(AddressReportComponent);
     fixture.componentInstance.place = place;
     fixture.componentInstance.resized = resized;
