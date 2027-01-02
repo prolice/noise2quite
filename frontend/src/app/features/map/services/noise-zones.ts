@@ -7,22 +7,24 @@ import { paneOf } from './map-panes';
 
 /**
  * peb, pdlt: the noise exposure plan and the long-term plan of the Walloon airports, from a forecast;
+ * pebfr: the noise exposure plan of a French airport, which limits what is built and has levels of its own;
  * lden: contours computed for a past year; bxl: the zones of the Brussels order of 1999, each with a limit per aircraft.
  */
-export type ZoneSetId = 'peb' | 'pdlt' | 'lden' | 'bxl';
+export type ZoneSetId = 'peb' | 'pdlt' | 'pebfr' | 'lden' | 'bxl';
 /** min, max: its Lden in dB(A); max null: no upper limit; both null: this set is not about Lden. */
 export interface ZoneBand { id: string; min: number | null; max: number | null; published?: string; polygons: [number, number][][][] }
-export interface ZoneSet { id: ZoneSetId; year?: number; source: { name: string; url: string; licence: string }; bands: ZoneBand[] }
+export interface ZoneSet { id: ZoneSetId; year?: number; approved?: string; source: { name: string; url: string; licence: string }; bands: ZoneBand[] }
 /** public/noise-zones/<icao>.json, made by scripts/update-noise-zones.py. In a set no zone covers another one; the loudest is first. */
 export interface NoiseZones { icao: string; sets: ZoneSet[] }
 
 /** The airports that have a file. */
-export const NOISE_ZONE_AIRPORTS: readonly string[] = ['EBBR', 'EBCI', 'EBLG'];
+export const NOISE_ZONE_AIRPORTS: readonly string[] = ['EBBR', 'EBCI', 'EBLG', 'LFMN'];
 
 /** The colours of the Walloon plans are those of the official map. */
 const COLOURS: Record<ZoneSetId, readonly string[]> = {
   peb:  ['#e60000', '#ff9d00', '#0070ff', '#3fbf00'],
   pdlt: ['#e60000', '#ff9d00', '#0070ff', '#3fbf00'],
+  pebfr: ['#e60000', '#ff9d00', '#0070ff', '#3fbf00'],
   lden: ['#6b21a8', '#be185d', '#ea580c', '#f59e0b', '#facc15'],
   bxl:  ['#be185d', '#ea580c', '#0891b2'],
 };
@@ -31,12 +33,20 @@ export const zoneColour = (set: ZoneSet, band: ZoneBand): string => COLOURS[set.
 /** The most that one aircraft may make in each zone of the Brussels order: by day (7:00 to 23:00), at night. */
 export const BRUSSELS_LIMITS: Record<string, readonly [day: number, night: number]> = { 0: [80, 70], 1: [90, 80], 2: [100, 90] };
 
-export const isPlan = (set: ZoneSet): boolean => set.id === 'peb' || set.id === 'pdlt';
+/** Who says officially where a house is. Null: these zones are no plan. */
+export function officialNote(set: ZoneSet): string | null {
+  switch (set.id) {
+    case 'peb': case 'pdlt': return tr('For information only: for a given house, only a letter signed by SOWAER is official.');
+    case 'pebfr':            return tr('For information only: the official plan can be read at the town halls concerned and at the prefecture.');
+    default:                 return null;
+  }
+}
 
 export function setName(set: ZoneSet): string {
   switch (set.id) {
     case 'peb':  return tr('Noise exposure plan');
     case 'pdlt': return tr('Long-term plan');
+    case 'pebfr': return tr('Noise exposure plan of {0}', set.approved!.slice(0, 4));
     case 'lden': return tr('Noise in {0}', set.year!);
     case 'bxl':  return tr('Brussels zones');
   }
@@ -45,6 +55,7 @@ export function setAbout(set: ZoneSet): string {
   switch (set.id) {
     case 'peb':  return tr('Official zones, from the traffic of today and a ten-year forecast. They decide what help residents may ask for.');
     case 'pdlt': return tr('The furthest limits that the noise of the airport may reach. New homes built there need sound insulation.');
+    case 'pebfr': return tr('Official zones, from the traffic expected at that time. They limit what may be built. The help for sound insulation depends on another plan.');
     case 'lden': return tr('Computed from the flights of {0}. It is not a noise exposure plan: it gives no right to any help.', set.year!);
     case 'bxl':  return tr('Three zones of the Brussels Region, each with the most noise that one aircraft may make (order of 27 May 1999).');
   }
@@ -60,11 +71,14 @@ export function bandLevel(band: ZoneBand): string {
 /** The name of a zone; the contours of a year have none. */
 export const bandName = (set: ZoneSet, band: ZoneBand): string => set.id === 'lden' ? 'Lden' : tr('Zone {0}', band.id.replace('\'', '′'));
 
+const dayOf = (d: string): string => new Date(`${d}T12:00:00Z`).toLocaleDateString(locale(), { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+export const approvedOn = (set: ZoneSet): string | null => set.approved ? dayOf(set.approved) : null;
+
 /** The days when these zones were published, the latest first: after a revision some zones keep their former date. */
 export function publishedOn(set: ZoneSet): { day: string; zones: string }[] {
   const days = [...new Set(set.bands.flatMap(b => b.published ?? []))].sort().reverse();
   return days.map(d => ({
-    day: new Date(`${d}T12:00:00Z`).toLocaleDateString(locale(), { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }),
+    day: dayOf(d),
     zones: set.bands.filter(b => b.published === d).map(b => b.id.replace('\'', '′')).join(', '),
   }));
 }

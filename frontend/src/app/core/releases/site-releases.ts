@@ -6,6 +6,12 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.56.0-alpha', date: '2027-01-02', title: 'The noise zones of Nice',
+    changes: [
+      { kind: 'new', text: 'Administrators: Nice, still in preparation, has its official noise zones too, on the map and in the window of an address. They are those of the noise exposure plan approved on 8 February 2005, with the levels of that plan: its zone D starts at 50 dB(A), that of Charleroi and Liège at 56.' },
+    ],
+  },
+  {
     version: '0.55.0-alpha', date: '2027-01-02', title: 'The official noise zones',
     changes: [
       { kind: 'new', text: 'Noise zones, in View > On the map, for everybody. Charleroi and Liège: the zones A′ to D′ of the noise exposure plan, in its revision of October 2025, and the zones A to D of the long-term plan. Brussels has no such plan: the map shows the levels Lden computed for 2024, and the three zones of the Brussels Region with the most noise that one aircraft may make. The zone is read under the mouse.' },

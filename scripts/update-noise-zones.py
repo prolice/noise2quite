@@ -3,12 +3,14 @@
 
 EBCI, EBLG: noise exposure plan (PEB) and long-term development plan (PDLT), Service public de Wallonie, CC BY 4.0.
 EBBR: Lden contours of a past year (Flemish government), and the three zones of the Brussels order of 27 May 1999.
-The PEB is revised every three years: run this again, check the dates printed, then commit the files.
+LFMN: noise exposure plan approved by the prefect on 8 February 2005, in the planning documents of the Métropole Nice Côte d'Azur.
+The Walloon PEB is revised every three years, the French one seldom: run this again, check the dates printed, then commit the files.
 
     python3 scripts/update-noise-zones.py
 """
 import json
 import ssl
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -19,11 +21,20 @@ FLANDERS_YEAR = 2024
 FLANDERS = f"https://www.mercator.vlaanderen.be/raadpleegdienstenmercatorpubliek/wfs?service=WFS&version=2.0.0&request=GetFeature&outputFormat=application/json&srsName=EPSG:4326&typeNames=hh:hh_geluid_vliegver_{FLANDERS_YEAR}"
 BRUSSELS = "https://ows.environnement.brussels/noise?service=WFS&version=1.1.0&request=GetFeature&outputFormat=application/json&srsName=EPSG:4326&typeName=aircraft_noise_restriction_zones"
 
+# Typeinf 27: noise exposure plan of an aerodrome. Lden of its zones: article 3 of the order.
+# http://piece-jointe-carto.developpement-durable.gouv.fr/NAT003/PEB/PEB_LFMN_08_02_2005.pdf (list of the orders: dgac_peb_arrete_wfs, same service)
+NICE = "https://data.geopf.fr/wfs/ows?" + urllib.parse.urlencode({
+    "SERVICE": "WFS", "VERSION": "2.0.0", "REQUEST": "GetFeature", "OUTPUTFORMAT": "application/json", "SRSNAME": "EPSG:4326", "TYPENAMES": "wfs_du:info_surf",
+    "CQL_FILTER": "typeinf='27' AND partition='DU_200030195'"})
+NICE_APPROVED = "2005-02-08"
+NICE_ZONES = {"A": (70, None), "B": (65, 70), "C": (56, 65), "D": (50, 56)}
+
 CC_BY = "CC BY 4.0"
 SOURCES = {
     "spw": {"name": "Service public de Wallonie (SPW)", "url": "https://geodata.wallonie.be/id/d7dbb069-f405-4dfb-940f-2ced611998e8", "licence": CC_BY},
     "vl": {"name": "Departement Omgeving, Vlaanderen", "url": "https://metadata.omgeving.vlaanderen.be/srv/dut/catalog.search#/metadata/d831a9e6-a36e-53c8-8da5-271041b37a7f", "licence": "Gratis open data licentie Vlaanderen"},
     "bxl": {"name": "Bruxelles Environnement", "url": "https://geobru-geonetwork.irisnet.be/geonetwork/srv/api/records/3689b63b-97f9-4a93-b603-3adf9412e694", "licence": "CC BY"},
+    "nice": {"name": "Métropole Nice Côte d’Azur, Géoportail de l’urbanisme", "url": "https://www.geoportail-urbanisme.gouv.fr/", "licence": "Licence Ouverte"},
 }
 # Lden of each zone, article 1 bis of the law of 18 July 1973.
 PLANS = {
@@ -96,6 +107,12 @@ def main() -> None:
         {"id": "bxl", "source": SOURCES["bxl"], "bands": [
             {"id": str(n), "min": None, "max": None, "polygons": polygons([f for f in zones if f["properties"]["code_zone"] == n])} for n in (2, 1, 0)]},
     ])
+
+
+    plan = [f for f in read(NICE) if "Nice" in f["properties"]["libelle"]]
+    assert len(plan) == len(NICE_ZONES), "one shape for each zone of Nice"
+    write("LFMN", [{"id": "pebfr", "approved": NICE_APPROVED, "source": SOURCES["nice"], "bands": [
+        {"id": z, "min": low, "max": high, "polygons": polygons([f for f in plan if f["properties"]["txt"] == f"Zone {z}"])} for z, (low, high) in NICE_ZONES.items()]}])
 
 
 if __name__ == "__main__":
