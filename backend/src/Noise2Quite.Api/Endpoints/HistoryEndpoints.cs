@@ -68,6 +68,8 @@ public static class HistoryEndpoints
                         Id = $"{t.StartUtc}_{t.Icao24}", t.Icao24, t.Callsign, t.AircraftType, t.Registration, Traffic = pictures[t.Icao24], t.Kind, t.StartUtc, t.EndUtc, t.MinHeightM, t.Rebuilt,
                         Points = TrackPoints.Read(t.Points, t.StartUtc).Select((p, i) => new double?[]
                             { Math.Round(p.Utc - t.StartUtc, 1), p.Lat, p.Lon, p.PressureFt, p.SatelliteFt, p.SpeedKt, p.TrackDeg, p.VerticalRateFtMin, Metres(flight.Points[flight.Before + i].AltM) }),
+                        // Speeds in the air, for the eyes only. Null: not sent, or a day saved before they were kept
+                        Air = t.Air is null ? null : AirSpeeds(t),
                         // Not recorded: from the stand to the first point, and from the last one to the stand
                         Before = flight.Points.Take(flight.Before).Select(p => Estimated(p, t.StartUtc)),
                         After  = flight.Points.TakeLast(flight.After).Select(p => Estimated(p, t.StartUtc)),
@@ -249,6 +251,20 @@ public static class HistoryEndpoints
         var flight = (await history.ReadAsync(airport, start, start + 3 * 3600, ct)).Tracks
             .FirstOrDefault(t => t.StartUtc == start && t.Icao24.Equals(icao24, StringComparison.OrdinalIgnoreCase));
         return flight is null ? (null, Results.NotFound()) : flight.EndUtc <= earliest ? (null, TooOld(history, airport, user)) : (flight, null);
+    }
+
+    /// <summary>Seconds after startUtc, indicated and true speed (kt), Mach. Not each point: what changes slowly is read between them.</summary>
+    public static List<double?[]> AirSpeeds(FlightTrack t)
+    {
+        const double step = 10;
+        var (rows, last) = (new List<double?[]>(), double.NegativeInfinity);
+        foreach (var p in TrackPoints.Read(t.Points, t.StartUtc, t.Air))
+        {
+            if (p is { TrueKt: null, Mach: null } && (p.IndicatedKt is null || p.Utc - last < step)) continue;
+            rows.Add([Math.Round(p.Utc - t.StartUtc, 1), p.IndicatedKt, p.TrueKt, p.Mach]);
+            last = p.Utc;
+        }
+        return rows;
     }
 
     private static double? Metres(double? altitude) => altitude is { } m ? Math.Round(m) : null;

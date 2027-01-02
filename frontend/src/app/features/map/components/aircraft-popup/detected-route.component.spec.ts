@@ -49,9 +49,9 @@ describe('DetectedRouteComponent', () => {
 
   it('says at which altitude a departure came back over land, with or without a route', () => {
     const back = { status: 'Below' as const, utc: 1300, lat: 43.6, lon: 7.1, altitudeFt: 7240, seaLevelFt: 7300, limitFt: 10000, seaNm: 18.5 };
-    expect(show(flight({ landReturn: back })).text).toContain('▲ Came back over land at 7,240 ft after 18.5 NM over the sea: under the least altitude of 10,000 ft.');
+    expect(show(flight({ landReturn: back })).text).toContain('▲ Came back over land at 7,240 ft of pressure altitude (FL072) after 18.5 NM over the sea: under the least altitude of 10,000 ft. That was 7,300 ft above sea level.');
     TestBed.resetTestingModule();
-    expect(show(flight({ verdict: 'NoRoute', reason: 'off-routes', assignment: null, landReturn: { ...back, status: 'Above', altitudeFt: 12000 } })).text).toContain('✓ Came back over land at 12,000 ft');
+    expect(show(flight({ verdict: 'NoRoute', reason: 'off-routes', assignment: null, landReturn: { ...back, status: 'Above', altitudeFt: 12000, seaLevelFt: 12000 } })).text).toContain('✓ Came back over land at 12,000 ft above sea level after');
     TestBed.resetTestingModule();
     expect(show(flight({ landReturn: { ...back, status: 'Unknown', altitudeFt: null } })).text).toContain('◌ Came back over land after 18.5 NM over the sea, at an altitude that is not known');
   });

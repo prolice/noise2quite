@@ -58,6 +58,8 @@ export interface HistoryTrack {
   /** Lowest height above the airport (m), near it. */
   minHeightM:   number;
   points:       HistoryPoint[];
+  /** Seconds after startUtc, indicated and true speed (kt), Mach. Null: not sent, or a day saved before they were kept. */
+  air?:         [number, number | null, number | null, number | null][] | null;
   /** Estimated, not recorded: from the stand to the first point, and from the last one to the stand. */
   before:       HistoryPoint[];
   after:        HistoryPoint[];

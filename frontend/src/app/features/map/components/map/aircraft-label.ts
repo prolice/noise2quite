@@ -2,14 +2,17 @@ import { InterpolatedAircraft } from '../../services/aircraft-interpolation.serv
 
 const FEET = 3.28084;
 
-/** Its flight level: hundreds of feet above the standard pressure, on three figures. */
-export function flightLevel(a: Pick<InterpolatedAircraft, 'baroAltitude' | 'onGround'>): string {
+/** A pressure altitude as a flight level: hundreds of feet above the standard pressure, on three figures. */
+export const levelOf = (pressureFt: number): string => 'FL' + String(Math.max(0, Math.round(pressureFt / 100))).padStart(3, '0');
+
+/** Its flight level. On the live map, where the pressure altitude is not known, the altitude above the sea stands for it. */
+export function flightLevel(a: Pick<InterpolatedAircraft, 'baroAltitude' | 'pressureFt' | 'onGround'>): string {
   if (a.onGround) return 'GND';
-  if (a.baroAltitude === null) return 'FL---';
-  return 'FL' + String(Math.max(0, Math.round(a.baroAltitude * FEET / 100))).padStart(3, '0');
+  const ft = a.pressureFt ?? (a.baroAltitude === null ? null : a.baroAltitude * FEET);
+  return ft === null ? 'FL---' : levelOf(ft);
 }
 
-export function labelLines(a: Pick<InterpolatedAircraft, 'callsign' | 'icao24' | 'baroAltitude' | 'onGround' | 'heading'>): [string, string] {
+export function labelLines(a: Pick<InterpolatedAircraft, 'callsign' | 'icao24' | 'baroAltitude' | 'pressureFt' | 'onGround' | 'heading'>): [string, string] {
   const heading = ((Math.round(a.heading) % 360) + 360) % 360;
   return [a.callsign?.trim() || a.icao24.toUpperCase(), `${flightLevel(a)} ${String(heading).padStart(3, '0')}°`];
 }

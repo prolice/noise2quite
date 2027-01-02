@@ -1,7 +1,7 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { bearingDeg, lerp, lerpAngle } from '../../../core/geo/geo';
 import { HistoryPoint, HistoryTrack } from '../../../core/models/history.models';
-import { InterpolatedAircraft, TrailPoint } from './aircraft-interpolation.service';
+import { AirSpeeds, InterpolatedAircraft, TrailPoint } from './aircraft-interpolation.service';
 import { TrackHistoryService } from './track-history.service';
 
 export const SPEEDS = [0.5, 1, 2, 5, 10, 30, 60];
@@ -217,18 +217,39 @@ export function stateAt(track: HistoryTrack, utc: number): InterpolatedAircraft 
   const next = b === a ? points[Math.max(0, lo - 1)] : a;
   const straight = b === a ? bearingDeg(next[1], next[2], a[1], a[2]) : bearingDeg(a[1], a[2], b[1], b[2]);
   const heading  = lerpAngle(a[6] ?? straight, b[6] ?? straight, t);
-  const between  = (i: 5 | 7 | 8, unit = 1) => {
+  const between  = (i: 3 | 4 | 5 | 7 | 8, unit = 1) => {
     const [from, to] = [a[i] ?? b[i], b[i] ?? a[i]];
     return from === null || to === null ? null : lerp(from, to, t) * unit;
   };
+  const estimated = s < track.points[0][0] || s > track.points[track.points.length - 1][0];
   return {
     icao24: track.icao24, callsign: track.callsign, lat, lon, heading,
+    pressureFt: estimated ? null : between(3), satelliteFt: estimated ? null : between(4), air: estimated ? null : airAt(track, s),
     baroAltitude: between(8), velocity: between(5, 0.514444), verticalRate: between(7, 0.00508),
     originCountry: null, onGround: s <= (track.takeoffS ?? -Infinity) || s >= (track.landingS ?? Infinity), isNew: false, targetLat: b[1], targetLon: b[2], alpha: t,
     trackTier: 'interpolated', trackQuality: null,
-    estimated: s < track.points[0][0] || s > track.points[track.points.length - 1][0],
+    estimated,
     rebuilt: track.rebuilt,
   };
+}
+
+/** The speeds in the air at this second of the flight, each one between the two values around it. Null when none is near. */
+export function airAt(track: HistoryTrack, s: number): AirSpeeds | null {
+  const rows = track.air;
+  if (!rows?.length) return null;
+  let lo = 0, hi = rows.length;                            // the first row after this time
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (rows[mid][0] > s) hi = mid; else lo = mid + 1; }
+  const at = (i: 1 | 2 | 3) => {
+    let a = lo - 1, b = lo;
+    while (a >= 0 && rows[a][i] === null && s - rows[a][0] <= MAX_GAP_S) a--;
+    while (b < rows.length && rows[b][i] === null && rows[b][0] - s <= MAX_GAP_S) b++;
+    const before = a >= 0 && s - rows[a][0] <= MAX_GAP_S ? rows[a] : null;
+    const after  = b < rows.length && rows[b][0] - s <= MAX_GAP_S ? rows[b] : null;
+    const from = before?.[i] ?? null, to = after?.[i] ?? null;
+    return from !== null && to !== null ? lerp(from, to, (s - before![0]) / (after![0] - before![0])) : from ?? to;
+  };
+  const [indicatedKt, trueKt, mach] = [at(1), at(2), at(3)];
+  return indicatedKt === null && trueKt === null && mach === null ? null : { indicatedKt, trueKt, mach };
 }
 
 /**

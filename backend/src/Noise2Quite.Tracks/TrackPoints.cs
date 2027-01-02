@@ -3,9 +3,12 @@ using System.IO.Compression;
 namespace Noise2Quite.Tracks;
 
 /// <summary>One point of a trace, in the units of adsb.lol. The altitudes are not corrected.</summary>
+/// <param name="IndicatedKt">In the air around the aircraft, as its crew reads it. Like the next two, sent by some aircraft only.</param>
+/// <param name="TrueKt">In the air around the aircraft. With <paramref name="Mach"/>, in some points of a trace only.</param>
 public readonly record struct TracePoint(
     double Utc, double Lat, double Lon, int? PressureFt, int? SatelliteFt,
-    double? SpeedKt, double? TrackDeg, int? VerticalRateFtMin, bool NewLeg = false)
+    double? SpeedKt, double? TrackDeg, int? VerticalRateFtMin, bool NewLeg = false,
+    int? IndicatedKt = null, int? TrueKt = null, double? Mach = null)
 {
     public double? AltitudeM => (PressureFt ?? SatelliteFt) * 0.3048;
 }
@@ -34,7 +37,34 @@ public static class TrackPoints
         return buffer.ToArray();
     }
 
-    public static List<TracePoint> Read(byte[] stored, long startUtc)
+    /// <summary>The speeds in the air of the same points, kept apart: 6 bytes each, then gzip. Null when the aircraft sent none.</summary>
+    public static byte[]? WriteAir(IReadOnlyList<TracePoint> points)
+    {
+        if (!points.Any(p => p.IndicatedKt is not null || p.TrueKt is not null || p.Mach is not null)) return null;
+        using var buffer = new MemoryStream();
+        using (var zip = new GZipStream(buffer, CompressionLevel.SmallestSize))
+        using (var w = new BinaryWriter(zip))
+            foreach (var p in points)
+            {
+                w.Write(Short(p.IndicatedKt));
+                w.Write(Short(p.TrueKt));
+                w.Write(Short(p.Mach * 1000));
+            }
+        return buffer.ToArray();
+    }
+
+    /// <param name="air">Written by <see cref="WriteAir"/>; the speeds in the air are left out without it.</param>
+    public static List<TracePoint> Read(byte[] stored, long startUtc, byte[]? air = null)
+    {
+        var points = ReadPoints(stored, startUtc);
+        if (air is null) return points;
+        using var r = new BinaryReader(new GZipStream(new MemoryStream(air), CompressionMode.Decompress));
+        for (var i = 0; i < points.Count; i++)
+            points[i] = points[i] with { IndicatedKt = Number(r.ReadInt16()), TrueKt = Number(r.ReadInt16()), Mach = Number(r.ReadInt16()) / 1000.0 };
+        return points;
+    }
+
+    private static List<TracePoint> ReadPoints(byte[] stored, long startUtc)
     {
         using var raw = new MemoryStream();
         using (var zip = new GZipStream(new MemoryStream(stored), CompressionMode.Decompress)) zip.CopyTo(raw);
