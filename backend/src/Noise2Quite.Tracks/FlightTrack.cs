@@ -18,15 +18,17 @@ public sealed class FlightTrack
     public int     PointCount   { get; set; }
     /// <summary>Written and read by <see cref="TrackPoints"/>.</summary>
     public byte[]  Points       { get; set; } = [];
+    /// <summary>Speeds in the air at the same points (<see cref="TrackPoints.WriteAir"/>). Null: not sent, or saved before they were kept.</summary>
+    public byte[]? Air          { get; set; }
     /// <summary>Not in the traces of the archive: made from <see cref="SnapshotTraces"/>.</summary>
     public bool    Rebuilt      { get; set; }
 
     /// <summary>The same passage, cut in two because the archives stop at midnight UTC.</summary>
     public FlightTrack JoinedWith(FlightTrack next)
     {
-        var points = TrackPoints.Read(Points, StartUtc);
+        var points = TrackPoints.Read(Points, StartUtc, Air);
         var last   = points[^1].Utc;
-        points.AddRange(TrackPoints.Read(next.Points, next.StartUtc).Where(p => p.Utc > last));
+        points.AddRange(TrackPoints.Read(next.Points, next.StartUtc, next.Air).Where(p => p.Utc > last));
         return new FlightTrack
         {
             Airport = Airport, Icao24 = Icao24, Callsign = next.Callsign ?? Callsign,
@@ -39,7 +41,7 @@ public sealed class FlightTrack
                 _             => TrackKind.Overflight,
             },
             StartUtc = StartUtc, EndUtc = Math.Max(EndUtc, next.EndUtc), MinHeightM = Math.Min(MinHeightM, next.MinHeightM),
-            PointCount = points.Count, Points = TrackPoints.Write(points), Rebuilt = Rebuilt || next.Rebuilt,
+            PointCount = points.Count, Points = TrackPoints.Write(points), Air = TrackPoints.WriteAir(points), Rebuilt = Rebuilt || next.Rebuilt,
         };
     }
 }

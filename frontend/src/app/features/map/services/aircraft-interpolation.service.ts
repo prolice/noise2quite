@@ -41,6 +41,8 @@ export interface Checkpoint {
 
 // ── Interpolated state ─────────────────────────────────────────────────────────
 
+export interface AirSpeeds { indicatedKt: number | null; trueKt: number | null; mach: number | null }
+
 export interface InterpolatedAircraft {
   icao24:        string;
   lat:           number;
@@ -60,6 +62,11 @@ export interface InterpolatedAircraft {
   trackTier:     'smoothInterpolated' | 'interpolated' | 'deadReckoned';
   /** Track quality from the backend (Poor / Improving / Good), null for dead-reckoned. */
   trackQuality:  'Poor' | 'Improving' | 'Good' | null;
+  /** In a past flight: as the aircraft sent them, for the standard pressure and above the WGS84 ellipsoid (ft). baroAltitude is the one above the sea. */
+  pressureFt?:   number | null;
+  satelliteFt?:  number | null;
+  /** In a past flight: speeds in the air around the aircraft. */
+  air?:          AirSpeeds | null;
   /** In a replay: near the runway, where no position was received. */
   estimated?:    boolean;
   /** In a replay: its track is made from fewer positions than the others. */

@@ -18,6 +18,7 @@ import { environment } from '../../../../../environments/environment';
 import { NoiseFootprintLayerService } from '../../services/noise-footprint-layer.service';
 import { FlightNoiseComponent } from './flight-noise.component';
 import { DetectedRouteComponent } from './detected-route.component';
+import { FlightVectorComponent } from './flight-vector.component';
 import { HelpComponent } from '../../../../core/help/help.component';
 import { TextPipe, tr } from '../../../../core/i18n/i18n';
 
@@ -35,7 +36,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
 @Component({
   selector: 'app-aircraft-popup',
   standalone: true,
-  imports: [CommonModule, DecimalPipe, DatePipe, FlightNoiseComponent, DetectedRouteComponent, HelpComponent, TextPipe],
+  imports: [CommonModule, DecimalPipe, DatePipe, FlightNoiseComponent, DetectedRouteComponent, FlightVectorComponent, HelpComponent, TextPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="acp" [class.acp--replay]="_pastStart() !== null" [class.acp--compact]="compact()">
@@ -208,7 +209,7 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
           @if (_aircraft().baroAltitude != null) {
             <div class="acp__row">
               <span class="acp__row-icon">📡</span>
-              <span class="acp__row-label">{{ 'Altitude' | t }}</span>
+              <span class="acp__row-label" [title]="'The other altitudes are in the Position tab, under Flight vector.' | t">{{ 'Altitude (sea level)' | t }}</span>
               <span class="acp__row-value">
                 {{ _aircraft().baroAltitude | number:'1.0-0' }}&nbsp;m
                 <em class="acp__row-sub">({{ (_aircraft().baroAltitude! * 3.28084) | number:'1.0-0' }} ft)</em>
@@ -519,20 +520,8 @@ function toDMS(deg: number, posDir: string, negDir: string): string {
 
           <button type="button" class="acp__section" [attr.aria-expanded]="positionSection() === 'vector'" (click)="togglePosition('vector')"><b>{{ 'Flight vector' | t }}</b><span>@if (_aircraft().baroAltitude != null) { {{ (_aircraft().baroAltitude! * 3.28084) | number:'1.0-0' }} ft · }@if (_aircraft().velocity != null) { {{ (_aircraft().velocity! * 1.94384) | number:'1.0-0' }} kt · }{{ _aircraft().heading | number:'1.0-0' }}°</span></button>
           @if (positionSection() === 'vector') {
+            <app-flight-vector [aircraft]="_aircraft()" [utc]="_moment()?.utc ?? null" />
             <div class="acp__pos-grid acp__section-body">
-              @if (_aircraft().baroAltitude != null) {
-                <span class="acp__pos-key">{{ 'Alt (baro)' | t }}</span>
-                <span class="acp__pos-val acp__pos-val--mono">
-                  {{ _aircraft().baroAltitude | number:'1.0-0' }} m
-                  &nbsp;/&nbsp;{{ (_aircraft().baroAltitude! * 3.28084) | number:'1.0-0' }} ft
-                </span>
-              }
-              @if (_aircraft().velocity != null) {
-                <span class="acp__pos-key">{{ 'Speed' | t }}</span>
-                <span class="acp__pos-val acp__pos-val--mono">
-                  {{ (_aircraft().velocity! * 1.94384) | number:'1.0-0' }} kt
-                </span>
-              }
               <span class="acp__pos-key">{{ 'Heading' | t }}</span>
               <span class="acp__pos-val acp__pos-val--mono">{{ _aircraft().heading | number:'1.1-1' }}°</span>
               <!-- Track tier / quality -->

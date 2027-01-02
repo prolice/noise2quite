@@ -3,6 +3,8 @@ import { Texts } from '../../../core/i18n/i18n';
 /** The administration in French: only what the site itself does not say. Loaded with its pages (load-admin-texts.ts). */
 export const FR_ADMIN: Texts = {
   // access-levels
+  'The speeds in the air': 'Les vitesses dans l’air',
+  'Keeps the indicated and true airspeed and the Mach number that aircraft send, for the window of an aircraft. Days saved before do not have them, unless their flights are read again.': 'Conserve la vitesse indiquée, la vitesse vraie et le nombre de Mach envoyés par les avions, pour la fenêtre d’un avion. Les jours enregistrés avant ne les ont pas, sauf si leurs vols sont relus.',
   'Admin navigation': 'Navigation de l’administration',
   'Noise2Quite — back to map': 'Noise2Quite — retour à la carte',
   'Admin': 'Administration',
