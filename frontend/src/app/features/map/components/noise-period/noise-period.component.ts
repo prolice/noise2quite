@@ -8,6 +8,8 @@ import { tenth, TextPipe, locale, tr } from '../../../../core/i18n/i18n';
 
 const W = 320, H = 96, LEFT = 24, BOTTOM = 14, TOP = 6;
 const DAY_MS = 86_400_000;
+/** Guidelines of 2018, as in the guide (guide-maths.ts). */
+const WHO = { lden: 45, lnight: 40 };
 
 /** Lden of a station over the past weeks, from what the server computes each morning. Colours come from the popup. */
 @Component({
@@ -48,6 +50,7 @@ const DAY_MS = 86_400_000;
             <line class="per__grid" [attr.x1]="LEFT" [attr.x2]="W" [attr.y1]="g.y" [attr.y2]="g.y"/>
             <text class="per__axis" [attr.x]="LEFT - 5" [attr.y]="g.y + 3" text-anchor="end">{{ g.dB }}</text>
           }
+          @if (plot().who; as y) { <line class="per__who" [attr.x1]="LEFT" [attr.x2]="W" [attr.y1]="y" [attr.y2]="y"/><text class="per__axis" [attr.x]="W" [attr.y]="y - 3" text-anchor="end">{{ 'WHO' | t }}</text> }
           <path class="per__line" [attr.d]="plot().path"/>
           @for (p of plot().points; track p.day.date) {
             <circle class="per__dot" [class.is-picked]="picked()?.date === p.day.date" [attr.cx]="p.x" [attr.cy]="p.y" [attr.r]="picked()?.date === p.day.date ? 5 : plot().r"/>
@@ -55,6 +58,7 @@ const DAY_MS = 86_400_000;
           <text class="per__axis" [attr.x]="LEFT" [attr.y]="H - 2">{{ short(plot().first) }}</text>
           <text class="per__axis" [attr.x]="W" [attr.y]="H - 2" text-anchor="end">{{ short(plot().last) }}</text>
         </svg>
+        <p class="per__note">{{ 'WHO recommendation for aircraft noise: under {0} dB(A) Lden, and {1} dB(A) at night. It is not a legal limit.' | t:WHO.lden:WHO.lnight }}</p>
         <details><summary>{{ 'Table of the days' | t }}</summary>
           <div class="per__days"><table class="per__table">
             <tr><th>{{ 'Day' | t }}</th><th>Lden</th><th [title]="'Above {0} dB(A)' | t:passLevel">{{ 'Passes' | t }}</th><th [title]="'Share of the day with traffic data' | t">{{ 'Data' | t }}</th></tr>
@@ -83,6 +87,7 @@ const DAY_MS = 86_400_000;
     .per__read { margin: 0; font-weight: 600; color: var(--np-mid); }
     svg { display: block; width: 100%; touch-action: pan-y; cursor: crosshair; }
     .per__grid { stroke: var(--np-track); }
+    .per__who { stroke: var(--np-moment); stroke-dasharray: 4 3; }
     .per__axis { font-size: 9px; fill: var(--np-soft); }
     .per__line { fill: none; stroke: var(--np-data); stroke-width: 1.5; stroke-linejoin: round; }
     .per__dot { fill: var(--np-data); stroke: var(--np-bg); stroke-width: 1.5; &.is-picked { fill: var(--np-moment); } }
@@ -102,7 +107,7 @@ export class NoisePeriodComponent implements OnInit, OnDestroy {
   private readonly api = inject(ApiService);
   private asked?: Subscription;
 
-  readonly W = W; readonly H = H; readonly LEFT = LEFT;
+  readonly W = W; readonly H = H; readonly LEFT = LEFT; readonly WHO = WHO;
   readonly choices = [{ days: 7, name: tr('{0} days', 7) }, { days: 30, name: tr('{0} days', 30) }, { days: 365, name: tr('1 year') }];
   readonly days   = signal(30);
   readonly found  = signal<PeriodNoise | null>(null);
@@ -124,7 +129,9 @@ export class NoisePeriodComponent implements OnInit, OnDestroy {
     if (heard.length > 0) for (let dB = low; dB <= high; dB += step) grid.push({ dB, y: y(dB) });
     // A day that is not known cuts the line.
     const path   = points.map((p, i) => `${i > 0 && dayOf(p.day.date) - dayOf(points[i - 1].day.date) === 1 ? 'L' : 'M'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join('');
-    return { points, path, grid, first, last, r };
+    // Only when it is in the picture: most stations are far above it.
+    const who    = heard.length > 0 && low <= WHO.lden && high >= WHO.lden ? y(WHO.lden) : null;
+    return { points, path, grid, first, last, r, who };
   });
 
   readonly reading = computed(() => {
