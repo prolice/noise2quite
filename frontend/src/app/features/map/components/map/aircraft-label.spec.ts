@@ -13,6 +13,7 @@ describe('label of an aircraft', () => {
   it('writes the flight level as pilots do', () => {
     expect(flightLevel({ baroAltitude: 480, onGround: false })).toBe('FL016');
     expect(flightLevel({ baroAltitude: 11_278, onGround: false })).toBe('FL370');
+    expect(flightLevel({ baroAltitude: 2795, pressureFt: 8772, onGround: false })).toBe('FL088');   // not the 9,170 ft above the sea
     expect(flightLevel({ baroAltitude: -30, onGround: false })).toBe('FL000');
     expect(flightLevel({ baroAltitude: null, onGround: false })).toBe('FL---');
     expect(flightLevel({ baroAltitude: 180, onGround: true })).toBe('GND');

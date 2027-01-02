@@ -22,11 +22,13 @@ public static class TraceFile
             if (p[3].ValueKind == JsonValueKind.String) continue;   // on the ground
             points.Add(new TracePoint(utc, p[1].GetDouble(), p[2].GetDouble(),
                 (int?)Number(p[3]), (int?)Number(p[10]), Number(p[4]), Number(p[5]), (int?)Number(p[7]),
-                (p[6].GetInt32() & newLeg) != 0));
+                (p[6].GetInt32() & newLeg) != 0,
+                p.GetArrayLength() > 12 ? (int?)Number(p[12]) : null, (int?)Detail(p[8], "tas"), Detail(p[8], "mach")));
         }
         return new AircraftTrace(icao24, Text("t"), Text("r"), points) { Callsigns = callsigns };
 
         static double? Number(JsonElement e) => e.ValueKind == JsonValueKind.Number ? e.GetDouble() : null;
+        static double? Detail(JsonElement details, string name) => details.ValueKind == JsonValueKind.Object && details.TryGetProperty(name, out var e) ? Number(e) : null;
         string? Text(string name) => root.TryGetProperty(name, out var e) ? e.GetString() : null;
     }
 }
