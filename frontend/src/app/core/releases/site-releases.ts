@@ -6,6 +6,10 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.57.1-alpha', date: '2027-01-02', title: 'The window of a station, whole',
+    changes: [{ kind: 'fixed', text: 'Window of a station: on a phone it was wider than the screen, and a name of a tab could be cut.' }],
+  },
+  {
     version: '0.57.0-alpha', date: '2027-01-02', title: 'One night at a station',
     changes: [
       { kind: 'new', text: 'Window of a station, tab Night, for everybody: the last complete night from 23:00 to 07:00, with the aircraft heard, the loudest one, how many reach 60, 65 and 70 dB(A), and the longest time without aircraft. With an account, the nights before too.' },

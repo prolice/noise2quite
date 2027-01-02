@@ -1,6 +1,6 @@
 {
   "name": "frontend",
-  "version": "0.57.0-alpha",
+  "version": "0.57.1-alpha",
   "scripts": {
     "ng": "ng",
     "start": "ng serve --proxy-config proxy.conf.json",
