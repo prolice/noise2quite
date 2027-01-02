@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, resource } from '@angular/core';
 import { airportCode } from '../../../../core/airport/airport-choice';
 import { TextPipe, tr } from '../../../../core/i18n/i18n';
-import { NoiseZonesService, ZoneSet, bandAt, bandLevel, bandName, isPlan, setName } from '../../services/noise-zones';
+import { NoiseZonesService, ZoneSet, bandAt, bandLevel, bandName, officialNote, setName } from '../../services/noise-zones';
 
 /** In the window of an address: its official noise zone. Found in the browser: the address is sent nowhere for it. */
 @Component({
@@ -13,7 +13,7 @@ import { NoiseZonesService, ZoneSet, bandAt, bandLevel, bandName, isPlan, setNam
     @if (lines().length) {
       <h4>{{ 'Noise zones' | t }} · {{ icao() }}</h4>
       <dl>@for (l of lines(); track l.name) { <div><dt>{{ l.name }}</dt><dd>{{ l.zone }} @if (l.level) { <small>{{ l.level }}</small> }</dd></div> }</dl>
-      @if (plan()) { <p>{{ 'For information only: for a given house, only a letter signed by SOWAER is official.' | t }}</p> }
+      @if (note(); as text) { <p>{{ text }}</p> }
       @if (here() && !zones.open()) { <button type="button" (click)="zones.open.set(true)">{{ 'Show the zones on the map' | t }}</button> }
     }`,
   styles: [`
@@ -45,7 +45,7 @@ export class AddressZoneComponent {
     // The zones of Brussels are a matter of region, not of noise: nothing to say elsewhere.
     return s.id === 'bxl' ? [] : [{ name: setName(s), zone: tr('Outside the zones'), level: tr('under {0} dB(A)', Math.min(...s.bands.map(b => b.min!))) }];
   }));
-  readonly plan = computed(() => this.sets().some(isPlan));
+  readonly note = computed(() => this.sets().map(officialNote).find(n => n) ?? null);
   /** The map shows the zones of its own airport only. */
   readonly here = computed(() => this.icao() === airportCode());
 }

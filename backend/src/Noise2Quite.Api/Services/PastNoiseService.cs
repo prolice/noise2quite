@@ -48,6 +48,7 @@ public sealed class PastNoiseService(
     /// </summary>
     private const int Earlier = 3 * 3600;
     private const int Slice   = 1800;
+    private const int AroundNight = 900;
 
     private readonly MemoryCache _known = new(new MemoryCacheOptions { SizeLimit = 400 });
     /// <summary>What a visitor can ask for at any period is computed one at a time: a day takes a second or two of the whole processor.</summary>
@@ -165,6 +166,50 @@ public sealed class PastNoiseService(
             }).ToList(),
                 // The zones are those of a year.
                 levels with { Zone = levels.Partial ? null : levels.Zone, Durable = true, PassCount = found.Sum(d => d.PassCount) }), false);
+        });
+    }
+
+    /// <summary>
+    /// The nights that can be shown, from 23:00 to 07:00, and the one that starts this evening, or the last of them. The night
+    /// that has just ended is never there: the flights are saved by UTC day. For a public station nothing is computed, only
+    /// what the agent saved is read. A private point has its last night only, computed here.
+    /// </summary>
+    /// <param name="firstMorning">The oldest day this person can see. Their first night starts the evening before when <paramref name="eveningBefore"/>.</param>
+    public async Task<StationNights> NightAsync(ActiveAirport airport, VirtualNoisePoint point, DateOnly? evening, DateOnly firstMorning, bool eveningBefore, CancellationToken ct)
+    {
+        var first  = eveningBefore ? firstMorning.AddDays(-1) : firstMorning;
+        var nights = (await NightsAsync(airport, point, first, ct)).ToList();
+        if ((evening ?? nights.Cast<DateOnly?>().FirstOrDefault()) is not { } asked || !nights.Contains(asked)) return new StationNights(nights, null);
+
+        var night = await CachedAsync<NightNoise?>((airport.Icao, "night", points.SeriesOf(airport.Icao, point), asked), async () =>
+        {
+            var (from, to) = TrackHistoryService.NightOf(airport, asked);
+            List<StationNoise?> parts = point.IsPublic
+                ? [await SavedDayAsync(airport, point, asked, ct), await SavedDayAsync(airport, point, asked.AddDays(1), ct)]
+                // A little more on both sides: an aircraft counts at its loudest second, which may be outside.
+                : [await StationAsync(airport, point, from - AroundNight, to + AroundNight, ct)];
+            var found = parts.OfType<StationNoise>().ToList();
+            if (found.Count < parts.Count) return (null, false);
+            var value = NoiseEvents.Night(asked, from, to, found, point.Settings.PassLevelDb);
+            return (value, value.Gaps.Count == 0);
+        });
+        return new StationNights(nights, night);
+    }
+
+    private async Task<IReadOnlyList<DateOnly>> NightsAsync(ActiveAirport airport, VirtualNoisePoint point, DateOnly first, CancellationToken ct)
+    {
+        var today = TrackHistoryService.DateAt(airport, history.Now);
+        if (!point.IsPublic)
+        {
+            for (var day = today.AddDays(-2); day >= first; day = day.AddDays(-1))
+                if (await history.IsSavedAsync(airport, day, ct) && await history.IsSavedAsync(airport, day.AddDays(1), ct)) return [day];
+            return [];
+        }
+        var series = points.SeriesOf(airport.Icao, point);
+        return await CachedAsync((airport.Icao, "nights", series, first, today), async () =>
+        {
+            var days = (await saved.ReadDaysAsync(series, first, ct)).Where(d => d.Source == CosmosTrackStore.Version && d.Date < today).Select(d => d.Date).ToHashSet();
+            return ((IReadOnlyList<DateOnly>)days.Where(d => days.Contains(d.AddDays(1))).OrderDescending().ToList(), false);
         });
     }
 

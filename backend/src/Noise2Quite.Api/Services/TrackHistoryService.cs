@@ -159,6 +159,13 @@ public sealed class TrackHistoryService(ITrackReader reader, IOptions<TrackHisto
     public static (long FromUtc, long ToUtc) PeriodOf(ActiveAirport airport, DateOnly date)
         => (Midnight(airport, date), Midnight(airport, date.AddDays(1)));
 
+    /// <summary>The night that starts this evening, from 23:00 to 07:00 at the airport: 7, 8 or 9 hours.</summary>
+    public static (long FromUtc, long ToUtc) NightOf(ActiveAirport airport, DateOnly evening)
+    {
+        return (At(evening, 23), At(evening.AddDays(1), 7));
+        long At(DateOnly day, int hour) => Unix(TimeZoneInfo.ConvertTimeToUtc(day.ToDateTime(new TimeOnly(hour, 0)), Zone(airport)));
+    }
+
     private Task<TrackDaySummary?> SummaryAsync(string icao, DateOnly day, CancellationToken ct)
         => CachedAsync(_summaries, icao, day, () => reader.ReadSummaryAsync(icao, day, ct));
 

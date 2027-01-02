@@ -10,6 +10,7 @@ import { ThemeService } from '../../../../core/theme.service';
 import { NoiseChartComponent } from '../noise-chart/noise-chart.component';
 import { NoiseDialComponent } from '../noise-dial/noise-dial.component';
 import { NoiseReportComponent } from '../noise-report/noise-report.component';
+import { NoiseNightComponent } from '../noise-night/noise-night.component';
 import { NoisePeriodComponent } from '../noise-period/noise-period.component';
 import { ReportStation } from '../../report/noise-report';
 import { airportClock } from '../../services/airport-time';
@@ -36,7 +37,7 @@ function barPct(lp: number): number {
 @Component({
   selector: 'app-noise-point-popup',
   standalone: true,
-  imports: [CommonModule, DecimalPipe, DatePipe, ListeningConeComponent, NoiseChartComponent, NoiseDialComponent, NoiseReportComponent, NoisePeriodComponent, HelpComponent, TextPipe],
+  imports: [CommonModule, DecimalPipe, DatePipe, ListeningConeComponent, NoiseChartComponent, NoiseDialComponent, NoiseReportComponent, NoisePeriodComponent, NoiseNightComponent, HelpComponent, TextPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="npp" [class.npp--dark]="theme.theme() === 'dark'" [class.npp--compact]="compact()" [class.npp--wide]="!compact() && live && activeTab() === 'history'">
@@ -105,6 +106,8 @@ function barPct(lp: number): number {
                 (click)="onContribTab()">✈ {{ 'Aircraft' | t }}</button>
         <button class="npp__tab" [class.npp__tab--active]="activeTab() === 'history'"
                 (click)="onHistoryTab()">📈 {{ 'History' | t }}</button>
+        <button class="npp__tab" [class.npp__tab--active]="activeTab() === 'night'"
+                (click)="activeTab.set('night')">🌙 {{ 'Night' | t }}</button>
         <button class="npp__tab" [class.npp__tab--active]="activeTab() === 'year'"
                 (click)="onYearTab()">📊 Lden</button>
         <button class="npp__tab" [class.npp__tab--active]="activeTab() === 'report'"
@@ -339,6 +342,10 @@ function barPct(lp: number): number {
             <div class="npp__skeleton"><div class="npp__skeleton-shine"></div></div>
           }
         </div>
+      }
+
+      @if (activeTab() === 'night') {
+        <div class="npp__body"><app-noise-night [pointId]="point.id" [timezone]="timezone" [passLevel]="passLevel" [inReplay]="past !== null"/></div>
       }
 
       @if (activeTab() === 'report') {
@@ -844,7 +851,7 @@ export class NoisePointPopupComponent implements OnInit, OnDestroy {
   private readonly cdr       = inject(ChangeDetectorRef);
   readonly theme             = inject(ThemeService);
 
-  readonly activeTab      = signal<'noise' | 'contrib' | 'history' | 'year' | 'report'>('noise');
+  readonly activeTab      = signal<'noise' | 'contrib' | 'history' | 'night' | 'year' | 'report'>('noise');
   readonly compact        = signal(false);  // toggle between full and lite popup
   readonly loading        = signal(true);
   readonly historyLoading = signal(false);

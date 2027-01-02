@@ -179,6 +179,21 @@ public static class HistoryEndpoints
         .WithName("GetHistoryPointLevels").AllowAnonymous()
         .WithSummary("Lden of a public station over the last days, and of each of them, computed every morning. Means only, so the same for everybody.");
 
+        grp.MapGet("points/{id}/night", async (
+            string id, PastNoiseService noise, PointsDataService points, TrackHistoryService history, Airports airports,
+            ClaimsPrincipal user, CancellationToken ct, DateOnly? date = null) =>
+        {
+            if (points.Find(id, user.Id()) is not { } point) return Results.NotFound();
+            var airport  = airports.Current;
+            var signedIn = SignedIn(user);
+            var first    = TrackHistoryService.DateAt(airport, history.Now).AddDays(-await history.DaysBackAsync(airport, signedIn, ct));
+            // A night starts one hour before the day it ends: a visitor has this hour too, here only.
+            if (date < (signedIn ? first : first.AddDays(-1))) return TooOld(history, airport, user);
+            return Results.Ok(await noise.NightAsync(airport, point, date, first, eveningBefore: !signedIn, ct));
+        })
+        .WithName("GetHistoryPointNight").AllowAnonymous()
+        .WithSummary("One night at a station, from 23:00 to 07:00: the aircraft heard, and the longest time without any. The last complete one without a date, which is that of the evening.");
+
         grp.MapGet("footprint", async (
             string icao24, long at,
             PastNoiseService noise, VirtualNoiseComputerService computer, FootprintProfileService footprint,

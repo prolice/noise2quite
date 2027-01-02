@@ -156,6 +156,7 @@ export const DOCS_EN: DocsText = {
     'zones-spw': 'Zones of the noise exposure plan (sixth revision, 3 October 2025) and of the long-term plan (16 June 2022), as the Walloon Region publishes them. Here they are only drawn and named.',
     'zones-vl': 'Contours of Lden around Brussels Airport for 2024, under the free open data licence of Flanders. The pieces of one level are put together.',
     'zones-bxl': 'The three zones of the order of 27 May 1999, in the Brussels Region only.',
+    'zones-fr': 'Zones of the noise exposure plan of Nice, approved by the prefect on 8 February 2005, as the planning documents of the Métropole Nice Côte d’Azur give them.',
     anp: 'Thrust and noise tables of the aircraft types, published under Regulation (EU) No 598/2014 and reproduced in the directive.',
     certificates: 'Certified noise levels of each aircraft type and engine.',
     adsblol: 'Positions received by volunteers, under the Open Database License. The past days of this site come from it.',

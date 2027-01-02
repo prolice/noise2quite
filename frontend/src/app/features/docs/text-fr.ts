@@ -156,6 +156,7 @@ export const DOCS_FR: DocsText = {
     'zones-spw': 'Zones du plan d’exposition au bruit (6e révision, 3 octobre 2025) et du plan à long terme (16 juin 2022), telles que la Région wallonne les publie. Elles sont seulement dessinées et nommées ici.',
     'zones-vl': 'Contours du Lden autour de Brussels Airport pour 2024, sous la licence gratuite de données ouvertes de la Flandre. Les morceaux d’un même niveau sont réunis.',
     'zones-bxl': 'Les trois zones de l’arrêté du 27 mai 1999, en Région de Bruxelles-Capitale seulement.',
+    'zones-fr': 'Zones du plan d’exposition au bruit de Nice, approuvé par le préfet le 8 février 2005, telles que les donnent les documents d’urbanisme de la Métropole Nice Côte d’Azur.',
     anp: 'Tables de poussée et de bruit des types d’avions, publiées en vertu du règlement (UE) n° 598/2014 et reprises dans la directive.',
     certificates: 'Niveaux de bruit certifiés de chaque type d’avion et de moteur.',
     adsblol: 'Positions reçues par des bénévoles, sous licence Open Database. Les jours passés de ce site en viennent.',

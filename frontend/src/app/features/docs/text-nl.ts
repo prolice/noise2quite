@@ -156,6 +156,7 @@ export const DOCS_NL: DocsText = {
     'zones-spw': 'Zones van het plan voor blootstelling aan geluid (zesde herziening, 3 oktober 2025) en van het langetermijnplan (16 juni 2022), zoals het Waals Gewest ze publiceert. Hier worden ze alleen getekend en benoemd.',
     'zones-vl': 'Lden-contouren rond Brussels Airport voor 2024, onder de gratis opendatalicentie van Vlaanderen. De stukken van eenzelfde niveau zijn samengevoegd.',
     'zones-bxl': 'De drie zones van het besluit van 27 mei 1999, alleen in het Brussels Hoofdstedelijk Gewest.',
+    'zones-fr': 'Zones van het plan voor blootstelling aan geluid van Nice, door de prefect goedgekeurd op 8 februari 2005, zoals de stedenbouwkundige documenten van de Métropole Nice Côte d’Azur ze geven.',
     anp: 'Stuwkracht- en geluidstabellen van de vliegtuigtypes, gepubliceerd krachtens Verordening (EU) nr. 598/2014 en overgenomen in de richtlijn.',
     certificates: 'Gecertificeerde geluidsniveaus van elk vliegtuigtype en elke motor.',
     adsblol: 'Posities ontvangen door vrijwilligers, onder de Open Database License. De voorbije dagen van deze site komen ervan.',

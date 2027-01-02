@@ -6,6 +6,19 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.57.0-alpha', date: '2027-01-02', title: 'One night at a station',
+    changes: [
+      { kind: 'new', text: 'Window of a station, tab Night, for everybody: the last complete night from 23:00 to 07:00, with the aircraft heard, the loudest one, how many reach 60, 65 and 70 dB(A), and the longest time without aircraft. With an account, the nights before too.' },
+      { kind: 'better', text: 'Tab Lden: what the WHO recommends for aircraft noise, beside the levels of the station.' },
+    ],
+  },
+  {
+    version: '0.56.0-alpha', date: '2027-01-02', title: 'The noise zones of Nice',
+    changes: [
+      { kind: 'new', text: 'Administrators: Nice, still in preparation, has its official noise zones too, on the map and in the window of an address. They are those of the noise exposure plan approved on 8 February 2005, with the levels of that plan: its zone D starts at 50 dB(A), that of Charleroi and Liège at 56.' },
+    ],
+  },
+  {
     version: '0.55.0-alpha', date: '2027-01-02', title: 'The official noise zones',
     changes: [
       { kind: 'new', text: 'Noise zones, in View > On the map, for everybody. Charleroi and Liège: the zones A′ to D′ of the noise exposure plan, in its revision of October 2025, and the zones A to D of the long-term plan. Brussels has no such plan: the map shows the levels Lden computed for 2024, and the three zones of the Brussels Region with the most noise that one aircraft may make. The zone is read under the mouse.' },

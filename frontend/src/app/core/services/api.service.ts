@@ -4,7 +4,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import { NoiseMeasurementCollection, NoiseMeasurementFeature, PointNoiseResponse, NoiseIndicators, PointNoiseHistoryResponse, StationNoise, NoiseDebugRequest, NoiseDebugResult, PeriodNoise } from '../models/geo-json.models';
+import { NoiseMeasurementCollection, NoiseMeasurementFeature, PointNoiseResponse, NoiseIndicators, PointNoiseHistoryResponse, StationNoise, NoiseDebugRequest, NoiseDebugResult, PeriodNoise, StationNights } from '../models/geo-json.models';
 import { TrackLevel, DelayedTrafficResponse, SmoothedTrafficResponse, LiveView, NoiseTimeline } from '../models/traffic.models';
 import { NoiseForecast } from '../models/forecast.models';
 import { FlightAtPlace, FlightNoise, HistoryDays, HistoryTracks, AddressReport, PlaceAnswer, PlaceDay, PlaceOptions } from '../models/history.models';
@@ -160,6 +160,11 @@ export class ApiService {
   /** GET /api/history/points/{id}/levels – Lden of a public station over the last days, up to 366. */
   getHistoryPointLevels(id: string, days: number): Observable<PeriodNoise> {
     return this.http.get<PeriodNoise>(`${this.base}/api/history/points/${encodeURIComponent(id)}/levels`, { params: { days } });
+  }
+
+  /** GET /api/history/points/{id}/night – from 23:00 to 07:00, the night that starts this evening (yyyy-MM-dd), or the last complete one. */
+  getHistoryPointNight(id: string, evening?: string): Observable<StationNights> {
+    return this.http.get<StationNights>(`${this.base}/api/history/points/${encodeURIComponent(id)}/night`, { params: evening ? { date: evening } : {} });
   }
 
   /** GET /api/history/footprint – of an aircraft at a past moment (Unix seconds). */
