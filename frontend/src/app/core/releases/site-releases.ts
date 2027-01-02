@@ -6,6 +6,13 @@ import { Release } from './release.model';
  */
 export const SITE_RELEASES: Release[] = [
   {
+    version: '0.57.0-alpha', date: '2027-01-02', title: 'One night at a station',
+    changes: [
+      { kind: 'new', text: 'Window of a station, tab Night, for everybody: the last complete night from 23:00 to 07:00, with the aircraft heard, the loudest one, how many reach 60, 65 and 70 dB(A), and the longest time without aircraft. With an account, the nights before too.' },
+      { kind: 'better', text: 'Tab Lden: what the WHO recommends for aircraft noise, beside the levels of the station.' },
+    ],
+  },
+  {
     version: '0.56.0-alpha', date: '2027-01-02', title: 'The noise zones of Nice',
     changes: [
       { kind: 'new', text: 'Administrators: Nice, still in preparation, has its official noise zones too, on the map and in the window of an address. They are those of the noise exposure plan approved on 8 February 2005, with the levels of that plan: its zone D starts at 50 dB(A), that of Charleroi and Liège at 56.' },

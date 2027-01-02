@@ -1041,6 +1041,43 @@ public class TrackHistoryTests
     }
 
     [Fact]
+    public async Task Night_IsTheLastCompleteOne_ForEverybody_AndTheOthersWithAnAccount()
+    {
+        // Yesterday at 01:00, and the evening before at 23:30
+        using var history = new History([Fly(Midnight(1) + 3600, -27, 26.1, 2500, 2500), Fly(Midnight(1) - 1800, -27, 26.1, 2500, 2500)], callsign: "TST1");
+        var (owner, visitor) = (await history.Api.SignInAsync("admin", "Admin123!"), history.Api.CreateClient());
+        var station = history.Api.Services.GetRequiredService<PointsDataService>().VisibleTo(null).Where(p => p.Enabled).MinBy(p => Math.Abs(p.Lat - Lat))!;
+        string Night(string id, int? evening = null) => $"/api/history/points/{id}/night" + (evening is { } e ? $"?date={Today.AddDays(-e):yyyy-MM-dd}" : "");
+
+        var empty = await visitor.GetFromJsonAsync<JsonElement>(Night(station.Id));
+        (empty.GetProperty("nights").GetArrayLength(), empty.GetProperty("night").ValueKind).Should().Be((0, JsonValueKind.Null), "a public station is never computed here");
+
+        await RecordNoise(history, 4);
+        history.Api.Services.GetRequiredService<PastNoiseService>().Forget();
+        var seen  = await visitor.GetFromJsonAsync<JsonElement>(Night(station.Id));
+        var night = seen.GetProperty("night");
+        seen.GetProperty("nights").EnumerateArray().Select(n => n.GetString()).Should().Equal($"{Today.AddDays(-2):yyyy-MM-dd}");
+        night.GetProperty("evening").GetString().Should().Be($"{Today.AddDays(-2):yyyy-MM-dd}");
+        night.GetProperty("passes").GetArrayLength().Should().Be(2);
+        night.GetProperty("recorded").GetDouble().Should().Be(1);
+
+        (await visitor.GetAsync(Night(station.Id, 3))).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        var older = await owner.GetFromJsonAsync<JsonElement>(Night(station.Id, 3));
+        older.GetProperty("nights").GetArrayLength().Should().Be(3);
+        older.GetProperty("night").GetProperty("passes").GetArrayLength().Should().Be(0);
+        (await owner.GetFromJsonAsync<JsonElement>(Night(station.Id, 1))).GetProperty("night").ValueKind.Should().Be(JsonValueKind.Null, "it ends today, which is not saved");
+        (await owner.GetAsync(Night(station.Id, 70))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        // A point of one's own, at the same place: computed here, and the same figures.
+        var added = await owner.PostAsJsonAsync("/api/points/admin", new { name = "Home", lat = station.Lat, lon = station.Lon });
+        var home  = (await added.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+        var own   = await owner.GetFromJsonAsync<JsonElement>(Night(home));
+        own.GetProperty("nights").GetArrayLength().Should().Be(1);
+        own.GetProperty("night").GetProperty("passes").GetArrayLength().Should().Be(2);
+        (await visitor.GetAsync(Night(home))).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
     public async Task SavedNoise_IsRead_AndAnUnreadableOneIsComputedAgain()
     {
         using var history = new History([Fly(Midnight(1) + 43200, -27, 26.1, 2500, 2500)]);

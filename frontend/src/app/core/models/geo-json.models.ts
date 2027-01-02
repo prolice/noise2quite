@@ -160,6 +160,28 @@ export interface StationNoise {
   levels:    NoiseIndicators;
 }
 
+/** One night at a station, from 23:00 to 07:00 at the airport. Times are Unix seconds. */
+export interface NightNoise {
+  pointId:    string;
+  /** The day it starts. */
+  evening:    string;
+  fromUtc:    number;
+  toUtc:      number;
+  /** Share with traffic data, 0 to 1. */
+  recorded:   number;
+  leq_dB:     number | null;
+  /** `passes` is null when the station only counts louder aircraft. */
+  above:      { level_dB: number; passes: number | null; minutes: number }[];
+  passes:     NoisePass[];
+  /** The longest time without any aircraft counted. */
+  calm:       { fromUtc: number; toUtc: number } | null;
+  quietHours: number;
+  gaps:       { fromUtc: number; toUtc: number }[];
+}
+
+/** GET /api/history/points/{id}/night. `nights`: the evenings that can be asked, the last one first. */
+export interface StationNights { nights: string[]; night: NightNoise | null; }
+
 /** Noise at one point during one second. */
 export interface PointNoiseLiveItem {
   pointId:       string;
