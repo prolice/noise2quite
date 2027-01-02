@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, injec
 import * as L from 'leaflet';
 import { airportCode } from '../../../../core/airport/airport-choice';
 import { TextPipe } from '../../../../core/i18n/i18n';
-import { NoiseZonesLayer, NoiseZonesService, ZoneBand, ZoneSetId, bandAt, bandLevel, bandName, isPlan, publishedOn, setAbout, setName, zoneColour } from '../../services/noise-zones';
+import { NoiseZonesLayer, NoiseZonesService, ZoneBand, ZoneSetId, approvedOn, bandAt, bandLevel, bandName, officialNote, publishedOn, setAbout, setName, zoneColour } from '../../services/noise-zones';
 
 /** The official noise zones of the airport: which ones, what each colour means, where they come from, and the zone under the mouse. */
 @Component({
@@ -21,6 +21,7 @@ import { NoiseZonesLayer, NoiseZonesService, ZoneBand, ZoneSetId, bandAt, bandLe
           <div class="nz__choice" role="group" [attr.aria-label]="'Noise zones' | t">
             @for (x of sets(); track x.id) { <button type="button" [attr.aria-pressed]="x.id === s.id" (click)="chosen.set(x.id)">{{ setName(x) }}</button> }
           </div>
+          @if (approvedOn(s); as day) { <p><strong>{{ 'Approved on {0}: the traffic has changed since.' | t:day }}</strong></p> }
           <p class="nz__note">{{ setAbout(s) }}</p>
           <table>
             <thead class="nz__hidden"><tr><th scope="col">{{ 'Zone' | t }}</th><th scope="col">{{ 'Level' | t }}</th></tr></thead>
@@ -33,7 +34,7 @@ import { NoiseZonesLayer, NoiseZonesService, ZoneBand, ZoneSetId, bandAt, bandLe
           <p class="nz__note">{{ (s.id === 'bxl' ? 'The most noise of one aircraft as it passes.' : 'Lden: the level of a whole year, where the evening and the night count more.') | t }}</p>
           <p class="nz__here">@if (here(); as h) { <strong>{{ bandName(s, h) }}</strong> {{ bandLevel(h) }} } @else if (here() === null) { {{ 'Outside these zones.' | t }} } @else { {{ 'Point at a place on the map to read its zone.' | t }} }</p>
           @for (p of publishedOn(s); track p.day) { <p class="nz__note">{{ 'Published on {0}: {1}.' | t:p.day:p.zones }}</p> }
-          @if (plan()) { <p class="nz__note">{{ 'For information only: for a given house, only a letter signed by SOWAER is official.' | t }}</p> }
+          @if (officialNote(s); as note) { <p class="nz__note">{{ note }}</p> }
           <p class="nz__note">{{ 'Source:' | t }} <a [href]="s.source.url" target="_blank" rel="noopener">{{ s.source.name }}</a> ({{ s.source.licence }})</p>
         } @else { <p role="status">{{ 'Loading…' | t }}</p> }
       </div>
@@ -49,7 +50,6 @@ export class NoiseZonesWindowComponent {
   readonly sets   = computed(() => this.found.hasValue() ? this.found.value()?.sets ?? [] : []);
   readonly chosen = signal<ZoneSetId | null>(null);
   readonly set    = computed(() => this.sets().find(s => s.id === this.chosen()) ?? this.sets()[0] ?? null);
-  readonly plan   = computed(() => { const s = this.set(); return !!s && isPlan(s); });
   /** On a phone, the zones first. */
   readonly folded = signal(innerWidth <= 640);
 
@@ -58,7 +58,7 @@ export class NoiseZonesWindowComponent {
   readonly here = computed<ZoneBand | null | undefined>(() => { const s = this.set(), at = this.at(); return s && at ? bandAt(s, at) : undefined; });
 
   readonly setName = setName; readonly setAbout = setAbout; readonly bandName = bandName; readonly bandLevel = bandLevel;
-  readonly zoneColour = zoneColour; readonly publishedOn = publishedOn;
+  readonly zoneColour = zoneColour; readonly publishedOn = publishedOn; readonly approvedOn = approvedOn; readonly officialNote = officialNote;
 
   private layer?: NoiseZonesLayer;
   private on: L.Map | null = null;

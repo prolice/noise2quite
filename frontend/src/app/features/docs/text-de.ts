@@ -156,6 +156,7 @@ export const DOCS_DE: DocsText = {
     'zones-spw': 'Zonen des Lärmexpositionsplans (sechste Überarbeitung, 3. Oktober 2025) und des langfristigen Plans (16. Juni 2022), wie die Wallonische Region sie veröffentlicht. Hier werden sie nur gezeichnet und benannt.',
     'zones-vl': 'Lden-Konturen um Brussels Airport für 2024, unter der kostenlosen Open-Data-Lizenz Flanderns. Die Teile eines Pegels sind zusammengefügt.',
     'zones-bxl': 'Die drei Zonen des Erlasses vom 27. Mai 1999, nur in der Region Brüssel-Hauptstadt.',
+    'zones-fr': 'Zonen des Lärmexpositionsplans von Nizza, vom Präfekten am 8. Februar 2005 genehmigt, wie sie in den Planungsunterlagen der Métropole Nice Côte d’Azur stehen.',
     anp: 'Schub- und Lärmtabellen der Flugzeugtypen, veröffentlicht nach Verordnung (EU) Nr. 598/2014 und in die Richtlinie übernommen.',
     certificates: 'Zertifizierte Lärmpegel jedes Flugzeugtyps und Triebwerks.',
     adsblol: 'Von Freiwilligen empfangene Positionen, unter der Open Database License. Die vergangenen Tage dieser Website stammen daher.',

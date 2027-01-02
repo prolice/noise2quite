@@ -7,7 +7,7 @@ import * as L from 'leaflet';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { AddressZoneComponent } from '../components/noise-zones/address-zone.component';
 import { NoiseZonesWindowComponent } from '../components/noise-zones/noise-zones-window.component';
-import { NOISE_ZONE_AIRPORTS, NoiseZones, NoiseZonesLayer, NoiseZonesService, ZoneSet, bandAt, bandLevel, bandName, publishedOn, zoneColour } from './noise-zones';
+import { NOISE_ZONE_AIRPORTS, NoiseZones, NoiseZonesLayer, NoiseZonesService, ZoneSet, approvedOn, bandAt, bandLevel, bandName, publishedOn, zoneColour } from './noise-zones';
 
 const file = (icao: string) => JSON.parse(readFileSync(`public/noise-zones/${icao.toLowerCase()}.json`, 'utf8')) as NoiseZones;
 const setOf = (icao: string, id: string): ZoneSet => file(icao).sets.find(s => s.id === id)!;
@@ -17,7 +17,7 @@ const words = (e: HTMLElement) => e.textContent!.replace(/\s+/g, ' ').trim();
 describe('the official noise zones', () => {
   it('has one file for each airport of the list, and no other', () => {
     expect(readdirSync('public/noise-zones').sort()).toEqual(NOISE_ZONE_AIRPORTS.map(a => `${a.toLowerCase()}.json`).sort());
-    expect(NOISE_ZONE_AIRPORTS.map(a => file(a).sets.map(s => s.id))).toEqual([['lden', 'bxl'], ['peb', 'pdlt'], ['peb', 'pdlt']]);
+    expect(NOISE_ZONE_AIRPORTS.map(a => file(a).sets.map(s => s.id))).toEqual([['lden', 'bxl'], ['peb', 'pdlt'], ['peb', 'pdlt'], ['pebfr']]);
   });
 
   it.each(NOISE_ZONE_AIRPORTS)('gives %s levels that follow one another, a colour each and a source', icao => {
@@ -54,6 +54,13 @@ describe('the official noise zones', () => {
     expect(setOf('EBBR', 'bxl').bands.map(bandLevel)).toEqual(['100 dB(A) by day, 90 at night', '90 dB(A) by day, 80 at night', '80 dB(A) by day, 70 at night']);
   });
 
+  it('keeps the levels and the words of the plan of Nice apart from those of Wallonia', () => {
+    const nice = setOf('LFMN', 'pebfr');
+    expect(nice.bands.map(bandLevel)).toEqual(['70 dB(A) or more', '65 to 70 dB(A)', '56 to 65 dB(A)', '50 to 56 dB(A)']);
+    expect([at(nice, 43.658, 7.215), at(nice, 43.72, 7.1)]).toEqual(['A', null]);
+    expect([approvedOn(nice), publishedOn(nice)]).toEqual([expect.stringContaining('2005'), []]);
+  });
+
   it('draws them with their source, and leaves nothing behind', () => {
     const map = L.map(document.createElement('div')).setView([50.46, 4.45], 11), layer = new NoiseZonesLayer(map);
     const credits = () => map.attributionControl.getContainer()!.textContent!;
@@ -72,7 +79,7 @@ describe('the noise zones on the screen', () => {
 
   it('reads a file once, again after a failure, and never for an airport without one', async () => {
     const zones = TestBed.inject(NoiseZonesService);
-    expect(await zones.of('LFMN')).toBeNull();
+    expect(await zones.of('EHBK')).toBeNull();
     const failed = zones.of('EBCI');
     http.expectOne('noise-zones/ebci.json').flush('', { status: 500, statusText: 'no' });
     await expect(failed).rejects.toBeTruthy();
@@ -111,6 +118,10 @@ describe('the noise zones on the screen', () => {
     const brussels = await address('EBBR', 50.8467, 4.3525);
     expect(brussels).toContain('Brussels zonesZone 0 80 dB(A) by day, 70 at night');
     expect(brussels).not.toContain('SOWAER');
-    expect(await address('LFMN', 43.66, 7.21)).toBe('');
+    const nice = await address('LFMN', 43.658, 7.215);
+    expect(nice).toContain('Noise exposure plan of 2005Zone A 70 dB(A) or more');
+    expect(nice).toContain('at the prefecture');
+    expect(nice).not.toContain('SOWAER');
+    expect(await address('EHBK', 50.91, 5.77)).toBe('');
   });
 });
